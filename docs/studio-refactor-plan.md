@@ -13,8 +13,9 @@ creates the clean state/logic layer the future UI will bind to. No feature remov
 | 4 | Bridge: jitter buffer + drift compensation, protocol v2 | Done (`0cfa2c6`) |
 | 5 | Server: R2 upload service, limits, relay health | Done (`27b716e`) |
 | 6 | Docs (architecture, bridge protocol, README) and dead code | Done |
-| E2E | End-to-end browser test pass on the laptop + fixes for what it found (section 2b) | Done |
-| 7 | FL Studio-style DAW, WASM DSP, audio editor, VST3 host | Not started |
+| E2E | End-to-end browser test pass on the laptop + fixes for what it found (section 2b) | Done (`154e574`) |
+| 6b | Bit-exact stems recorded by the bridge; default recordings folder on the SSD via the bridge (section 2c) | Done |
+| 7 | FL Studio-style DAW, WASM DSP, audio editor, VST3 host, live loudness target | Not started |
 
 Details for each finished phase are in section 5b. How the system works today: [architecture.md](architecture.md).
 
@@ -150,16 +151,45 @@ exact tones from a clock 62.5 ppm fast. The harness lives outside the repo (scra
 
 **Open (recommendations, not changed)**
 
-- Bridge-mode stems are recorded after the ingest resampler: now very clean, but not bit-identical to the
-  interface. Bit-exact option: record the stems from the bridge packets, or in the bridge process itself (also
-  survives a browser crash). Needs a decision on how disconnect gaps are kept in the timeline.
+- ~~Bridge-mode stems recorded after the ingest resampler~~: done in 6b, the bridge records them bit-exact.
 - The interface's Windows shared-mode format is mono: browser-direct capture gets one channel. Use the bridge,
   or set Sound Control Panel > Recording > USB Audio CODEC > Advanced to 2 channels, 48000 Hz.
-- "Auto-save copy to Downloads" (no folder chosen) triggers several downloads; Chrome blocks all but the first
-  unless "multiple downloads" is allowed. Choosing an SSD folder avoids the copy altogether.
-- The live chain has no loudness target: with these quiet test inputs the stream was -24 LUFS against the
-  archive's -14 LUFS. A live loudness meter / target belongs in the next phase.
-- A crash can lose up to the last 30 s (one open segment). 10 s segments would cut that to 10 s.
+- "Auto-save copy to Downloads" now only applies when the bridge is not running (browser vault); Chrome then
+  blocks all but the first file unless "multiple downloads" is allowed.
+- The live chain has no loudness target: scheduled in Phase 7 (below).
+- Browser-recorded stems (no bridge) can lose up to the last 30 s in a crash (one open segment); bridge stems
+  lose at most about 1 s and survive a browser crash entirely.
+- One of four bridge-stems end-to-end runs stalled in the DAW render with no error; the three re-runs (with
+  WebSocket tracing) and a separate render from the same session all completed. Likely the test harness's
+  request interception; not confirmed.
+
+## 2c. Bit-exact bridge stems and the default recordings folder (2026-11-28)
+
+User decisions: bit-exact stems in bridge mode (design may change if better), and a default folder on the SSD
+when none is chosen.
+
+- **Design**: the bridge (already required for two independent channels, see 2b) records the stems itself from
+  the capture callback, after routing and before anything else touches them, into a crash-safe WAV it fsyncs
+  every second. The browser no longer resamples the stems; it reads them back for the DAW. The bridge also
+  serves a visible recordings folder (`Music/BhajanPlanner` by default, never OneDrive) to the studio as
+  File System Access-style handles over a storage channel, so the recorder, vault and DAW code paths are
+  unchanged and need no prompt. The folder button opens a native folder dialog on the laptop. Only localhost
+  pages, or sites approved once on the laptop, may connect (the bridge can hear the interface and read the
+  recordings). Protocol 3; documented in [bridge-protocol.md](bridge-protocol.md#storage-and-bit-exact-stems-protocol-3).
+- **Results** (real page, real bridge):
+  - Test source, 42 s record + live: both stems sample-for-sample identical to the source, aligned; project,
+    stream copy, DAW render and final master all in the same session folder; publish linked.
+  - Browser killed 8 s into a recording: the bridge kept recording; the reopened page adopted it; the stems
+    cover the whole 19.1 s, bit-exact.
+  - Real USB interface, 60 s: 0 of 2.9 million samples per stem off the 16-bit grid (96% before), no gaps,
+    inputs independent, manifest `bitExact: true`.
+- **Also**: the live-path clock tracker got a robust update (innovation clamp, realistic noise and prior) after
+  a 690 ppm start-up excursion on the real interface; start-up excursions in the stall model fall from ~500 to
+  ~200 ppm, steady state unchanged. Tests: `tests/python/test_bridge_storage.py`, `test_bridge_origin.py`,
+  `test_bridge_server.py` (real server + WebSocket), `tests/studioBridgeStorage.test.js` (studio code against
+  the real bridge), drift compensator start-up case.
+- **Disk space**: this laptop had 7.5 GB free; a 3-hour session needs about 4 GB. The studio warns below 4 GB
+  and the bridge refuses to start recording below 512 MB.
 
 ## 3. Problems found (priority order)
 
@@ -327,9 +357,18 @@ names: the workflow can be copied, the trade dress and branding can't.
 | Loudness / true peak | Keep the current BS.1770 code; verify against **libebur128** in tests | Measurement must match broadcast tools |
 | Encoders | WASM LAME (MP3), libFLAC (FLAC), WebCodecs Opus/AAC | Full quality, local, multi-core |
 
+**Live loudness target (added 2026-11-28, user decision)**
+- The live stream gets a loudness target like the archive's: a slow, gated loudness follower on the live
+  master (BS.1770 momentary / short-term), a gain ride with attack and release in seconds so it never pumps,
+  and the existing true-peak limiter as the ceiling. Default target -16 LUFS (streaming speech/music), user
+  adjustable; a live LUFS meter with the target line on the console.
+- Never applied to the raw stems (they stay bit-exact); the stream copy records what listeners heard.
+- Tests: the follower converges to the target within ±1 LU on the E2E fixtures and holds quiet passages
+  without lifting the noise floor (gate); golden-hash coverage like the other strip DSP.
+
 Delivery order: 7a engine model (mixer inserts, sends, PDC, automation clips, manifest migration) →
-7b WASM DSP core + golden tests vs current dsp.js → 7c audio editor tools → 7d VST3 host via bridge
-→ 7e UI (with the redesign).
+7b WASM DSP core + golden tests vs current dsp.js, including the live loudness target → 7c audio editor tools
+→ 7d VST3 host via bridge → 7e UI (with the redesign).
 
 **Decision (2026-11-27): VST3 hosting is in scope (7d), as an optional add-on.**
 - Built-in WASM plugins remain the default and cover everything on their own; VST3 adds flexibility on top.

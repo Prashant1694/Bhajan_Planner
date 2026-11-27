@@ -4,14 +4,18 @@ public/js/live-stream-bridge-protocol.js (tests check both sides against each ot
 Binary packets (little-endian):
   BPAS  "BPAS" u32 frames | f32[frames] CH1 | f32[frames] CH2
   BPMC  "BPMC" u16 channels u16 frames | f32[frames] per physical pin (planar)
+  BPFR  "BPFR" u32 request id | file bytes                       (bridge -> studio, storage read reply)
+  BPFW  "BPFW" u32 request id | u32 json length | json | bytes   (studio -> bridge, storage write)
 """
+import json
 import struct
 
 # Bump when the hello / telemetry / command contract changes in a way the studio must know about.
 #   1 = original "BPAS-v1" bridge (no version number in the hello)
 #   2 = protocolVersion + capabilities in the hello, capture stats in input-levels / pong
-PROTOCOL_VERSION = 2
-BRIDGE_VERSION = "2026.11.27"
+#   3 = bit-exact stem recording in the bridge + the recordings-folder storage channel (?mode=storage)
+PROTOCOL_VERSION = 3
+BRIDGE_VERSION = "2026.11.28"
 LEGACY_PROTOCOL_NAME = "BPAS-v1"
 CAPABILITIES = (
     "bpas",
@@ -22,6 +26,8 @@ CAPABILITIES = (
     "refresh-devices",
     "asio-panel",
     "capture-stats",
+    "record-stems",
+    "storage",
 )
 
 
@@ -52,3 +58,24 @@ def pack_bpmc_packet(channel_arrays, frames):
     fmt = f"<{nf}f"
     payload = b"".join(struct.pack(fmt, *(ch[:nf])) for ch in channel_arrays)
     return header + payload
+
+
+def pack_file_read_reply(request_id, data):
+    return struct.pack("<4sI", b"BPFR", int(request_id) & 0xFFFFFFFF) + bytes(data)
+
+
+def parse_file_write(payload):
+    """Returns (header dict, data bytes) for a BPFW frame, or None if it is not one / is malformed."""
+    if len(payload) < 12 or payload[0:4] != b"BPFW":
+        return None
+    request_id, json_len = struct.unpack("<II", payload[4:12])
+    if json_len > 16384 or 12 + json_len > len(payload):
+        return None
+    try:
+        header = json.loads(bytes(payload[12 : 12 + json_len]).decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(header, dict):
+        return None
+    header["id"] = request_id
+    return header, bytes(payload[12 + json_len :])

@@ -19,12 +19,14 @@
   const HEADER_BYTES = 8;
   // Protocol this studio page speaks (scripts/bp_bridge/protocol.py PROTOCOL_VERSION). Bridges from before
   // versioning send only "protocol": "BPAS-v1" and count as version 1.
-  const BRIDGE_PROTOCOL_VERSION = 2;
+  const BRIDGE_PROTOCOL_VERSION = 3;
   const BRIDGE_URL = "ws://127.0.0.1:17940";
 
-  // mode "monitor": levels + device info only (no audio); default: capture client (audio packets).
+  // mode "monitor": levels + device info only (no audio); "storage": the recordings folder and stem
+  // recording (live-stream-bridge-storage.js); default: capture client (audio packets).
   function bridgeUrl(mode) {
-    return mode === "monitor" ? `${BRIDGE_URL}/?mode=monitor` : BRIDGE_URL;
+    if (mode === "monitor" || mode === "storage") return `${BRIDGE_URL}/?mode=${mode}`;
+    return BRIDGE_URL;
   }
   const COMMANDS = Object.freeze([
     "ping",
@@ -124,7 +126,8 @@
         bridgeVersion,
         message:
           "The local audio bridge on this laptop is an older version. Audio still works, but update it " +
-          "(git pull, then restart scripts/local_asio_bridge.py) to get dropout and clock monitoring."
+          "(git pull, then restart scripts/local_asio_bridge.py) to get bit-exact stems, the recordings folder " +
+          "on the SSD, and dropout / clock monitoring."
       };
     }
     if (version > BRIDGE_PROTOCOL_VERSION) {

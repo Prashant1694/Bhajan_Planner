@@ -1878,7 +1878,7 @@
       stripDspLoads.set(
         ctx,
         ctx.audioWorklet
-          .addModule("/js/live-stream-dsp.js?v=7.3")
+          .addModule("/js/live-stream-dsp.js?v=7.4")
           .then(() => ctx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.2"))
           .then(() => {
             ctx.__bpStripDspReady = true;

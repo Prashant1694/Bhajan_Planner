@@ -1,0 +1,194 @@
+"""Recordings storage in the bridge: bit-exact 24-bit stems, crash-safe WAV headers, safe paths."""
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
+
+from bp_bridge import storage  # noqa: E402
+from bp_bridge.storage import (  # noqa: E402
+    RecordingsStore,
+    StemRecorder,
+    StorageError,
+    Wav24Writer,
+    floats_to_pcm24,
+    repair_wav_header,
+)
+
+
+def pcm24_values(data):
+    out = []
+    for i in range(0, len(data), 3):
+        v = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16)
+        out.append(v - (1 << 24) if v & 0x800000 else v)
+    return out
+
+
+def wav_sizes(path):
+    with open(path, "rb") as f:
+        head = f.read(44)
+    return struct.unpack("<I", head[4:8])[0], struct.unpack("<I", head[40:44])[0]
+
+
+class Pcm24Tests(unittest.TestCase):
+    def test_exact_for_24_bit_and_16_bit_sources(self):
+        ks = [0, 1, -1, 4194303, 4194304, 4194305, 8388607, -8388608, 1234567, -7654321]
+        self.assertEqual(pcm24_values(floats_to_pcm24([k / 8388608.0 for k in ks])), ks)
+        k16 = [0, 1, -1, 16384, -16384, 32767, -32768, 12345]
+        self.assertEqual(pcm24_values(floats_to_pcm24([k / 32768.0 for k in k16])), [k * 256 for k in k16])
+
+    def test_clamps_overs(self):
+        self.assertEqual(pcm24_values(floats_to_pcm24([1.0, 1.5, -1.0, -2.0])), [8388607, 8388607, -8388608, -8388608])
+
+    def test_numpy_and_pure_python_paths_agree(self):
+        samples = [((i * 7919) % 65536 - 32768) / 32768.0 for i in range(5000)] + [0.123456789, -0.987654321]
+        fast = floats_to_pcm24(samples)
+        saved = storage._np
+        storage._np = None
+        try:
+            slow = floats_to_pcm24(samples)
+        finally:
+            storage._np = saved
+        self.assertEqual(fast, slow)
+
+
+class WavWriterTests(unittest.TestCase):
+    def test_header_is_valid_on_disk_while_recording(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            now = [0.0]
+            w = Wav24Writer(Path(tmp) / "a.wav", 48000, sync_seconds=1.0, clock=lambda: now[0])
+            w.write([0.25] * 4800)  # before the first refresh: on disk, not yet in the header
+            self.assertEqual(wav_sizes(w.path), (36, 0))
+            now[0] = 1.5
+            w.write([0.25] * 4800)  # refresh: everything so far is in the header and fsynced
+            self.assertEqual(wav_sizes(w.path), (36 + 9600 * 3, 9600 * 3))
+            w.close()
+            self.assertEqual(os.path.getsize(w.path), 44 + 9600 * 3)
+
+    def test_crash_repair_counts_the_data_after_the_last_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            now = [0.0]
+            w = Wav24Writer(Path(tmp) / "b.wav", 48000, sync_seconds=1.0, clock=lambda: now[0])
+            w.write([0.5] * 1000)
+            w._f.flush()  # the process dies here: no close, header still says 0 bytes
+            self.assertEqual(wav_sizes(w.path)[1], 0)
+            self.assertTrue(repair_wav_header(w.path))
+            self.assertEqual(wav_sizes(w.path), (36 + 3000, 3000))
+            self.assertFalse(repair_wav_header(w.path), "nothing left to repair")
+            w._f.close()
+
+    def test_repair_drops_a_partial_frame(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "c.wav"
+            p.write_bytes(storage.wav_header(48000, 1, 24, 0) + b"\x01\x02\x03\x04\x05")
+            self.assertTrue(repair_wav_header(p))
+            self.assertEqual(wav_sizes(p)[1], 3)
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = RecordingsStore(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_root_is_named_bhajanplanner_and_has_recordings(self):
+        self.assertEqual(self.store.root.name, "BhajanPlanner")
+        self.assertTrue((self.store.root / "Recordings").is_dir())
+
+    def test_paths_cannot_leave_the_root(self):
+        for bad in (["..", "x"], ["Recordings", ".."], ["a/b"], ["a\\b"], ["CON"], ["name."], [""], ["x"] * 9):
+            with self.assertRaises(StorageError, msg=str(bad)):
+                self.store.resolve(bad)
+        with self.assertRaises(StorageError):
+            self.store.session_dir("2026-11-28", "../x")
+        with self.assertRaises(StorageError):
+            self.store.remove(["Recordings"], recursive=True)
+
+    def test_file_operations(self):
+        d = ["Recordings", "2026-11-28", "s1"]
+        self.store.mkdir(d)
+        self.assertEqual(self.store.stat(d)["kind"], "directory")
+        f = d + ["notes.json"]
+        self.store.write(f, 0, b"hello")
+        self.store.write(f, 5, b" world")
+        self.assertEqual(self.store.read(f, 0, 100), b"hello world")
+        self.assertEqual(self.store.read(f, 6, 3), b"wor")
+        self.assertEqual(self.store.stat(f)["size"], 11)
+        swap = d + ["notes.json.abc.bpswap"]
+        self.store.copy(f, swap)
+        self.store.write(swap, 0, b"HELLO")
+        self.assertEqual([e["name"] for e in self.store.list(d)], ["notes.json"], "swap files are hidden")
+        self.store.move(swap, f)
+        self.assertEqual(self.store.read(f, 0, 100), b"HELLO world")
+        self.store.truncate(f, 5)
+        self.assertEqual(self.store.read(f, 0, 100), b"HELLO")
+        self.store.remove(f)
+        self.assertIsNone(self.store.stat(f)["kind"])
+        with self.assertRaises(StorageError):
+            self.store.write(["Recordings", "missing", "x.json"], 0, b"x")
+
+    def test_onedrive_folders_are_refused(self):
+        saved = os.environ.get("OneDrive")
+        os.environ["OneDrive"] = self.tmp.name
+        try:
+            with self.assertRaises(StorageError) as ctx:
+                RecordingsStore(os.path.join(self.tmp.name, "Music"))
+            self.assertEqual(ctx.exception.code, "cloud")
+        finally:
+            if saved is None:
+                os.environ.pop("OneDrive", None)
+            else:
+                os.environ["OneDrive"] = saved
+
+    def test_startup_repair_finds_interrupted_stems(self):
+        sdir = self.store.session_dir("2026-11-28", "s2", create=True)
+        (sdir / storage.STEM_CH1).write_bytes(storage.wav_header(48000, 1, 24, 0) + b"\x00" * 300)
+        repaired = self.store.repair_recent_stems()
+        self.assertEqual(len(repaired), 1)
+        self.assertEqual(wav_sizes(sdir / storage.STEM_CH1)[1], 300)
+
+
+class StemRecorderTests(unittest.TestCase):
+    def test_records_both_buses_exactly_with_equal_length(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = StemRecorder(sync_seconds=0.05)
+            rec.start(Path(tmp) / "sess", "2026-11-28", "s3", 48000, {"deviceName": "Test", "bitExact": True})
+            sent1, sent2 = [], []
+            for b in range(50):
+                ch1 = [((b * 512 + i) % 200 - 100) / 32768.0 for i in range(512)]
+                ch2 = None if b % 10 == 0 else [((b * 512 + i) % 77 - 38) / 32768.0 for i in range(512)]
+                rec.feed(ch1, ch2, 512)
+                sent1.extend(round(x * 32768) * 256 for x in ch1)
+                sent2.extend([0] * 512 if ch2 is None else [round(x * 32768) * 256 for x in ch2])
+            summary = rec.stop()
+            self.assertEqual(summary["state"], "stopped")
+            self.assertEqual(summary["frames"], 50 * 512)
+            self.assertEqual(summary["droppedFrames"], 0)
+            d1 = (Path(tmp) / "sess" / storage.STEM_CH1).read_bytes()
+            d2 = (Path(tmp) / "sess" / storage.STEM_CH2).read_bytes()
+            self.assertEqual(wav_sizes(Path(tmp) / "sess" / storage.STEM_CH1)[1], len(d1) - 44)
+            self.assertEqual(pcm24_values(d1[44:]), sent1)
+            self.assertEqual(pcm24_values(d2[44:]), sent2)
+            manifest = json.loads((Path(tmp) / "sess" / storage.RECORDING_MANIFEST).read_text())
+            self.assertTrue(manifest["final"])
+            self.assertTrue(manifest["bitExact"])
+            self.assertEqual(manifest["frames"], 50 * 512)
+
+    def test_second_start_while_recording_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = StemRecorder()
+            rec.start(Path(tmp) / "a", "2026-11-28", "a", 48000)
+            with self.assertRaises(StorageError):
+                rec.start(Path(tmp) / "b", "2026-11-28", "b", 48000)
+            rec.stop()
+            self.assertEqual(rec.state, "idle")
+
+
+if __name__ == "__main__":
+    unittest.main()

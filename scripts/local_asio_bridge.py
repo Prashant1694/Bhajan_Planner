@@ -55,11 +55,31 @@ from bp_bridge.routing import (  # noqa: E402
     route_channels_frame,
 )
 from bp_bridge.telemetry import CaptureRateMeter  # noqa: E402
+from bp_bridge.protocol import pack_file_read_reply, parse_file_write  # noqa: E402
+from bp_bridge.storage import (  # noqa: E402
+    MIN_FREE_BYTES_TO_RECORD,
+    RECORDINGS_DIR,
+    RecordingsStore,
+    StemRecorder,
+    StorageError,
+    load_config,
+    resolve_root,
+    save_config,
+)
+from bp_bridge.origin import OriginPolicy, tk_allow_prompt, tk_choose_folder  # noqa: E402
+from urllib.parse import parse_qs, urlsplit  # noqa: E402
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 17940
 DEFAULT_RATE = 48000
 DEFAULT_BLOCKSIZE = 512
+MAX_WS_FRAME_BYTES = 16 * 1024 * 1024 + 65536
+
+# Bit-exact stem tap: run_bridge points this at StemRecorder.feed. It receives the routed CH1 / CH2 buses of
+# every captured block, the same samples that go into the BPAS packets, before anything else touches them.
+_STEM_SINK = None
+# Synthetic capture device for testing without hardware (--test-source); listed before the real devices.
+_TEST_SOURCE = None
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -736,6 +756,13 @@ def _enumerate_winmm_devices():
 
 
 def list_audio_devices(include_loopback=False):
+    devices = _list_hardware_audio_devices(include_loopback=include_loopback)
+    if _TEST_SOURCE is not None:
+        devices = [dict(_TEST_SOURCE)] + devices
+    return devices
+
+
+def _list_hardware_audio_devices(include_loopback=False):
     asio_regs = enumerate_windows_asio_registry()
     reg_names = [r["name"] for r in asio_regs]
 
@@ -838,6 +865,20 @@ def _ws_build_frame(opcode, data_bytes):
     return bytes(header) + data_bytes
 
 
+def _ws_unmask(payload, mask_key):
+    """RFC 6455 client-to-server unmasking at C speed (a per-byte Python loop is far too slow for files)."""
+    n = len(payload)
+    try:
+        import numpy as np
+
+        data = np.frombuffer(payload, dtype=np.uint8)
+        key = np.frombuffer((bytes(mask_key) * (n // 4 + 1))[:n], dtype=np.uint8)
+        return np.bitwise_xor(data, key).tobytes()
+    except Exception:
+        key = (bytes(mask_key) * (n // 4 + 1))[:n]
+        return (int.from_bytes(payload, "little") ^ int.from_bytes(key, "little")).to_bytes(n, "little")
+
+
 class StdlibWsClient:
     """Minimal asyncio WebSocket peer supporting RFC-6455 text/binary frames."""
 
@@ -859,29 +900,53 @@ class StdlibWsClient:
         await self.writer.drain()
 
     async def read_message(self):
-        hdr = await self.reader.readexactly(2)
-        opcode = hdr[0] & 0x0F
-        masked = bool(hdr[1] & 0x80)
-        length = hdr[1] & 0x7F
-        if length == 126:
-            length = struct.unpack("!H", await self.reader.readexactly(2))[0]
-        elif length == 127:
-            length = struct.unpack("!Q", await self.reader.readexactly(8))[0]
-        mask_key = await self.reader.readexactly(4) if masked else b""
-        payload = bytearray(await self.reader.readexactly(length)) if length > 0 else bytearray()
-        if masked and length > 0:
-            for i in range(length):
-                payload[i] ^= mask_key[i % 4]
-        if opcode == 0x8:
-            self.closed = True
-            return None
-        if opcode == 0x9:
-            self.writer.write(_ws_build_frame(0xA, bytes(payload)))
-            await self.writer.drain()
-            return ""
-        if opcode == 0x1:
-            return payload.decode("utf-8", errors="replace")
-        return ""
+        """Next complete message: str (text), bytes (binary), "" (control frame handled), None (closed)."""
+        chunks = []
+        msg_opcode = None
+        while True:
+            hdr = await self.reader.readexactly(2)
+            fin = bool(hdr[0] & 0x80)
+            opcode = hdr[0] & 0x0F
+            masked = bool(hdr[1] & 0x80)
+            length = hdr[1] & 0x7F
+            if length == 126:
+                length = struct.unpack("!H", await self.reader.readexactly(2))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", await self.reader.readexactly(8))[0]
+            if length > MAX_WS_FRAME_BYTES:
+                self.closed = True
+                return None
+            mask_key = await self.reader.readexactly(4) if masked else b""
+            payload = await self.reader.readexactly(length) if length > 0 else b""
+            if masked and length > 0:
+                payload = _ws_unmask(payload, mask_key)
+            if opcode == 0x8:
+                self.closed = True
+                return None
+            if opcode == 0x9:
+                self.writer.write(_ws_build_frame(0xA, bytes(payload)))
+                await self.writer.drain()
+                if msg_opcode is None:
+                    return ""
+                continue
+            if opcode == 0xA:
+                if msg_opcode is None:
+                    return ""
+                continue
+            if opcode in (0x1, 0x2):
+                msg_opcode = opcode
+                chunks = [payload]
+            elif opcode == 0x0 and msg_opcode is not None:
+                chunks.append(payload)
+                if sum(len(c) for c in chunks) > MAX_WS_FRAME_BYTES:
+                    self.closed = True
+                    return None
+            else:
+                return ""
+            if fin:
+                break
+        data = b"".join(chunks)
+        return data.decode("utf-8", errors="replace") if msg_opcode == 0x1 else data
 
     def close(self):
         self.closed = True
@@ -947,6 +1012,9 @@ def _push_audio_frame_block(
             pass
     stats["framesCaptured"] = stats.get("framesCaptured", 0) + nf
     b1, b2 = route_channels_frame(ch_arrays, nf, routing_state)
+    sink = _STEM_SINK
+    if sink is not None:
+        sink(b1, b2, nf)
     pkt = pack_bpas_packet(b1, b2)
     try:
         pcm_queue.put_nowait(pkt)
@@ -1640,6 +1708,90 @@ def _start_winmm_capture(
     return t
 
 
+def make_test_source_device(rate=DEFAULT_RATE, ppm=0.0):
+    return {
+        "id": "test:source",
+        "endpointId": "",
+        "index": -1,
+        "name": "Bridge Test Source (triangle + noise)",
+        "cleanName": "Bridge Test Source",
+        "busType": "TEST",
+        "deviceCategory": "external_interface",
+        "isLoopback": False,
+        "topologyHint": "Synthetic test signal",
+        "hostApi": "Test Source",
+        "isAsio": False,
+        "isExclusive": True,
+        "backend": "test_source",
+        "maxInputChannels": 2,
+        "sharedChannels": 2,
+        "defaultSampleRate": int(rate),
+        "testPpm": float(ppm),
+    }
+
+
+class _TestSignal:
+    """Exact integer test signal, as a 16-bit interface delivers it (values k / 32768): CH1 = 1 kHz triangle at
+    -6 dBFS (48-sample period), CH2 = white noise at about -18 dBFS from xorshift32 (seed 0x2545F491). Every
+    sample of both stems can be checked, and a dropped or repeated block shows up."""
+
+    SEED = 0x2545F491
+
+    def __init__(self):
+        self.n = 0
+        self.x = self.SEED
+
+    def block(self, frames):
+        ch1 = [0.0] * frames
+        ch2 = [0.0] * frames
+        x = self.x
+        n = self.n
+        for i in range(frames):
+            ph = n % 48
+            ch1[i] = ((ph if ph < 24 else 48 - ph) * 1365 - 16380) / 32768.0
+            x ^= (x << 13) & 0xFFFFFFFF
+            x ^= x >> 17
+            x ^= (x << 5) & 0xFFFFFFFF
+            ch2[i] = (((x >> 16) - 32768) >> 3) / 32768.0
+            n += 1
+        self.x = x
+        self.n = n
+        return ch1, ch2
+
+
+def _start_test_source_capture(
+    dev, blocksize, pcm_queue, stats, routing_state, stop_event, level_tracker=None, raw_mc_queue=None, raw_mc_state=None
+):
+    """Paces the test signal in real time on a clock that may run fast / slow (testPpm), like a real device."""
+    rate = int(dev.get("defaultSampleRate") or DEFAULT_RATE)
+    clock_rate = rate * (1.0 + float(dev.get("testPpm") or 0.0) / 1e6)
+    sig = _TestSignal()
+
+    def _worker():
+        t0 = time.perf_counter()
+        produced = 0
+        while not stop_event.is_set():
+            due = int((time.perf_counter() - t0) * clock_rate)
+            while produced + blocksize <= due and not stop_event.is_set():
+                ch1, ch2 = sig.block(blocksize)
+                _push_audio_frame_block(
+                    [ch1, ch2],
+                    blocksize,
+                    routing_state,
+                    pcm_queue,
+                    stats,
+                    level_tracker=level_tracker,
+                    raw_mc_queue=raw_mc_queue,
+                    raw_mc_state=raw_mc_state,
+                )
+                produced += blocksize
+            time.sleep(0.002)
+
+    thr = threading.Thread(target=_worker, name="bp-test-source", daemon=True)
+    thr.start()
+    return thr, None
+
+
 class _ActiveCaptureController:
     """Manages active hardware capture lifecycle so UI can switch devices, enter Standby, and handle hot-plug."""
 
@@ -1718,6 +1870,21 @@ class _ActiveCaptureController:
                     callback=audio_callback,
                 )
                 self.sd_stream.start()
+                return
+
+            if backend == "test_source":
+                thr, _err = _start_test_source_capture(
+                    dev,
+                    self.blocksize,
+                    self.pcm_queue,
+                    self.stats,
+                    self.routing_state,
+                    self.thr_stop,
+                    self.level_tracker,
+                    raw_mc_queue=self.raw_mc_queue,
+                    raw_mc_state=self.raw_mc_state,
+                )
+                self.thread = thr
                 return
 
             if backend == "wasapi_exclusive":
@@ -1854,7 +2021,19 @@ class _ActiveCaptureController:
                 self.thread = None
 
 
-async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onboard=False, include_loopback=False):
+async def run_bridge(
+    host,
+    port,
+    device_query,
+    sample_rate,
+    blocksize,
+    allow_onboard=False,
+    include_loopback=False,
+    recordings_dir=None,
+    allowed_origins=(),
+    origin_prompt=True,
+):
+    global _STEM_SINK
     devices = list_audio_devices(include_loopback=include_loopback)
     selected = resolve_device_index(devices, device_query, allow_onboard_fallback=allow_onboard)
 
@@ -1872,6 +2051,18 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
     }
     rate_meter = CaptureRateMeter()
 
+    # Recordings folder (visible, on this laptop), bit-exact stem recorder, and who may connect.
+    cfg = load_config()
+    store = RecordingsStore(resolve_root(recordings_dir, cfg))
+    recorder = StemRecorder()
+    _STEM_SINK = recorder.feed
+    policy = OriginPolicy(allowed_origins, config=cfg, save=save_config, prompt=tk_allow_prompt if origin_prompt else None)
+    storage_clients = set()
+    rec_marks = {"xruns": 0}
+
+    def storage_summary():
+        return {"available": True, **store.info()}
+
     def capture_stats():
         """Capture health for the studio (input-levels / pong): drops, queue depth, measured clock."""
         cur = controller.selected
@@ -1888,6 +2079,7 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
             "clockDriftPpmVsPc": round(drift, 1) if drift is not None else None,
             "disconnected": bool(stats.get("disconnected")),
             "warning": stats.get("warning"),
+            "recording": recorder.status(),
         }
     routing_state = {
         "ch1": "0" if selected else "none",
@@ -1935,6 +2127,8 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
                     "routing": {"ch1": "none", "ch2": "none"},
                     "blocksize": blocksize,
                     "warning": stats.get("warning"),
+                    "storage": storage_summary(),
+                    "recording": recorder.status(),
                     **version_fields(),
                 }
             )
@@ -1962,6 +2156,8 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
                 "routing": {"ch1": routing_state["ch1"], "ch2": routing_state["ch2"]},
                 "blocksize": blocksize,
                 "warning": stats.get("warning"),
+                "storage": storage_summary(),
+                "recording": recorder.status(),
                 **version_fields(),
             }
         )
@@ -2003,6 +2199,130 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
             except Exception:
                 _discard_client(c)
 
+    # ---- storage channel (?mode=storage): recordings-folder file operations + stem recording ------------
+    def storage_hello():
+        return json.dumps({"type": "storage-info", "storage": storage_summary(), "recording": recorder.status(), **version_fields()})
+
+    async def storage_reply(client, rid, ok=True, **fields):
+        msg = {"type": "res", "id": rid, "ok": ok}
+        msg.update(fields)
+        await send_text_to_client(client, json.dumps(msg))
+
+    def _fs_op(op, req):
+        path = req.get("path") or []
+        if op == "stat":
+            return store.stat(path)
+        if op == "list":
+            return {"entries": store.list(path)}
+        if op == "mkdir":
+            return store.mkdir(path)
+        if op == "truncate":
+            return store.truncate(path, req.get("size", 0))
+        if op == "copy":
+            return store.copy(path, req.get("to") or [])
+        if op == "move":
+            return store.move(path, req.get("to") or [])
+        if op == "remove":
+            return store.remove(path, bool(req.get("recursive")))
+        raise StorageError(f"Unknown storage operation: {op[:40]}")
+
+    async def start_stem_recording(req):
+        cur = controller.selected
+        if cur is None:
+            raise StorageError("No audio interface is active in the bridge.", "no_device")
+        info = store.info()
+        if info.get("freeBytes") is not None and info["freeBytes"] < MIN_FREE_BYTES_TO_RECORD:
+            raise StorageError("Less than 512 MB is free on the recordings drive. Free some space first.", "disk_full")
+        sdate = str(req.get("sessionDate") or "")
+        suid = str(req.get("sessionUid") or "")
+        sdir = store.session_dir(sdate, suid, create=True)
+        rate = int(cur.get("defaultSampleRate") or sample_rate)
+        bit_exact = cur.get("backend") in ("wasapi_exclusive", "asio_com", "test_source")
+        meta = {
+            "deviceId": cur.get("id"),
+            "deviceName": cur.get("name"),
+            "hostApi": cur.get("hostApi"),
+            "routing": {"ch1": routing_state["ch1"], "ch2": routing_state["ch2"]},
+            "bitExact": bit_exact,
+        }
+        rec_marks["xruns"] = stats.get("xruns", 0)
+        status = await asyncio.to_thread(recorder.start, sdir, sdate, suid, rate, meta)
+        status.update(
+            {
+                "path": [RECORDINGS_DIR, sdate, suid],
+                "freeBytes": info.get("freeBytes"),
+                "lowSpace": info.get("lowSpace"),
+                "bitExact": bit_exact,
+            }
+        )
+        print(f"[BhajanPlanner Audio Bridge] Recording stems to {sdir}")
+        return status
+
+    async def stop_stem_recording():
+        summary = await asyncio.to_thread(recorder.stop)
+        summary["captureXrunsDuring"] = max(0, stats.get("xruns", 0) - rec_marks["xruns"])
+        if summary.get("sessionUid"):
+            print(f"[BhajanPlanner Audio Bridge] Recording stopped after {summary.get('seconds')} s")
+        return summary
+
+    async def choose_recordings_folder():
+        if recorder.state != "idle":
+            raise StorageError("Stop the recording before changing the recordings folder.", "busy")
+        chosen = await asyncio.to_thread(tk_choose_folder, str(store.root.parent))
+        if not chosen:
+            return {"changed": False, "storage": storage_summary()}
+        await asyncio.to_thread(store.set_root, chosen)
+        cfg["recordingsDir"] = str(store.root)
+        save_config(cfg)
+        print(f"[BhajanPlanner Audio Bridge] Recordings folder: {store.root}")
+        return {"changed": True, "storage": storage_summary()}
+
+    async def handle_storage_text(client, raw_text):
+        try:
+            req = json.loads(raw_text)
+        except Exception:
+            return
+        if not isinstance(req, dict) or req.get("type") != "req":
+            return
+        rid = req.get("id")
+        op = str(req.get("op") or "")
+        try:
+            if op == "read":
+                data = await asyncio.to_thread(store.read, req.get("path") or [], req.get("offset", 0), req.get("length"))
+                await send_binary_to_client(client, pack_file_read_reply(rid or 0, data))
+                return
+            if op == "info":
+                result = {"storage": storage_summary(), "recording": recorder.status()}
+            elif op == "record-start":
+                result = {"recording": await start_stem_recording(req)}
+            elif op == "record-stop":
+                result = {"recording": await stop_stem_recording()}
+            elif op == "record-status":
+                result = {"recording": recorder.status()}
+            elif op == "choose-folder":
+                result = await choose_recordings_folder()
+            else:
+                result = await asyncio.to_thread(_fs_op, op, req)
+            await storage_reply(client, rid, True, **result)
+        except StorageError as err:
+            await storage_reply(client, rid, False, error=str(err), code=err.code)
+        except Exception as err:
+            await storage_reply(client, rid, False, error=str(err), code="io")
+
+    async def handle_storage_binary(client, payload):
+        parsed = parse_file_write(payload)
+        if parsed is None:
+            return
+        header, data = parsed
+        rid = header.get("id")
+        try:
+            result = await asyncio.to_thread(store.write, header.get("path") or [], header.get("offset", 0), data)
+            await storage_reply(client, rid, True, **result)
+        except StorageError as err:
+            await storage_reply(client, rid, False, error=str(err), code=err.code)
+        except Exception as err:
+            await storage_reply(client, rid, False, error=str(err), code="io")
+
     async def handle_client_command(client, raw_text):
         try:
             cmd = json.loads(raw_text)
@@ -2031,6 +2351,9 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
                 routing_state["ch2"] = str(cmd["ch2"])
             await broadcast_hello()
         elif ctype == "select-device":
+            if recorder.state != "idle":
+                print("[BhajanPlanner Audio Bridge] Device change ignored: stems are being recorded.")
+                return
             if "deviceId" in cmd or "device" in cmd:
                 dev_id = cmd.get("deviceId") if cmd.get("deviceId") is not None else cmd.get("device")
                 async with refresh_lock:
@@ -2168,14 +2491,35 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
             import websockets
 
             async def ws_handler(ws, path=""):
-                req_target = str(getattr(getattr(ws, "request", None), "path", path) or path or "")
+                req = getattr(ws, "request", None)
+                req_target = str(getattr(req, "path", path) or path or "")
+                headers = getattr(req, "headers", None) or getattr(ws, "request_headers", None) or {}
+                origin = headers.get("Origin") if hasattr(headers, "get") else None
+                if not await asyncio.to_thread(policy.check, origin):
+                    print(f"[BhajanPlanner Audio Bridge] Refused a connection from {origin} (not allowed).")
+                    await ws.close(code=1008, reason="origin not allowed")
+                    return
+                mode = (parse_qs(urlsplit(req_target).query).get("mode") or [""])[0].lower()
+                if mode == "storage":
+                    storage_clients.add(ws)
+                    await ws.send(storage_hello())
+                    try:
+                        async for raw in ws:
+                            if isinstance(raw, (bytes, bytearray)):
+                                await handle_storage_binary(ws, raw)
+                            else:
+                                await handle_storage_text(ws, raw)
+                    finally:
+                        storage_clients.discard(ws)
+                    return
                 clients.add(ws)
-                if "mode=monitor" in req_target.lower():
+                if mode == "monitor":
                     monitor_only_clients.add(ws)
                 await ws.send(build_hello())
                 try:
                     async for raw in ws:
-                        await handle_client_command(ws, raw)
+                        if isinstance(raw, str):
+                            await handle_client_command(ws, raw)
                 finally:
                     _discard_client(ws)
 
@@ -2205,6 +2549,21 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
                         await writer.drain()
                         writer.close()
                         return
+                    origin = next(
+                        (line.split(":", 1)[1].strip() for line in req_lines if line.lower().startswith("origin:")),
+                        None,
+                    )
+                    if not await asyncio.to_thread(policy.check, origin):
+                        print(
+                            f"[BhajanPlanner Audio Bridge] Refused a connection from {origin} (not allowed). "
+                            f"Approve it on the laptop prompt, or start the bridge with --allow-origin {origin}"
+                        )
+                        writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        await writer.drain()
+                        writer.close()
+                        return
+                    target = first_line.split(" ")[1] if len(first_line.split(" ")) > 1 else "/"
+                    mode = (parse_qs(urlsplit(target).query).get("mode") or [""])[0].lower()
                     accept = base64.b64encode(
                         hashlib.sha1((key_line[0] + WS_GUID).encode("utf-8")).digest()
                     ).decode("ascii")
@@ -2218,15 +2577,27 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
                     )
                     await writer.drain()
                     client = StdlibWsClient(reader, writer)
+                    if mode == "storage":
+                        storage_clients.add(client)
+                        await client.send_text(storage_hello())
+                        while not client.closed and not stop_event.is_set():
+                            msg = await client.read_message()
+                            if msg is None:
+                                break
+                            if isinstance(msg, (bytes, bytearray)):
+                                await handle_storage_binary(client, msg)
+                            elif msg:
+                                await handle_storage_text(client, msg)
+                        return
                     clients.add(client)
-                    if "mode=monitor" in first_line.lower():
+                    if mode == "monitor":
                         monitor_only_clients.add(client)
                     await client.send_text(build_hello())
                     while not client.closed and not stop_event.is_set():
                         msg = await client.read_message()
                         if msg is None:
                             break
-                        if msg:
+                        if isinstance(msg, str) and msg:
                             await handle_client_command(client, msg)
                 except Exception:
                     pass
@@ -2234,6 +2605,7 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
                     if client is not None:
                         client.close()
                         _discard_client(client)
+                        storage_clients.discard(client)
                     for c in list(clients):
                         if getattr(c, "writer", None) is writer:
                             c.close()
@@ -2255,6 +2627,9 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
             "Plug in a USB/ASIO interface or select an input manually in Studio UI."
         )
     print(f"[BhajanPlanner Audio Bridge] WebSocket listening on ws://{host}:{port}")
+    print(f"[BhajanPlanner Audio Bridge] Recordings folder: {store.root}")
+    for fixed in store.repair_recent_stems():
+        print(f"[BhajanPlanner Audio Bridge] Repaired the header of {fixed} (a session interrupted by a crash)")
 
     bcast_task = asyncio.create_task(broadcast_loop())
     telemetry_task = asyncio.create_task(telemetry_loop())
@@ -2262,6 +2637,9 @@ async def run_bridge(host, port, device_query, sample_rate, blocksize, allow_onb
     try:
         await serve_websockets()
     finally:
+        if recorder.state == "recording":
+            recorder.stop()
+        _STEM_SINK = None
         stop_event.set()
         bcast_task.cancel()
         telemetry_task.cancel()
@@ -2281,6 +2659,24 @@ def main():
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--rate", type=int, default=DEFAULT_RATE)
     parser.add_argument("--blocksize", type=int, default=DEFAULT_BLOCKSIZE)
+    parser.add_argument(
+        "--recordings-dir",
+        default="",
+        help="Folder for session recordings (default: Music/BhajanPlanner). Must be on this laptop, not OneDrive.",
+    )
+    parser.add_argument(
+        "--allow-origin",
+        action="append",
+        default=[],
+        help="Studio site allowed to connect without the laptop prompt (repeatable), e.g. https://your-site.example",
+    )
+    parser.add_argument("--no-origin-prompt", action="store_true", help="Refuse unknown sites instead of asking on the laptop")
+    parser.add_argument(
+        "--test-source",
+        action="store_true",
+        help="Add a synthetic 2-channel test device (exact 16-bit triangle + noise) to test without hardware",
+    )
+    parser.add_argument("--test-source-ppm", type=float, default=0.0, help=argparse.SUPPRESS)
     parser.add_argument("--asio-probe-single", nargs=2, metavar=("NAME", "CLSID"), help=argparse.SUPPRESS)
     parser.add_argument(
         "--asio-capture-worker",
@@ -2316,6 +2712,11 @@ def main():
         )
         return
 
+    global _TEST_SOURCE
+    if args.test_source:
+        _TEST_SOURCE = make_test_source_device(args.rate, args.test_source_ppm)
+    env_origins = [o.strip() for o in os.environ.get("BP_BRIDGE_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+
     try:
         asyncio.run(
             run_bridge(
@@ -2326,6 +2727,9 @@ def main():
                 args.blocksize,
                 allow_onboard=args.allow_onboard,
                 include_loopback=args.include_loopback,
+                recordings_dir=args.recordings_dir or None,
+                allowed_origins=list(args.allow_origin) + env_origins,
+                origin_prompt=not args.no_origin_prompt,
             )
         )
     except KeyboardInterrupt:

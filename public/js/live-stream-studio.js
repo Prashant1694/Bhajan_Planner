@@ -95,6 +95,10 @@
   let activeHardwareCaptureFormat = null;
   let asioSocket = null;
   let bridgeMonitorSocket = null;
+  // The laptop's recordings folder through the bridge's storage channel (live-stream-bridge-storage.js).
+  let bridgeStorage = null;
+  let bridgeStorageConnecting = false;
+  let onBridgeStorageChanged = () => { };
   let asioXruns = 0;
   // Bridge ingest health from the bp-asio-ingest worklet (fill, measured clock drift, stalls).
   let ingestTelemetry = null;
@@ -693,6 +697,13 @@
     if (msg.stats && typeof msg.stats === "object") {
       if (msg.stats.xruns !== undefined) asioXruns = (Number(msg.stats.xruns) || 0) + (Number(msg.stats.droppedBlocks) || 0);
       studioStore.set({ bridgeStats: msg.stats });
+      // Progress of stems the bridge is writing for this page's recording (protocol 3).
+      const recStat = msg.stats.recording;
+      const R = window.LiveStudioRecorder;
+      if (recStat && R && typeof R.updateExternalStemProgress === "function") {
+        const rs = R.getState();
+        if (rs.externalStems && rs.projectUid === recStat.sessionUid) R.updateExternalStemProgress(recStat);
+      }
     }
     if (typeof msg.standby === "boolean") bridgeStandbyMode = msg.standby;
     const peaks = Array.isArray(msg.peaksDb) ? msg.peaksDb.map(Number) : [];
@@ -767,6 +778,38 @@
     }
   }
 
+  // Protocol-3 bridges keep sessions in a visible folder on the SSD and record stems there bit-exact.
+  // Connect once per page; the same storage object (and the folder handles a session holds) survives
+  // reconnects. Older bridges, or a bridge that refused this site, leave the browser vault as the default.
+  async function ensureBridgeStorage(meta) {
+    const Storage = window.LiveStudioBridgeStorage;
+    const caps = Array.isArray(meta && meta.capabilities) ? meta.capabilities : [];
+    if (!Storage || !window.LiveStudioRecorder || !caps.includes("storage")) return;
+    if (bridgeStorageConnecting || (bridgeStorage && bridgeStorage.isOpen())) return;
+    bridgeStorageConnecting = true;
+    try {
+      if (!bridgeStorage) {
+        bridgeStorage = Storage.createBridgeStorage();
+        bridgeStorage.onClose(() => {
+          window.LiveStudioRecorder.setBridgeStorageRoot(null);
+          onBridgeStorageChanged({ connected: false });
+        });
+      }
+      const info = await bridgeStorage.connect();
+      window.LiveStudioRecorder.setBridgeStorageRoot(bridgeStorage.rootHandle(), (info && info.storage) || {});
+      onBridgeStorageChanged({ connected: true, info });
+    } catch (_) {
+      // not available: keep the current default storage
+    } finally {
+      bridgeStorageConnecting = false;
+    }
+  }
+
+  function bridgeStemsAvailable() {
+    const caps = ((studioStore.get().bridge || {}).capabilities) || [];
+    return Boolean(bridgeStorage && bridgeStorage.isOpen() && caps.includes("record-stems"));
+  }
+
   function handleBridgeInfoMeta(meta) {
     if (!meta || meta.type !== "bridge-info") return;
     // Version handshake: warn once per bridge version if the laptop bridge and this page differ.
@@ -776,6 +819,7 @@
       warnedBridgeVersionKey = versionKey;
       showStudioMessage(versionCheck.message, true);
     }
+    ensureBridgeStorage(meta);
     studioStore.set({
       bridge: {
         protocolVersion: versionCheck.version,
@@ -786,7 +830,8 @@
         deviceName: meta.cleanName || meta.deviceName || "",
         hostApi: meta.hostApi || "",
         channels: Number(meta.channels) || 0,
-        sampleRate: Number(meta.sampleRate) || 0
+        sampleRate: Number(meta.sampleRate) || 0,
+        storage: meta.storage || null
       }
     });
     if (Array.isArray(meta.devices)) {
@@ -2281,7 +2326,7 @@
     }
 
     // Shared DSP first: the worklet processors use LiveStreamDsp from the same AudioWorkletGlobalScope.
-    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.3");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.4");
     await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.2");
 
     let source;
@@ -3857,7 +3902,7 @@
         const dlList = $("lsFallbackDownloadsList");
         if (dlList) dlList.innerHTML = "";
         const d = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-        await window.LiveStudioRecorder.startRecording({
+        const recOptions = {
           sessionDate: d,
           bitDepth: Number($("lsDryBitDepthSelect")?.value || 24),
           publishBitrateKbps: Number($("lsPublishBitrateSelect")?.value || 112),
@@ -3865,7 +3910,32 @@
           hardwareCaptureFormat: activeHardwareCaptureFormat,
           recordDryCh1: Boolean($("lsRecDryCh1Check")?.checked),
           recordDryCh2: Boolean($("lsRecDryCh2Check")?.checked)
-        });
+        };
+        // Bridge mode: the bridge writes CH1 / CH2 itself, straight from the interface (bit-exact, on the
+        // interface clock, unaffected by the browser). If it cannot, the browser records them as before.
+        let bridgeStemNote = "";
+        if (activeSourceMode === "asio" && bridgeStemsAvailable()) {
+          await window.LiveStudioRecorder.startRecording(Object.assign({}, recOptions, { externalStems: true, bitDepth: 24 }));
+          const uid = window.LiveStudioRecorder.getState().projectUid;
+          try {
+            const started = await bridgeStorage.recordStart(d, uid);
+            window.LiveStudioRecorder.updateExternalStemProgress(started.recording || {});
+            bridgeStemNote = started.recording && started.recording.bitExact
+              ? " Stems are recorded bit-exact by the audio bridge."
+              : " Stems are recorded by the audio bridge.";
+            if (started.recording && started.recording.lowSpace) {
+              const gb = (Number(started.recording.freeBytes) / 1073741824).toFixed(1);
+              bridgeStemNote += ` Only ${gb} GB free on the recordings drive (about 1.2 GB per hour).`;
+            }
+          } catch (bridgeErr) {
+            await window.LiveStudioRecorder.stopRecording([]).catch(() => { });
+            await window.LiveStudioRecorder.deleteVaultSession(d, uid).catch(() => { });
+            await window.LiveStudioRecorder.startRecording(recOptions);
+            bridgeStemNote = ` (The bridge could not record the stems: ${bridgeErr.message} The browser records them instead.)`;
+          }
+        } else {
+          await window.LiveStudioRecorder.startRecording(recOptions);
+        }
         unexportedRecordingGuard = true;
         if (typeof window.armStudioHistoryGuard === "function") {
           window.armStudioHistoryGuard();
@@ -3878,12 +3948,15 @@
           await goLive();
         } else {
           const recState = window.LiveStudioRecorder.getState();
-          const where = recState.storageBackend === "user_folder"
-            ? `SSD folder "${recState.folderName}"`
-            : (recState.storageBackend === "opfs_vault"
-              ? "Default SSD Vault (BhajanPlanner/Recordings)"
-              : "browser recording buffer");
-          showStudioMessage(`Lossless multitrack capture started -> ${where}.`, false);
+          const bridgeInfo = window.LiveStudioRecorder.getBridgeStorageInfo ? window.LiveStudioRecorder.getBridgeStorageInfo() : null;
+          const where = recState.storageBackend === "bridge_folder"
+            ? `recordings folder "${(bridgeInfo && bridgeInfo.path) || "BhajanPlanner"}"`
+            : recState.storageBackend === "user_folder"
+              ? `SSD folder "${recState.folderName}"`
+              : (recState.storageBackend === "opfs_vault"
+                ? "Default SSD Vault (BhajanPlanner/Recordings)"
+                : "browser recording buffer");
+          showStudioMessage(`Lossless multitrack capture started -> ${where}.${bridgeStemNote}`, Boolean(bridgeStemNote && bridgeStemNote.startsWith(" (")));
         }
       } catch (err) {
         updateRecorderUi();
@@ -3958,6 +4031,14 @@
           } catch (_) { }
           await new Promise((r) => setTimeout(r, 60));
         }
+        if (window.LiveStudioRecorder.getState().externalStems) {
+          try {
+            const stopped = await bridgeStorage.recordStop();
+            window.LiveStudioRecorder.updateExternalStemProgress((stopped && stopped.recording) || {});
+          } catch (bridgeErr) {
+            showStudioMessage(`The audio bridge did not confirm the stop (${bridgeErr.message}). The stems written so far are kept.`, true);
+          }
+        }
         const res = await window.LiveStudioRecorder.stopRecording(capturedTimestamps);
         updateRecorderUi();
         if (!res) return;
@@ -4009,8 +4090,11 @@
           }
         }
 
-        if (res.savedToFolder) {
+        if (res.savedToFolder || res.savedToBridgeFolder) {
           unexportedRecordingGuard = false;
+          if (res.savedToBridgeFolder && typeof window.refreshVaultRecoveryBanner === "function") {
+            window.refreshVaultRecoveryBanner();
+          }
         } else {
           unexportedRecordingGuard = true;
           if (res.savedToDefaultVault && typeof window.refreshVaultRecoveryBanner === "function") {
@@ -4025,7 +4109,9 @@
           showStudioMessage(`Recording stopped with integrity warning (${integrityIssues.join(", ")}). Please inspect stems in DAW before publishing.`, true);
         } else {
           showStudioMessage(
-            res.savedToFolder
+            res.savedToBridgeFolder
+              ? `Saved ${res.stemsBitExact ? "bit-exact " : ""}stems + project.json to "${res.savedToBridgeFolder}" on this laptop. Ready for the DAW.`
+              : res.savedToFolder
               ? `Saved verified stems + project.json directly to folder "${res.savedToFolder}". Ready for DAW mastering & Cloudflare R2!`
               : (res.savedToDefaultVault
                 ? `Saved verified stems to Default SSD Vault ("${res.vaultPath}") & started Downloads backup. Ready for DAW or Cloudflare R2!`
@@ -4047,6 +4133,23 @@
     if ($("lsPickSsdFolderBtn")) {
       $("lsPickSsdFolderBtn").onclick = async () => {
         if (!window.LiveStudioRecorder) return;
+        if (bridgeStorage && bridgeStorage.isOpen()) {
+          try {
+            showStudioMessage("Choose the recordings folder in the window that opened on this laptop (it may be behind the browser).", false);
+            const res = await bridgeStorage.chooseFolder();
+            window.LiveStudioRecorder.setBridgeStorageRoot(bridgeStorage.rootHandle(), res.storage || {});
+            syncFolderStatusUi();
+            updateResourceStrip();
+            refreshVaultRecoveryBanner();
+            showStudioMessage(
+              res.changed ? `Recordings now go to "${(res.storage || {}).path}".` : "Recordings folder unchanged.",
+              false
+            );
+          } catch (err) {
+            showStudioMessage("Could not change the recordings folder: " + err.message, true);
+          }
+          return;
+        }
         try {
           const picked = await window.LiveStudioRecorder.pickDirectory();
           if (picked.fallbackOnly) {
@@ -4790,7 +4893,10 @@
       const summary = window.LiveStudioRecorder.getStorageSummary
         ? window.LiveStudioRecorder.getStorageSummary()
         : { mode: window.LiveStudioRecorder.getDirectoryName() ? "user_folder" : "memory", folderName: window.LiveStudioRecorder.getDirectoryName() };
-      if (summary.folderName) {
+      if (summary.mode === "bridge_folder") {
+        const free = Number.isFinite(summary.bridgeFreeBytes) ? ` · ${(summary.bridgeFreeBytes / 1073741824).toFixed(1)} GB free` : "";
+        lbl.textContent = `Recordings folder (audio bridge): ${summary.bridgeFolderPath || "BhajanPlanner"}${free}`;
+      } else if (summary.folderName) {
         lbl.textContent = `SSD Folder Ready: ${summary.folderName}`;
       } else if (summary.savedPendingName) {
         lbl.textContent = `Previous folder "${summary.savedPendingName}" (click Choose Folder to re-grant) — Default SSD Vault active`;
@@ -4800,6 +4906,36 @@
         lbl.textContent = "Browser RAM capture (auto-downloads on stop) — Choose Folder for direct SSD";
       }
     }
+
+    onBridgeStorageChanged = async (state) => {
+      syncFolderStatusUi();
+      updateResourceStrip();
+      refreshVaultRecoveryBanner();
+      if (!state || !state.connected) return;
+      const info = state.info || {};
+      if (info.storage && info.storage.lowSpace && Number.isFinite(info.storage.freeBytes)) {
+        showStudioMessage(
+          `Only ${(info.storage.freeBytes / 1073741824).toFixed(1)} GB free in the recordings folder: a 3-hour session needs about 4 GB.`,
+          true
+        );
+      }
+      // A recording the bridge kept running while this page was closed or crashed: take it over.
+      const rec = info.recording;
+      const R = window.LiveStudioRecorder;
+      if (rec && rec.state === "recording" && R && !R.isRecording()) {
+        try {
+          await R.adoptExternalRecording(rec);
+          unexportedRecordingGuard = true;
+          clearInterval(recStatsTimer);
+          recStatsTimer = setInterval(updateRecorderUi, 500);
+          updateRecorderUi();
+          showStudioMessage(
+            `The audio bridge is still recording "${rec.sessionUid}" (${formatTsMmSs(rec.seconds || 0)} so far). It keeps recording; press Stop Recording to finish it.`,
+            false
+          );
+        } catch (_) { }
+      }
+    };
 
     async function refreshVaultRecoveryBanner() {
       const banner = $("lsVaultRecoveryBanner");

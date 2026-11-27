@@ -2,18 +2,24 @@
 
 The bridge (`scripts/local_asio_bridge.py`) runs on the studio laptop. It opens the USB interface
 (WASAPI exclusive, ASIO or WinMM), routes two physical inputs to **CH1 (Vocals)** and **CH2 (Instruments)**,
-and serves them to the studio page over a local WebSocket. Nothing leaves the laptop.
+serves them to the studio page over a local WebSocket, records the two stems **bit-exact** straight from the
+interface, and keeps every session in a visible folder on the laptop's SSD. Nothing leaves the laptop.
 
 ```
 python scripts/local_asio_bridge.py            # serve ws://127.0.0.1:17940
 python scripts/local_asio_bridge.py --list     # print detected devices as JSON and exit
   --device <name or id>   --allow-onboard   --include-loopback   --port 17940   --rate 48000   --blocksize 512
+  --recordings-dir <folder>   where sessions go (default: <home>/Music/BhajanPlanner; never a OneDrive folder)
+  --allow-origin <site>       studio site allowed without the laptop prompt (repeatable; also BP_BRIDGE_ALLOWED_ORIGINS)
+  --no-origin-prompt          refuse unknown sites instead of asking
+  --test-source               add "Bridge Test Source": an exact 2-channel test signal, to test without hardware
 ```
 
 Code layout: `scripts/bp_bridge/` holds the pure, unit-tested parts (`protocol.py` wire format and version,
-`routing.py` pin routing and level telemetry, `telemetry.py` capture-rate meter). Capture backends and the
-server stay in `local_asio_bridge.py` (ASIO workers re-launch that file by path). The studio side is
-`public/js/live-stream-bridge-protocol.js`.
+`routing.py` pin routing and level telemetry, `telemetry.py` capture-rate meter, `storage.py` recordings
+folder + crash-safe WAV writer + stem recorder, `origin.py` which pages may connect). Capture backends and
+the server stay in `local_asio_bridge.py` (ASIO workers re-launch that file by path). The studio side is
+`public/js/live-stream-bridge-protocol.js` and `public/js/live-stream-bridge-storage.js`.
 
 ## Versioning
 
@@ -21,6 +27,7 @@ server stay in `local_asio_bridge.py` (ASIO workers re-launch that file by path)
 |---|---|
 | missing (`"protocol": "BPAS-v1"` only) | Bridge from before versioning. Audio and routing work; no capture stats. |
 | 2 | Version + capabilities in the hello, capture stats in `input-levels` and `pong`. |
+| 3 | Bit-exact stem recording in the bridge and the recordings-folder storage channel (`?mode=storage`); `storage` and `recording` in the hello, `recording` in the capture stats; origin check. |
 
 - Additive fields don't change the version. Bump `PROTOCOL_VERSION` (Python) and `BRIDGE_PROTOCOL_VERSION`
   (JS) together when the contract changes in a way the other side must know about; a test fails if they
@@ -34,6 +41,11 @@ server stay in `local_asio_bridge.py` (ASIO workers re-launch that file by path)
 |---|---|
 | `ws://127.0.0.1:17940` | Capture client: receives BPAS audio packets (the live console's input). |
 | `ws://127.0.0.1:17940/?mode=monitor` | Monitor: device info and levels only (used to detect the bridge and show pin meters). |
+| `ws://127.0.0.1:17940/?mode=storage` | Storage (protocol 3): the recordings folder and stem recording, see [Storage](#storage-and-bit-exact-stems-protocol-3). |
+
+Pages from this laptop (`localhost`, `127.0.0.1`) may connect. Any other site (the deployed studio) needs one
+"Allow" in a dialog on the laptop, remembered in `%APPDATA%\BhajanPlanner\bridge-config.json`; other sites get
+HTTP 403. The bridge hears the interface and can read the recordings, so a random web page must not reach it.
 
 ## Bridge -> studio (text frames, JSON)
 
@@ -102,8 +114,58 @@ studio page): THD+N -110 dB median in 0.1 s windows (-130 dB in 25 ms windows), 
 within any second, no dropouts. The previous PI loop on the smoothed fill turned delivery jitter into
 ratio swings of up to 1500 ppm within a second (audible flutter on held notes) and is replaced by this.
 
-Raw stems are recorded after the ingest, so this protects them as well (a bit-exact alternative, recording
-the stems from the bridge packets or in the bridge itself, is on the roadmap). The worklet reports
+With a protocol-3 bridge the stems do not come from here: the bridge records them itself (next section). Only
+with an older bridge are the stems recorded after the ingest, and then this protects them as well. The worklet reports
 `asio-telemetry` about every 200 ms: `bufferedFrames`, `targetFrames`, `driftPpm` (the applied ratio,
 interface vs. browser clock), `underruns`, `overflows`, `primed`. The studio adds stalls to the dropout
 counter and publishes `ingest`, `bridge` and `bridgeStats` on `LiveStudioBridge.store`.
+
+## Storage and bit-exact stems (protocol 3)
+
+**The folder.** Every session lives in `<root>/Recordings/<YYYY-MM-DD>/<session-uid>/`, where `<root>` is
+`<home>/Music/BhajanPlanner` unless `--recordings-dir` or the studio's folder button (a native folder dialog on
+the laptop) chose another; the choice is remembered in the bridge config. A folder inside OneDrive is refused:
+raw recordings stay on this laptop. The studio uses this folder by default whenever the bridge runs (no prompt),
+before a folder picked in the browser and before the browser's private OPFS vault.
+
+**The stems.** In bridge capture mode the studio asks the bridge to record. The bridge writes the routed CH1 /
+CH2 blocks of the capture callback (the same samples that go into the BPAS packets) to
+`Ch1_Vocals_DRY.wav` / `Ch2_Instruments_DRY.wav`, 24-bit PCM at the interface rate, from a writer thread:
+
+- **Bit-exact**: 16- and 24-bit interface samples land in the files unchanged (one 2^23 scale, no resampling,
+  on the interface clock). Measured on the USB codec: 0 of 2.9 million samples per stem off the 16-bit grid
+  (through the browser's resampler it was 96%).
+- **Crash-safe**: the WAV sizes are rewritten and the file is fsynced every second, so a crash or power cut
+  loses at most about a second; on start the bridge repairs the header of any stem a crash left behind.
+- **Independent of the browser**: a browser crash does not stop the recording. The reopened studio page sees
+  it in the storage hello, takes it over, and Stop Recording finishes it (tested: no samples lost).
+- `bridge-recording.json` next to the stems records the device, routing, frames, drops and `bitExact`
+  (true for WASAPI exclusive, ASIO and the test source; shared-mode capture goes through the Windows mixer).
+- The browser writes everything else of the session into the same folder: `project.json`, the live stream
+  copy `Live_Reference.mp3`, waveform caches, the DAW project and the rendered final master.
+
+**Requests** (text, studio -> bridge): `{"type": "req", "id": n, "op": ..., ...}`, answered by
+`{"type": "res", "id": n, "ok": true|false, ...}` (`error` and `code` when not ok: `not_found`,
+`type_mismatch`, `busy`, `disk_full`, `cloud`, `no_device`, `invalid`, `io`). Paths are lists of names
+relative to the root (letters, digits, `space _ . ( ) -`; nothing can leave the root).
+
+| `op` | Fields | Answer |
+|---|---|---|
+| `info` | | `storage {path, freeBytes, lowSpace}`, `recording` |
+| `stat` | `path` | `kind` (`file` / `directory` / null), `size`, `mtime` |
+| `list` | `path` | `entries [{name, kind, size, mtime}]` (swap files hidden) |
+| `mkdir` / `truncate` / `remove` | `path` (+ `size` / `recursive`) | |
+| `copy` / `move` | `path`, `to` | `move` fsyncs, then replaces atomically |
+| `read` | `path`, `offset`, `length` (max 8 MB) | binary `BPFR` frame |
+| `record-start` | `sessionDate`, `sessionUid` | `recording {state, frames, bitExact, freeBytes, lowSpace, path}` (refused below 512 MB free) |
+| `record-stop` / `record-status` | | `recording {state, frames, seconds, droppedFrames, writeErrors, files}` |
+| `choose-folder` | | opens the folder dialog on the laptop; `changed`, `storage` |
+
+**Binary frames**: `BPFR` | u32 id | bytes (read reply); `BPFW` | u32 id | u32 json length | `{"path", "offset"}` |
+bytes (write, answered with `res`). The studio's folder handles (`live-stream-bridge-storage.js`) write to a
+`<name>.<random>.bpswap` file and `move` it into place on close, the same commit-on-close behaviour as the
+browser's own file streams.
+
+**Test source** (`--test-source`): CH1 = 1 kHz triangle at -6 dBFS (48-sample period), CH2 = xorshift32 noise
+(seed 0x2545F491) at about -18 dBFS, exact 16-bit values paced in real time. Tests regenerate it and compare
+every recorded sample.

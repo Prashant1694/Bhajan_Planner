@@ -103,6 +103,13 @@ mix + reverb return ─► master 5-band EQ ─► master dynamics (glue + true-
 
 ## Recording (SSD)
 
+With the local audio bridge running (protocol 3), sessions go to a visible folder on the laptop,
+`<home>/Music/BhajanPlanner/Recordings/<date>/<uid>/` by default (never OneDrive), reached through the bridge's
+storage channel without any prompt, and in bridge capture mode **the bridge records CH1 / CH2 itself,
+bit-exact and crash-safe**, independent of the browser. Details: [bridge-protocol.md](bridge-protocol.md#storage-and-bit-exact-stems-protocol-3).
+Without the bridge, the browser records the stems into a folder picked with the browser's folder dialog or its
+private OPFS vault, as described below.
+
 ```
 <picked folder or browser vault>/BhajanPlanner/Recordings/<YYYY-MM-DD>/<session-uid>/
   Ch1_Vocals_DRY.wav, Ch2_Instruments_DRY.wav    raw stems, 24-bit / 48 kHz mono each

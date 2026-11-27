@@ -3457,10 +3457,13 @@
     const windowsPerUpdate = Math.max(1, opts.windowsPerUpdate || 12);
     const updateFrames = windowFrames * windowsPerUpdate;
     const levelTauSec = opts.levelTauSec ?? 90; // seconds to pull a level error back to the target
-    const measVar = (opts.measNoiseFrames ?? 150) ** 2; // per 1 s measurement
+    const measVar = (opts.measNoiseFrames ?? 300) ** 2; // per 1 s measurement (browser delivery wanders)
     const levelWalkVar = (opts.levelWalkFrames ?? 10) ** 2; // unexplained level wander, per second
     const offsetWalkVar = ((opts.offsetWalkPpm ?? 0.2) / 1e6) ** 2; // temperature drift, per second
-    const offsetPriorVar = ((opts.initialOffsetPpm ?? 300) / 1e6) ** 2;
+    const offsetPriorVar = ((opts.initialOffsetPpm ?? 150) / 1e6) ** 2; // USB / ASIO interfaces: within ~100 ppm
+    // Robust update: a reading further than this many standard deviations from the prediction (a stall while
+    // the page is busy, typically at start-up) moves the estimate only as much as one at that limit would.
+    const innovationClamp = opts.innovationClamp ?? 2;
     const maxSlew = (opts.maxSlewPpmPerSec ?? 100) / 1e6; // ratio change per second, last guard
 
     let written = 0; // total frames ever written (absolute index)
@@ -3529,10 +3532,12 @@
         const q00 = p00 + 2 * a * p01 + a * a * p11 + levelWalkVar * dt;
         const q01 = p01 + a * p11;
         const q11 = p11 + offsetWalkVar * dt;
-        const sInv = 1 / (q00 + measVar);
+        const sTot = q00 + measVar;
+        const sInv = 1 / sTot;
         const k0 = q00 * sInv;
         const k1 = q01 * sInv;
-        const innov = z - kfLevel;
+        const lim = innovationClamp > 0 ? innovationClamp * Math.sqrt(sTot) : Infinity;
+        const innov = Math.max(-lim, Math.min(lim, z - kfLevel));
         kfLevel += k0 * innov;
         kfOffset = clampRatio(kfOffset + k1 * innov);
         p00 = (1 - k0) * q00;

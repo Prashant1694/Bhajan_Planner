@@ -83,24 +83,27 @@ test("locks to the interface clock drift with bursty delivery: no gaps, no drops
 // Realistic delivery: 480-frame packets on the interface clock, random latency, 15.6 ms message-loop
 // quantisation and short main-thread stalls. The end-to-end bridge test measured the old loop swinging the
 // ratio by up to 1500 ppm within a second (audible flutter on held notes); the pitch must stay steady.
-function jitteredRun(driftPpm, seed, seconds = 200) {
+function jitteredRun(driftPpm, seed, seconds = 200, opts = {}) {
   let s = seed >>> 0;
   const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const c = Dsp.createDriftCompensator({ channels: 1 });
+  const c = Dsp.createDriftCompensator(Object.assign({ channels: 1 }, opts.compensator || {}));
   const out = [new Float32Array(128)];
   const pkt = new Float32Array(480);
   const packetSec = 480 / (FS * (1 + driftPpm / 1e6));
+  const busyStartSec = opts.busyStartSec || 0;
   const arrivals = [];
   let tDev = 0;
   let stallUntil = 0;
   while (tDev < seconds + 1) {
     tDev += packetSec;
     if (rnd() < 0.1 * packetSec) stallUntil = tDev + 0.02 + rnd() * 0.02; // ~6 stalls/min, 20-40 ms
+    if (tDev < busyStartSec && rnd() < 0.02) stallUntil = tDev + 0.05 + rnd() * 0.05; // page busy at start-up
     const t = Math.max(tDev + 0.002 - Math.log(1 - rnd()) * 0.003, stallUntil);
     arrivals.push(Math.max(Math.ceil(t / 0.0156) * 0.0156, arrivals.length ? arrivals[arrivals.length - 1] : 0));
   }
   let ai = 0;
   const ratios = [];
+  let startExcursion = 0;
   for (let b = 0; b < (seconds * FS) / 128; b++) {
     const t = ((b + 1) * 128) / FS;
     while (ai < arrivals.length && arrivals[ai] <= t) {
@@ -108,6 +111,7 @@ function jitteredRun(driftPpm, seed, seconds = 200) {
       ai++;
     }
     c.pull(out, 128);
+    if (t > 5 && t < 90) startExcursion = Math.max(startExcursion, Math.abs(c.stats().driftPpm - driftPpm));
     if (t > 120) ratios.push(c.stats().driftPpm);
   }
   const perSec = Math.floor(FS / 128);
@@ -117,7 +121,7 @@ function jitteredRun(driftPpm, seed, seconds = 200) {
     worstSwing = Math.max(worstSwing, Math.max(...w) - Math.min(...w));
   }
   const mean = ratios.reduce((a, v) => a + v, 0) / ratios.length;
-  return { stats: c.stats(), worstSwing, lockErr: mean - driftPpm };
+  return { stats: c.stats(), worstSwing, lockErr: mean - driftPpm, startExcursion };
 }
 
 test("steady pitch under realistic delivery jitter: no flutter, locked, no dropouts", () => {
@@ -127,6 +131,17 @@ test("steady pitch under realistic delivery jitter: no flutter, locked, no dropo
     assert.ok(worstSwing < 40, `${drift} ppm: ratio swings ${worstSwing.toFixed(1)} ppm within 1 s (flutter)`);
     assert.ok(Math.abs(lockErr) < 30, `${drift} ppm: locked ${lockErr.toFixed(1)} ppm off`);
   }
+});
+
+// Seen on the real interface: stalls while the page starts up pulled the old tracker ~690 ppm off for a
+// minute. Readings far from the prediction are clamped and the offset prior is that of real interfaces.
+test("a busy start-up (delivery stalls in the first 20 s) does not throw the pitch far off", () => {
+  for (const [drift, seed] of [[5, 11], [62.5, 12], [-150, 13]]) {
+    const { startExcursion } = jitteredRun(drift, seed, 100, { busyStartSec: 20 });
+    assert.ok(startExcursion < 300, `${drift} ppm: start-up excursion ${startExcursion.toFixed(0)} ppm`);
+  }
+  const old = jitteredRun(62.5, 12, 100, { busyStartSec: 20, compensator: { innovationClamp: 0, measNoiseFrames: 150, initialOffsetPpm: 300 } });
+  assert.ok(old.startExcursion > 300, "the previous settings are what this guards against");
 });
 
 test("a delivery stall longer than the buffer re-primes with a deeper buffer instead of clicking forever", () => {

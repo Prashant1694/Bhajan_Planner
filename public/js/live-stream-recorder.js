@@ -1,9 +1,12 @@
 /**
  * Multitrack Direct-to-SSD Recorder, State Machine, Local Session Storage & Direct-to-R2 Publisher
  * Streams raw pre-FX 24-bit/48kHz discrete WAV stems (crash-safe 30 s segments) and, while live, the
- * exact broadcast MP3 bytes (live stream copy) to:
+ * exact broadcast MP3 bytes (live stream copy) to, in this order of preference:
  *   1) User-picked SSD Folder: <PickedFolder>/BhajanPlanner/Recordings/YYYY-MM-DD/<session-uid>/
- *   2) Automatic Default SSD Vault (OPFS, zero-prompt fallback):
+ *   2) The bridge's recordings folder (default, no prompt): <Music>/BhajanPlanner/Recordings/..., reached
+ *      through the local audio bridge (live-stream-bridge-storage.js). In bridge capture mode the bridge
+ *      writes the stems itself, bit-exact ("external stems"); the browser writes the rest of the session.
+ *   3) Automatic Default SSD Vault (OPFS, zero-prompt fallback when the bridge is not running):
  *      BhajanPlanner/Recordings/YYYY-MM-DD/<session-uid>/
  * Only the final rendered master is uploaded: direct browser -> Cloudflare R2 presigned PUT / multipart
  * (0 audio bytes via Railway), with crash recovery of stems and an offline queue for final masters.
@@ -35,6 +38,9 @@
 
     let selectedDirHandle = null;
     let savedPendingDirHandle = null;
+    // The bridge's recordings folder (a BridgeDirectoryHandle) while the local audio bridge is connected.
+    let bridgeRootHandle = null;
+    let bridgeStorageInfo = null;
     let activeSessionDirHandle = null;
     let testOpfsRootOverride = null;
     let persistRequested = false;
@@ -321,6 +327,25 @@
       return recovered;
     }
 
+    function setBridgeStorageRoot(handle, info) {
+      bridgeRootHandle = handle || null;
+      bridgeStorageInfo = handle ? Object.assign({}, info || {}) : null;
+    }
+
+    function getBridgeStorageInfo() {
+      return bridgeStorageInfo ? Object.assign({}, bridgeStorageInfo) : null;
+    }
+
+    // Where a new session goes: the bridge's recordings folder while the bridge runs (visible on the SSD,
+    // chosen with the bridge's folder dialog, and where bit-exact stems are written), else a folder picked in
+    // the browser, else the browser's OPFS vault.
+    async function resolveDefaultStorageRoot(opfsOverride) {
+      if (bridgeRootHandle) return { root: bridgeRootHandle, backend: "bridge_folder" };
+      if (selectedDirHandle) return { root: selectedDirHandle, backend: "user_folder" };
+      const opfs = await getDefaultOpfsRoot(opfsOverride);
+      return opfs ? { root: opfs, backend: "opfs_vault" } : { root: null, backend: "memory" };
+    }
+
     function isFileSystemApiSupported() {
       return typeof window.showDirectoryPicker === "function";
     }
@@ -341,16 +366,20 @@
     }
 
     function getStorageSummary() {
-      const mode = selectedDirHandle
-        ? "user_folder"
-        : isOpfsVaultSupported()
-          ? "opfs_vault"
-          : "memory";
+      const mode = bridgeRootHandle
+        ? "bridge_folder"
+        : selectedDirHandle
+          ? "user_folder"
+          : isOpfsVaultSupported()
+            ? "opfs_vault"
+            : "memory";
       return {
         mode,
         folderName: getDirectoryName(),
         savedPendingName: savedPendingDirHandle ? savedPendingDirHandle.name : null,
-        vaultPath: "BhajanPlanner/Recordings"
+        vaultPath: "BhajanPlanner/Recordings",
+        bridgeFolderPath: bridgeStorageInfo && bridgeStorageInfo.path ? bridgeStorageInfo.path : null,
+        bridgeFreeBytes: bridgeStorageInfo && Number.isFinite(bridgeStorageInfo.freeBytes) ? bridgeStorageInfo.freeBytes : null
       };
     }
 
@@ -362,6 +391,7 @@
         projectUid: recordingState ? recordingState.sessionUid : lastSessionUid,
         folderName: getDirectoryName(),
         storageBackend: recordingState ? recordingState.storageBackend : summary.mode,
+        externalStems: Boolean(recordingState && recordingState.externalStems),
         savedPendingName: summary.savedPendingName,
         droppedFrames: recordingState ? (recordingState.droppedFrames || 0) : 0,
         writeErrorCount: recordingState ? (recordingState.writeErrorCount || 0) : 0,
@@ -549,9 +579,22 @@
         } catch (_) { }
       }
 
-      const opfsRoot = selectedDirHandle ? null : await getDefaultOpfsRoot(options.opfsRootHandle);
-      const rootHandle = selectedDirHandle || opfsRoot || null;
-      const storageBackend = selectedDirHandle ? "user_folder" : (opfsRoot ? "opfs_vault" : "memory");
+      // Stems recorded by the bridge (bit-exact) live in the bridge's folder, so the whole session does.
+      const externalStems = Boolean(options.externalStems);
+      let rootHandle;
+      let storageBackend;
+      if (externalStems) {
+        if (!bridgeRootHandle) {
+          machineState = "error";
+          throw new Error("The audio bridge's recordings folder is not connected.");
+        }
+        rootHandle = bridgeRootHandle;
+        storageBackend = "bridge_folder";
+      } else {
+        const picked = await resolveDefaultStorageRoot(options.opfsRootHandle);
+        rootHandle = picked.root;
+        storageBackend = picked.backend;
+      }
 
       const ch1Filename = options.ch1Filename || (rootHandle ? STEM_CH1_FILENAME : `${sessionDate}_${STEM_CH1_FILENAME}`);
       const ch2Filename = options.ch2Filename || (rootHandle ? STEM_CH2_FILENAME : `${sessionDate}_${STEM_CH2_FILENAME}`);
@@ -559,6 +602,9 @@
       const st = {
         active: true,
         storageBackend,
+        rootHandle,
+        externalStems,
+        externalStemInfo: null,
         hasDiskRoot: Boolean(rootHandle),
         sessionDate,
         sessionUid,
@@ -605,10 +651,10 @@
           bytesPerSecond: sampleRate * (bitDepth / 8),
           raw: true
         };
-        if (recordDryCh1) {
+        if (recordDryCh1 && !externalStems) {
           st.ch1Writer = await createSegmentedWriter(targetDir, ch1Filename, stemFormat);
         }
-        if (recordDryCh2) {
+        if (recordDryCh2 && !externalStems) {
           st.ch2Writer = await createSegmentedWriter(targetDir, ch2Filename, stemFormat);
         }
       }
@@ -667,9 +713,81 @@
       return getStats();
     }
 
+    // Progress of stems the bridge is writing (frames on the interface clock).
+    function updateExternalStemProgress(progress = {}) {
+      const st = recordingState;
+      if (!st || !st.externalStems) return;
+      const frames = Math.max(0, Number(progress.frames) || 0);
+      st.totalFrames = frames;
+      st.ch1Samples = st.recordDryCh1 ? frames : 0;
+      st.ch2Samples = st.recordDryCh2 ? frames : 0;
+      st.dryCh1Bytes = st.recordDryCh1 ? frames * 3 : 0;
+      st.dryCh2Bytes = st.recordDryCh2 ? frames * 3 : 0;
+      st.droppedFrames = Math.max(0, Number(progress.droppedFrames) || 0);
+      st.writeErrorCount = Math.max(st.writeErrorCount || 0, Number(progress.writeErrors) || 0);
+      if (progress.lastError) st.lastWriteError = String(progress.lastError);
+      if (progress.bitExact != null || progress.sampleRate) {
+        st.externalStemInfo = Object.assign({}, st.externalStemInfo || {}, {
+          bitExact: progress.bitExact != null ? Boolean(progress.bitExact) : (st.externalStemInfo || {}).bitExact,
+          sampleRate: Number(progress.sampleRate) || st.sampleRate
+        });
+      }
+    }
+
+    // A page that reloads (or crashed) while the bridge keeps recording takes the session over, so the
+    // normal Stop flow finishes it.
+    async function adoptExternalRecording(info = {}) {
+      if (isRecording()) throw new Error("Recording is already active.");
+      if (!bridgeRootHandle) throw new Error("The audio bridge's recordings folder is not connected.");
+      const sessionDate = String(info.sessionDate || "");
+      const sessionUid = String(info.sessionUid || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(sessionDate) || !sessionUid) throw new Error("Unknown bridge recording.");
+      const sampleRate = Number(info.sampleRate) || 48000;
+      activeSessionDirHandle = await resolveSessionDirectory(bridgeRootHandle, sessionDate, sessionUid);
+      lastSessionUid = sessionUid;
+      recordingState = {
+        active: true,
+        storageBackend: "bridge_folder",
+        rootHandle: bridgeRootHandle,
+        externalStems: true,
+        externalStemInfo: { bitExact: info.bitExact !== false, sampleRate, adopted: true },
+        hasDiskRoot: true,
+        sessionDate,
+        sessionUid,
+        bitDepth: 24,
+        sampleRate,
+        publishBitrateKbps: Number(info.publishBitrateKbps) || 192,
+        hardwareCaptureFormat: info.hardwareCaptureFormat || { driver: "Local audio bridge", sampleRate, channelCount: 2, sampleSizeBits: null, exportBitDepth: 24 },
+        recordDryCh1: true,
+        recordDryCh2: true,
+        ch1Filename: STEM_CH1_FILENAME,
+        ch2Filename: STEM_CH2_FILENAME,
+        startedAt: Date.now() - Math.round(((Number(info.frames) || 0) / sampleRate) * 1000),
+        clockOriginFrames: null,
+        totalFrames: 0,
+        ch1Samples: 0,
+        ch2Samples: 0,
+        droppedFrames: 0,
+        dryCh1Bytes: 0,
+        dryCh2Bytes: 0,
+        masterBytes: 0,
+        writeErrorCount: 0,
+        lastWriteError: null,
+        ch1Writer: null,
+        ch2Writer: null,
+        fallbackCh1Chunks: [],
+        fallbackCh2Chunks: [],
+        targetDir: activeSessionDirHandle
+      };
+      updateExternalStemProgress(info);
+      machineState = "recording";
+      writeChain = Promise.resolve();
+      return getStats();
+    }
+
     function pushDryPcm(ch1Float, ch2Float, totalFramesFromClock) {
       const st = recordingState;
-      if (!st || !st.active) return;
+      if (!st || !st.active || st.externalStems) return;
 
       const blockLen = ch1Float && ch1Float.length > 0
         ? ch1Float.length
@@ -731,8 +849,8 @@
           : null;
       const sessionUid = options.sessionUid || sharedRecUid || `${sessionDate}_Live_${Date.now().toString(36)}`;
 
-      const opfsRoot = selectedDirHandle ? null : await getDefaultOpfsRoot(options.opfsRootHandle);
-      const rootHandle = selectedDirHandle || opfsRoot || null;
+      const sharedRoot = sharedRecUid && recordingState ? recordingState.rootHandle : null;
+      const rootHandle = sharedRoot || (await resolveDefaultStorageRoot(options.opfsRootHandle)).root || null;
       const st = {
         active: true,
         sessionDate,
@@ -863,6 +981,15 @@
 
       let dryCh1File = null;
       let dryCh2File = null;
+      if (st.externalStems && st.targetDir) {
+        // The bridge has closed its stems (record-stop) before this runs: read them for the DAW.
+        dryCh1File = st.recordDryCh1 ? await readFileIn(st.targetDir, st.ch1Filename) : null;
+        dryCh2File = st.recordDryCh2 ? await readFileIn(st.targetDir, st.ch2Filename) : null;
+        if (st.recordDryCh1 && !dryCh1File) {
+          st.writeErrorCount = (st.writeErrorCount || 0) + 1;
+          st.lastWriteError = "The bridge's CH1 stem was not found.";
+        }
+      }
       try {
         if (st.ch1Writer) dryCh1File = await finalizeSegmentedWriter(st.ch1Writer);
       } catch (err) {
@@ -929,6 +1056,9 @@
           liveReferenceMp3: streamCopySharesSession ? LIVE_COPY_FILENAME : null
         },
         stemsAreRaw: true,
+        stemsRecordedBy: st.externalStems ? "bridge" : "browser",
+        stemsBitExact: st.externalStems ? Boolean((st.externalStemInfo || {}).bitExact) : null,
+        droppedFrames: st.droppedFrames || 0,
         timestamps,
         verification: { ch1: v1, ch2: v2, verified },
         savedAt: new Date().toISOString()
@@ -936,6 +1066,8 @@
       if (activeSessionDirHandle || selectedDirHandle) {
         await writeFileInSessionDir("project.json", JSON.stringify(sessionManifest, null, 2));
       }
+      // The Downloads copy is only for the browser-internal vault, whose files are not visible on disk.
+      const offerDownloadsCopy = st.storageBackend === "opfs_vault" || st.storageBackend === "memory";
 
       try {
         if (window.localStorage) {
@@ -950,7 +1082,7 @@
       } catch (_) { }
 
       const fallbackDownloads = [];
-      if (st.storageBackend !== "user_folder") {
+      if (offerDownloadsCopy) {
         if (dryCh1File) {
           fallbackDownloads.push({
             label: "Ch 1 Vocals Dry WAV",
@@ -1004,6 +1136,12 @@
           ? `BhajanPlanner/Recordings/${st.sessionDate}/${st.sessionUid}`
           : null,
         savedToFolder: folderPrefix ? `${folderPrefix}/Recordings/${st.sessionDate}/${st.sessionUid}` : null,
+        savedToBridgeFolder: st.storageBackend === "bridge_folder" && bridgeStorageInfo && bridgeStorageInfo.path
+          ? `${bridgeStorageInfo.path}\\Recordings\\${st.sessionDate}\\${st.sessionUid}`
+          : null,
+        stemsRecordedBy: st.externalStems ? "bridge" : "browser",
+        stemsBitExact: st.externalStems ? Boolean((st.externalStemInfo || {}).bitExact) : null,
+        droppedFrames: st.droppedFrames || 0,
         fallbackDownloads
       };
 
@@ -1075,10 +1213,22 @@
     async function getVaultFileSize(dirHandle, filename) {
       try {
         const fh = await dirHandle.getFileHandle(filename, { create: false });
+        // Bridge-folder handles report the size without transferring the file.
+        if (typeof fh.getSize === "function") return await fh.getSize();
         const f = await fh.getFile();
         return f ? f.size : 0;
       } catch (_) {
         return 0;
+      }
+    }
+
+    async function readFileIn(dirHandle, filename) {
+      try {
+        const fh = await dirHandle.getFileHandle(filename, { create: false });
+        const f = await fh.getFile();
+        return f && f.size > 0 ? f : null;
+      } catch (_) {
+        return null;
       }
     }
 
@@ -1115,6 +1265,7 @@
     async function getVaultRoots(overrideRoot) {
       if (overrideRoot) return [{ root: overrideRoot, storage: "override" }];
       const roots = [];
+      if (bridgeRootHandle) roots.push({ root: bridgeRootHandle, storage: "bridge_folder" });
       if (selectedDirHandle) roots.push({ root: selectedDirHandle, storage: "user_folder" });
       const opfs = await getDefaultOpfsRoot();
       if (opfs && opfs !== selectedDirHandle) roots.push({ root: opfs, storage: "opfs_vault" });
@@ -1285,8 +1436,16 @@
     }
 
     async function deleteVaultSession(sessionDate, sessionUid, overrideRoot) {
-      const root = await getDefaultOpfsRoot(overrideRoot);
-      const recDir = await getRecordingsDirFromRoot(root);
+      let recDir = null;
+      for (const { root } of await getVaultRoots(overrideRoot)) {
+        const candidate = await getRecordingsDirFromRoot(root);
+        if (!candidate) continue;
+        try {
+          await (await candidate.getDirectoryHandle(sessionDate, { create: false })).getDirectoryHandle(sessionUid, { create: false });
+          recDir = candidate;
+          break;
+        } catch (_) { }
+      }
       if (!recDir) return false;
       try {
         const dateDir = await recDir.getDirectoryHandle(sessionDate, { create: false });
@@ -1307,6 +1466,8 @@
       isFileSystemApiSupported,
       isOpfsVaultSupported,
       setTestOpfsRoot,
+      setBridgeStorageRoot,
+      getBridgeStorageInfo,
       pickDirectory,
       restoreSavedDirectory,
       getDirectoryName,
@@ -1325,6 +1486,8 @@
       computeSha256Hex: Uploads.computeSha256Hex,
       startRecording,
       pushDryPcm,
+      updateExternalStemProgress,
+      adoptExternalRecording,
       stopRecording,
       isStreamCopyActive,
       startStreamCopy,
