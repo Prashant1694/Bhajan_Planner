@@ -1,5 +1,5 @@
 // Broadcast controller (public/js/live-stream-broadcast.js) with fake socket / worker / fetch / clock.
-/* global queueMicrotask */
+/* global queueMicrotask, setImmediate */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const B = require("../public/js/live-stream-broadcast");
@@ -191,4 +191,20 @@ test("telemetry: pings once a second, reports listeners and elapsed / bytes", as
   h.ctl.dispose();
   h.timers.advance(5000);
   assert.equal(h.stats.length, 2, "timers cleared on dispose");
+});
+
+test("a window superseded by another studio window stands down instead of fighting over the stream", async () => {
+  const h = makeHarness();
+  await h.ctl.start(START);
+  h.sockets[0].open();
+  h.sockets[0].readyState = 3;
+  h.sockets[0].onclose({ code: B.SUPERSEDED_CLOSE_CODE });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(h.ctl.getState().status, "idle");
+  assert.equal(h.timers.timeoutDelays().length, 0, "no reconnect scheduled");
+  assert.ok(h.log.includes("copy.stop"), "this window's SSD stream copy is finalized");
+  assert.ok(!h.log.includes("fetch stop"), "the server stream keeps running for the other window");
+  assert.ok(h.messages.some(([t]) => /Another studio window/.test(t)));
+  h.timers.advance(60000);
+  assert.equal(h.sockets.length, 1);
 });

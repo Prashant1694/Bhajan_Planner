@@ -173,7 +173,7 @@ app.use(blockCrossSiteWrites);
 app.use((req, res, next) => {
   if (
     req.path.startsWith("/api/activity/") ||
-    req.path === "/api/admin/live-stream/r2/upload-part"
+    req.path === "/api/admin/live-stream/r2/presign"
   ) {
     return next();
   }

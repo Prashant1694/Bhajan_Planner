@@ -1,10 +1,7 @@
 const BhajanSubmission = require("../models/BhajanSubmission");
 const MasterBhajan = require("../models/MasterBhajan");
 const LiveStreamPreset = require("../models/LiveStreamPreset");
-const SessionAudio = require("../models/SessionAudio");
-const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const StudioProject = require("../models/StudioProject");
-const ActivityLog = require("../models/ActivityLog");
 const audioStorageService = require("../services/audioStorageService");
 const liveStreamService = require("../services/liveStreamService");
 const notificationService = require("../services/notificationService");
@@ -41,29 +38,23 @@ function buildPresetList(customRows) {
   return [...builtIn, ...(customRows || []).map(toPresetDto).filter(Boolean)];
 }
 
-// Only the final rendered master may go to Cloudflare R2. Raw stems, the live stream copy and project
-// files stay on the operator's SSD. Audio bytes go browser -> R2 directly; this server only signs URLs.
-const FINAL_ARTIFACT_ROLE = "final_master";
-const FINAL_AUDIO_KEY_PATTERN = /\.(mp3|wav|flac|m4a|aac|opus|ogg)$/i;
-const NON_FINAL_KEY_PATTERN =
-  /(^|[_\-\s.])(dry|raw|stems?)([_\-\s.]|$)|ch[12]_(vocals|instruments)|live[_-]?ref(erence)?|\.parts/i;
+// Cloudflare publishing (validation, presign, multipart, SessionAudio publish) lives in the service.
+const r2Upload = require("../services/r2UploadService");
 
-function rejectNonFinalUpload({ key, contentType, artifactRole }) {
-  if (artifactRole != null && artifactRole !== "" && String(artifactRole) !== FINAL_ARTIFACT_ROLE) {
-    return "Only the final rendered master can be uploaded to Cloudflare R2.";
+// Maps service results / UploadError to HTTP. Unexpected errors are logged and returned as 500.
+async function respondWithUpload(res, label, fallbackMessage, work) {
+  try {
+    const result = await work();
+    return res.json(Object.assign({ success: true }, result));
+  } catch (err) {
+    if (err instanceof r2Upload.UploadError) {
+      return res.status(err.status).json({ success: false, error: err.message });
+    }
+    console.error(`${label} error:`, err);
+    return res.status(500).json({ success: false, error: (err && err.message) || fallbackMessage });
   }
-  const base = String(key || "").split("/").pop();
-  if (!FINAL_AUDIO_KEY_PATTERN.test(base)) {
-    return "Upload key must be an audio file (mp3, wav, flac, m4a, aac, opus or ogg).";
-  }
-  if (NON_FINAL_KEY_PATTERN.test(base)) {
-    return "Raw stems and the live stream copy stay on the SSD and cannot be uploaded.";
-  }
-  if (contentType != null && contentType !== "" && !/^audio\//i.test(String(contentType))) {
-    return "Only audio content can be uploaded.";
-  }
-  return null;
 }
+
 
 async function loadSessionBhajansWithMasterIds(sessionDate) {
   if (!sessionDate) return [];
@@ -426,425 +417,24 @@ exports.getR2Status = (req, res) => {
   });
 };
 
-exports.r2InitUpload = async (req, res) => {
-  try {
-    if (!audioStorageService.isCloudflareConfigured()) {
-      return res.status(503).json({
-        success: false,
-        error: "Cloudflare R2 credentials are not configured in environment."
-      });
-    }
+exports.r2InitUpload = (req, res) =>
+  respondWithUpload(res, "r2InitUpload", "Failed to initialize Cloudflare R2 upload.", () => r2Upload.initUpload(req.body));
 
-    const { key, session_date, content_type, single_part, artifact_role } = req.body || {};
-    const cleanKey = audioStorageService.sanitizeR2StorageKey(key, session_date);
-    const contentType = String(content_type || "audio/mpeg").trim() || "audio/mpeg";
-    const rejection = rejectNonFinalUpload({ key: cleanKey, contentType, artifactRole: artifact_role });
-    if (rejection) {
-      return res.status(400).json({ success: false, error: rejection });
-    }
-
-    if (single_part === true || single_part === "true") {
-      return res.json({
-        success: true,
-        mode: "single",
-        key: cleanKey
-      });
-    }
-
-    const init = await audioStorageService.initMultipartUpload({
-      key: cleanKey,
-      contentType
-    });
-
-    return res.json({
-      success: true,
-      mode: "multipart",
-      uploadId: init.uploadId,
-      key: init.key
-    });
-  } catch (err) {
-    console.error("r2InitUpload error:", err);
-    return res.status(500).json({
-      success: false,
-      error: err.message || "Failed to initialize Cloudflare R2 upload."
-    });
-  }
-};
-
-exports.r2CompleteUpload = async (req, res) => {
-  try {
-    const { key, uploadId, parts } = req.body || {};
-    const cleanKey = audioStorageService.sanitizeR2StorageKey(key);
-    const completed = await audioStorageService.completeMultipartUpload({
-      key: cleanKey,
-      uploadId,
-      parts
-    });
-    return res.json({
-      success: true,
-      key: completed.key,
-      publicUrl: completed.publicUrl,
-      etag: completed.etag
-    });
-  } catch (err) {
-    console.error("r2CompleteUpload error:", err);
-    return res.status(500).json({
-      success: false,
-      error: err.message || "Failed to complete Cloudflare R2 upload."
-    });
-  }
-};
+exports.r2CompleteUpload = (req, res) =>
+  respondWithUpload(res, "r2CompleteUpload", "Failed to complete Cloudflare R2 upload.", () => r2Upload.completeUpload(req.body));
 
 exports.r2AbortUpload = async (req, res) => {
-  try {
-    const { key, uploadId } = req.body || {};
-    const cleanKey = audioStorageService.sanitizeR2StorageKey(key);
-    await audioStorageService.abortMultipartUpload({ key: cleanKey, uploadId });
-    return res.json({ success: true });
-  } catch {
-    return res.json({ success: true });
-  }
+  await r2Upload.abortUpload(req.body).catch(() => { });
+  return res.json({ success: true });
 };
 
-exports.r2PublishSession = async (req, res) => {
-  try {
-    const {
-      session_date,
-      title,
-      storage_key,
-      audio_url,
-      duration_seconds,
-      file_size_bytes,
-      is_published,
-      notify_devotees,
-      timestamps,
-      clear_timestamps,
-      project_uid,
-      checksum_sha256,
-      artifact_role,
-      r2_keys
-    } = req.body || {};
+exports.r2PublishSession = (req, res) =>
+  respondWithUpload(res, "r2PublishSession", "Failed to publish session recording.", () =>
+    r2Upload.publishSessionAudio(req.body, { ip: req.ip })
+  );
 
-    const cleanDate = session_date ? String(session_date).trim() : "";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
-      return res.status(400).json({ success: false, error: "Valid session_date (YYYY-MM-DD) is required." });
-    }
-
-    const cleanKey = storage_key ? audioStorageService.sanitizeR2StorageKey(storage_key, cleanDate) : null;
-    const resolvedUrl =
-      (audio_url && String(audio_url).trim()) ||
-      (cleanKey ? audioStorageService.getPublicUrlForKey(cleanKey) : "");
-
-    if (!resolvedUrl) {
-      return res.status(400).json({ success: false, error: "audio_url or storage_key is required." });
-    }
-
-    const cleanTitle =
-      (title && String(title).trim().slice(0, 140)) || `Session Recording – ${cleanDate}`;
-    const cleanDuration = Math.max(0, parseInt(duration_seconds, 10) || 0);
-    const cleanSize = file_size_bytes != null ? Math.max(0, parseInt(file_size_bytes, 10) || 0) : null;
-    const publishedFlag = typeof is_published === "boolean" ? is_published : true;
-    if (artifact_role && String(artifact_role) !== FINAL_ARTIFACT_ROLE) {
-      return res.status(400).json({
-        success: false,
-        error: "Only the final rendered master can be published. Raw stems and the live stream copy stay on the SSD."
-      });
-    }
-    if (cleanKey) {
-      const rejection = rejectNonFinalUpload({ key: cleanKey });
-      if (rejection) {
-        return res.status(400).json({ success: false, error: rejection });
-      }
-    }
-    const role = FINAL_ARTIFACT_ROLE;
-    const cleanChecksum = checksum_sha256 ? String(checksum_sha256).trim().slice(0, 64) : null;
-
-    const existingBefore = await SessionAudio.findOne({ where: { session_date: cleanDate } });
-    const idempotentRetry = Boolean(
-      existingBefore &&
-      cleanKey &&
-      existingBefore.storage_key === cleanKey &&
-      existingBefore.audio_url === resolvedUrl &&
-      existingBefore.title === cleanTitle &&
-      (cleanDuration === 0 || existingBefore.duration_seconds === cleanDuration) &&
-      (cleanSize == null || existingBefore.file_size_bytes === cleanSize)
-    );
-
-    const [audio, created] = await SessionAudio.findOrCreate({
-      where: { session_date: cleanDate },
-      defaults: {
-        session_date: cleanDate,
-        title: cleanTitle,
-        audio_url: resolvedUrl,
-        storage_key: cleanKey,
-        duration_seconds: cleanDuration,
-        file_size_bytes: cleanSize,
-        is_published: publishedFlag
-      }
-    });
-
-    if (!created) {
-      audio.title = cleanTitle;
-      audio.audio_url = resolvedUrl;
-      audio.storage_key = cleanKey;
-      if (cleanDuration > 0) audio.duration_seconds = cleanDuration;
-      if (cleanSize != null && cleanSize > 0) audio.file_size_bytes = cleanSize;
-      audio.is_published = publishedFlag;
-      await audio.save();
-    }
-
-    let createdTimestamps = [];
-    let preservedTimestamps = false;
-    const hasIncomingTimestamps = Array.isArray(timestamps) && timestamps.length > 0;
-    const shouldClearTimestamps = clear_timestamps === true || clear_timestamps === "true";
-
-    if (hasIncomingTimestamps || shouldClearTimestamps) {
-      await SessionAudioTimestamp.destroy({ where: { session_audio_id: audio.id } });
-      const rows = [];
-      const seenKeys = new Map();
-      const inputList = Array.isArray(timestamps) ? timestamps : [];
-      const candidateSubIds = Array.from(
-        new Set(
-          inputList
-            .map((t) => (t && t.submission_id ? parseInt(t.submission_id, 10) : 0))
-            .filter((n) => Number.isInteger(n) && n > 0)
-        )
-      );
-      const existingSubs = candidateSubIds.length > 0
-        ? await BhajanSubmission.findAll({
-            where: { id: candidateSubIds },
-            attributes: ["id"],
-            raw: true
-          })
-        : [];
-      const validSubmissionIds = new Set(existingSubs.map((s) => Number(s.id)));
-
-      for (let i = 0; i < inputList.length; i++) {
-        const t = inputList[i];
-        if (!t || !t.bhajan_title) continue;
-        const bhajanTitle = String(t.bhajan_title).trim().slice(0, 140);
-        if (!bhajanTitle) continue;
-        const startSec = audioStorageService.parseTimestampToSeconds(
-          t.start_timestamp != null ? t.start_timestamp : t.start_seconds
-        );
-        const explicitEnd = t.end_timestamp != null || t.end_seconds != null
-          ? audioStorageService.parseTimestampToSeconds(t.end_timestamp != null ? t.end_timestamp : t.end_seconds)
-          : null;
-        const parsedSubId = t.submission_id ? parseInt(t.submission_id, 10) : null;
-        const dedupKey = `${bhajanTitle.toLowerCase()}::${startSec}`;
-        const row = {
-          session_audio_id: audio.id,
-          submission_id: parsedSubId && validSubmissionIds.has(parsedSubId) ? parsedSubId : null,
-          bhajan_title: bhajanTitle,
-          singer_name: String(t.singer_name || "Samiti Singer").trim().slice(0, 100),
-          deity: t.deity ? String(t.deity).trim().slice(0, 60) : null,
-          start_seconds: startSec,
-          end_seconds: explicitEnd,
-          order_index: typeof t.order_index === "number" ? t.order_index : i
-        };
-        if (seenKeys.has(dedupKey)) {
-          const idx = seenKeys.get(dedupKey);
-          rows[idx] = Object.assign({}, rows[idx], row, {
-            submission_id: row.submission_id || rows[idx].submission_id
-          });
-        } else {
-          seenKeys.set(dedupKey, rows.length);
-          rows.push(row);
-        }
-      }
-      rows.sort((a, b) => a.start_seconds - b.start_seconds);
-      for (let i = 0; i < rows.length; i++) {
-        rows[i].order_index = i;
-        if (rows[i].end_seconds == null) {
-          if (i + 1 < rows.length && rows[i + 1].start_seconds > rows[i].start_seconds) {
-            rows[i].end_seconds = rows[i + 1].start_seconds;
-          } else if (cleanDuration > rows[i].start_seconds) {
-            rows[i].end_seconds = cleanDuration;
-          }
-        }
-      }
-      if (rows.length > 0) {
-        createdTimestamps = await SessionAudioTimestamp.bulkCreate(rows);
-      }
-    } else {
-      const existingRows = await SessionAudioTimestamp.findAll({
-        where: { session_audio_id: audio.id },
-        order: [["order_index", "ASC"], ["start_seconds", "ASC"]]
-      });
-      if (existingRows.length > 0) {
-        preservedTimestamps = true;
-        const lastRow = existingRows[existingRows.length - 1];
-        if (lastRow && lastRow.end_seconds == null && cleanDuration > lastRow.start_seconds) {
-          lastRow.end_seconds = cleanDuration;
-          await lastRow.save().catch(() => { });
-        }
-        createdTimestamps = existingRows;
-      }
-    }
-
-    let revisionsCount = 0;
-    if (project_uid) {
-      const cleanUid = String(project_uid).trim();
-      const linkedProj = await StudioProject.findOne({ where: { project_uid: cleanUid } }).catch(() => null);
-      if (linkedProj) {
-        let existingKeys = {};
-        try {
-          existingKeys = linkedProj.r2_keys_json ? JSON.parse(linkedProj.r2_keys_json) : {};
-        } catch {
-          existingKeys = {};
-        }
-        const mergedKeys = Object.assign(
-          {},
-          existingKeys,
-          r2_keys && typeof r2_keys === "object" ? r2_keys : {}
-        );
-        if (cleanKey) {
-          if (role === "live_ref") mergedKeys.live_ref_key = cleanKey;
-          else if (role === "final_master") mergedKeys.final_master_key = cleanKey;
-          mergedKeys.latest_key = cleanKey;
-          mergedKeys.latest_url = resolvedUrl;
-        }
-        const prevRevisions = Array.isArray(mergedKeys.revisions) ? mergedKeys.revisions : [];
-        const revSig = `${role}::${cleanKey || resolvedUrl}::${cleanChecksum || ""}`;
-        const alreadyRecorded = prevRevisions.some(
-          (r) => `${r.artifact_role || ""}::${r.key || r.url || ""}::${r.checksum_sha256 || ""}` === revSig
-        );
-        if (!alreadyRecorded) {
-          prevRevisions.push({
-            artifact_role: role,
-            key: cleanKey,
-            url: resolvedUrl,
-            duration_seconds: cleanDuration,
-            file_size_bytes: cleanSize,
-            checksum_sha256: cleanChecksum,
-            published_at: new Date().toISOString()
-          });
-        }
-        mergedKeys.revisions = prevRevisions.slice(-25);
-        revisionsCount = mergedKeys.revisions.length;
-
-        await linkedProj.update({
-          publication_status: "published",
-          r2_keys_json: JSON.stringify(mergedKeys),
-          updated_at: new Date()
-        }).catch(() => { });
-      } else {
-        await StudioProject.update(
-          {
-            publication_status: "published",
-            updated_at: new Date()
-          },
-          { where: { project_uid: cleanUid } }
-        ).catch(() => { });
-      }
-    }
-
-    try {
-      await ActivityLog.create({
-        action: "LIVE_STUDIO_PUBLISH_AUDIO",
-        details: `Published Cloudflare R2 audio (${role}) for ${cleanDate} ("${cleanTitle}") with ${createdTimestamps.length} timestamps${cleanChecksum ? ` [sha256:${cleanChecksum.slice(0, 12)}]` : ""}${idempotentRetry ? " [idempotent]" : ""}`,
-        session_id: cleanDate,
-        ip_address: req.ip || "127.0.0.1"
-      });
-    } catch {
-      // ignore activity log failure
-    }
-
-    let pushSummary = null;
-    if (publishedFlag && (notify_devotees === true || notify_devotees === "true")) {
-      try {
-        const pushRes = await notificationService.createAndBroadcast({
-          type: "session_audio_published",
-          title: "Devotional Session Audio Available",
-          body: `The recorded audio for ${cleanDate} (${cleanTitle}) is now available in Live Plan & Archives.`,
-          link: `/plan-view?session_date=${cleanDate}`,
-          eventKey: `session_audio_${cleanDate}_${Date.now()}`,
-          metadata: { session_date: cleanDate, audio_id: audio.id, title: audio.title }
-        });
-        pushSummary = pushRes.pushSummary || null;
-      } catch (pushErr) {
-        console.warn("Session audio push failed (audio still published):", pushErr.message);
-      }
-    }
-
-    return res.json({
-      success: true,
-      idempotentRetry,
-      preservedTimestamps,
-      revisionsCount,
-      artifactRole: role,
-      audio: {
-        id: audio.id,
-        session_date: audio.session_date,
-        title: audio.title,
-        audio_url: audio.audio_url,
-        storage_key: audio.storage_key,
-        duration_seconds: audio.duration_seconds,
-        file_size_bytes: audio.file_size_bytes,
-        is_published: audio.is_published
-      },
-      timestampCount: createdTimestamps.length,
-      pushSummary
-    });
-  } catch (err) {
-    console.error("r2PublishSession error:", err);
-    return res.status(500).json({
-      success: false,
-      error: err.message || "Failed to publish session recording."
-    });
-  }
-};
-
-exports.r2PresignUpload = async (req, res) => {
-  try {
-    if (!audioStorageService.isCloudflareConfigured()) {
-      return res.status(503).json({
-        success: false,
-        error: "Cloudflare R2 credentials are not configured in environment."
-      });
-    }
-    const { key, session_date, session_id, artifact_type, uploadId, partNumber, method, content_type, artifact_role } =
-      req.body || {};
-    const rawKey = key || audioStorageService.buildSessionObjectKey({
-      sessionDate: session_date,
-      sessionId: session_id,
-      artifactType: artifact_type || "final-master.mp3"
-    });
-    const cleanKey = audioStorageService.sanitizeR2StorageKey(rawKey, session_date);
-    if (method && String(method).toUpperCase() !== "PUT") {
-      return res.status(400).json({ success: false, error: "Only PUT upload URLs can be issued." });
-    }
-    const rejection = rejectNonFinalUpload({ key: cleanKey, contentType: content_type, artifactRole: artifact_role });
-    if (rejection) {
-      return res.status(400).json({ success: false, error: rejection });
-    }
-    const queryParams = {};
-    if (uploadId && partNumber) {
-      queryParams.uploadId = String(uploadId);
-      queryParams.partNumber = String(partNumber);
-    }
-    const presigned = audioStorageService.createPresignedR2Url({
-      method: method || "PUT",
-      key: cleanKey,
-      queryParams,
-      expiresIn: 3600
-    });
-    return res.json({
-      success: true,
-      url: presigned.url,
-      method: presigned.method,
-      key: presigned.key,
-      publicUrl: presigned.publicUrl,
-      expiresIn: presigned.expiresIn
-    });
-  } catch (err) {
-    console.error("r2PresignUpload error:", err);
-    return res.status(500).json({
-      success: false,
-      error: err.message || "Failed to generate direct R2 upload URL."
-    });
-  }
-};
+exports.r2PresignUpload = (req, res) =>
+  respondWithUpload(res, "r2PresignUpload", "Failed to generate direct R2 upload URL.", () => r2Upload.presignUpload(req.body));
 
 exports.listStudioProjects = async (req, res) => {
   try {

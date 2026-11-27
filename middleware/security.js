@@ -25,6 +25,12 @@ function securityHeaders(req, res, next) {
 /**
  * Memory-safe rate limiter with periodic cleanup
  */
+function adminRateKey(req) {
+  const s = req.session || {};
+  const adminId = s.adminUserId || (s.admin && s.admin.id);
+  return adminId ? `admin:${adminId}` : req.ip || (req.socket && req.socket.remoteAddress) || "unknown";
+}
+
 function rateLimit({ windowMs, max, message, keyGenerator }) {
   const hits = new Map();
 
@@ -169,5 +175,20 @@ module.exports = {
     windowMs: 1 * 60 * 1000,
     max: 60,
     message: "Too many activity pings."
+  }),
+  // Cloudflare uploads (admin only, keyed by admin session). A 2-hour 24-bit stereo WAV master is about
+  // 250 multipart parts, each needing one presigned URL, so presign has its own generous budget and is
+  // exempt from the general write limit; the other upload calls happen a few times per publish.
+  r2PresignLimit: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 3000,
+    message: "Too many upload URL requests. Wait a few minutes and retry the upload.",
+    keyGenerator: adminRateKey
+  }),
+  r2UploadLimit: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 120,
+    message: "Too many upload requests. Wait a few minutes and try again.",
+    keyGenerator: adminRateKey
   })
 };

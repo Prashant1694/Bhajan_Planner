@@ -8,9 +8,7 @@ const crypto = require("crypto");
 const {
   S3Client,
   ListObjectsV2Command,
-  PutObjectCommand,
   CreateMultipartUploadCommand,
-  UploadPartCommand,
   CompleteMultipartUploadCommand,
   AbortMultipartUploadCommand
 } = require("@aws-sdk/client-s3");
@@ -297,28 +295,6 @@ function requireConfiguredR2() {
   return { client, bucket };
 }
 
-async function putSingleObject({ key, contentType = "audio/mpeg", body }) {
-  const { client, bucket } = requireConfiguredR2();
-  const cleanKey = sanitizeR2StorageKey(key);
-  try {
-    const res = await client.send(
-      new PutObjectCommand({
-        Bucket: bucket,
-        Key: cleanKey,
-        Body: body,
-        ContentType: contentType
-      })
-    );
-    return {
-      key: cleanKey,
-      publicUrl: getPublicUrlForKey(cleanKey),
-      etag: res && res.ETag ? res.ETag : ""
-    };
-  } catch (err) {
-    throw formatR2Error(err);
-  }
-}
-
 async function initMultipartUpload({ key, contentType = "audio/mpeg" }) {
   const { client, bucket } = requireConfiguredR2();
   const cleanKey = sanitizeR2StorageKey(key);
@@ -334,32 +310,6 @@ async function initMultipartUpload({ key, contentType = "audio/mpeg" }) {
       uploadId: res.UploadId,
       key: cleanKey,
       bucket
-    };
-  } catch (err) {
-    throw formatR2Error(err);
-  }
-}
-
-async function uploadMultipartPart({ key, uploadId, partNumber, body }) {
-  const { client, bucket } = requireConfiguredR2();
-  const cleanKey = sanitizeR2StorageKey(key);
-  const partNum = Number(partNumber);
-  if (!uploadId || !Number.isFinite(partNum) || partNum < 1) {
-    throw new Error("Valid uploadId and positive partNumber are required.");
-  }
-  try {
-    const res = await client.send(
-      new UploadPartCommand({
-        Bucket: bucket,
-        Key: cleanKey,
-        UploadId: uploadId,
-        PartNumber: partNum,
-        Body: body
-      })
-    );
-    return {
-      partNumber: partNum,
-      etag: res && res.ETag ? res.ETag : ""
     };
   } catch (err) {
     throw formatR2Error(err);
@@ -540,9 +490,7 @@ module.exports = {
   createPresignedR2Url,
   formatR2Error,
   listR2AudioFiles,
-  putSingleObject,
   initMultipartUpload,
-  uploadMultipartPart,
   completeMultipartUpload,
   abortMultipartUpload,
   formatSecondsToTimestamp,

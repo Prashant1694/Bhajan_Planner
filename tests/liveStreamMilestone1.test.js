@@ -135,22 +135,16 @@ test("audioStorageService: key sanitization, AccessDenied messaging & multipart 
   try {
     const init = await audioStorageService.initMultipartUpload({ key: "recordings/demo.mp3" });
     assert.strictEqual(init.uploadId, "up-xyz");
-    const p1 = await audioStorageService.uploadMultipartPart({
-      key: init.key,
-      uploadId: init.uploadId,
-      partNumber: 1,
-      body: Buffer.from("chunk1")
-    });
-    assert.strictEqual(p1.etag, '"etag-1"');
+    // Parts are PUT by the browser straight to R2 (presigned URLs); the server never handles audio bytes.
+    assert.strictEqual(typeof audioStorageService.uploadMultipartPart, "undefined");
     const comp = await audioStorageService.completeMultipartUpload({
       key: init.key,
       uploadId: init.uploadId,
-      parts: [{ PartNumber: 1, ETag: p1.etag }]
+      parts: [{ PartNumber: 1, ETag: '"etag-1"' }]
     });
     assert.strictEqual(comp.publicUrl, "https://pub-test.r2.dev/recordings/demo.mp3");
     assert.deepStrictEqual(sentCommands, [
       "CreateMultipartUploadCommand",
-      "UploadPartCommand",
       "CompleteMultipartUploadCommand"
     ]);
   } finally {

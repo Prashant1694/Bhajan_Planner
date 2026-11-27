@@ -1280,7 +1280,9 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   const studioSrc = studioSource();
   const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const ctrlSrc = fs.readFileSync(path.join(ROOT, "controllers/liveStreamController.js"), "utf8");
+  // Controller + the R2 upload service it delegates to (Phase 5)
+  const ctrlSrc = fs.readFileSync(path.join(ROOT, "controllers/liveStreamController.js"), "utf8") +
+    fs.readFileSync(path.join(ROOT, "services/r2UploadService.js"), "utf8");
 
   assert.ok(recSrc.includes("buildStructuredR2Key") && recSrc.includes("bp_studio_uploads_v1"));
   assert.ok(recSrc.includes("retryPendingUploads") && recSrc.includes("assertFinalAudioUpload"));

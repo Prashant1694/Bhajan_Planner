@@ -26,6 +26,8 @@
     STOPPING: "stopping"
   });
   const SOCKET_OPEN = 1;
+  // Close code the relay sends to a broadcaster replaced by a newer connection (services/liveStreamService.js).
+  const SUPERSEDED_CLOSE_CODE = 4001;
   const RECONNECT_BASE_MS = 1000;
   const RECONNECT_MAX_MS = 15000;
 
@@ -153,9 +155,15 @@
           }
         } catch (_) { }
       };
-      sock.onclose = () => {
+      sock.onclose = (ev) => {
         if (ws !== sock) return;
         ws = null;
+        if (ev && ev.code === SUPERSEDED_CLOSE_CODE) {
+          // Another studio window took over this broadcast. Reconnecting would knock it off again
+          // (and back), so this window stops sending instead.
+          standDown();
+          return;
+        }
         if (token && isLive()) scheduleReconnect();
       };
     }
@@ -302,6 +310,17 @@
       return true;
     }
 
+    // Superseded by another studio window: stop locally without telling the server (the stream continues
+    // from the other window). The SSD stream copy of this window is finalized.
+    function standDown() {
+      stopTimers();
+      terminateEncoder();
+      token = null;
+      setStatus(STATUS.IDLE, { startedAt: null, reconnectAttempts: 0 });
+      onMessage("Another studio window took over this broadcast. This window stopped sending.", true);
+      stopStreamCopy();
+    }
+
     // Order matters: flush encoder -> close socket -> tell the server -> finalize the SSD stream copy.
     async function stop() {
       if (st.status === STATUS.IDLE || st.status === STATUS.STOPPING) {
@@ -332,5 +351,5 @@
     return { start, stop, pushPcm, getState, isLive, dispose };
   }
 
-  return { STATUS, reconnectDelayMs, createBroadcastController };
+  return { STATUS, SUPERSEDED_CLOSE_CODE, reconnectDelayMs, createBroadcastController };
 });

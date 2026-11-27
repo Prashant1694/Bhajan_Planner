@@ -458,6 +458,33 @@ Studio:
 Not done, on purpose: the capture socket's text handler stays in the studio file (it feeds soundcheck and
 device state directly); its binary path already uses the validated parser.
 
+**Phase 5: done (server).**
+
+Cloudflare R2 (`services/r2UploadService.js`; the controller only maps HTTP to it, 1048 -> 638 lines):
+- Publish logic (SessionAudio upsert, idempotent retry, bhajan timestamps linked to the plan, revision
+  history, activity log, devotee notification) moved verbatim; existing publish tests pass unchanged.
+- New validation: keys must live under `recordings/` (the app's existing scheme; before, any object in the
+  bucket could be overwritten), part numbers 1..10000, upload-id format, completed parts ascending with
+  ETags, `audio_url` must be http(s), at most 500 timestamps and 8 GB per publish.
+- Dedicated rate limits keyed by admin session: presign 3000 / 15 min (a 2-hour 24-bit WAV is ~250 parts)
+  and exempt from the general write limit (the stale `upload-part` exemption is gone); init / complete /
+  abort / publish 120 / 15 min.
+- Removed the remaining server-side byte upload helpers (`putSingleObject`, `uploadMultipartPart`): audio
+  never passes through the server.
+
+Live relay (`services/liveStreamService.js`):
+- Heartbeat: the relay pings the broadcaster every 15 s and terminates a connection that stopped
+  answering (a laptop network drop usually closes nothing), which starts the existing 25 s reconnect grace
+  instead of leaving listeners hanging for minutes.
+- Stall watchdog: connected but no audio for 5 s -> `sourceState: "stalled"`. The public status now has
+  `sourceState` (offline / waiting / live / stalled), pushed to listeners over the existing status events;
+  the redesigned listener UI can show "reconnecting" / "waiting for audio".
+- Studio: a window superseded by another studio window (close code 4001) now stands down instead of
+  reconnecting, which used to make two open studio tabs knock each other off the stream.
+
+Tests: `tests/studioServerPhase5.test.js` (validation, rate limits, real relay with a broadcaster that goes
+silent and one whose network dies) and the superseded-window case in `tests/studioBroadcast.test.js`.
+
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)
 → Phase 3b (3-4 d) → Phase 4 (2-3 d) → Phase 5 (1-2 d) → Phase 6 (1 d) → Phase 7a-d (3-5 weeks; 7d alone about 1-2 weeks). The UI redesign should start after Phase 3, binding to

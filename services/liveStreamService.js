@@ -7,6 +7,17 @@ const MAX_BURST_BYTES = 160 * 1024; // ~4 seconds at 320 kbps
 const MAX_LISTENER_QUEUE_BYTES = 192 * 1024;
 const STALLED_LISTENER_QUEUE_BYTES = 512 * 1024;
 const BROADCASTER_GRACE_MS = 25 * 1000;
+// Relay health (overridable in tests):
+//  - heartbeat: ping the broadcaster; no pong by the next ping means the laptop's connection is gone
+//    (a network drop often closes nothing), so it is terminated and the reconnect grace period starts.
+//  - stall: connected but no audio for this long -> listeners see sourceState "stalled".
+const relayTiming = {
+  heartbeatMs: 15 * 1000,
+  stallMs: 5 * 1000,
+  watchdogMs: 1000
+};
+let heartbeatTimer = null;
+let watchdogTimer = null;
 
 const DEFAULT_PRESETS = [
   {
@@ -181,7 +192,9 @@ const state = {
   disconnectGraceTimer: null,
   peakListeners: 0,
   bytesReceived: 0,
-  lastChunkAt: null
+  lastChunkAt: null,
+  broadcasterConnectedAt: null,
+  sourceStalled: false
 };
 
 let burstChunks = [];
@@ -237,6 +250,14 @@ function getPublicState() {
     startedByName: state.startedByName,
     nowSinging: state.nowSinging,
     broadcasterConnected: state.broadcasterConnected,
+    // offline | waiting (no broadcaster connected yet / reconnecting) | live | stalled (connected, no audio)
+    sourceState: !state.isLive
+      ? "offline"
+      : !state.broadcasterConnected
+        ? "waiting"
+        : state.sourceStalled
+          ? "stalled"
+          : "live",
     listenerCount: audioListeners.size,
     peakListeners: state.peakListeners
   };
@@ -261,6 +282,10 @@ function broadcastAudioChunk(chunk) {
 
   state.bytesReceived += buf.length;
   state.lastChunkAt = Date.now();
+  if (state.sourceStalled) {
+    state.sourceStalled = false;
+    broadcastSseEvent("status");
+  }
   appendBurstChunk(buf);
 
   for (const res of audioListeners) {
@@ -405,6 +430,8 @@ async function startStream({
   state.peakListeners = 0;
   state.bytesReceived = 0;
   state.lastChunkAt = null;
+  state.broadcasterConnectedAt = null;
+  state.sourceStalled = false;
   burstChunks = [];
   burstBytes = 0;
 
@@ -514,6 +541,55 @@ function tokensMatch(candidate, active) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function checkSourceStall(now = Date.now()) {
+  if (!state.isLive || !state.broadcasterConnected) return;
+  const lastAudio = Math.max(state.lastChunkAt || 0, state.broadcasterConnectedAt || 0);
+  const stalled = now - lastAudio > relayTiming.stallMs;
+  if (stalled !== state.sourceStalled) {
+    state.sourceStalled = stalled;
+    broadcastSseEvent("status");
+  }
+}
+
+function heartbeatTick() {
+  const ws = state.broadcasterWs;
+  if (!ws) return;
+  if (ws.isAlive === false) {
+    try {
+      ws.terminate(); // -> "close" (1006) -> reconnect grace period
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  ws.isAlive = false;
+  try {
+    ws.ping();
+  } catch {
+    // ignore: the next tick terminates it
+  }
+}
+
+function stopRelayHealthTimers() {
+  clearInterval(heartbeatTimer);
+  clearInterval(watchdogTimer);
+  heartbeatTimer = null;
+  watchdogTimer = null;
+}
+
+function startRelayHealthTimers() {
+  stopRelayHealthTimers();
+  heartbeatTimer = setInterval(heartbeatTick, relayTiming.heartbeatMs);
+  watchdogTimer = setInterval(() => checkSourceStall(), relayTiming.watchdogMs);
+  if (heartbeatTimer.unref) heartbeatTimer.unref();
+  if (watchdogTimer.unref) watchdogTimer.unref();
+}
+
+function __setRelayTimingForTest(overrides) {
+  Object.assign(relayTiming, overrides || {});
+  if (heartbeatTimer || watchdogTimer) startRelayHealthTimers();
+}
+
 function attachLiveStreamWebSocket(httpServer) {
   if (!httpServer) return null;
   if (wssInstance) {
@@ -556,6 +632,7 @@ function attachLiveStreamWebSocket(httpServer) {
   };
 
   httpServer.on("upgrade", upgradeHandler);
+  startRelayHealthTimers();
 
   wss.on("connection", (ws) => {
     clearGraceTimer();
@@ -569,6 +646,12 @@ function attachLiveStreamWebSocket(httpServer) {
 
     state.broadcasterWs = ws;
     state.broadcasterConnected = true;
+    state.broadcasterConnectedAt = Date.now();
+    state.sourceStalled = false;
+    ws.isAlive = true;
+    ws.on("pong", () => {
+      ws.isAlive = true;
+    });
     broadcastSseEvent("status");
 
     ws.on("message", (data, isBinary) => {
@@ -624,6 +707,8 @@ function attachLiveStreamWebSocket(httpServer) {
 
 function shutdownLiveStream() {
   clearGraceTimer();
+  stopRelayHealthTimers();
+  state.sourceStalled = false;
   state.isLive = false;
   state.ingestToken = null;
   state.broadcasterConnected = false;
@@ -677,5 +762,7 @@ module.exports = {
   addAudioListener,
   addSseClient,
   broadcastAudioChunk,
-  shutdownLiveStream
+  checkSourceStall,
+  shutdownLiveStream,
+  __setRelayTimingForTest
 };
