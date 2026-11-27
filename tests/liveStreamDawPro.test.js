@@ -23,7 +23,7 @@ test("WAV recording bugfix: explicit file offsets, worklet flush, and discrete d
   assert.ok(recSrc.includes("segmentedWrite(st.ch2Writer, bytes2)"));
 
   // Studio loads v2.0 worklet, configures discrete 2-ch capture, includes fallback & flushes on stop
-  assert.ok(studioSrc.includes("/js/live-stream-worklet.js?v=2.1"));
+  assert.match(studioSrc, /\/js\/live-stream-worklet\.js\?v=\d+\.\d+/, "worklet loaded with a cache-busting version");
   assert.ok(
     studioSrc.indexOf("addModule(\"/js/live-stream-dsp.js") < studioSrc.indexOf("addModule(\"/js/live-stream-worklet.js"),
     "shared DSP must load into the worklet scope before the processors"

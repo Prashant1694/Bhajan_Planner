@@ -17,6 +17,15 @@
   "use strict";
 
   const HEADER_BYTES = 8;
+  // Protocol this studio page speaks (scripts/bp_bridge/protocol.py PROTOCOL_VERSION). Bridges from before
+  // versioning send only "protocol": "BPAS-v1" and count as version 1.
+  const BRIDGE_PROTOCOL_VERSION = 2;
+  const BRIDGE_URL = "ws://127.0.0.1:17940";
+
+  // mode "monitor": levels + device info only (no audio); default: capture client (audio packets).
+  function bridgeUrl(mode) {
+    return mode === "monitor" ? `${BRIDGE_URL}/?mode=monitor` : BRIDGE_URL;
+  }
   const COMMANDS = Object.freeze([
     "ping",
     "set-client-mode",
@@ -83,6 +92,53 @@
     return JSON.stringify(Object.assign({}, fields || {}, { type }));
   }
 
+  // One dispatcher for bridge sockets: text frames by message type, binary frames by packet kind
+  // ("bpas" | "bpmc"). Malformed frames are ignored. Returns what was handled (or null).
+  function createBridgeMessageRouter(handlers = {}) {
+    return function route(data) {
+      if (typeof data === "string") {
+        const msg = parseBridgeMessage(data);
+        if (!msg) return null;
+        const fn = handlers[msg.type] || handlers.text;
+        if (fn) fn(msg);
+        return msg.type;
+      }
+      const pkt = parseBridgePacket(data);
+      if (!pkt) return null;
+      if (pkt.valid && handlers[pkt.kind]) handlers[pkt.kind](pkt, data);
+      return pkt.kind;
+    };
+  }
+
+  // Compares the bridge's hello (bridge-info) with this page. Older bridges keep working (audio and routing
+  // are unchanged) but lack capture stats; a newer bridge means this page is stale.
+  function checkBridgeVersion(info) {
+    const raw = Number(info && info.protocolVersion);
+    const version = Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
+    const bridgeVersion = (info && info.bridgeVersion) || null;
+    if (version < BRIDGE_PROTOCOL_VERSION) {
+      return {
+        ok: false,
+        level: "outdated",
+        version,
+        bridgeVersion,
+        message:
+          "The local audio bridge on this laptop is an older version. Audio still works, but update it " +
+          "(git pull, then restart scripts/local_asio_bridge.py) to get dropout and clock monitoring."
+      };
+    }
+    if (version > BRIDGE_PROTOCOL_VERSION) {
+      return {
+        ok: false,
+        level: "newer",
+        version,
+        bridgeVersion,
+        message: "The local audio bridge is newer than this studio page. Reload the page (Ctrl+F5)."
+      };
+    }
+    return { ok: true, level: "ok", version, bridgeVersion, message: "" };
+  }
+
   // Test / tooling helpers mirroring the Python packers.
   function packBpas(ch1, ch2) {
     const frames = ch1.length;
@@ -106,5 +162,17 @@
     return out;
   }
 
-  return { COMMANDS, parseBridgePacket, parseBridgeMessage, bridgeCommand, packBpas, packBpmc };
+  return {
+    BRIDGE_PROTOCOL_VERSION,
+    BRIDGE_URL,
+    bridgeUrl,
+    COMMANDS,
+    createBridgeMessageRouter,
+    parseBridgePacket,
+    parseBridgeMessage,
+    bridgeCommand,
+    checkBridgeVersion,
+    packBpas,
+    packBpmc
+  };
 });

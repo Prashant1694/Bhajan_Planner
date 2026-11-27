@@ -424,6 +424,40 @@ Not done, on purpose:
 - Bridge connection client (probe, passive monitor, device lists) is still in the studio file; it moves
   with Phase 4, which changes the same code (protocol version handshake).
 
+**Phase 4: done (bridge).** Protocol reference: [docs/bridge-protocol.md](bridge-protocol.md).
+
+Audio-quality fix found here (most important of this phase):
+- Bridge audio entered the browser through a ring buffer with no jitter buffer and no clock-drift
+  handling: playback started on the first packet, so any WebSocket delay inserted 128 samples of silence
+  (a click in the raw stems), and the interface / AudioContext clock difference slowly ran the buffer dry
+  or grew it to 2 s and then dropped audio. Raw stems are recorded after this point, so they were affected.
+- New `LiveStreamDsp.createDriftCompensator` (shared by the `bp-asio-ingest` worklet and the tests):
+  64 ms target fill, PI-controlled resampling ratio (max +/-1000 ppm) on a smoothed fill level, 64-tap
+  Kaiser windowed-sinc interpolation (error < -100 dB to 20 kHz, exact at whole samples), stall recovery
+  with a 50 % deeper buffer. Simulations: +/-100..300 ppm drift with bursty delivery for 2 minutes -> no
+  underruns, no overflows, click-free output (`tests/studioDriftCompensator.test.js`).
+- The ingest's health (`asio-telemetry`) was posted but never read; it now reaches the dropout counter,
+  the store (`ingest`) and a one-line warning if the buffer had to grow.
+
+Bridge:
+- `scripts/bp_bridge/` package for the pure parts: `protocol.py` (packets, `PROTOCOL_VERSION = 2`,
+  capabilities), `routing.py`, `telemetry.py` (capture-rate meter). Capture backends and the server stay
+  in `local_asio_bridge.py`, unchanged: they need hardware to test, and ASIO workers re-launch that file
+  by path. Verified: `--list` output byte-identical before/after (exercises the ASIO probe subprocess);
+  a `symtable` test proves every global the bridge references exists; the real server was run end to end
+  (hello with version fields, ping -> pong with stats, levels with stats).
+- Hello carries `protocolVersion`, `bridgeVersion`, `capabilities` (legacy `"protocol": "BPAS-v1"` kept);
+  `input-levels` and `pong` carry capture stats (drops, queue depth, frames, measured interface clock).
+
+Studio:
+- Version handshake (`checkBridgeVersion`): one warning per bridge version for an older bridge (update the
+  script) or a newer one (reload the page). JS / Python version constants are checked against each other.
+- One bridge address (`bridgeUrl`) and one tested message router for the probe and monitor sockets; bridge
+  info and capture stats published on `LiveStudioBridge.store` (`bridge`, `bridgeStats`).
+
+Not done, on purpose: the capture socket's text handler stays in the studio file (it feeds soundcheck and
+device state directly); its binary path already uses the validated parser.
+
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)
 → Phase 3b (3-4 d) → Phase 4 (2-3 d) → Phase 5 (1-2 d) → Phase 6 (1 d) → Phase 7a-d (3-5 weeks; 7d alone about 1-2 weeks). The UI redesign should start after Phase 3, binding to

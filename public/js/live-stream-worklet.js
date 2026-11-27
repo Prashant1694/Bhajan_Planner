@@ -2,7 +2,7 @@
  * AudioWorklet Processors for Bhajan Planner Professional Audio Workstation:
  * 1. "bp-pcm-capture"  - MPEG-frame-aligned master stereo capture -> Web Worker MP3
  * 2. "bp-dry-capture"  - Pre-FX lossless float PCM capture + sample frame clock & dual-input telemetry
- * 3. "bp-asio-ingest"  - Lock-free ring buffer ingest for Local Native ASIO Bridge frames
+ * 3. "bp-asio-ingest"  - Bridge audio ingest: jitter buffer + clock-drift compensation (LiveStreamDsp)
  * 4. "bp-pro-dsp"      - Strip dynamics (gate, de-esser, comp, limiter) from LiveStreamDsp (shared with DAW render)
  *
  * Requires live-stream-dsp.js to be added to the AudioWorklet first.
@@ -308,43 +308,30 @@ registerProcessor("bp-dry-capture", BpDryCaptureProcessor);
 /**
  * Lock-free ring buffer ingest for synchronized dual-mono ASIO bridge frames.
  */
+// Bridge (USB interface) audio -> AudioContext. The jitter buffer + drift compensation live in
+// LiveStreamDsp.createDriftCompensator (tested in tests/studioDriftCompensator.test.js): playback starts at
+// a target fill and the interface/AudioContext clock difference is absorbed by a transparent resampling
+// ratio, so stalls and clock drift no longer insert silence or drop samples in the raw stems.
 class BpAsioIngestProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.capacity = 96000;
-    this.ring1 = new Float32Array(this.capacity);
-    this.ring2 = new Float32Array(this.capacity);
-    this.readIdx = 0;
-    this.writeIdx = 0;
-    this.available = 0;
-    this.underruns = 0;
+    this.comp = WorkletDsp.createDriftCompensator({ channels: 2, capacity: 96000 });
+    this.zeros = new Float32Array(2048);
     this.telemFrames = 0;
 
     this.port.onmessage = (ev) => {
       const msg = ev.data;
       if (!msg) return;
       if (msg.type === "reset") {
-        this.readIdx = 0;
-        this.writeIdx = 0;
-        this.available = 0;
-        this.underruns = 0;
+        this.comp.reset();
         return;
       }
       if (msg.type === "asio-pcm" && msg.ch1) {
-        const c1 = msg.ch1;
+        const count = msg.ch1.length;
         const hasCh2 = Boolean(msg.ch2 && msg.channels !== 1);
-        const c2 = hasCh2 ? msg.ch2 : null;
-        const count = c1.length;
-        for (let i = 0; i < count; i++) {
-          if (this.available >= this.capacity) {
-            this.readIdx = (this.readIdx + 1) % this.capacity;
-            this.available--;
-          }
-          this.ring1[this.writeIdx] = c1[i];
-          this.ring2[this.writeIdx] = c2 ? c2[i] : 0;
-          this.writeIdx = (this.writeIdx + 1) % this.capacity;
-          this.available++;
-        }
+        if (!hasCh2 && this.zeros.length < count) this.zeros = new Float32Array(count);
+        // A mono device leaves CH2 silent (never a copy of CH1).
+        this.comp.push([msg.ch1, hasCh2 ? msg.ch2 : this.zeros], count);
       }
     };
   }
@@ -353,29 +340,21 @@ class BpAsioIngestProcessor extends AudioWorkletProcessor {
     const out = outputs[0];
     if (!out || !out[0]) return true;
     const out1 = out[0];
-    const out2 = out[1] || out[0];
-    const len = out1.length;
+    const out2 = out[1] && out[1] !== out1 ? out[1] : null;
+    this.comp.pull([out1, out2], out1.length);
 
-    if (this.available < len) {
-      this.underruns++;
-      out1.fill(0);
-      if (out2 !== out1) out2.fill(0);
-    } else {
-      for (let i = 0; i < len; i++) {
-        out1[i] = this.ring1[this.readIdx];
-        if (out2 !== out1) out2[i] = this.ring2[this.readIdx];
-        this.readIdx = (this.readIdx + 1) % this.capacity;
-        this.available--;
-      }
-    }
-
-    this.telemFrames += len;
+    this.telemFrames += out1.length;
     if (this.telemFrames >= 9600) {
       this.telemFrames = 0;
+      const st = this.comp.stats();
       this.port.postMessage({
         type: "asio-telemetry",
-        bufferedFrames: this.available,
-        underruns: this.underruns
+        bufferedFrames: Math.round(st.bufferedFrames),
+        targetFrames: st.targetFrames,
+        driftPpm: st.driftPpm,
+        underruns: st.underruns,
+        overflows: st.overflows,
+        primed: st.primed
       });
     }
     return true;

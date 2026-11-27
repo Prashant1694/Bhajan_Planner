@@ -3381,7 +3381,198 @@
     ]
   };
 
+  // ---- Clock-domain bridge: jitter buffer + drift compensation ------------------------------------
+  // Audio from the USB interface (via the local bridge) runs on the interface's clock; the AudioContext
+  // runs on the output device's clock. They are never exactly equal, and WebSocket delivery is bursty.
+  // createDriftCompensator keeps a jitter buffer near a target fill and absorbs the clock difference with
+  // a tiny resampling ratio (<= +/-1000 ppm, i.e. < 2 cents) using windowed-sinc interpolation, instead
+  // of inserting silence on underrun or dropping samples on overflow (both are audible clicks and would
+  // end up in the raw stems).
+  const DRIFT_SINC_TAPS = 64; // 32 samples either side of the interpolation point
+  const DRIFT_SINC_PHASES = 1024; // linear interpolation between phases keeps errors below -100 dB
+  const DRIFT_KAISER_BETA = 10; // ~100 dB side lobes; flat to ~0.45 fs (21.5 kHz at 48 kHz)
+  let driftSincTable = null;
+
+  function besselI0(x) {
+    let sum = 1;
+    let term = 1;
+    const half = x / 2;
+    for (let k = 1; k < 50; k++) {
+      term *= (half / k) * (half / k);
+      sum += term;
+      if (term < 1e-12 * sum) break;
+    }
+    return sum;
+  }
+
+  // Row p holds the taps for fractional position p / PHASES; one extra row for linear interpolation.
+  function getDriftSincTable() {
+    if (driftSincTable) return driftSincTable;
+    const T = DRIFT_SINC_TAPS;
+    const P = DRIFT_SINC_PHASES;
+    const table = new Float64Array((P + 1) * T);
+    const i0Beta = besselI0(DRIFT_KAISER_BETA);
+    for (let p = 0; p <= P; p++) {
+      const frac = p / P;
+      let sum = 0;
+      for (let t = 0; t < T; t++) {
+        const x = t - (T / 2 - 1) - frac; // distance from the interpolation point, in samples
+        const sinc = Math.abs(x) < 1e-12 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+        const u = (2 * (x + T / 2)) / T - 1; // -1 .. 1 across the filter span
+        const w = Math.abs(u) >= 1 ? 0 : besselI0(DRIFT_KAISER_BETA * Math.sqrt(1 - u * u)) / i0Beta;
+        const v = sinc * w;
+        table[p * T + t] = v;
+        sum += v;
+      }
+      for (let t = 0; t < T; t++) table[p * T + t] /= sum; // exact unity gain at DC
+    }
+    driftSincTable = table;
+    return table;
+  }
+
+  function createDriftCompensator(opts = {}) {
+    const channels = Math.max(1, opts.channels || 2);
+    const capacity = Math.max(4096, opts.capacity || 96000);
+    const baseTarget = Math.max(256, opts.targetFrames || 3072);
+    const maxTarget = Math.max(baseTarget, opts.maxTargetFrames || 12000);
+    const maxRatio = (opts.maxPpm || 1000) / 1e6;
+    // PI loop on the normalised fill error: settles in seconds, ratio changes are far below audibility.
+    const kp = opts.kp ?? 0.02;
+    const ki = opts.ki ?? 1e-5;
+    // Bursty delivery makes the instantaneous fill jump by a whole packet; the loop reacts to its
+    // ~0.5 s average instead (one-pole smoothing per 128-frame block).
+    const fillSmoothing = opts.fillSmoothing ?? 0.005;
+    const T = DRIFT_SINC_TAPS;
+    const HALF = T / 2;
+    const P = DRIFT_SINC_PHASES;
+    const table = getDriftSincTable();
+    const rings = Array.from({ length: channels }, () => new Float32Array(capacity));
+
+    let written = 0; // total frames ever written (absolute index)
+    let readPos = 0; // absolute fractional read position
+    let target = baseTarget;
+    let primed = false;
+    let integral = 0;
+    let ratio = 1;
+    let avgFill = 0;
+    let underruns = 0;
+    let overflows = 0;
+
+    function buffered() {
+      return written - readPos;
+    }
+
+    function push(chArrays, frames) {
+      let n = frames == null ? chArrays[0].length : frames;
+      // A single write larger than the whole ring keeps only its newest part.
+      const skip = Math.max(0, n - capacity);
+      n -= skip;
+      // If this write would overwrite samples the reader (and its filter history) still needs, the
+      // reader fell far behind: drop the oldest audio and resume at the target fill.
+      if (written + n - readPos + HALF > capacity) {
+        overflows++;
+        readPos = written + n - target;
+        integral = 0;
+        avgFill = target;
+      }
+      for (let i = 0; i < n; i++) {
+        const idx = (written + i) % capacity;
+        for (let c = 0; c < channels; c++) {
+          const src = chArrays[c] || chArrays[0];
+          rings[c][idx] = src ? src[skip + i] : 0;
+        }
+      }
+      written += n;
+    }
+
+    function sampleAt(c, pos) {
+      const base = Math.floor(pos);
+      const frac = pos - base;
+      const pf = frac * P;
+      const p0 = Math.floor(pf);
+      const pw = pf - p0;
+      const row0 = p0 * T;
+      const row1 = row0 + T;
+      const ring = rings[c];
+      let acc = 0;
+      let idx = (base - (HALF - 1)) % capacity;
+      if (idx < 0) idx += capacity;
+      for (let t = 0; t < T; t++) {
+        const coeff = table[row0 + t] + (table[row1 + t] - table[row0 + t]) * pw;
+        acc += ring[idx] * coeff;
+        idx += 1;
+        if (idx === capacity) idx = 0;
+      }
+      return acc;
+    }
+
+    // Fills outArrays[c][0..frames). Returns true if real audio was produced.
+    function pull(outArrays, frames) {
+      const n = frames == null ? outArrays[0].length : frames;
+      const needed = n * (1 + maxRatio) + HALF + 1;
+      if (!primed) {
+        if (buffered() >= target + HALF) {
+          primed = true;
+          readPos = written - target; // start exactly at the target fill
+          integral = 0;
+          avgFill = target;
+        } else {
+          outArrays.forEach((o) => o && o.fill(0, 0, n));
+          return false;
+        }
+      }
+      if (buffered() < needed) {
+        // Ran dry (delivery stalled longer than the buffer): count it, re-prime with a deeper buffer.
+        underruns++;
+        primed = false;
+        target = Math.min(maxTarget, Math.round(target * 1.5));
+        outArrays.forEach((o) => o && o.fill(0, 0, n));
+        return false;
+      }
+      avgFill += fillSmoothing * (buffered() - avgFill);
+      const err = (avgFill - target) / target;
+      integral = Math.max(-maxRatio, Math.min(maxRatio, integral + ki * err));
+      ratio = 1 + Math.max(-maxRatio, Math.min(maxRatio, kp * err + integral));
+      let pos = readPos;
+      for (let i = 0; i < n; i++) {
+        for (let c = 0; c < channels; c++) {
+          const o = outArrays[c];
+          if (o) o[i] = sampleAt(c, pos);
+        }
+        pos += ratio;
+      }
+      readPos = pos;
+      return true;
+    }
+
+    function reset() {
+      written = 0;
+      readPos = 0;
+      target = baseTarget;
+      primed = false;
+      integral = 0;
+      ratio = 1;
+      avgFill = 0;
+      underruns = 0;
+      overflows = 0;
+    }
+
+    function stats() {
+      return {
+        bufferedFrames: buffered(),
+        targetFrames: target,
+        driftPpm: (ratio - 1) * 1e6,
+        underruns,
+        overflows,
+        primed
+      };
+    }
+
+    return { push, pull, reset, stats, sampleAt };
+  }
+
   return {
+    createDriftCompensator,
     BS1770_PHASES,
     webAudioBiquadCoeffs,
     buildConsoleEqStages,

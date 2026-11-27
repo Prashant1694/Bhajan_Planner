@@ -95,6 +95,9 @@
   let asioSocket = null;
   let bridgeMonitorSocket = null;
   let asioXruns = 0;
+  // Bridge ingest health from the bp-asio-ingest worklet (fill, measured clock drift, stalls).
+  let ingestTelemetry = null;
+  let warnedBridgeVersionKey = "";
   let activeBridgeDevices = [];
   let activeChannelCatalog = [];
   let activeDetectedChannelCount = 0;
@@ -698,6 +701,11 @@
 
   function handleLivePinLevelsMessage(msg) {
     if (!msg || msg.type !== "input-levels") return;
+    // Capture health from protocol-2 bridges: drops, queue depth, measured interface clock.
+    if (msg.stats && typeof msg.stats === "object") {
+      if (msg.stats.xruns !== undefined) asioXruns = (Number(msg.stats.xruns) || 0) + (Number(msg.stats.droppedBlocks) || 0);
+      studioStore.set({ bridgeStats: msg.stats });
+    }
     if (typeof msg.standby === "boolean") bridgeStandbyMode = msg.standby;
     const peaks = Array.isArray(msg.peaksDb) ? msg.peaksDb.map(Number) : [];
     const rms = Array.isArray(msg.rmsDb) ? msg.rmsDb.map(Number) : [];
@@ -773,6 +781,26 @@
 
   function handleBridgeInfoMeta(meta) {
     if (!meta || meta.type !== "bridge-info") return;
+    // Version handshake: warn once per bridge version if the laptop bridge and this page differ.
+    const versionCheck = BridgeProto.checkBridgeVersion(meta);
+    const versionKey = `${versionCheck.version}|${versionCheck.bridgeVersion || ""}`;
+    if (!versionCheck.ok && warnedBridgeVersionKey !== versionKey) {
+      warnedBridgeVersionKey = versionKey;
+      showStudioMessage(versionCheck.message, true);
+    }
+    studioStore.set({
+      bridge: {
+        protocolVersion: versionCheck.version,
+        bridgeVersion: versionCheck.bridgeVersion,
+        versionStatus: versionCheck.level,
+        capabilities: Array.isArray(meta.capabilities) ? meta.capabilities : [],
+        standby: Boolean(meta.standby),
+        deviceName: meta.cleanName || meta.deviceName || "",
+        hostApi: meta.hostApi || "",
+        channels: Number(meta.channels) || 0,
+        sampleRate: Number(meta.sampleRate) || 0
+      }
+    });
     if (Array.isArray(meta.devices)) {
       activeBridgeDevices = meta.devices;
     }
@@ -2095,7 +2123,7 @@
       const wsInfo = await new Promise((resolve, reject) => {
         let settled = false;
         let helloWaitTimer = null;
-        const sock = new WebSocket("ws://127.0.0.1:17940");
+        const sock = new WebSocket(BridgeProto.bridgeUrl());
         sock.binaryType = "arraybuffer";
         const connTimer = setTimeout(() => {
           if (!settled) {
@@ -2265,8 +2293,8 @@
     }
 
     // Shared DSP first: the worklet processors use LiveStreamDsp from the same AudioWorkletGlobalScope.
-    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.1");
-    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.1");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.2");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.2");
 
     let source;
     if (mode === "file") {
@@ -2277,6 +2305,18 @@
         numberOfOutputs: 1,
         outputChannelCount: [2]
       });
+      ingestTelemetry = null;
+      asioNode.port.onmessage = (ev) => {
+        const t = ev.data;
+        if (!t || t.type !== "asio-telemetry") return;
+        const prev = ingestTelemetry;
+        ingestTelemetry = t;
+        studioStore.set({ ingest: t });
+        if (prev && t.underruns > prev.underruns) {
+          const ms = Math.round((t.targetFrames / ((audioCtx && audioCtx.sampleRate) || 48000)) * 1000);
+          showStudioMessage(`Bridge audio stalled; the buffer was raised to ${ms} ms to prevent further gaps.`, true);
+        }
+      };
       asioSocket.onmessage = (ev) => {
         if (typeof ev.data === "string") {
           try {
@@ -2877,12 +2917,22 @@
     }
   }
 
+  // Passive monitor: device info, pin levels and per-pin audio (BPMC) without taking the capture role.
+  const monitorRouter = BridgeProto.createBridgeMessageRouter({
+    "bridge-info": (msg) => {
+      if ($("lsCaptureBackendSelect")) $("lsCaptureBackendSelect").value = "asio";
+      handleBridgeInfoMeta(msg);
+    },
+    "input-levels": (msg) => handleLivePinLevelsMessage(msg),
+    bpmc: (_pkt, raw) => dispatchBpmcBinaryPacket(raw)
+  });
+
   function connectPassiveBridgeMonitor() {
     if (asioSocket && asioSocket.readyState === 1) return;
     if (bridgeMonitorSocket && (bridgeMonitorSocket.readyState === 0 || bridgeMonitorSocket.readyState === 1)) return;
     if (typeof WebSocket !== "function") return;
     try {
-      const sock = new WebSocket("ws://127.0.0.1:17940/?mode=monitor");
+      const sock = new WebSocket(BridgeProto.bridgeUrl("monitor"));
       sock.binaryType = "arraybuffer";
       bridgeMonitorSocket = sock;
       sock.onopen = () => {
@@ -2893,22 +2943,7 @@
           }
         } catch (_) { }
       };
-      sock.onmessage = (ev) => {
-        if (ev.data instanceof ArrayBuffer) {
-          dispatchBpmcBinaryPacket(ev.data);
-          return;
-        }
-        if (typeof ev.data !== "string") return;
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg && msg.type === "bridge-info") {
-            if ($("lsCaptureBackendSelect")) $("lsCaptureBackendSelect").value = "asio";
-            handleBridgeInfoMeta(msg);
-          } else if (msg && msg.type === "input-levels") {
-            handleLivePinLevelsMessage(msg);
-          }
-        } catch (_) { }
-      };
+      sock.onmessage = (ev) => monitorRouter(ev.data);
       sock.onerror = () => {
         if (bridgeMonitorSocket === sock) bridgeMonitorSocket = null;
       };
@@ -2942,21 +2977,17 @@
       };
       const timer = setTimeout(() => done(null), 650);
       try {
-        sock = new WebSocket("ws://127.0.0.1:17940/?mode=monitor");
-        sock.onmessage = (ev) => {
-          if (typeof ev.data !== "string") return;
-          try {
-            const meta = JSON.parse(ev.data);
-            if (meta && meta.type === "bridge-info") {
-              clearTimeout(timer);
-              if (switchBackendIfFound && $("lsCaptureBackendSelect")) {
-                $("lsCaptureBackendSelect").value = "asio";
-              }
-              handleBridgeInfoMeta(meta);
-              done(meta);
+        sock = new WebSocket(BridgeProto.bridgeUrl("monitor"));
+        sock.onmessage = (ev) => BridgeProto.createBridgeMessageRouter({
+          "bridge-info": (meta) => {
+            clearTimeout(timer);
+            if (switchBackendIfFound && $("lsCaptureBackendSelect")) {
+              $("lsCaptureBackendSelect").value = "asio";
             }
-          } catch (_) { }
-        };
+            handleBridgeInfoMeta(meta);
+            done(meta);
+          }
+        })(ev.data);
         sock.onerror = () => {
           clearTimeout(timer);
           done(null);
@@ -4339,7 +4370,8 @@
         $("lsResEngineLoad").textContent = audioCtx ? `${backendLbl} (${srTxt}${latMs})` : "Idle";
       }
       if ($("lsResXruns")) {
-        const drops = (recState.droppedFrames || 0) + (asioXruns || 0) + (recState.writeErrorCount || 0);
+        const ingestDrops = ingestTelemetry ? (ingestTelemetry.underruns || 0) + (ingestTelemetry.overflows || 0) : 0;
+        const drops = (recState.droppedFrames || 0) + (asioXruns || 0) + ingestDrops + (recState.writeErrorCount || 0);
         $("lsResXruns").textContent = String(drops);
       }
       if ($("lsResDiskFree")) {

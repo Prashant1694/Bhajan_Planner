@@ -75,3 +75,37 @@ test("packets packed by the Python bridge parse identically in JS", (t) => {
   assert.equal(bpmc.valid, true);
   assert.deepEqual(bpmc.channels.map((c) => [...c]), [[0.5, 0.5], [-0.25, -0.25], [0.125, 0.125]]);
 });
+
+test("protocol version handshake: studio and bridge agree; older / newer bridges are reported", () => {
+  const fs = require("node:fs");
+  const py = fs.readFileSync(path.join(__dirname, "../scripts/bp_bridge/protocol.py"), "utf8");
+  const pyVersion = Number((py.match(/^PROTOCOL_VERSION = (\d+)/m) || [])[1]);
+  assert.equal(P.BRIDGE_PROTOCOL_VERSION, pyVersion, "JS and Python protocol versions must match");
+
+  assert.equal(P.checkBridgeVersion({ type: "bridge-info", protocol: "BPAS-v1" }).level, "outdated");
+  assert.equal(P.checkBridgeVersion({ protocolVersion: pyVersion }).ok, true);
+  const newer = P.checkBridgeVersion({ protocolVersion: pyVersion + 1, bridgeVersion: "2099.1.1" });
+  assert.equal(newer.level, "newer");
+  assert.match(newer.message, /Reload/);
+  assert.match(P.checkBridgeVersion({}).message, /update it/);
+});
+
+test("message router dispatches text by type and valid packets by kind; ignores malformed frames", () => {
+  const seen = [];
+  const route = P.createBridgeMessageRouter({
+    "bridge-info": (m) => seen.push(["info", m.channels]),
+    "input-levels": (m) => seen.push(["levels", m.peaksDb.length]),
+    text: (m) => seen.push(["other", m.type]),
+    bpmc: (pkt) => seen.push(["bpmc", pkt.numChannels])
+  });
+  assert.equal(route('{"type":"bridge-info","channels":2}'), "bridge-info");
+  assert.equal(route('{"type":"input-levels","peaksDb":[-12,-30]}'), "input-levels");
+  assert.equal(route('{"type":"pong","xruns":0}'), "pong");
+  assert.equal(route("not json"), null);
+  assert.equal(route(P.packBpmc([Float32Array.of(0.1, 0.2)])), "bpmc");
+  assert.equal(route(P.packBpmc([Float32Array.of(0.1, 0.2)]).slice(0, 10)), "bpmc", "truncated: recognised, not dispatched");
+  assert.equal(route(P.packBpas(Float32Array.of(1), Float32Array.of(1))), "bpas", "no bpas handler: ignored");
+  assert.deepEqual(seen, [["info", 2], ["levels", 2], ["other", "pong"], ["bpmc", 1]]);
+  assert.equal(P.bridgeUrl("monitor"), "ws://127.0.0.1:17940/?mode=monitor");
+  assert.equal(P.bridgeUrl(), "ws://127.0.0.1:17940");
+});
