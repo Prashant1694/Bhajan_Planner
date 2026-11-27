@@ -28,7 +28,7 @@ function rmsDb(arr, startIdx = 0) {
 
 test("Milestone 3 DSP module exports required mastering & loudness helpers", () => {
   assert.equal(typeof LiveStreamDsp.buildHallImpulseResponse, "function");
-  assert.equal(typeof LiveStreamDsp.buildChannelAndMasterDsp, "function");
+  assert.equal(typeof LiveStreamDsp.mapLiveChannelToStrip, "function");
   assert.equal(typeof LiveStreamDsp.applyNoiseGateOffline, "function");
   assert.equal(typeof LiveStreamDsp.measureIntegratedLufs, "function");
   assert.equal(typeof LiveStreamDsp.normalizeToTargetLufs, "function");
@@ -145,13 +145,13 @@ test("Milestone 3 Studio & DAW markup, styles, and scripts are wired cleanly", (
     "lsGlueCompBtn",
     "lsLimiterGrBar",
     "lsEqSpectrumCanvas",
-    "lsDawApplyFxCheck",
     "lsDawNoiseGateCheck",
     "lsDawLufsSelect",
     "lsDawLoudnessReport"
   ].forEach((id) => {
     assert.ok(ejs.includes(`id="${id}"`), `Missing control #${id} in admin-live-stream.ejs`);
   });
+  assert.ok(!ejs.includes("id=\"lsDawApplyFxCheck\""), "retired: the hidden studio FX bus double-processed tracks");
 
   // Studio JS integration
   assert.ok(studioJs.includes("vocalDeesser"));
@@ -160,7 +160,8 @@ test("Milestone 3 Studio & DAW markup, styles, and scripts are wired cleanly", (
   assert.ok(studioJs.includes("getActiveFxConfig"));
 
   // DAW UI DSP integration
-  assert.ok(dawUi.includes("buildChannelAndMasterDsp"));
+  assert.ok(!dawUi.includes("buildChannelAndMasterDsp"), "no hidden second copy of the live chain in the DAW");
+  assert.ok(dawUi.includes("console_dynamics"));
   assert.ok(dawUi.includes("applyNoiseGateOffline"));
   assert.ok(dawUi.includes("normalizeToTargetLufs"));
   assert.ok(dawUi.includes('addEventListener("keydown"'));

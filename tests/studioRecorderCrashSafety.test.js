@@ -317,3 +317,36 @@ test("final master upload goes browser -> R2 directly (multipart via presigned p
     globalThis.fetch = origFetch;
   }
 });
+
+test("recording manifest and DAW project are separate files; older overwritten sessions keep their timestamps", async () => {
+  const fs = require("node:fs");
+  const dawUi = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-daw-ui.js"), "utf8");
+  assert.ok(dawUi.includes('const DAW_PROJECT_FILENAME = "daw-project.json"'));
+  assert.ok(!dawUi.includes('saveArtifactFile("project.json"'), "the DAW must not overwrite the recording manifest");
+
+  const root = makeDir("opfs-root");
+  const rec = freshRecorder();
+  rec.setTestOpfsRoot(root);
+  await rec.startRecording({ sessionDate: "2026-11-27", sampleRate: SR, bitDepth: 16 });
+  rec.pushDryPcm(ramp(4000), ramp(4000, 1), 4000);
+  const res = await rec.stopRecording([]);
+
+  // A session from an older build, where the DAW project replaced project.json (markers, no timestamps).
+  const dir = await sessionDir(root, "2026-11-27", res.sessionUid);
+  const fh = await dir.getFileHandle("project.json", { create: true });
+  const wr = await fh.createWritable();
+  await wr.write(JSON.stringify({
+    schemaVersion: "2.0",
+    sessionDate: "2026-11-27",
+    tracks: [],
+    markers: [{ bhajan_title: "Om Namah Shivaya", start_seconds: 12, submission_id: 4 }]
+  }));
+  await wr.close();
+
+  const sessions = await rec.listVaultSessions();
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].timestamps[0].bhajan_title, "Om Namah Shivaya");
+  const loaded = await rec.loadVaultSession("2026-11-27", res.sessionUid);
+  assert.equal(loaded.timestamps.length, 1);
+  rec.setTestOpfsRoot(null);
+});

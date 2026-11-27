@@ -9,6 +9,37 @@ const audioStorageService = require("../services/audioStorageService");
 const liveStreamService = require("../services/liveStreamService");
 const notificationService = require("../services/notificationService");
 const { getLocalDateStr } = require("../services/helpers");
+// Versioned console-settings / DAW-project formats shared with the browser (public/js, UMD).
+const StudioSchema = require("../public/js/live-stream-schema");
+
+// Presets always leave the server in the current, validated console format; older rows are upgraded on
+// read. A preset saved by a newer app version is left out rather than mis-read.
+function toPresetDto(row) {
+  let raw = null;
+  try {
+    raw = JSON.parse(row.config_json);
+  } catch {
+    raw = null;
+  }
+  if (!raw || typeof raw !== "object") return null;
+  const migrated = StudioSchema.migrateStudioConfig(raw);
+  if (migrated.newerThanSupported) return null;
+  return {
+    id: `custom-${row.id}`,
+    dbId: row.id,
+    name: row.name,
+    description: row.description || "Saved custom studio preset",
+    isBuiltIn: false,
+    config: migrated.config
+  };
+}
+
+function buildPresetList(customRows) {
+  const builtIn = liveStreamService.DEFAULT_PRESETS.map((p) =>
+    Object.assign({}, p, { config: StudioSchema.normalizeStudioConfig(p.config) })
+  );
+  return [...builtIn, ...(customRows || []).map(toPresetDto).filter(Boolean)];
+}
 
 // Only the final rendered master may go to Cloudflare R2. Raw stems, the live stream copy and project
 // files stay on the operator's SSD. Audio bytes go browser -> R2 directly; this server only signs URLs.
@@ -89,22 +120,7 @@ exports.showStudio = async (req, res) => {
       LiveStreamPreset.findAll({ order: [["name", "ASC"]], raw: true })
     ]);
 
-    const customPresets = customPresetRows.map((p) => {
-      let config = null;
-      try {
-        config = JSON.parse(p.config_json);
-      } catch {
-        config = null;
-      }
-      return {
-        id: `custom-${p.id}`,
-        dbId: p.id,
-        name: p.name,
-        description: p.description || "Saved custom studio preset",
-        isBuiltIn: false,
-        config
-      };
-    }).filter((p) => p.config);
+    const presetList = buildPresetList(customPresetRows);
 
     res.render("admin-live-stream", {
       pageTitle: "Live Stream Broadcast Studio | Bhajan Planner",
@@ -112,7 +128,7 @@ exports.showStudio = async (req, res) => {
       pageCSS: "live-stream-studio.css",
       sessionDate,
       scheduledBhajans: bhajans,
-      presets: [...liveStreamService.DEFAULT_PRESETS, ...customPresets],
+      presets: presetList,
       streamState: liveStreamService.getPublicState(),
       r2Status: {
         configured: audioStorageService.isCloudflareConfigured(),
@@ -260,26 +276,10 @@ exports.listPresets = async (req, res) => {
       order: [["name", "ASC"]],
       raw: true
     });
-    const custom = customRows.map((p) => {
-      let config = null;
-      try {
-        config = JSON.parse(p.config_json);
-      } catch {
-        config = null;
-      }
-      return {
-        id: `custom-${p.id}`,
-        dbId: p.id,
-        name: p.name,
-        description: p.description || "Saved custom studio preset",
-        isBuiltIn: false,
-        config
-      };
-    }).filter((p) => p.config);
 
     res.json({
       success: true,
-      presets: [...liveStreamService.DEFAULT_PRESETS, ...custom]
+      presets: buildPresetList(customRows)
     });
   } catch (error) {
     console.error("listPresets error:", error);
@@ -296,11 +296,19 @@ exports.savePreset = async (req, res) => {
     if (!rawName) {
       return res.status(400).json({ error: "Preset name is required." });
     }
-    if (!config || typeof config !== "object") {
+    if (!config || typeof config !== "object" || Array.isArray(config)) {
       return res.status(400).json({ error: "Valid preset audio configuration is required." });
     }
-
-    const serialized = JSON.stringify(config);
+    if (Buffer.byteLength(JSON.stringify(config), "utf8") > StudioSchema.STUDIO_CONFIG_MAX_BYTES) {
+      return res.status(413).json({ error: "Preset configuration is too large." });
+    }
+    const migratedConfig = StudioSchema.migrateStudioConfig(config);
+    if (migratedConfig.newerThanSupported) {
+      return res.status(400).json({ error: StudioSchema.newerVersionMessage("preset", migratedConfig.fromVersion) });
+    }
+    // Stored values are validated: a bad number can never reach the live DSP from a preset.
+    const cleanConfig = migratedConfig.config;
+    const serialized = JSON.stringify(cleanConfig);
     const adminId = req.session?.adminUserId || req.session?.admin?.id || null;
     const now = new Date();
 
@@ -333,7 +341,7 @@ exports.savePreset = async (req, res) => {
         name: record.name,
         description: record.description,
         isBuiltIn: false,
-        config
+        config: cleanConfig
       }
     });
   } catch (error) {
@@ -892,6 +900,11 @@ exports.getStudioProject = async (req, res) => {
     } catch {
       manifest = null;
     }
+    if (manifest) {
+      const migratedRow = StudioSchema.migrateDawProject(manifest);
+      // A newer-format project is returned untouched; the DAW refuses it with a clear message.
+      if (!migratedRow.newerThanSupported && migratedRow.manifest) manifest = migratedRow.manifest;
+    }
 
     return res.json({
       success: true,
@@ -920,7 +933,15 @@ exports.getStudioProject = async (req, res) => {
 exports.saveStudioProject = async (req, res) => {
   try {
     const body = req.body || {};
-    const manifest = body.manifest || body;
+    const incomingManifest = body.manifest || body;
+    const migratedProject = StudioSchema.migrateDawProject(incomingManifest);
+    if (migratedProject.newerThanSupported) {
+      return res.status(400).json({
+        success: false,
+        error: StudioSchema.newerVersionMessage("project", migratedProject.fromVersion)
+      });
+    }
+    const manifest = migratedProject.manifest || incomingManifest;
     const rawDate = String(body.session_date || body.sessionDate || manifest.sessionDate || getLocalDateStr()).trim();
     const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getLocalDateStr();
     const projectUid = String(body.project_uid || body.projectUid || manifest.projectUid || `proj-${cleanDate}`).trim().slice(0, 96);
@@ -999,7 +1020,8 @@ exports.saveStudioProject = async (req, res) => {
         publication_status: saved.publication_status,
         duration_seconds: saved.duration_seconds,
         updated_at: saved.updated_at
-      }
+      },
+      droppedPlugins: migratedProject.droppedPlugins
     });
   } catch (err) {
     console.error("saveStudioProject error:", err);

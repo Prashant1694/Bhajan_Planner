@@ -1464,6 +1464,11 @@
       }
     }
 
+    function manifestTimestamps(manifest) {
+      if (Array.isArray(manifest.timestamps)) return manifest.timestamps;
+      return Array.isArray(manifest.markers) ? manifest.markers : [];
+    }
+
     async function readVaultJsonSafe(dirHandle, filename) {
       try {
         const fh = await dirHandle.getFileHandle(filename, { create: false });
@@ -1560,7 +1565,7 @@
             durationSeconds: estDurationSec,
             sampleRate: sr,
             bitDepth: bits,
-            timestamps: Array.isArray(manifest.timestamps) ? manifest.timestamps : [],
+            timestamps: manifestTimestamps(manifest),
             savedAt: manifest.savedAt || null
           });
         }
@@ -1649,7 +1654,7 @@
         dryCh1File,
         dryCh2File,
         masterFile,
-        timestamps: Array.isArray(manifest.timestamps) ? manifest.timestamps : [],
+        timestamps: manifestTimestamps(manifest),
         storageBackend: "opfs_vault",
         savedToDefaultVault: true,
         recoveredFromVault: true,

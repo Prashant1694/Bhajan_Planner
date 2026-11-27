@@ -6,11 +6,11 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("./live-stream-dsp"));
+    module.exports = factory(require("./live-stream-dsp"), require("./live-stream-schema"));
   } else {
-    root.LiveStreamDawEngine = factory(root.LiveStreamDsp);
+    root.LiveStreamDawEngine = factory(root.LiveStreamDsp, root.LiveStreamSchema);
   }
-})(typeof globalThis !== "undefined" ? globalThis : self, function (Dsp) {
+})(typeof globalThis !== "undefined" ? globalThis : self, function (Dsp, Schema) {
   "use strict";
 
   const MAX_UNDO = 60;
@@ -1359,7 +1359,7 @@
     ensureTrackState(state);
     const layout = computeTimelineLayout(state.clips);
     return {
-      schemaVersion: "2.0",
+      schemaVersion: Schema ? Schema.DAW_PROJECT_VERSION : 3,
       projectUid: meta.projectUid || `proj-${meta.sessionDate || "session"}-${Date.now().toString(36)}`,
       sessionDate: meta.sessionDate || null,
       title: meta.title || "Bhajan Session Project",
@@ -1384,8 +1384,19 @@
     };
   }
 
+  // Loads a saved project. Older formats are upgraded and damaged FX data repaired first; a file
+  // from a newer app version is refused (throws) rather than partially loaded. Returns a report.
   function importProjectManifest(state, manifest) {
     if (!state || !manifest || typeof manifest !== "object") return false;
+    let report = { ok: true, fromVersion: null, migrated: false, droppedPlugins: [] };
+    if (Schema && typeof Schema.migrateDawProject === "function") {
+      const res = Schema.migrateDawProject(manifest);
+      if (res.newerThanSupported) {
+        throw new Error(Schema.newerVersionMessage("project", res.fromVersion));
+      }
+      manifest = res.manifest;
+      report = { ok: true, fromVersion: res.fromVersion, migrated: res.migrated, droppedPlugins: res.droppedPlugins };
+    }
     state.sources = cloneData(manifest.sources || {});
     state.clips = cloneData(manifest.clips || []);
     state.markers = cloneData(manifest.markers || []);
@@ -1398,7 +1409,7 @@
     state.undoStack = [];
     state.redoStack = [];
     ensureTrackState(state);
-    return true;
+    return report;
   }
 
   return {

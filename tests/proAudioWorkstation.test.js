@@ -629,54 +629,10 @@ test("Phase 3 Live Mixing Engine: channel EQ biquads, Hall presets, AudioWorklet
   assert.equal(noDeess[0].db, 0, "Silent de-esser must not color vocal curve statically");
   assert.ok(activeDeess[0].db <= -3.5, `Active de-esser GR must show dynamic notch (got ${activeDeess[0].db})`);
 
-  // 2. HALL_IR_PRESETS & buildChannelAndMasterDsp complete graph verification
+  // 2. HALL_IR_PRESETS (the live chain graph itself is covered by studioConsoleStrip.test.js)
   ["small_mandir", "medium_prayer_hall", "large_mandir_hall", "concert_hall", "vocal_plate", "studio_room", "mandir_warm"].forEach((k) => {
     assert.ok(Dsp.HALL_IR_PRESETS[k], `Missing HALL_IR_PRESETS.${k}`);
   });
-  function mkParam(val = 0) {
-    return { value: val, setTargetAtTime(v) { this.value = v; } };
-  }
-  function mkNode() {
-    const n = {
-      gain: mkParam(1),
-      frequency: mkParam(1000),
-      Q: mkParam(0.707),
-      threshold: mkParam(0),
-      ratio: mkParam(1),
-      attack: mkParam(0.01),
-      release: mkParam(0.1),
-      knee: mkParam(10),
-      pan: mkParam(0),
-      type: "peaking",
-      buffer: null,
-      connect(dest) { return dest; }
-    };
-    return n;
-  }
-  const mockGraphCtx = {
-    sampleRate: 48000,
-    currentTime: 0,
-    createGain: mkNode,
-    createBiquadFilter: mkNode,
-    createDynamicsCompressor: mkNode,
-    createConvolver: mkNode,
-    createStereoPanner: mkNode,
-    createBuffer(ch, len) {
-      const arrs = Array.from({ length: ch }, () => new Float32Array(len));
-      return { numberOfChannels: ch, length: len, getChannelData: (idx) => arrs[idx] };
-    }
-  };
-  const builtGraph = Dsp.buildChannelAndMasterDsp(mockGraphCtx, {
-    inst: { gain: 100, hpf: 45, hpfSlope: 24, lpf: 16000, midFreq: 450, midQ: 1.1, pan: -15, reverbSend: 60, preFaderSend: false },
-    vocal: { gain: 112, hpf: 85, hpfSlope: 12, lpf: 20000, midFreq: 3200, midQ: 1.2, pan: 0, reverbSend: 100, preFaderSend: true },
-    reverb: { preset: "large_mandir_hall", wet: 18, decay: 2.1, preDelayMs: 32 },
-    master: { b80: 0.5, b250: -1.5, b1k: 0, b3k5: 1.5, b10k: 1.0, glueComp: true, limiter: true, gain: 100 }
-  });
-  assert.ok(builtGraph.nodes.instPreSend.gain.value === 0 && builtGraph.nodes.instPostSend.gain.value > 0.5);
-  assert.ok(builtGraph.nodes.vocalPreSend.gain.value > 0.9 && builtGraph.nodes.vocalPostSend.gain.value === 0);
-  assert.equal(builtGraph.nodes.instHpf2.frequency.value, 45);
-  assert.equal(builtGraph.nodes.vocalHpf2.frequency.value, 10);
-
   // 3. AudioWorklet BpProDspProcessor & BpPcmCaptureProcessor live simulation
   const workletSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-worklet.js"), "utf8");
   const regMap = {};
@@ -941,7 +897,9 @@ test("Phase 4: All 10 DSP plugins offline parity, Linear-Phase FIR EQ, DAW_CHAIN
   for (const id of expectedChainIds) {
     assert.ok(Dsp.DAW_CHAIN_PRESETS[id] && Array.isArray(Dsp.DAW_CHAIN_PRESETS[id].slots) && Dsp.DAW_CHAIN_PRESETS[id].slots.length > 0);
   }
-  assert.equal(Object.keys(Dsp.FX_CATALOG).length, 10);
+  // 10 studio plugins + the 2 console-strip plugins (exact live EQ / dynamics, Phase 2b)
+  assert.equal(Object.keys(Dsp.FX_CATALOG).length, 12);
+  assert.ok(Dsp.FX_CATALOG.console_eq && Dsp.FX_CATALOG.console_dynamics);
 
   const dawUiSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-daw-ui.js"), "utf8");
   const ejsSrc = fs.readFileSync(path.join(__dirname, "../views/admin-live-stream.ejs"), "utf8");
@@ -1979,6 +1937,8 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
   };
   ctx.window.window = ctx.window;
   ctx.window.document = docMock;
+  // The page loads the shared settings schema before the studio script.
+  ctx.window.LiveStreamSchema = require("../public/js/live-stream-schema");
   vm.runInNewContext(studioSrc, ctx);
   const bridge = ctx.window.LiveStudioBridge;
   assert.ok(bridge && typeof bridge.cleanHardwareDeviceLabel === "function");

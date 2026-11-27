@@ -1207,6 +1207,8 @@
     else if (slot.type === "saturation") res = processSaturationOffline(left, right, p, sampleRate);
     else if (slot.type === "stereo_width") res = processStereoWidthOffline(left, right, p, sampleRate);
     else if (slot.type === "limiter") res = applyTruePeakLimiterOffline(left, right, Object.assign({ sampleRate }, p));
+    else if (slot.type === "console_eq") res = processConsoleEqOffline(left, right, p, sampleRate);
+    else if (slot.type === "console_dynamics") res = processStripDynamicsOffline(left, right, p, sampleRate);
     else res = { left: new Float32Array(left), right: right ? new Float32Array(right) : null };
 
     const wetDry = clamp(Number(slot.wetDry ?? 100) / 100, 0, 1);
@@ -1736,7 +1738,15 @@
       if (!slot || slot.enabled === false) return null;
       const p = slot.params || {};
       const stateObj = { slot, type: slot.type, p, wetDry: clamp(Number(slot.wetDry ?? 100) / 100, 0, 1) };
-      if (slot.type === "eq") {
+      if (slot.type === "console_eq") {
+        stateObj.stages = buildConsoleEqStages(p, sr).map((c) => ({
+          c,
+          L: { x1: 0, x2: 0, y1: 0, y2: 0 },
+          R: { x1: 0, x2: 0, y1: 0, y2: 0 }
+        }));
+      } else if (slot.type === "console_dynamics") {
+        stateObj.engine = createStripDynamicsProcessor(sr, p);
+      } else if (slot.type === "eq") {
         if (Number(p.linearPhase) === 1) {
           const kernel = buildLinearPhaseEqKernel(p, sr, 513);
           stateObj.kernel = kernel;
@@ -1871,7 +1881,10 @@
           st.olaR.fill(0);
           st.olaR.set(convR.subarray(len, Math.min(convR.length, len + kLen - 1)));
         }
-      } else if ((st.type === "eq" || st.type === "filter") && st.stages) {
+      } else if (st.type === "console_dynamics" && st.engine) {
+        // In-place is safe: each sample is read before it is written.
+        st.engine.process(outL, outR || outL, outL, outR || outL, len);
+      } else if ((st.type === "eq" || st.type === "filter" || st.type === "console_eq") && st.stages) {
         for (let s = 0; s < st.stages.length; s += 1) {
           applyBiquadStateful(outL, st.stages[s].c, st.stages[s].L);
           if (outR) applyBiquadStateful(outR, st.stages[s].c, st.stages[s].R);
@@ -2540,6 +2553,63 @@
         setParam(lim.threshold, ceil, ctx, instant);
         setParam(lim.release, clamp((Number(p.releaseMs) || 80) / 1000, 0.01, 0.5), ctx, instant);
       };
+    } else if (slot.type === "console_eq") {
+      // Same native filters as the live console channel/master EQ.
+      const hp1 = ctx.createBiquadFilter(); hp1.type = "highpass";
+      const hp2 = ctx.createBiquadFilter(); hp2.type = "highpass";
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass";
+      const bandNodes = [];
+      let cur = slotIn.connect(hp1).connect(hp2).connect(lp);
+      for (let b = 0; b < CONSOLE_EQ_BANDS; b += 1) {
+        const node = ctx.createBiquadFilter();
+        cur = cur.connect(node);
+        bandNodes.push(node);
+      }
+      cur.connect(wetActive);
+      updateImpl = function (p, instant) {
+        const q = Number(p.filterQdB ?? 0.707);
+        // HPF at 0 Hz and LPF at Nyquist are pass-through in Web Audio.
+        [[hp1, p.hpfHz, 0], [hp2, p.hpf2Hz, 0], [lp, p.lpfHz, ctx.sampleRate / 2]].forEach(([node, hz, offHz]) => {
+          setParam(node.Q, q, ctx, instant);
+          setParam(node.frequency, Number(hz) > 0 ? Number(hz) : offHz, ctx, instant);
+        });
+        bandNodes.forEach((node, i) => {
+          const b = i + 1;
+          const type = CONSOLE_EQ_BAND_TYPES[Math.round(Number(p[`b${b}Type`]) || 0)];
+          node.type = type || "peaking";
+          setParam(node.frequency, Number(p[`b${b}Freq`]) || 1000, ctx, instant);
+          setParam(node.Q, Number(p[`b${b}Q`]) || 1, ctx, instant);
+          setParam(node.gain, type ? Number(p[`b${b}Gain`]) || 0 : 0, ctx, instant);
+        });
+      };
+    } else if (slot.type === "console_dynamics") {
+      // The live strip processor. Needs live-stream-dsp.js + live-stream-worklet.js added to this context
+      // (ctx.__bpStripDspReady); the DAW awaits that before building preview / render graphs.
+      let dynNode = null;
+      if (ctx.__bpStripDspReady && typeof AudioWorkletNode === "function") {
+        try {
+          dynNode = new AudioWorkletNode(ctx, "bp-pro-dsp", {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2]
+          });
+        } catch (_) {
+          dynNode = null;
+        }
+      }
+      if (dynNode) {
+        let lastMeters = null;
+        dynNode.port.onmessage = (ev) => {
+          if (ev.data && ev.data.type === "dsp-meters") lastMeters = ev.data;
+        };
+        slotIn.connect(dynNode).connect(wetActive);
+        meterReader = () => (lastMeters ? Math.min(Number(lastMeters.compGrDb) || 0, Number(lastMeters.limiterGrDb) || 0) : 0);
+        updateImpl = function (p) {
+          dynNode.port.postMessage({ type: "params", params: Object.assign({}, p) });
+        };
+      } else {
+        slotIn.connect(wetActive);
+      }
     } else {
       slotIn.connect(wetActive);
     }
@@ -2596,7 +2666,6 @@
    * Total deterministic group-delay latency (in samples) for enabled Linear-Phase FIR EQ slots on a rack.
    */
   function getFxRackLatencySamples(fxRack, sampleRate = 48000) {
-    void sampleRate;
     const list = Array.isArray(fxRack) ? fxRack : [];
     let total = 0;
     for (let i = 0; i < list.length; i += 1) {
@@ -2604,6 +2673,8 @@
       if (!slot || slot.enabled === false) continue;
       if (slot.type === "eq" && Number(slot.params && slot.params.linearPhase) === 1) {
         total += 256; // (513 - 1) / 2 symmetric FIR group delay
+      } else if (slot.type === "console_dynamics") {
+        total += stripLatencySamples(slot.params, sampleRate); // limiter look-ahead
       }
     }
     return total;
@@ -2614,231 +2685,6 @@
     HALL_IR_PRESETS[k] = Object.assign({ label: FX_CATALOG.reverb.presets[k].label }, FX_CATALOG.reverb.presets[k].params);
   });
   HALL_IR_PRESETS.mandir_warm = Object.assign({ label: "Mandir Warm Hall" }, FX_CATALOG.reverb.presets.medium_prayer_hall.params);
-
-  function buildChannelAndMasterDsp(ctx, cfg) {
-    const config = cfg || {};
-    const isOffline = typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext;
-
-    const instIn = ctx.createGain();
-    const vocalIn = ctx.createGain();
-    const stereoIn = ctx.createGain();
-
-    // Post-Trim/EQ/Comp -> Fader -> Pre/Post Send -> Pan -> MixBus
-    const instTrim = ctx.createGain();
-    const instHpf1 = ctx.createBiquadFilter(); instHpf1.type = "highpass"; instHpf1.Q.value = 0.707;
-    const instHpf2 = ctx.createBiquadFilter(); instHpf2.type = "highpass"; instHpf2.Q.value = 0.707;
-    const instLpf = ctx.createBiquadFilter(); instLpf.type = "lowpass"; instLpf.Q.value = 0.707;
-    const instEqLow = ctx.createBiquadFilter(); instEqLow.type = "lowshelf"; instEqLow.frequency.value = 90;
-    const instEqMid = ctx.createBiquadFilter(); instEqMid.type = "peaking"; instEqMid.frequency.value = 450; instEqMid.Q.value = 1.0;
-    const instEqHigh = ctx.createBiquadFilter(); instEqHigh.type = "highshelf"; instEqHigh.frequency.value = 4500;
-    const instComp = ctx.createDynamicsCompressor(); instComp.knee.value = 8; instComp.attack.value = 0.014; instComp.release.value = 0.18;
-    const instGain = ctx.createGain();
-    const instMute = ctx.createGain();
-    const instPreSend = ctx.createGain();
-    const instPostSend = ctx.createGain();
-    const instPanner = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
-
-    const vocalTrim = ctx.createGain();
-    const vocalHpf1 = ctx.createBiquadFilter(); vocalHpf1.type = "highpass"; vocalHpf1.Q.value = 0.707;
-    const vocalHpf2 = ctx.createBiquadFilter(); vocalHpf2.type = "highpass"; vocalHpf2.Q.value = 0.707;
-    const vocalLpf = ctx.createBiquadFilter(); vocalLpf.type = "lowpass"; vocalLpf.Q.value = 0.707;
-    const vocalEqLow = ctx.createBiquadFilter(); vocalEqLow.type = "lowshelf"; vocalEqLow.frequency.value = 220;
-    const vocalEqMid = ctx.createBiquadFilter(); vocalEqMid.type = "peaking"; vocalEqMid.frequency.value = 3200; vocalEqMid.Q.value = 1.1;
-    const vocalDeesser = ctx.createBiquadFilter(); vocalDeesser.type = "peaking"; vocalDeesser.frequency.value = 6500; vocalDeesser.Q.value = 3.2;
-    const vocalEqHigh = ctx.createBiquadFilter(); vocalEqHigh.type = "highshelf"; vocalEqHigh.frequency.value = 9000;
-    const vocalComp = ctx.createDynamicsCompressor(); vocalComp.knee.value = 10; vocalComp.attack.value = 0.008; vocalComp.release.value = 0.16;
-    const vocalGain = ctx.createGain();
-    const vocalMute = ctx.createGain();
-    const vocalPreSend = ctx.createGain();
-    const vocalPostSend = ctx.createGain();
-    const vocalPanner = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
-
-    const mixBus = ctx.createGain();
-    const reverbSend = ctx.createGain();
-    const convolver = ctx.createConvolver();
-    const reverbReturn = ctx.createGain();
-
-    const m80 = ctx.createBiquadFilter(); m80.type = "lowshelf"; m80.frequency.value = 80;
-    const m250 = ctx.createBiquadFilter(); m250.type = "peaking"; m250.frequency.value = 250; m250.Q.value = 1.0;
-    const m1k = ctx.createBiquadFilter(); m1k.type = "peaking"; m1k.frequency.value = 1000; m1k.Q.value = 0.9;
-    const m3k5 = ctx.createBiquadFilter(); m3k5.type = "peaking"; m3k5.frequency.value = 3500; m3k5.Q.value = 1.1;
-    const m10k = ctx.createBiquadFilter(); m10k.type = "highshelf"; m10k.frequency.value = 10000;
-
-    const glueComp = ctx.createDynamicsCompressor(); glueComp.knee.value = 12; glueComp.attack.value = 0.02; glueComp.release.value = 0.25;
-    const limiter = ctx.createDynamicsCompressor(); limiter.knee.value = 0; limiter.attack.value = 0.001; limiter.release.value = 0.08;
-    const masterGain = ctx.createGain();
-
-    const instPostDyn = instIn
-      .connect(instTrim)
-      .connect(instHpf1)
-      .connect(instHpf2)
-      .connect(instLpf)
-      .connect(instEqLow)
-      .connect(instEqMid)
-      .connect(instEqHigh)
-      .connect(instComp);
-    instPostDyn.connect(instPreSend).connect(reverbSend);
-    const instPostFader = instPostDyn.connect(instGain).connect(instMute);
-    instPostFader.connect(instPostSend).connect(reverbSend);
-    if (instPanner) {
-      instPostFader.connect(instPanner).connect(mixBus);
-    } else {
-      instPostFader.connect(mixBus);
-    }
-
-    const vocalPostDyn = vocalIn
-      .connect(vocalTrim)
-      .connect(vocalHpf1)
-      .connect(vocalHpf2)
-      .connect(vocalLpf)
-      .connect(vocalEqLow)
-      .connect(vocalEqMid)
-      .connect(vocalDeesser)
-      .connect(vocalEqHigh)
-      .connect(vocalComp);
-    vocalPostDyn.connect(vocalPreSend).connect(reverbSend);
-    const vocalPostFader = vocalPostDyn.connect(vocalGain).connect(vocalMute);
-    vocalPostFader.connect(vocalPostSend).connect(reverbSend);
-    if (vocalPanner) {
-      vocalPostFader.connect(vocalPanner).connect(mixBus);
-    } else {
-      vocalPostFader.connect(mixBus);
-    }
-
-    reverbSend.connect(convolver).connect(reverbReturn).connect(mixBus);
-    stereoIn.connect(mixBus);
-
-    mixBus.connect(m80).connect(m250).connect(m1k).connect(m3k5).connect(m10k).connect(glueComp).connect(limiter).connect(masterGain);
-
-    let lastRevSig = null;
-
-    function updateConfig(nextCfg, instant) {
-      const c = nextCfg || {};
-      const inst = c.inst || {};
-      const vocal = c.vocal || {};
-      const reverb = c.reverb || {};
-      const master = c.master || {};
-      const useInstant = Boolean(instant || isOffline);
-
-      const instPol = inst.polarity ? -1 : 1;
-      const instTrimVal = dbToGain(clamp(Number(inst.trimDb) || 0, -18, 18));
-      const instHpfHz = inst.eqBypass ? 10 : Math.max(20, Number(inst.hpf) || 45);
-      setParam(instTrim.gain, instPol * instTrimVal, ctx, useInstant);
-      setParam(instHpf1.frequency, instHpfHz, ctx, useInstant);
-      setParam(instHpf2.frequency, (!inst.eqBypass && Number(inst.hpfSlope) === 24) ? instHpfHz : 10, ctx, useInstant);
-      setParam(instLpf.frequency, inst.eqBypass ? 22000 : clamp(Number(inst.lpf) || 20000, 1500, 22000), ctx, useInstant);
-      setParam(instEqLow.frequency, clamp(Number(inst.lowFreq) || 90, 40, 400), ctx, useInstant);
-      setParam(instEqLow.gain, inst.eqBypass ? 0 : (Number(inst.low) || 0), ctx, useInstant);
-      setParam(instEqMid.frequency, clamp(Number(inst.midFreq) || 450, 150, 6000), ctx, useInstant);
-      setParam(instEqMid.Q, clamp(Number(inst.midQ) || 1.0, 0.3, 8), ctx, useInstant);
-      setParam(instEqMid.gain, inst.eqBypass ? 0 : (Number(inst.mid) || 0), ctx, useInstant);
-      setParam(instEqHigh.frequency, clamp(Number(inst.highFreq) || 4500, 1500, 16000), ctx, useInstant);
-      setParam(instEqHigh.gain, inst.eqBypass ? 0 : (Number(inst.high) || 0), ctx, useInstant);
-      setParam(instComp.threshold, inst.comp ? clamp(Number(inst.compThreshDb ?? -16), -40, 0) : 0, ctx, useInstant);
-      setParam(instComp.ratio, inst.comp ? clamp(Number(inst.compRatio ?? 2.5), 1, 16) : 1, ctx, useInstant);
-      setParam(instComp.attack, clamp((Number(inst.compAttackMs ?? 14)) / 1000, 0.001, 0.2), ctx, useInstant);
-      setParam(instComp.release, clamp((Number(inst.compReleaseMs ?? 180)) / 1000, 0.02, 0.8), ctx, useInstant);
-      const instMakeup = inst.comp ? dbToGain(clamp(Number(inst.compMakeupDb) || 0, -12, 12)) : 1;
-      setParam(instGain.gain, (Number(inst.gain ?? 100) / 100) * instMakeup, ctx, useInstant);
-      setParam(instMute.gain, inst.mute ? 0 : 1, ctx, useInstant);
-      const instRevAmt = clamp(Number(inst.reverbSend ?? 65) / 100, 0, 1.5);
-      setParam(instPreSend.gain, inst.preFaderSend && !inst.mute ? instRevAmt : 0, ctx, useInstant);
-      setParam(instPostSend.gain, !inst.preFaderSend ? instRevAmt : 0, ctx, useInstant);
-      if (instPanner && instPanner.pan) {
-        setParam(instPanner.pan, clamp((Number(inst.pan) || 0) / 100, -1, 1), ctx, useInstant);
-      }
-
-      const vocalPol = vocal.polarity ? -1 : 1;
-      const vocalTrimVal = dbToGain(clamp(Number(vocal.trimDb) || 0, -18, 18));
-      const vocalHpfHz = vocal.eqBypass ? 10 : Math.max(20, Number(vocal.hpf) || 85);
-      setParam(vocalTrim.gain, vocalPol * vocalTrimVal, ctx, useInstant);
-      setParam(vocalHpf1.frequency, vocalHpfHz, ctx, useInstant);
-      setParam(vocalHpf2.frequency, (!vocal.eqBypass && Number(vocal.hpfSlope) === 24) ? vocalHpfHz : 10, ctx, useInstant);
-      setParam(vocalLpf.frequency, vocal.eqBypass ? 22000 : clamp(Number(vocal.lpf) || 20000, 1500, 22000), ctx, useInstant);
-      setParam(vocalEqLow.frequency, clamp(Number(vocal.lowFreq) || 220, 40, 500), ctx, useInstant);
-      setParam(vocalEqLow.gain, vocal.eqBypass ? 0 : (Number(vocal.low) || 0), ctx, useInstant);
-      setParam(vocalEqMid.frequency, clamp(Number(vocal.midFreq) || 3200, 200, 8000), ctx, useInstant);
-      setParam(vocalEqMid.Q, clamp(Number(vocal.midQ) || 1.1, 0.3, 8), ctx, useInstant);
-      setParam(vocalEqMid.gain, vocal.eqBypass ? 0 : (Number(vocal.mid) || 0), ctx, useInstant);
-      setParam(vocalDeesser.frequency, clamp(Number(vocal.deessFreq) || 6500, 3500, 11000), ctx, useInstant);
-      setParam(vocalDeesser.Q, clamp(Number(vocal.deessQ) || 3.2, 0.8, 8), ctx, useInstant);
-      setParam(vocalDeesser.gain, -clamp(Number(vocal.deesser) || 0, 0, 12) * 0.35, ctx, useInstant);
-      setParam(vocalEqHigh.frequency, clamp(Number(vocal.highFreq) || 9000, 2500, 18000), ctx, useInstant);
-      setParam(vocalEqHigh.gain, vocal.eqBypass ? 0 : (Number(vocal.high) || 0), ctx, useInstant);
-      const vocalCompOn = vocal.comp !== false;
-      setParam(vocalComp.threshold, vocalCompOn ? clamp(Number(vocal.compThreshDb ?? -18), -40, 0) : 0, ctx, useInstant);
-      setParam(vocalComp.ratio, vocalCompOn ? clamp(Number(vocal.compRatio ?? 3.5), 1, 16) : 1, ctx, useInstant);
-      setParam(vocalComp.attack, clamp((Number(vocal.compAttackMs ?? 8)) / 1000, 0.001, 0.2), ctx, useInstant);
-      setParam(vocalComp.release, clamp((Number(vocal.compReleaseMs ?? 160)) / 1000, 0.02, 0.8), ctx, useInstant);
-      const vocalMakeup = vocalCompOn ? dbToGain(clamp(Number(vocal.compMakeupDb) || 0, -12, 12)) : 1;
-      setParam(vocalGain.gain, (Number(vocal.gain ?? 112) / 100) * vocalMakeup, ctx, useInstant);
-      setParam(vocalMute.gain, vocal.mute ? 0 : 1, ctx, useInstant);
-      const vocalRevAmt = clamp(Number(vocal.reverbSend ?? 100) / 100, 0, 1.5);
-      setParam(vocalPreSend.gain, vocal.preFaderSend && !vocal.mute ? vocalRevAmt : 0, ctx, useInstant);
-      setParam(vocalPostSend.gain, !vocal.preFaderSend ? vocalRevAmt : 0, ctx, useInstant);
-      if (vocalPanner && vocalPanner.pan) {
-        setParam(vocalPanner.pan, clamp((Number(vocal.pan) || 0) / 100, -1, 1), ctx, useInstant);
-      }
-
-      const wetPct = clamp(Number(reverb.wet) || 0, 0, 100);
-      setParam(reverbSend.gain, wetPct > 0 ? 1 : 0, ctx, useInstant);
-      setParam(reverbReturn.gain, (wetPct / 100) * 0.72, ctx, useInstant);
-
-      const revPreset = reverb.preset && HALL_IR_PRESETS[reverb.preset] ? reverb.preset : "medium_prayer_hall";
-      const revSig = [
-        revPreset,
-        reverb.decay ?? 1.4,
-        reverb.preDelayMs ?? 20,
-        reverb.toneHz ?? 7600,
-        reverb.roomSize ?? 62,
-        reverb.stereoWidth ?? 110
-      ].join("|");
-      if (revSig !== lastRevSig) {
-        convolver.buffer = buildHallImpulseResponse(ctx, {
-          preset: revPreset,
-          decay: clamp(Number(reverb.decay) || 1.4, 0.4, 3.5),
-          preDelayMs: reverb.preDelayMs ?? 20,
-          toneHz: reverb.toneHz ?? 7600,
-          roomSize: reverb.roomSize ?? 62,
-          stereoWidth: reverb.stereoWidth ?? 110
-        });
-        lastRevSig = revSig;
-      }
-
-      const eqBypass = Boolean(master.bypass);
-      setParam(m80.gain, eqBypass ? 0 : (Number(master.b80) || 0), ctx, useInstant);
-      setParam(m250.gain, eqBypass ? 0 : (Number(master.b250) || 0), ctx, useInstant);
-      setParam(m1k.gain, eqBypass ? 0 : (Number(master.b1k) || 0), ctx, useInstant);
-      setParam(m3k5.gain, eqBypass ? 0 : (Number(master.b3k5) || 0), ctx, useInstant);
-      setParam(m10k.gain, eqBypass ? 0 : (Number(master.b10k) || 0), ctx, useInstant);
-
-      const glueOn = master.glueComp !== false;
-      setParam(glueComp.threshold, glueOn ? -14 : 0, ctx, useInstant);
-      setParam(glueComp.ratio, glueOn ? 2.2 : 1, ctx, useInstant);
-
-      const limiterOn = master.limiter !== false;
-      setParam(limiter.threshold, limiterOn ? -1.0 : 0, ctx, useInstant);
-      setParam(limiter.ratio, limiterOn ? 20 : 1, ctx, useInstant);
-
-      setParam(masterGain.gain, clamp(Number(master.gain ?? 100) / 100, 0, 1.5), ctx, useInstant);
-    }
-
-    updateConfig(config, true);
-
-    return {
-      instIn,
-      vocalIn,
-      stereoIn,
-      output: masterGain,
-      nodes: {
-        instTrim, instHpf1, instHpf2, instLpf, instEqLow, instEqMid, instEqHigh, instComp, instGain, instMute, instPreSend, instPostSend, instPanner,
-        vocalTrim, vocalHpf1, vocalHpf2, vocalLpf, vocalEqLow, vocalEqMid, vocalDeesser, vocalEqHigh, vocalComp, vocalGain, vocalMute, vocalPreSend, vocalPostSend, vocalPanner,
-        reverbSend, convolver, reverbReturn, mixBus,
-        m80, m250, m1k, m3k5, m10k, glueComp, limiter, masterGain
-      },
-      updateConfig
-    };
-  }
 
   /**
    * Compute true RBJ biquad frequency response for a single Console channel strip (Vocal or Instrument).
@@ -3236,8 +3082,313 @@
     return { left: outL, right: right ? outR : null, latencySamples: proc.getLatencySamples() };
   }
 
+  // ---- Console strip FX: the live console's exact EQ + dynamics as DAW plugins ------------------
+  // "console_eq" reproduces the live channel/master filters (native BiquadFilterNodes) and
+  // "console_dynamics" runs createStripDynamicsProcessor. mapLiveChannelToStrip / mapLiveMasterToStrip
+  // are the ONE mapping from live console settings to these parameters, used by the live graph and
+  // by the DAW import, so a session starts in the DAW sounding exactly like the broadcast.
+
+  const BIQUAD_IDENTITY = { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 };
+  const BIQUAD_SILENCE = { b0: 0, b1: 0, b2: 0, a1: 0, a2: 0 };
+
+  // Web Audio API BiquadFilterNode coefficients (spec formulas): lowpass/highpass Q is in dB,
+  // shelves use slope S = 1, peaking uses linear Q.
+  function webAudioBiquadCoeffs(type, freqHz, qParam, gainDb, sampleRate) {
+    const fs = Number(sampleRate) || 48000;
+    const nyquist = fs / 2;
+    const f0 = Math.max(0, Math.min(nyquist, Number(freqHz) || 0));
+    const A = Math.pow(10, (Number(gainDb) || 0) / 40);
+    const w0 = (2 * Math.PI * f0) / fs;
+    const cosW0 = Math.cos(w0);
+    const sinW0 = Math.sin(w0);
+
+    if (type === "lowpass" || type === "highpass") {
+      if (f0 >= nyquist) return type === "lowpass" ? BIQUAD_IDENTITY : BIQUAD_SILENCE;
+      if (f0 <= 0) return type === "lowpass" ? BIQUAD_SILENCE : BIQUAD_IDENTITY;
+      const alpha = sinW0 / (2 * Math.pow(10, (Number(qParam) || 0) / 20));
+      const k = type === "lowpass" ? 1 - cosW0 : 1 + cosW0;
+      const b1 = type === "lowpass" ? k : -k;
+      return createBiquad(k / 2, b1, k / 2, 1 + alpha, -2 * cosW0, 1 - alpha);
+    }
+    if (type === "peaking") {
+      const alpha = sinW0 / (2 * Math.max(1e-4, Number(qParam) || 1));
+      return createBiquad(1 + alpha * A, -2 * cosW0, 1 - alpha * A, 1 + alpha / A, -2 * cosW0, 1 - alpha / A);
+    }
+    if (type === "lowshelf" || type === "highshelf") {
+      const alpha = (sinW0 / 2) * Math.SQRT2; // S = 1
+      const sq = 2 * Math.sqrt(A) * alpha;
+      if (type === "lowshelf") {
+        return createBiquad(
+          A * ((A + 1) - (A - 1) * cosW0 + sq),
+          2 * A * ((A - 1) - (A + 1) * cosW0),
+          A * ((A + 1) - (A - 1) * cosW0 - sq),
+          (A + 1) + (A - 1) * cosW0 + sq,
+          -2 * ((A - 1) + (A + 1) * cosW0),
+          (A + 1) + (A - 1) * cosW0 - sq
+        );
+      }
+      return createBiquad(
+        A * ((A + 1) + (A - 1) * cosW0 + sq),
+        -2 * A * ((A - 1) + (A + 1) * cosW0),
+        A * ((A + 1) + (A - 1) * cosW0 - sq),
+        (A + 1) - (A - 1) * cosW0 + sq,
+        2 * ((A - 1) - (A + 1) * cosW0),
+        (A + 1) - (A - 1) * cosW0 - sq
+      );
+    }
+    return BIQUAD_IDENTITY;
+  }
+
+  // Band type codes keep slot params numeric (createDefaultFxSlot stores numbers only).
+  const CONSOLE_EQ_BAND_TYPES = [null, "lowshelf", "peaking", "highshelf"];
+  const CONSOLE_EQ_BANDS = 5;
+  const CONSOLE_EQ_DEFAULTS = (() => {
+    // 0 Hz disables a cut filter (Web Audio treats HPF @ 0 Hz / LPF @ Nyquist as pass-through).
+    const d = { hpfHz: 0, hpf2Hz: 0, lpfHz: 0, filterQdB: 0.707 };
+    for (let b = 1; b <= CONSOLE_EQ_BANDS; b += 1) {
+      d[`b${b}Type`] = 0;
+      d[`b${b}Freq`] = 1000;
+      d[`b${b}Q`] = 1;
+      d[`b${b}Gain`] = 0;
+    }
+    return d;
+  })();
+
+  function buildConsoleEqStages(p, sampleRate) {
+    const stages = [];
+    const q = Number(p.filterQdB ?? 0.707);
+    if (Number(p.hpfHz) > 0) stages.push(webAudioBiquadCoeffs("highpass", p.hpfHz, q, 0, sampleRate));
+    if (Number(p.hpf2Hz) > 0) stages.push(webAudioBiquadCoeffs("highpass", p.hpf2Hz, q, 0, sampleRate));
+    if (Number(p.lpfHz) > 0) stages.push(webAudioBiquadCoeffs("lowpass", p.lpfHz, q, 0, sampleRate));
+    for (let b = 1; b <= CONSOLE_EQ_BANDS; b += 1) {
+      const type = CONSOLE_EQ_BAND_TYPES[Math.round(Number(p[`b${b}Type`]) || 0)];
+      const gain = Number(p[`b${b}Gain`]) || 0;
+      if (!type || gain === 0) continue; // 0 dB shelf/peak is an identity filter
+      stages.push(webAudioBiquadCoeffs(type, p[`b${b}Freq`], p[`b${b}Q`], gain, sampleRate));
+    }
+    return stages;
+  }
+
+  function processConsoleEqOffline(left, right, p, sampleRate) {
+    const outL = new Float32Array(left);
+    const outR = right ? new Float32Array(right) : null;
+    buildConsoleEqStages(p, sampleRate).forEach((c) => {
+      applyBiquadStateful(outL, c, { x1: 0, x2: 0, y1: 0, y2: 0 });
+      if (outR) applyBiquadStateful(outR, c, { x1: 0, x2: 0, y1: 0, y2: 0 });
+    });
+    return { left: outL, right: outR };
+  }
+
+  const CONSOLE_DYNAMICS_DEFAULTS = (() => {
+    const d = {};
+    Object.keys(STRIP_DYNAMICS_DEFAULTS).forEach((k) => {
+      const v = STRIP_DYNAMICS_DEFAULTS[k];
+      d[k] = typeof v === "boolean" ? (v ? 1 : 0) : v;
+    });
+    return d;
+  })();
+
+  function stripLatencySamples(p, sampleRate) {
+    if (!p || !Number(p.limEnabled)) return 0;
+    const fs = sampleRate || 48000;
+    const maxDelay = Math.max(64, Math.ceil(fs * 0.01));
+    return Math.max(1, Math.min(maxDelay - 1, Math.round((fs * (Number(p.limLookaheadMs) || 1.5)) / 1000)));
+  }
+
+  function toNumericParams(obj) {
+    const out = {};
+    Object.keys(obj).forEach((k) => {
+      const v = obj[k];
+      out[k] = typeof v === "boolean" ? (v ? 1 : 0) : v;
+    });
+    return out;
+  }
+
+  // Live channel settings ("vocal" = CH1, "inst" = CH2) -> console strip. Values match the live graph
+  // exactly (applyConfigToGraph uses this same function).
+  function mapLiveChannelToStrip(role, ch) {
+    const c = ch || {};
+    const isVocal = role === "vocal" || role === "ch1";
+    const D = isVocal
+      ? { hpf: 85, lowFreq: 220, midFreq: 3200, midQ: 1.1, midMin: 200, midMax: 8000, highFreq: 9000, gain: 112 }
+      : { hpf: 45, lowFreq: 90, midFreq: 450, midQ: 1.0, midMin: 150, midMax: 6000, highFreq: 4500, gain: 100 };
+    const bypass = Boolean(c.eqBypass);
+    const hpfHz = bypass ? 10 : Math.max(20, Number(c.hpf) || D.hpf);
+    const eq = Object.assign({}, CONSOLE_EQ_DEFAULTS, {
+      hpfHz,
+      hpf2Hz: !bypass && Number(c.hpfSlope) === 24 ? hpfHz : 10,
+      lpfHz: bypass ? 22000 : Math.max(1500, Number(c.lpf) || 20000),
+      filterQdB: 0.707,
+      b1Type: 1,
+      b1Freq: D.lowFreq,
+      b1Q: 1,
+      b1Gain: bypass ? 0 : Number(c.low) || 0,
+      b2Type: 2,
+      b2Freq: Math.max(D.midMin, Math.min(D.midMax, Number(c.midFreq) || D.midFreq)),
+      b2Q: Math.max(0.3, Math.min(8, Number(c.midQ) || D.midQ)),
+      b2Gain: bypass ? 0 : Number(c.mid) || 0,
+      b3Type: 3,
+      b3Freq: D.highFreq,
+      b3Q: 1,
+      b3Gain: bypass ? 0 : Number(c.high) || 0
+    });
+
+    const deessAmount = Math.max(0, Number(c.deesser) || 0);
+    const dynamics = isVocal
+      ? {
+        polarityInvert: false,
+        trimDb: 0,
+        gateEnabled: Boolean(c.gate),
+        gateThresholdDb: Number(c.gateThreshDb ?? -50),
+        gateRangeDb: Number(c.gateRangeDb ?? -14),
+        gateHoldMs: Number(c.gateHoldMs ?? 90),
+        gateScHpfHz: 80,
+        deessEnabled: deessAmount > 0.05,
+        deessFreqHz: Number(c.deessFreq) || 6500,
+        deessQ: Number(c.deessQ) || 3.2,
+        deessThresholdDb: Number(c.deessThreshDb ?? -26),
+        deessReductionDb: deessAmount,
+        deessWideband: Boolean(c.deessWideband),
+        compEnabled: c.comp !== false,
+        compThresholdDb: Number(c.compThreshDb ?? -18),
+        compRatio: Number(c.compRatio ?? 3.5),
+        compAttackMs: Number(c.compAttackMs ?? 8),
+        compReleaseMs: Number(c.compReleaseMs ?? 160),
+        compMakeupDb: Number(c.compMakeupDb ?? 1.5),
+        compPeakMode: Boolean(c.compPeakMode),
+        compScHpfHz: 80,
+        limEnabled: false
+      }
+      : {
+        polarityInvert: false,
+        trimDb: 0,
+        gateEnabled: Boolean(c.gate),
+        gateThresholdDb: Number(c.gateThreshDb ?? -54),
+        gateRangeDb: Number(c.gateRangeDb ?? -12),
+        gateHoldMs: Number(c.gateHoldMs ?? 140),
+        gateScHpfHz: 50,
+        deessEnabled: false,
+        compEnabled: Boolean(c.comp),
+        compThresholdDb: Number(c.compThreshDb ?? -16),
+        compRatio: Number(c.compRatio ?? 2.5),
+        compAttackMs: Number(c.compAttackMs ?? 14),
+        compReleaseMs: Number(c.compReleaseMs ?? 180),
+        compMakeupDb: Number(c.compMakeupDb ?? 0.5),
+        compPeakMode: Boolean(c.compPeakMode),
+        compScHpfHz: 45,
+        limEnabled: false
+      };
+
+    return {
+      eq,
+      dynamics,
+      trimDb: Number(c.trimDb) || 0,
+      polarity: Boolean(c.polarity),
+      gainPct: Number(c.gain ?? D.gain),
+      pan: Number(c.pan) || 0,
+      mute: Boolean(c.mute)
+    };
+  }
+
+  // Live master bus -> console strip (5-band EQ shapes of the live master + glue comp + limiter).
+  function mapLiveMasterToStrip(master) {
+    const m = master || {};
+    const bypass = Boolean(m.bypass);
+    const g = (v) => (bypass ? 0 : Number(v) || 0);
+    const eq = Object.assign({}, CONSOLE_EQ_DEFAULTS, {
+      b1Type: 1, b1Freq: 80, b1Q: 1, b1Gain: g(m.b80),
+      b2Type: 2, b2Freq: 250, b2Q: 1.0, b2Gain: g(m.b250),
+      b3Type: 2, b3Freq: 1000, b3Q: 0.9, b3Gain: g(m.b1k),
+      b4Type: 2, b4Freq: 3500, b4Q: 1.1, b4Gain: g(m.b3k5),
+      b5Type: 3, b5Freq: 10000, b5Q: 1, b5Gain: g(m.b10k)
+    });
+    const dynamics = {
+      gateEnabled: false,
+      deessEnabled: false,
+      compEnabled: m.glueComp !== false,
+      compThresholdDb: -14,
+      compRatio: 2.2,
+      compKneeDb: 12,
+      compAttackMs: 20,
+      compReleaseMs: 250,
+      compMakeupDb: 0,
+      compPeakMode: false,
+      compScHpfHz: 60,
+      limEnabled: m.limiter !== false,
+      limCeilingDb: -1.0,
+      limLookaheadMs: 1.5,
+      limReleaseMs: 80
+    };
+    return { eq, dynamics };
+  }
+
+  // DAW slot params for an imported strip. Trim and polarity are linear, so applying them at the
+  // dynamics input (after EQ) is equivalent to the live trim stage before EQ.
+  function liveStripToConsoleSlots(strip) {
+    const dyn = Object.assign({}, CONSOLE_DYNAMICS_DEFAULTS, toNumericParams(strip.dynamics));
+    if (strip.trimDb != null) dyn.trimDb = Number(strip.trimDb) || 0;
+    return { eqParams: Object.assign({}, strip.eq), dynamicsParams: dyn };
+  }
+
+  FX_CATALOG.console_eq = {
+    type: "console_eq",
+    name: "Console EQ (Live Strip)",
+    shortName: "CON-EQ",
+    defaultParams: CONSOLE_EQ_DEFAULTS,
+    presets: {},
+    controls: [
+      { key: "hpfHz", label: "Low Cut HPF (0 = off)", min: 0, max: 400, step: 5, unit: " Hz" },
+      { key: "hpf2Hz", label: "HPF 2nd Stage (24 dB/oct)", min: 0, max: 400, step: 5, unit: " Hz" },
+      { key: "lpfHz", label: "High Cut LPF (0 = off)", min: 0, max: 22000, step: 250, unit: " Hz" },
+      { key: "b1Gain", label: "Band 1 Gain", min: -15, max: 15, step: 0.5, unit: " dB" },
+      { key: "b1Freq", label: "Band 1 Freq", min: 20, max: 20000, step: 10, unit: " Hz" },
+      { key: "b2Gain", label: "Band 2 Gain", min: -15, max: 15, step: 0.5, unit: " dB" },
+      { key: "b2Freq", label: "Band 2 Freq", min: 20, max: 20000, step: 10, unit: " Hz" },
+      { key: "b2Q", label: "Band 2 Q", min: 0.3, max: 8, step: 0.1, unit: "" },
+      { key: "b3Gain", label: "Band 3 Gain", min: -15, max: 15, step: 0.5, unit: " dB" },
+      { key: "b3Freq", label: "Band 3 Freq", min: 20, max: 20000, step: 10, unit: " Hz" },
+      { key: "b4Gain", label: "Band 4 Gain", min: -15, max: 15, step: 0.5, unit: " dB" },
+      { key: "b5Gain", label: "Band 5 Gain", min: -15, max: 15, step: 0.5, unit: " dB" }
+    ]
+  };
+
+  FX_CATALOG.console_dynamics = {
+    type: "console_dynamics",
+    name: "Console Dynamics (Live Strip)",
+    shortName: "CON-DYN",
+    defaultParams: CONSOLE_DYNAMICS_DEFAULTS,
+    presets: {},
+    controls: [
+      { key: "trimDb", label: "Trim", min: -24, max: 24, step: 0.5, unit: " dB" },
+      { key: "polarityInvert", label: "Polarity Invert", min: 0, max: 1, step: 1, unit: "" },
+      { key: "gateEnabled", label: "Gate On", min: 0, max: 1, step: 1, unit: "" },
+      { key: "gateThresholdDb", label: "Gate Threshold", min: -80, max: -10, step: 1, unit: " dB" },
+      { key: "gateRangeDb", label: "Gate Range", min: -60, max: 0, step: 1, unit: " dB" },
+      { key: "gateHoldMs", label: "Gate Hold", min: 0, max: 500, step: 5, unit: " ms" },
+      { key: "deessEnabled", label: "De-Esser On", min: 0, max: 1, step: 1, unit: "" },
+      { key: "deessFreqHz", label: "De-Ess Freq", min: 3500, max: 11000, step: 100, unit: " Hz" },
+      { key: "deessThresholdDb", label: "De-Ess Threshold", min: -60, max: 0, step: 1, unit: " dB" },
+      { key: "deessReductionDb", label: "De-Ess Max Cut", min: 0, max: 15, step: 0.5, unit: " dB" },
+      { key: "compEnabled", label: "Compressor On", min: 0, max: 1, step: 1, unit: "" },
+      { key: "compThresholdDb", label: "Comp Threshold", min: -60, max: 0, step: 0.5, unit: " dB" },
+      { key: "compRatio", label: "Comp Ratio", min: 1, max: 20, step: 0.1, unit: ":1" },
+      { key: "compKneeDb", label: "Comp Knee", min: 0, max: 24, step: 1, unit: " dB" },
+      { key: "compAttackMs", label: "Comp Attack", min: 0.5, max: 100, step: 0.5, unit: " ms" },
+      { key: "compReleaseMs", label: "Comp Release", min: 10, max: 1000, step: 5, unit: " ms" },
+      { key: "compMakeupDb", label: "Comp Makeup", min: -6, max: 18, step: 0.5, unit: " dB" },
+      { key: "limEnabled", label: "Limiter On", min: 0, max: 1, step: 1, unit: "" },
+      { key: "limCeilingDb", label: "Limiter Ceiling", min: -12, max: 0, step: 0.1, unit: " dBTP" }
+    ]
+  };
+
   return {
     BS1770_PHASES,
+    webAudioBiquadCoeffs,
+    buildConsoleEqStages,
+    processConsoleEqOffline,
+    mapLiveChannelToStrip,
+    mapLiveMasterToStrip,
+    liveStripToConsoleSlots,
     getKWeightingBiquads,
     STRIP_DYNAMICS_DEFAULTS,
     createStripDynamicsProcessor,
@@ -3274,7 +3425,6 @@
     buildModularFxChain,
     getFxRackLatencySamples,
     buildHallImpulseResponse,
-    buildChannelAndMasterDsp,
     applyNoiseGateOffline,
     measureIntegratedLufs,
     normalizeToTargetLufs,

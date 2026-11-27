@@ -338,27 +338,51 @@ must accept direct PUTs from the app (Cloudflare dashboard → R2 → bucket →
 ]
 ```
 
-**Phase 2a: done.**
-- One strip-dynamics implementation: `LiveStreamDsp.createStripDynamicsProcessor` (gate, de-esser, comp,
-  true-peak limiter). The `bp-pro-dsp` worklet is a thin wrapper; the studio loads `live-stream-dsp.js`
-  into the worklet scope first. Worklet copies of biquad/K-weighting/true-peak tables removed.
-- `processStripDynamicsOffline` renders the same algorithm offline (bit-identical to live, tested).
-- Golden-hash tests (`tests/studioDspParity.test.js`) prove the live output is bit-identical to before.
-- Live graph: both channels now run Trim -> HPF/LPF -> 3-band EQ -> dynamics -> fader (vocal high shelf
-  moved before dynamics). Native de-esser/compressor/limiter are only connected as a fallback, never in
-  series with the worklet (removes a hidden ~6 ms DynamicsCompressor look-ahead per channel).
-- Master glue compressor moved into the master strip processor (same settings); native glue/limiter are
-  fallback only. This slightly changes the glue character (RMS soft-knee with 60 Hz sidechain HPF).
+**Phase 2: done (one DSP model, one implementation).**
 
-**Phase 2b: next.** Found while reading the DAW:
-- `importLiveMixerSettingsIntoTracks` is lossy: vocal 220 Hz low shelf -> 80 Hz band, inst 450 Hz mid ->
-  1 kHz, mid freq/Q, LPF, HPF slope, gate, trim/polarity dropped, compressor threshold/ratio hardcoded.
-- DAW has three paths: preview = native nodes (`buildModularFxChain`), export tracks = JS offline DSP
-  (`processFxRackOffline`), "apply live FX" = native copy of the live chain (`buildChannelAndMasterDsp`).
-- Plan: shared mapping `mapLiveChannelToStrip`/`mapLiveMasterToStrip` in dsp.js used by the studio and DAW;
-  new FX types `console_eq` (exact live filters, WebAudio Q semantics) and `console_dynamics` (shared
-  processor; AudioWorklet in preview/OfflineAudioContext, JS offline in export); import uses them; retire
-  `buildChannelAndMasterDsp`. Tests: imported strip renders equal to the live strip.
+One implementation:
+- Strip dynamics (gate, de-esser, compressor, true-peak limiter) live in
+  `LiveStreamDsp.createStripDynamicsProcessor`. The shared core is `live-stream-dsp.js` itself: the studio
+  and the DAW add it to the AudioWorklet scope before `live-stream-worklet.js`, and the `bp-pro-dsp`
+  worklet is a thin wrapper. The worklet's duplicate biquad, K-weighting and true-peak tables are gone.
+- `processStripDynamicsOffline` renders the same algorithm offline; golden hashes prove the live output
+  is bit-identical to the original worklet (`tests/studioDspParity.test.js`).
+
+Live graph:
+- Both channels: Trim -> HPF/LPF -> 3-band EQ -> dynamics -> fader (vocal high shelf moved before
+  dynamics). Native de-esser/compressor/limiter are only a fallback when AudioWorklet is unavailable,
+  never in series with it (removes a hidden ~6 ms DynamicsCompressor look-ahead per channel).
+- Master glue compressor moved into the master strip processor (same settings); slightly different
+  character (RMS soft-knee, 60 Hz sidechain HPF).
+- Console settings -> processor parameters go through one mapping (`mapLiveChannelToStrip`,
+  `mapLiveMasterToStrip`), used by the live graph and the DAW import.
+
+DAW:
+- New plugins `console_eq` (live filters, Web Audio formulas: HPF/LPF Q in dB, S = 1 shelves) and
+  `console_dynamics` (shared strip processor), supported in offline render, the chunked master processor
+  and the preview node chain; limiter look-ahead is reported for delay compensation.
+- Preview, render and input-monitor contexts load the strip worklet; export fails loudly if the master's
+  Console Dynamics can't load.
+- "Import live mixer" brings in the exact strips plus fader, pan, polarity, trim and master gain. A
+  DAW-imported vocal strip renders bit-identical to the live strip (`tests/studioConsoleStrip.test.js`).
+- Retired the "Studio Mastering FX Bus" checkbox and `buildChannelAndMasterDsp`: on by default, it ran a
+  second native copy of the live chain on top of every track's FX (double EQ/compression).
+
+Stored formats (`public/js/live-stream-schema.js`, shared by browser and server):
+- Console settings v2: versioned, validated (non-finite -> default, generous safety clamps, routing
+  specs checked), migration from unversioned configs (swap flag -> explicit routing). Valid settings pass
+  through unchanged (built-in presets verified field by field).
+- Presets: validated and size-limited on save (32 KB), upgraded on read (DB rows and built-ins).
+- DAW project v3: older files (unversioned / "2.0") upgrade on load; FX racks are repaired (bad params ->
+  plugin defaults, unknown plugins dropped and reported); files from a newer app version are refused
+  with a clear message instead of being partially loaded. Applied in the DAW engine and on the server
+  (StudioProject save and read).
+- The DAW project now saves as `daw-project.json`. It used to overwrite the recorder's `project.json`
+  (raw-recording manifest with verification and bhajan timestamps); older overwritten sessions recover
+  their timestamps from the DAW markers.
+
+Remaining approximation (Phase 7): the live hall reverb is a shared send bus; the DAW imports it as a
+per-track reverb on CH1 until the Phase 7 mixer adds real sends.
 
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)

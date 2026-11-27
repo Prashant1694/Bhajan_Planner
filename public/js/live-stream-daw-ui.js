@@ -9,6 +9,8 @@
   const Dsp = window.LiveStreamDsp;
 
   const state = Engine ? Engine.createInitialState() : null;
+  // The DAW project file. project.json in the same folder is the recorder's raw-recording manifest.
+  const DAW_PROJECT_FILENAME = "daw-project.json";
   const sourceBuffers = {}; // sourceId -> { ch1, ch2, stereo, peaks1, peaks2, duration, sampleRate, hasTwoTracks }
 
   let decodeCtx = null;
@@ -1036,6 +1038,12 @@
     if (!Ctx) return;
     if (!dawMonitorCtx || dawMonitorCtx.state === "closed") {
       dawMonitorCtx = new Ctx({ sampleRate: 48000, latencyHint: "interactive" });
+      // Console Dynamics on a track needs the strip worklet in this context too; rebuild once loaded.
+      if (anyRackUsesStripDsp()) {
+        ensureStripDspWorklet(dawMonitorCtx).then((ok) => {
+          if (ok && dawMonitorCtx) rebuildDawMonitors();
+        });
+      }
     }
     if (dawMonitorCtx.state === "suspended") {
       dawMonitorCtx.resume().catch(() => { });
@@ -1701,19 +1709,8 @@
    */
   function buildDawAudioGraph(ctx, overridePreRenderedTracks = null) {
     const anySolo = state.tracks.some((t) => Boolean(t.solo));
-    const useStudioFx = Boolean(
-      $("lsDawApplyFxCheck")?.checked &&
-      Dsp &&
-      window.LiveStudioBridge &&
-      typeof window.LiveStudioBridge.getActiveFxConfig === "function"
-    );
-
     const masterChain = Dsp
       ? Dsp.buildModularFxChain(ctx, state.masterTrack ? state.masterTrack.fxRack : [])
-      : null;
-
-    const studioDsp = useStudioFx
-      ? Dsp.buildChannelAndMasterDsp(ctx, window.LiveStudioBridge.getActiveFxConfig())
       : null;
 
     const masterInTrim = ctx.createGain();
@@ -1727,13 +1724,9 @@
       masterOut.connect(masterAnalyser);
     }
 
-    if (studioDsp && masterChain) {
-      studioDsp.output.connect(masterInTrim);
-      masterInTrim.connect(masterChain.input);
-      masterChain.output.connect(masterOut).connect(ctx.destination);
-    } else if (studioDsp) {
-      studioDsp.output.connect(masterInTrim).connect(masterOut).connect(ctx.destination);
-    } else if (masterChain) {
+    // The live console sound comes from each track's Console EQ / Dynamics slots (see
+    // importLiveMixerSettingsIntoTracks), never from a second hidden copy of the live chain.
+    if (masterChain) {
       masterInTrim.connect(masterChain.input);
       masterChain.output.connect(masterOut).connect(ctx.destination);
     } else {
@@ -1774,11 +1767,7 @@
       if (analyserNode) analyserNode.fftSize = 256;
 
       let destTarget;
-      if (studioDsp) {
-        if (tr.role === "ch1") destTarget = studioDsp.vocalIn;
-        else if (tr.role === "ch2") destTarget = studioDsp.instIn;
-        else destTarget = studioDsp.stereoIn;
-      } else if (masterChain || masterInTrim) {
+      if (masterChain || masterInTrim) {
         destTarget = masterInTrim;
       } else {
         destTarget = masterOut;
@@ -1817,7 +1806,6 @@
       ch1Bus: roleTrackMap.ch1 || firstBus,
       ch2Bus: roleTrackMap.ch2 || firstBus,
       masterChain,
-      studioDsp,
       masterInTrim,
       masterOut,
       masterAnalyser
@@ -2033,6 +2021,41 @@
     return created;
   }
 
+  // Loads the shared DSP + strip processor into an AudioContext / OfflineAudioContext once.
+  const stripDspLoads = new WeakMap();
+  function ensureStripDspWorklet(ctx) {
+    if (!ctx || !ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== "function") return Promise.resolve(false);
+    if (ctx.__bpStripDspReady) return Promise.resolve(true);
+    if (!stripDspLoads.has(ctx)) {
+      stripDspLoads.set(
+        ctx,
+        ctx.audioWorklet
+          .addModule("/js/live-stream-dsp.js?v=7.1")
+          .then(() => ctx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.1"))
+          .then(() => {
+            ctx.__bpStripDspReady = true;
+            return true;
+          })
+          .catch((err) => {
+            console.warn("[DAW] Strip DSP worklet failed to load:", err);
+            return false;
+          })
+      );
+    }
+    return stripDspLoads.get(ctx);
+  }
+
+  function rackUsesStripDsp(rack) {
+    return Array.isArray(rack) && rack.some((s) => s && s.enabled !== false && s.type === "console_dynamics");
+  }
+
+  function anyRackUsesStripDsp() {
+    return (
+      state.tracks.some((t) => rackUsesStripDsp(t.fxRack)) ||
+      rackUsesStripDsp(state.masterTrack && state.masterTrack.fxRack)
+    );
+  }
+
   async function startPreviewPlayback() {
     if (!state || state.clips.length === 0) return;
     stopPreviewPlayback(false);
@@ -2054,6 +2077,10 @@
     }
     if (previewCtx.state === "suspended") {
       await previewCtx.resume();
+    }
+    // Console Dynamics slots run the live strip processor; without it preview would skip them.
+    if (anyRackUsesStripDsp() && !(await ensureStripDspWorklet(previewCtx))) {
+      setStatusNotice("Console Dynamics could not load in this browser; preview plays it unprocessed (export still applies it).", true);
     }
 
     const graph = buildDawAudioGraph(previewCtx);
@@ -4445,6 +4472,11 @@
       const renderFrames = Math.ceil(renderSpan * sampleRate);
 
       const offline = new OfflineCtx(2, renderFrames, sampleRate);
+      // The master bus renders through native nodes here, so Console Dynamics needs the worklet.
+      // Fail loudly rather than export a mix that silently skips the master dynamics.
+      if (rackUsesStripDsp(state.masterTrack && state.masterTrack.fxRack) && !(await ensureStripDspWorklet(offline))) {
+        throw new Error("Console Dynamics (master) could not load for rendering. Reload the page and try again.");
+      }
       const graph = buildDawAudioGraph(offline, preRenderedMap);
       scheduleTrackAutomation(offline, graph, actualStart, winEnd, 0);
 
@@ -4757,7 +4789,7 @@
         await window.LiveStudioRecorder.saveArtifactFile(lastRenderedFile.name, lastRenderedFile).catch(() => { });
         await window.LiveStudioRecorder.saveArtifactFile(canonicalName, lastRenderedFile).catch(() => { });
         if (exportManifest) {
-          await window.LiveStudioRecorder.saveArtifactFile("project.json", JSON.stringify(exportManifest, null, 2)).catch(() => { });
+          await window.LiveStudioRecorder.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(exportManifest, null, 2)).catch(() => { });
         }
       }
 
@@ -4783,82 +4815,58 @@
     }
   }
 
+  // Starts the DAW mix from exactly what was broadcast: each channel gets the live console's EQ and
+  // dynamics (shared mapping + identical processing), plus its fader, pan and polarity.
   function importLiveMixerSettingsIntoTracks() {
-    if (!state || !Engine || !window.LiveStudioBridge || typeof window.LiveStudioBridge.getActiveFxConfig !== "function") {
+    if (
+      !state || !Engine || !Dsp || typeof Dsp.mapLiveChannelToStrip !== "function" ||
+      !window.LiveStudioBridge || typeof window.LiveStudioBridge.getActiveFxConfig !== "function"
+    ) {
       return;
     }
     const cfg = window.LiveStudioBridge.getActiveFxConfig();
     if (!cfg) return;
 
+    const applyStrip = (track, role, chCfg, extraSlots) => {
+      if (!track) return;
+      const strip = Dsp.mapLiveChannelToStrip(role, chCfg || {});
+      const slots = Dsp.liveStripToConsoleSlots(strip);
+      track.polarity = strip.polarity;
+      track.gain = strip.gainPct;
+      track.pan = strip.pan;
+      track.fxRack = [
+        Engine.addTrackFx(state, track.id, "console_eq", { params: slots.eqParams }),
+        Engine.addTrackFx(state, track.id, "console_dynamics", { params: slots.dynamicsParams })
+      ].concat(extraSlots).filter(Boolean);
+    };
+
     const t1 = state.tracks.find((t) => t.role === "ch1") || state.tracks[0];
     const t2 = state.tracks.find((t) => t.role === "ch2") || state.tracks[1];
-    if (t1) {
-      t1.fxRack = [
-        Engine.addTrackFx(state, t1.id, "filter", { hpfHz: cfg.vocal?.hpf || 85, lpfHz: 18000 }),
-        Engine.addTrackFx(state, t1.id, "eq", {
-          b80: cfg.vocal?.low || 0,
-          b250: 0,
-          b1k: 0,
-          b3k5: cfg.vocal?.mid || 0,
-          b10k: cfg.vocal?.high || 0
-        }),
-        Engine.addTrackFx(state, t1.id, "deesser", { cutDb: cfg.vocal?.deesser ?? 2.5 }),
-        Engine.addTrackFx(state, t1.id, "compressor", {
-          enabled: cfg.vocal?.comp !== false,
-          threshold: -18,
-          ratio: 3.5
-        }),
-        Engine.addTrackFx(state, t1.id, "reverb", {
-          wet: cfg.reverb?.wet ?? 14,
-          decay: cfg.reverb?.decay ?? 1.4,
-          preDelayMs: cfg.reverb?.preDelayMs ?? 18
-        })
-      ].filter(Boolean);
-    }
-    if (t2) {
-      t2.fxRack = [
-        Engine.addTrackFx(state, t2.id, "filter", { hpfHz: cfg.inst?.hpf || 45, lpfHz: 18000 }),
-        Engine.addTrackFx(state, t2.id, "eq", {
-          b80: cfg.inst?.low || 0,
-          b250: 0,
-          b1k: cfg.inst?.mid || 0,
-          b3k5: 0,
-          b10k: cfg.inst?.high || 0
-        }),
-        Engine.addTrackFx(state, t2.id, "compressor", {
-          enabled: Boolean(cfg.inst?.comp),
-          threshold: -16,
-          ratio: 2.5
-        })
-      ].filter(Boolean);
-    }
+    // The live hall reverb is a shared send bus; the DAW approximates it with a per-track reverb.
+    const vocalReverb = t1
+      ? [Engine.addTrackFx(state, t1.id, "reverb", {
+        wet: cfg.reverb?.wet ?? 14,
+        decay: cfg.reverb?.decay ?? 1.4,
+        preDelayMs: cfg.reverb?.preDelayMs ?? 18
+      })]
+      : [];
+    applyStrip(t1, "vocal", cfg.vocal, vocalReverb);
+    applyStrip(t2, "inst", cfg.inst, []);
+
     if (state.masterTrack) {
+      const ms = Dsp.mapLiveMasterToStrip(cfg.master || {});
+      const mslots = Dsp.liveStripToConsoleSlots({ eq: ms.eq, dynamics: ms.dynamics });
+      state.masterTrack.gain = Number(cfg.master?.gain ?? 100);
       state.masterTrack.fxRack = [
-        Engine.addTrackFx(state, "master", "eq", {
-          enabled: !cfg.master?.bypass,
-          b80: cfg.master?.b80 || 0,
-          b250: cfg.master?.b250 || 0,
-          b1k: cfg.master?.b1k || 0,
-          b3k5: cfg.master?.b3k5 || 0,
-          b10k: cfg.master?.b10k || 0
-        }),
-        Engine.addTrackFx(state, "master", "compressor", {
-          enabled: cfg.master?.glueComp !== false,
-          threshold: -14,
-          ratio: 2.2,
-          knee: 12
-        }),
-        Engine.addTrackFx(state, "master", "limiter", {
-          enabled: cfg.master?.limiter !== false,
-          ceilingDb: -1.0
-        })
+        Engine.addTrackFx(state, "master", "console_eq", { params: mslots.eqParams }),
+        Engine.addTrackFx(state, "master", "console_dynamics", { params: mslots.dynamicsParams })
       ].filter(Boolean);
     }
 
     selectedFxSlotId = null;
     updateAllDawUi();
     if (isPlaying) startPreviewPlayback();
-    setStatusNotice("Imported Live Mixer EQ, De-Esser, Reverb & Limiter chains into Track 1 (Vocals), Track 2 (Inst) & Master Bus!", false);
+    setStatusNotice("Imported the exact live console strips (EQ, dynamics, faders, pan) into CH1, CH2 and the master bus.", false);
   }
 
   function wireDawEvents() {
@@ -5956,7 +5964,7 @@
         } catch (_) { }
         let savedLocal = false;
         if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.saveArtifactFile === "function") {
-          savedLocal = await window.LiveStudioRecorder.saveArtifactFile("project.json", JSON.stringify(manifest, null, 2)).catch(() => false);
+          savedLocal = await window.LiveStudioRecorder.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(manifest, null, 2)).catch(() => false);
         }
         if (typeof navigator !== "undefined" && navigator.onLine === false) {
           setStatusNotice(`Saved Studio Project locally (${savedLocal ? "SSD + browser cache" : "browser cache"}; offline mode).`, false);
@@ -5987,7 +5995,19 @@
     }
     async function hydrateAndApplyManifest(manifest, sDate, originLabel) {
       if (!manifest || typeof Engine.importProjectManifest !== "function") return false;
-      Engine.importProjectManifest(state, manifest);
+      let importReport;
+      try {
+        importReport = Engine.importProjectManifest(state, manifest);
+      } catch (err) {
+        setStatusNotice(err.message, true);
+        return false;
+      }
+      if (importReport && importReport.droppedPlugins && importReport.droppedPlugins.length > 0) {
+        setStatusNotice(
+          `Project opened. Removed unsupported plugin(s): ${importReport.droppedPlugins.join(", ")}.`,
+          true
+        );
+      }
       if (Object.keys(sourceBuffers).length === 0 && window.LiveStudioRecorder && typeof window.LiveStudioRecorder.readFileFromSessionDir === "function") {
         const ch1Name = manifest.localFiles?.ch1Dry || "Ch1_Vocals_DRY.wav";
         const ch2Name = manifest.localFiles?.ch2Dry || "Ch2_Instruments_DRY.wav";
@@ -6026,9 +6046,13 @@
             } catch (_) { }
           }
           if (!manifest && window.LiveStudioRecorder && typeof window.LiveStudioRecorder.readFileFromSessionDir === "function") {
-            const pjFile = await window.LiveStudioRecorder.readFileFromSessionDir("project.json");
-            if (pjFile) {
-              manifest = JSON.parse(await pjFile.text());
+            // daw-project.json; older builds saved the DAW project over project.json (only use that
+            // when it really is a DAW project, i.e. it has tracks).
+            const dawFile = await window.LiveStudioRecorder.readFileFromSessionDir(DAW_PROJECT_FILENAME);
+            const legacyFile = dawFile ? null : await window.LiveStudioRecorder.readFileFromSessionDir("project.json");
+            const parsed = dawFile || legacyFile ? JSON.parse(await (dawFile || legacyFile).text()) : null;
+            if (parsed && (dawFile || Array.isArray(parsed.tracks))) {
+              manifest = parsed;
               originLabel = "Local SSD";
             }
           }

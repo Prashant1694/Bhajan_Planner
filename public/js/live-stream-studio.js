@@ -68,101 +68,9 @@
       }
     };
 
+  // Versioned + validated console settings (shared with the server, see live-stream-schema.js).
   function normalizeStudioConfig(raw) {
-    const src = raw && typeof raw === "object" ? raw : {};
-    const inst = src.inst || {};
-    const vocal = src.vocal || {};
-    const rev = src.reverb || {};
-    const mst = src.master || {};
-    return {
-      mode: src.mode === "stereo" ? "stereo" : "split",
-      swapChannels: Boolean(src.swapChannels),
-      ch1InputSource: src.ch1InputSource != null ? String(src.ch1InputSource) : (src.swapChannels ? "1" : "0"),
-      ch2InputSource: src.ch2InputSource != null ? String(src.ch2InputSource) : (src.swapChannels ? "0" : "1"),
-      inst: {
-        gain: inst.gain ?? 100,
-        trimDb: inst.trimDb ?? 0,
-        polarity: Boolean(inst.polarity),
-        pan: inst.pan ?? 0,
-        mute: Boolean(inst.mute),
-        eqBypass: Boolean(inst.eqBypass),
-        hpf: inst.hpf ?? 45,
-        hpfSlope: Number(inst.hpfSlope) === 24 ? 24 : 12,
-        lpf: inst.lpf ?? 20000,
-        low: inst.low ?? 1.5,
-        mid: inst.mid ?? 0,
-        midFreq: inst.midFreq ?? 450,
-        midQ: inst.midQ ?? 1.0,
-        high: inst.high ?? -1.0,
-        comp: Boolean(inst.comp),
-        compThreshDb: inst.compThreshDb ?? -16,
-        compRatio: inst.compRatio ?? 2.5,
-        compAttackMs: inst.compAttackMs ?? 14,
-        compReleaseMs: inst.compReleaseMs ?? 180,
-        compMakeupDb: inst.compMakeupDb ?? 0.5,
-        compPeakMode: Boolean(inst.compPeakMode),
-        gate: Boolean(inst.gate),
-        gateThreshDb: inst.gateThreshDb ?? -54,
-        gateRangeDb: inst.gateRangeDb ?? -12,
-        gateHoldMs: inst.gateHoldMs ?? 140,
-        reverbSend: inst.reverbSend ?? 65,
-        preFaderSend: Boolean(inst.preFaderSend)
-      },
-      vocal: {
-        gain: vocal.gain ?? 112,
-        trimDb: vocal.trimDb ?? 0,
-        polarity: Boolean(vocal.polarity),
-        pan: vocal.pan ?? 0,
-        mute: Boolean(vocal.mute),
-        eqBypass: Boolean(vocal.eqBypass),
-        hpf: vocal.hpf ?? 85,
-        hpfSlope: Number(vocal.hpfSlope) === 24 ? 24 : 12,
-        lpf: vocal.lpf ?? 20000,
-        low: vocal.low ?? 0.5,
-        mid: vocal.mid ?? 2.5,
-        midFreq: vocal.midFreq ?? 3200,
-        midQ: vocal.midQ ?? 1.1,
-        high: vocal.high ?? 1.5,
-        deesser: vocal.deesser ?? 2.5,
-        deessFreq: vocal.deessFreq ?? 6500,
-        deessQ: vocal.deessQ ?? 3.2,
-        deessThreshDb: vocal.deessThreshDb ?? -26,
-        deessWideband: Boolean(vocal.deessWideband),
-        comp: vocal.comp !== false,
-        compThreshDb: vocal.compThreshDb ?? -18,
-        compRatio: vocal.compRatio ?? 3.5,
-        compAttackMs: vocal.compAttackMs ?? 8,
-        compReleaseMs: vocal.compReleaseMs ?? 160,
-        compMakeupDb: vocal.compMakeupDb ?? 1.5,
-        compPeakMode: Boolean(vocal.compPeakMode),
-        gate: Boolean(vocal.gate),
-        gateThreshDb: vocal.gateThreshDb ?? -50,
-        gateRangeDb: vocal.gateRangeDb ?? -14,
-        gateHoldMs: vocal.gateHoldMs ?? 90,
-        reverbSend: vocal.reverbSend ?? 100,
-        preFaderSend: Boolean(vocal.preFaderSend)
-      },
-      reverb: {
-        preset: rev.preset || "medium_prayer_hall",
-        wet: rev.wet ?? 14,
-        decay: rev.decay ?? 1.4,
-        preDelayMs: rev.preDelayMs ?? 20,
-        toneHz: rev.toneHz ?? 7600,
-        roomSize: rev.roomSize ?? 62,
-        stereoWidth: rev.stereoWidth ?? 110
-      },
-      master: {
-        b80: mst.b80 ?? 0.5,
-        b250: mst.b250 ?? -1.5,
-        b1k: mst.b1k ?? 0,
-        b3k5: mst.b3k5 ?? 1.5,
-        b10k: mst.b10k ?? 1.0,
-        glueComp: mst.glueComp !== false,
-        limiter: mst.limiter !== false,
-        gain: mst.gain ?? 100,
-        bypass: Boolean(mst.bypass)
-      }
-    };
+    return window.LiveStreamSchema.normalizeStudioConfig(raw);
   }
 
   let activeConfig = normalizeStudioConfig(defaultConfig);
@@ -1001,6 +909,17 @@
     }
   }
 
+  function applyStripEqToNodes(eq, hpf, hpf2, lpf, low, mid, high) {
+    rampParam(hpf.frequency, eq.hpfHz);
+    if (hpf2) rampParam(hpf2.frequency, eq.hpf2Hz);
+    if (lpf) rampParam(lpf.frequency, eq.lpfHz);
+    rampParam(low.gain, eq.b1Gain);
+    rampParam(mid.frequency, eq.b2Freq);
+    rampParam(mid.Q, eq.b2Q);
+    rampParam(mid.gain, eq.b2Gain);
+    rampParam(high.gain, eq.b3Gain);
+  }
+
   function applyConfigToGraph() {
     if (!nodes || !audioCtx) return;
     const c = activeConfig;
@@ -1045,43 +964,11 @@
       const instSign = inst.polarity ? -1 : 1;
       rampParam(nodes.instTrimGain.gain, instSign * dbToLinearGain(inst.trimDb || 0));
     }
-    const instHpfHz = inst.eqBypass ? 10 : Math.max(20, Number(inst.hpf) || 45);
-    rampParam(nodes.instHpf.frequency, instHpfHz);
-    if (nodes.instHpf2) {
-      rampParam(nodes.instHpf2.frequency, !inst.eqBypass && Number(inst.hpfSlope) === 24 ? instHpfHz : 10);
-    }
-    if (nodes.instLpf) {
-      rampParam(nodes.instLpf.frequency, inst.eqBypass ? 22000 : Math.max(1500, Number(inst.lpf) || 20000));
-    }
-    rampParam(nodes.instEqLow.gain, inst.eqBypass ? 0 : (inst.low || 0));
-    rampParam(nodes.instEqMid.frequency, Math.max(150, Math.min(6000, Number(inst.midFreq) || 450)));
-    rampParam(nodes.instEqMid.Q, Math.max(0.3, Math.min(8, Number(inst.midQ) || 1.0)));
-    rampParam(nodes.instEqMid.gain, inst.eqBypass ? 0 : (inst.mid || 0));
-    rampParam(nodes.instEqHigh.gain, inst.eqBypass ? 0 : (inst.high || 0));
-
+    // EQ + dynamics values come from the shared mapping, so the DAW import gets exactly the same strip.
+    const instStrip = window.LiveStreamDsp.mapLiveChannelToStrip("inst", inst);
+    applyStripEqToNodes(instStrip.eq, nodes.instHpf, nodes.instHpf2, nodes.instLpf, nodes.instEqLow, nodes.instEqMid, nodes.instEqHigh);
     if (nodes.instProDspNode && nodes.instProDspNode.port) {
-      nodes.instProDspNode.port.postMessage({
-        type: "params",
-        params: {
-          polarityInvert: false,
-          trimDb: 0,
-          gateEnabled: Boolean(inst.gate),
-          gateThresholdDb: Number(inst.gateThreshDb ?? -54),
-          gateRangeDb: Number(inst.gateRangeDb ?? -12),
-          gateHoldMs: Number(inst.gateHoldMs ?? 140),
-          gateScHpfHz: 50,
-          deessEnabled: false,
-          compEnabled: Boolean(inst.comp),
-          compThresholdDb: Number(inst.compThreshDb ?? -16),
-          compRatio: Number(inst.compRatio ?? 2.5),
-          compAttackMs: Number(inst.compAttackMs ?? 14),
-          compReleaseMs: Number(inst.compReleaseMs ?? 180),
-          compMakeupDb: Number(inst.compMakeupDb ?? 0.5),
-          compPeakMode: Boolean(inst.compPeakMode),
-          compScHpfHz: 45,
-          limEnabled: false
-        }
-      });
+      nodes.instProDspNode.port.postMessage({ type: "params", params: instStrip.dynamics });
     }
     if (nodes.instComp) {
       if (!nodes.instProDspNode && inst.comp) {
@@ -1111,18 +998,9 @@
       const vocalSign = vocal.polarity ? -1 : 1;
       rampParam(nodes.vocalTrimGain.gain, vocalSign * dbToLinearGain(vocal.trimDb || 0));
     }
-    const vocalHpfHz = vocal.eqBypass ? 10 : Math.max(20, Number(vocal.hpf) || 85);
-    rampParam(nodes.vocalHpf.frequency, vocalHpfHz);
-    if (nodes.vocalHpf2) {
-      rampParam(nodes.vocalHpf2.frequency, !vocal.eqBypass && Number(vocal.hpfSlope) === 24 ? vocalHpfHz : 10);
-    }
-    if (nodes.vocalLpf) {
-      rampParam(nodes.vocalLpf.frequency, vocal.eqBypass ? 22000 : Math.max(1500, Number(vocal.lpf) || 20000));
-    }
-    rampParam(nodes.vocalEqLow.gain, vocal.eqBypass ? 0 : (vocal.low || 0));
-    rampParam(nodes.vocalEqMid.frequency, Math.max(200, Math.min(8000, Number(vocal.midFreq) || 3200)));
-    rampParam(nodes.vocalEqMid.Q, Math.max(0.3, Math.min(8, Number(vocal.midQ) || 1.1)));
-    rampParam(nodes.vocalEqMid.gain, vocal.eqBypass ? 0 : (vocal.mid || 0));
+    const vocalStrip = window.LiveStreamDsp.mapLiveChannelToStrip("vocal", vocal);
+    applyStripEqToNodes(vocalStrip.eq, nodes.vocalHpf, nodes.vocalHpf2, nodes.vocalLpf, nodes.vocalEqLow, nodes.vocalEqMid, nodes.vocalEqHigh);
+    // Native de-esser is only in the signal path as the no-AudioWorklet fallback.
     const deessAmount = Math.max(0, Number(vocal.deesser) || 0);
     if (nodes.vocalDeesser) {
       rampParam(nodes.vocalDeesser.frequency, Math.max(3500, Math.min(11000, Number(vocal.deessFreq) || 6500)));
@@ -1130,35 +1008,8 @@
       rampParam(nodes.vocalDeesser.gain, nodes.vocalProDspNode ? 0 : -deessAmount * 0.4);
     }
     if (nodes.vocalProDspNode && nodes.vocalProDspNode.port) {
-      nodes.vocalProDspNode.port.postMessage({
-        type: "params",
-        params: {
-          polarityInvert: false,
-          trimDb: 0,
-          gateEnabled: Boolean(vocal.gate),
-          gateThresholdDb: Number(vocal.gateThreshDb ?? -50),
-          gateRangeDb: Number(vocal.gateRangeDb ?? -14),
-          gateHoldMs: Number(vocal.gateHoldMs ?? 90),
-          gateScHpfHz: 80,
-          deessEnabled: deessAmount > 0.05,
-          deessFreqHz: Number(vocal.deessFreq) || 6500,
-          deessQ: Number(vocal.deessQ) || 3.2,
-          deessThresholdDb: Number(vocal.deessThreshDb ?? -26),
-          deessReductionDb: deessAmount,
-          deessWideband: Boolean(vocal.deessWideband),
-          compEnabled: vocal.comp !== false,
-          compThresholdDb: Number(vocal.compThreshDb ?? -18),
-          compRatio: Number(vocal.compRatio ?? 3.5),
-          compAttackMs: Number(vocal.compAttackMs ?? 8),
-          compReleaseMs: Number(vocal.compReleaseMs ?? 160),
-          compMakeupDb: Number(vocal.compMakeupDb ?? 1.5),
-          compPeakMode: Boolean(vocal.compPeakMode),
-          compScHpfHz: 80,
-          limEnabled: false
-        }
-      });
+      nodes.vocalProDspNode.port.postMessage({ type: "params", params: vocalStrip.dynamics });
     }
-    rampParam(nodes.vocalEqHigh.gain, vocal.eqBypass ? 0 : (vocal.high || 0));
 
     if (!nodes.vocalProDspNode && vocal.comp !== false) {
       rampParam(nodes.vocalComp.threshold, Number(vocal.compThreshDb ?? -18));
@@ -1187,13 +1038,13 @@
       rampParam(nodes.reverbReturnGain.gain, revReturnAmt);
     }
 
-    // 5-Band Master EQ
-    const bypass = Boolean(c.master.bypass);
-    rampParam(nodes.m80.gain, bypass ? 0 : c.master.b80 || 0);
-    rampParam(nodes.m250.gain, bypass ? 0 : c.master.b250 || 0);
-    rampParam(nodes.m1k.gain, bypass ? 0 : c.master.b1k || 0);
-    rampParam(nodes.m3k5.gain, bypass ? 0 : c.master.b3k5 || 0);
-    rampParam(nodes.m10k.gain, bypass ? 0 : c.master.b10k || 0);
+    // 5-Band Master EQ (bypass handled by the shared mapping)
+    const masterStrip = window.LiveStreamDsp.mapLiveMasterToStrip(c.master);
+    rampParam(nodes.m80.gain, masterStrip.eq.b1Gain);
+    rampParam(nodes.m250.gain, masterStrip.eq.b2Gain);
+    rampParam(nodes.m1k.gain, masterStrip.eq.b3Gain);
+    rampParam(nodes.m3k5.gain, masterStrip.eq.b4Gain);
+    rampParam(nodes.m10k.gain, masterStrip.eq.b5Gain);
 
     // Master Bus Glue Compressor
     if (nodes.glueComp) {
@@ -1208,28 +1059,10 @@
 
     // Master Lookahead True-Peak Limiter (-1.0 dBTP default)
     const limOn = c.master.limiter !== false;
-    const glueOn = c.master.glueComp !== false;
     if (nodes.masterProDspNode && nodes.masterProDspNode.port) {
       nodes.masterProDspNode.port.postMessage({
         type: "params",
-        params: {
-          gateEnabled: false,
-          deessEnabled: false,
-          // Glue compressor (same settings the native fallback uses)
-          compEnabled: glueOn,
-          compThresholdDb: -14,
-          compRatio: 2.2,
-          compKneeDb: 12,
-          compAttackMs: 20,
-          compReleaseMs: 250,
-          compMakeupDb: 0,
-          compPeakMode: false,
-          compScHpfHz: 60,
-          limEnabled: limOn,
-          limCeilingDb: -1.0,
-          limLookaheadMs: 1.5,
-          limReleaseMs: 80
-        }
+        params: masterStrip.dynamics
       });
       rampParam(nodes.limiter.threshold, 0);
       rampParam(nodes.limiter.ratio, 1);
@@ -2709,7 +2542,7 @@
     }
 
     // Shared DSP first: the worklet processors use LiveStreamDsp from the same AudioWorkletGlobalScope.
-    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.0");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.1");
     await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.1");
 
     let source;
