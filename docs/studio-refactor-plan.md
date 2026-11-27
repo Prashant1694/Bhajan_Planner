@@ -338,6 +338,28 @@ must accept direct PUTs from the app (Cloudflare dashboard → R2 → bucket →
 ]
 ```
 
+**Phase 2a: done.**
+- One strip-dynamics implementation: `LiveStreamDsp.createStripDynamicsProcessor` (gate, de-esser, comp,
+  true-peak limiter). The `bp-pro-dsp` worklet is a thin wrapper; the studio loads `live-stream-dsp.js`
+  into the worklet scope first. Worklet copies of biquad/K-weighting/true-peak tables removed.
+- `processStripDynamicsOffline` renders the same algorithm offline (bit-identical to live, tested).
+- Golden-hash tests (`tests/studioDspParity.test.js`) prove the live output is bit-identical to before.
+- Live graph: both channels now run Trim -> HPF/LPF -> 3-band EQ -> dynamics -> fader (vocal high shelf
+  moved before dynamics). Native de-esser/compressor/limiter are only connected as a fallback, never in
+  series with the worklet (removes a hidden ~6 ms DynamicsCompressor look-ahead per channel).
+- Master glue compressor moved into the master strip processor (same settings); native glue/limiter are
+  fallback only. This slightly changes the glue character (RMS soft-knee with 60 Hz sidechain HPF).
+
+**Phase 2b: next.** Found while reading the DAW:
+- `importLiveMixerSettingsIntoTracks` is lossy: vocal 220 Hz low shelf -> 80 Hz band, inst 450 Hz mid ->
+  1 kHz, mid freq/Q, LPF, HPF slope, gate, trim/polarity dropped, compressor threshold/ratio hardcoded.
+- DAW has three paths: preview = native nodes (`buildModularFxChain`), export tracks = JS offline DSP
+  (`processFxRackOffline`), "apply live FX" = native copy of the live chain (`buildChannelAndMasterDsp`).
+- Plan: shared mapping `mapLiveChannelToStrip`/`mapLiveMasterToStrip` in dsp.js used by the studio and DAW;
+  new FX types `console_eq` (exact live filters, WebAudio Q semantics) and `console_dynamics` (shared
+  processor; AudioWorklet in preview/OfflineAudioContext, JS offline in export); import uses them; retire
+  `buildChannelAndMasterDsp`. Tests: imported strip renders equal to the live strip.
+
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)
 → Phase 3b (3-4 d) → Phase 4 (2-3 d) → Phase 5 (1-2 d) → Phase 6 (1 d) → Phase 7a-d (3-5 weeks; 7d alone about 1-2 weeks). The UI redesign should start after Phase 3, binding to

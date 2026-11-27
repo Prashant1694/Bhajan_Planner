@@ -694,7 +694,10 @@ test("Phase 3 Live Mixing Engine: channel EQ biquads, Hall presets, AudioWorklet
     Number,
     Object
   };
-  vm.runInNewContext(workletSrc, wCtx);
+  // The worklet uses the shared LiveStreamDsp, added to the worklet scope first (same as the studio).
+  const sharedDspSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-dsp.js"), "utf8");
+  vm.runInNewContext(`${sharedDspSrc}
+${workletSrc}`, wCtx);
 
   const proDsp = new regMap["bp-pro-dsp"]();
   proDsp.port.onmessage({

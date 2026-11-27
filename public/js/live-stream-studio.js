@@ -1208,13 +1208,23 @@
 
     // Master Lookahead True-Peak Limiter (-1.0 dBTP default)
     const limOn = c.master.limiter !== false;
+    const glueOn = c.master.glueComp !== false;
     if (nodes.masterProDspNode && nodes.masterProDspNode.port) {
       nodes.masterProDspNode.port.postMessage({
         type: "params",
         params: {
           gateEnabled: false,
           deessEnabled: false,
-          compEnabled: false,
+          // Glue compressor (same settings the native fallback uses)
+          compEnabled: glueOn,
+          compThresholdDb: -14,
+          compRatio: 2.2,
+          compKneeDb: 12,
+          compAttackMs: 20,
+          compReleaseMs: 250,
+          compMakeupDb: 0,
+          compPeakMode: false,
+          compScHpfHz: 60,
           limEnabled: limOn,
           limCeilingDb: -1.0,
           limLookaheadMs: 1.5,
@@ -2698,7 +2708,9 @@
       await audioCtx.resume();
     }
 
-    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.0");
+    // Shared DSP first: the worklet processors use LiveStreamDsp from the same AudioWorkletGlobalScope.
+    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.0");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.1");
 
     let source;
     if (mode === "file") {
@@ -2813,7 +2825,10 @@
     const ch2FromL = ch2PinGains[0];
     const ch2FromR = ch2PinGains[1] || null;
 
-    // Ch1 Vocals: Trim -> HPF1/HPF2 -> LPF -> 3-Band EQ -> ProDSP -> (Pre-Fader PFL & Send) -> Fader -> Mute -> Post-Fader Send -> Pan -> Analyser -> Mix
+    // Both channels use the same order: Trim -> HPF1/HPF2 -> LPF -> 3-band EQ -> Dynamics -> Fader -> Mute -> Pan.
+    // Dynamics = the shared strip processor (gate, de-esser, comp, limiter; same code as the DAW render).
+    // The native de-esser/compressor are only connected as a fallback when AudioWorklet is unavailable,
+    // never in series with it (a neutralised DynamicsCompressor still adds ~6 ms look-ahead delay).
     const vocalTrimGain = audioCtx.createGain();
     const vocalHpf = audioCtx.createBiquadFilter();
     vocalHpf.type = "highpass";
@@ -2873,14 +2888,11 @@
       .connect(vocalHpf2)
       .connect(vocalLpf)
       .connect(vocalEqLow)
-      .connect(vocalEqMid);
-    if (vocalProDspNode) {
-      vocalPreFader = vocalPreFader.connect(vocalProDspNode);
-    }
-    vocalPreFader = vocalPreFader
-      .connect(vocalDeesser)
-      .connect(vocalEqHigh)
-      .connect(vocalComp);
+      .connect(vocalEqMid)
+      .connect(vocalEqHigh);
+    vocalPreFader = vocalProDspNode
+      ? vocalPreFader.connect(vocalProDspNode)
+      : vocalPreFader.connect(vocalDeesser).connect(vocalComp);
 
     const vocalPostFader = vocalPreFader
       .connect(vocalGain)
@@ -2891,7 +2903,7 @@
       vocalOut = vocalPostFader.connect(vocalPanner);
     }
 
-    // Ch2 Instruments: Trim -> HPF1/HPF2 -> LPF -> 3-Band EQ -> ProDSP -> (Pre-Fader PFL & Send) -> Fader -> Mute -> Post-Fader Send -> Pan -> Analyser -> Mix
+    // Ch2 Instruments: same order as Ch1 (see above).
     const instTrimGain = audioCtx.createGain();
     const instHpf = audioCtx.createBiquadFilter();
     instHpf.type = "highpass";
@@ -2949,10 +2961,7 @@
       .connect(instEqLow)
       .connect(instEqMid)
       .connect(instEqHigh);
-    if (instProDspNode) {
-      instPreFader = instPreFader.connect(instProDspNode);
-    }
-    instPreFader = instPreFader.connect(instComp);
+    instPreFader = instProDspNode ? instPreFader.connect(instProDspNode) : instPreFader.connect(instComp);
 
     const instPostFader = instPreFader
       .connect(instGain)
@@ -3042,11 +3051,13 @@
     stereoPassGain.connect(m80);
     reverbAnalyser.connect(m80);
 
-    let masterLimChain = m80.connect(m250).connect(m1k).connect(m3k5).connect(m10k).connect(glueComp);
-    if (masterProDspNode) {
-      masterLimChain = masterLimChain.connect(masterProDspNode);
-    }
-    masterLimChain.connect(limiter).connect(masterOutGain);
+    // Master: 5-band EQ -> dynamics (glue comp + true-peak limiter in the shared strip processor, so the DAW
+    // renders the same). Native glue/limiter only as a fallback when AudioWorklet is unavailable.
+    let masterLimChain = m80.connect(m250).connect(m1k).connect(m3k5).connect(m10k);
+    masterLimChain = masterProDspNode
+      ? masterLimChain.connect(masterProDspNode)
+      : masterLimChain.connect(glueComp).connect(limiter);
+    masterLimChain.connect(masterOutGain);
     masterOutGain.connect(broadcastMuteGain).connect(masterAnalyser);
 
     let dryWorkletNode = null;

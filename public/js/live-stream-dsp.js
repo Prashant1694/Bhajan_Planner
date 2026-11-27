@@ -2922,7 +2922,326 @@
     });
   }
 
+  // ---- Channel strip dynamics: ONE implementation for live and offline ---------------------------
+  // Gate -> de-esser -> compressor -> lookahead true-peak limiter. The live console runs this inside the
+  // "bp-pro-dsp" AudioWorklet (this file is loaded into the worklet scope first), and the DAW renders
+  // with processStripDynamicsOffline(), so a strip sounds the same live and in the final render.
+  // Arithmetic order matches the original worklet exactly (covered by golden-hash tests).
+  const STRIP_DYNAMICS_DEFAULTS = {
+    polarityInvert: false,
+    trimDb: 0,
+    gateEnabled: false,
+    gateThresholdDb: -46,
+    gateHysteresisDb: 4,
+    gateAttackMs: 4,
+    gateHoldMs: 90,
+    gateReleaseMs: 220,
+    gateRangeDb: -18,
+    gateScHpfHz: 80,
+    deessEnabled: false,
+    deessFreqHz: 6500,
+    deessQ: 3.2,
+    deessThresholdDb: -26,
+    deessReductionDb: 4,
+    deessWideband: false,
+    compEnabled: false,
+    compThresholdDb: -18,
+    compRatio: 3.5,
+    compKneeDb: 10,
+    compAttackMs: 8,
+    compReleaseMs: 180,
+    compMakeupDb: 0,
+    compPeakMode: false,
+    compScHpfHz: 60,
+    limEnabled: false,
+    limCeilingDb: -1.0,
+    limLookaheadMs: 1.5,
+    limReleaseMs: 80
+  };
+
+  function stripDbToLin(db) {
+    return Math.pow(10, db / 20);
+  }
+
+  function stripLinToDb(lin) {
+    return lin > 1e-6 ? 20 * Math.log10(lin) : -120;
+  }
+
+  // Strip filters use slightly tighter limits than the EQ (20 Hz floor, Q 0.3-12).
+  function stripBiquad(type, freqHz, q, fs) {
+    const safeFs = Math.max(8000, fs || 48000);
+    const f0 = Math.max(20, Math.min(safeFs * 0.45, Number(freqHz) || 1000));
+    const safeQ = Math.max(0.3, Math.min(12, Number(q) || 0.707));
+    return computeBiquadCoeffs(type, f0, safeQ, 0, safeFs);
+  }
+
+  function createStripDynamicsProcessor(sampleRate, initialParams) {
+    const fs = sampleRate || 48000;
+    const p = Object.assign({}, STRIP_DYNAMICS_DEFAULTS);
+
+    let gsc = stripBiquad("highpass", 80, 0.707, fs);
+    let gScX1L = 0, gScX2L = 0, gScY1L = 0, gScY2L = 0;
+    let gScX1R = 0, gScX2R = 0, gScY1R = 0, gScY2R = 0;
+    let gateEnv = 0;
+    let gateOpen = true;
+    let gateHoldCtr = 0;
+    let gateGain = 1;
+
+    let dc = stripBiquad("bandpass", 6500, 3.2, fs);
+    let dsX1L = 0, dsX2L = 0, dsY1L = 0, dsY2L = 0;
+    let dsX1R = 0, dsX2R = 0, dsY1R = 0, dsY2R = 0;
+    let deessEnv = 0;
+    let deessGain = 1;
+
+    let sc = stripBiquad("highpass", 60, 0.707, fs);
+    let scX1L = 0, scX2L = 0, scY1L = 0, scY2L = 0;
+    let scX1R = 0, scX2R = 0, scY1R = 0, scY2R = 0;
+    let compEnvSq = 0;
+    let compGrDb = 0;
+
+    const limMaxDelay = Math.max(64, Math.ceil(fs * 0.01));
+    const limDelayL = new Float32Array(limMaxDelay);
+    const limDelayR = new Float32Array(limMaxDelay);
+    let limWriteIdx = 0;
+    let limLookSamples = Math.max(1, Math.round((fs * 1.5) / 1000));
+    let limEnv = 0;
+    let limHoldCtr = 0;
+    let limGain = 1;
+    const limTpRingL = new Float32Array(12);
+    const limTpRingR = new Float32Array(12);
+    let limTpIdx = 0;
+
+    function setParams(incoming) {
+      if (incoming && typeof incoming === "object") Object.assign(p, incoming);
+      delete p.type;
+      gsc = stripBiquad("highpass", p.gateScHpfHz || 80, 0.707, fs);
+      dc = stripBiquad("bandpass", p.deessFreqHz, p.deessQ, fs);
+      sc = stripBiquad("highpass", p.compScHpfHz, 0.707, fs);
+      limLookSamples = Math.max(
+        1,
+        Math.min(limMaxDelay - 1, Math.round((fs * (Number(p.limLookaheadMs) || 1.5)) / 1000))
+      );
+    }
+
+    // Processes `len` frames; inR/outR may be the same arrays as inL/outL for mono.
+    // Returns this block's meters.
+    function process(inL, inR, outL, outR, len) {
+      const trimGain = (p.polarityInvert ? -1 : 1) * stripDbToLin(Number(p.trimDb) || 0);
+      const gateOpenThr = stripDbToLin(Number(p.gateThresholdDb ?? -46));
+      const gateCloseThr = stripDbToLin(Number(p.gateThresholdDb ?? -46) - Math.max(0, Number(p.gateHysteresisDb ?? 4)));
+      const gateFloor = stripDbToLin(Math.min(0, Number(p.gateRangeDb ?? -18)));
+      const gateAttCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(0.5, Number(p.gateAttackMs) || 4)) / 1000));
+      const gateRelCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(10, Number(p.gateReleaseMs) || 220)) / 1000));
+      const gateHoldSamples = Math.round((fs * Math.max(0, Number(p.gateHoldMs) || 90)) / 1000);
+
+      const dsThrDb = Number(p.deessThresholdDb ?? -26);
+      const dsMaxCut = Math.max(0, Number(p.deessReductionDb ?? 4));
+      const dsAttCoeff = Math.exp(-1 / Math.max(1, (fs * 1.5) / 1000));
+      const dsRelCoeff = Math.exp(-1 / Math.max(1, (fs * 65) / 1000));
+
+      const compThr = Number(p.compThresholdDb ?? -18);
+      const compRatio = Math.max(1, Number(p.compRatio ?? 3.5));
+      const compKnee = Math.max(0, Number(p.compKneeDb ?? 10));
+      const compAttCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(0.5, Number(p.compAttackMs) || 8)) / 1000));
+      const compRelCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(10, Number(p.compReleaseMs) || 180)) / 1000));
+      const compMakeup = stripDbToLin(Number(p.compMakeupDb ?? 0));
+
+      const limCeil = stripDbToLin(Math.min(0, Number(p.limCeilingDb ?? -1.0))) * 0.975;
+      const limAttCoeff = 1 - Math.exp(-5.0 / Math.max(1, limLookSamples));
+      const limRelCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(10, Number(p.limReleaseMs) || 80)) / 1000));
+
+      let minGateGain = 1;
+      let minDeessGain = 1;
+      let maxCompGr = 0;
+      let minLimGain = 1;
+      const stereoOut = outR !== outL;
+
+      for (let i = 0; i < len; i++) {
+        let l = inL[i] * trimGain;
+        let r = inR[i] * trimGain;
+
+        // 1. Hysteresis downward expander / gate with sidechain key HPF
+        if (p.gateEnabled) {
+          const gsL = gsc.b0 * l + gsc.b1 * gScX1L + gsc.b2 * gScX2L - gsc.a1 * gScY1L - gsc.a2 * gScY2L;
+          gScX2L = gScX1L; gScX1L = l; gScY2L = gScY1L; gScY1L = gsL;
+          const gsR = gsc.b0 * r + gsc.b1 * gScX1R + gsc.b2 * gScX2R - gsc.a1 * gScY1R - gsc.a2 * gScY2R;
+          gScX2R = gScX1R; gScX1R = r; gScY2R = gScY1R; gScY1R = gsR;
+
+          const absMax = Math.max(Math.abs(gsL), Math.abs(gsR));
+          gateEnv = absMax > gateEnv ? absMax : gateEnv * 0.996 + absMax * 0.004;
+          if (gateEnv >= gateOpenThr) {
+            gateOpen = true;
+            gateHoldCtr = gateHoldSamples;
+          } else if (gateHoldCtr > 0) {
+            gateHoldCtr--;
+          } else if (gateEnv < gateCloseThr) {
+            gateOpen = false;
+          }
+          const targetG = gateOpen ? 1 : gateFloor;
+          const cG = targetG > gateGain ? gateAttCoeff : gateRelCoeff;
+          gateGain = cG * gateGain + (1 - cG) * targetG;
+          if (gateGain < minGateGain) minGateGain = gateGain;
+          l *= gateGain;
+          r *= gateGain;
+        }
+
+        // 2. Dynamic split-band / wideband de-esser
+        if (p.deessEnabled && dsMaxCut > 0.05) {
+          const bpL = dc.b0 * l + dc.b1 * dsX1L + dc.b2 * dsX2L - dc.a1 * dsY1L - dc.a2 * dsY2L;
+          dsX2L = dsX1L; dsX1L = l; dsY2L = dsY1L; dsY1L = bpL;
+          const bpR = dc.b0 * r + dc.b1 * dsX1R + dc.b2 * dsX2R - dc.a1 * dsY1R - dc.a2 * dsY2R;
+          dsX2R = dsX1R; dsX1R = r; dsY2R = dsY1R; dsY1R = bpR;
+
+          const sibAbs = Math.max(Math.abs(bpL), Math.abs(bpR));
+          const ec = sibAbs > deessEnv ? dsAttCoeff : dsRelCoeff;
+          deessEnv = ec * deessEnv + (1 - ec) * sibAbs;
+          const sibDb = stripLinToDb(deessEnv);
+          let redDb = 0;
+          if (sibDb > dsThrDb) {
+            redDb = Math.min(dsMaxCut, (sibDb - dsThrDb) * 0.75);
+          }
+          const gTarget = stripDbToLin(-redDb);
+          deessGain = 0.85 * deessGain + 0.15 * gTarget;
+          if (deessGain < minDeessGain) minDeessGain = deessGain;
+
+          if (p.deessWideband) {
+            l *= deessGain;
+            r *= deessGain;
+          } else {
+            l = (l - bpL) + bpL * deessGain;
+            r = (r - bpR) + bpR * deessGain;
+          }
+        }
+
+        // 3. Peak/RMS sidechain-HPF soft-knee compressor
+        if (p.compEnabled) {
+          const scL = sc.b0 * l + sc.b1 * scX1L + sc.b2 * scX2L - sc.a1 * scY1L - sc.a2 * scY2L;
+          scX2L = scX1L; scX1L = l; scY2L = scY1L; scY1L = scL;
+          const scR = sc.b0 * r + sc.b1 * scX1R + sc.b2 * scX2R - sc.a1 * scY1R - sc.a2 * scY2R;
+          scX2R = scX1R; scX1R = r; scY2R = scY1R; scY1R = scR;
+
+          const energy = p.compPeakMode
+            ? Math.max(scL * scL, scR * scR)
+            : 0.5 * (scL * scL + scR * scR);
+          const dcC = energy > compEnvSq ? compAttCoeff : compRelCoeff;
+          compEnvSq = dcC * compEnvSq + (1 - dcC) * energy;
+          const envDb = stripLinToDb(Math.sqrt(Math.max(1e-12, compEnvSq)));
+
+          let targetGrDb = 0;
+          if (compKnee > 0 && Math.abs(envDb - compThr) <= compKnee * 0.5) {
+            const d = envDb - compThr + compKnee * 0.5;
+            targetGrDb = ((1 - 1 / compRatio) * d * d) / (2 * compKnee);
+          } else if (envDb > compThr) {
+            targetGrDb = (envDb - compThr) * (1 - 1 / compRatio);
+          }
+          compGrDb = 0.85 * compGrDb + 0.15 * targetGrDb;
+          if (compGrDb > maxCompGr) maxCompGr = compGrDb;
+
+          const cGain = stripDbToLin(-compGrDb) * compMakeup;
+          l *= cGain;
+          r *= cGain;
+        }
+
+        // 4. Stereo-linked lookahead ITU-R BS.1770-4 4x true-peak limiter
+        if (p.limEnabled) {
+          const readIdx = (limWriteIdx - limLookSamples + limMaxDelay) % limMaxDelay;
+          const delL = limDelayL[readIdx];
+          const delR = limDelayR[readIdx];
+          limDelayL[limWriteIdx] = l;
+          limDelayR[limWriteIdx] = r;
+          limWriteIdx = (limWriteIdx + 1) % limMaxDelay;
+
+          limTpRingL[limTpIdx] = l;
+          limTpRingR[limTpIdx] = r;
+          limTpIdx = (limTpIdx + 1) % 12;
+
+          const curDelMax = Math.max(Math.abs(delL), Math.abs(delR));
+          let lookPeak = Math.max(Math.abs(l), Math.abs(r), curDelMax);
+          for (let ph = 0; ph < 4; ph++) {
+            const k = BS1770_PHASES[ph];
+            let accL = 0;
+            let accR = 0;
+            for (let t = 0; t < 12; t++) {
+              const rIdx = (limTpIdx + t) % 12;
+              accL += limTpRingL[rIdx] * k[t];
+              accR += limTpRingR[rIdx] * k[t];
+            }
+            const tL = accL < 0 ? -accL : accL;
+            const tR = accR < 0 ? -accR : accR;
+            if (tL > lookPeak) lookPeak = tL;
+            if (tR > lookPeak) lookPeak = tR;
+          }
+
+          if (lookPeak >= limEnv) {
+            limEnv = lookPeak;
+            limHoldCtr = limLookSamples + 12;
+          } else if (limHoldCtr > 0) {
+            limHoldCtr--;
+          } else {
+            limEnv = limRelCoeff * limEnv + (1 - limRelCoeff) * lookPeak;
+          }
+
+          const reqGain = limEnv > limCeil ? limCeil / limEnv : 1;
+          if (reqGain < limGain) {
+            limGain += (reqGain - limGain) * limAttCoeff;
+          } else {
+            limGain = limRelCoeff * limGain + (1 - limRelCoeff) * reqGain;
+          }
+          if (curDelMax * limGain > limCeil) {
+            limGain = limCeil / curDelMax;
+          }
+          if (limGain < minLimGain) minLimGain = limGain;
+          l = delL * limGain;
+          r = delR * limGain;
+        }
+
+        outL[i] = l;
+        if (stereoOut) outR[i] = r;
+      }
+
+      return {
+        gateGainDb: stripLinToDb(minGateGain),
+        deesserGrDb: stripLinToDb(minDeessGain),
+        compGrDb: -maxCompGr,
+        limiterGrDb: stripLinToDb(minLimGain)
+      };
+    }
+
+    function getLatencySamples() {
+      return p.limEnabled ? limLookSamples : 0;
+    }
+
+    if (initialParams) setParams(initialParams);
+    return { setParams, process, getLatencySamples, getParams: () => Object.assign({}, p) };
+  }
+
+  // Offline render of strip dynamics with the exact live algorithm. Processes in 128-frame blocks like
+  // the AudioWorklet so parameter-free renders are bit-identical to the live console.
+  function processStripDynamicsOffline(left, right, params, sampleRate, blockSize = 128) {
+    const proc = createStripDynamicsProcessor(sampleRate, params);
+    const n = left.length;
+    const inR = right || left;
+    const outL = new Float32Array(n);
+    const outR = right ? new Float32Array(n) : outL;
+    for (let off = 0; off < n; off += blockSize) {
+      const len = Math.min(blockSize, n - off);
+      proc.process(
+        left.subarray(off, off + len),
+        inR.subarray(off, off + len),
+        outL.subarray(off, off + len),
+        outR.subarray(off, off + len),
+        len
+      );
+    }
+    return { left: outL, right: right ? outR : null, latencySamples: proc.getLatencySamples() };
+  }
+
   return {
+    BS1770_PHASES,
+    getKWeightingBiquads,
+    STRIP_DYNAMICS_DEFAULTS,
+    createStripDynamicsProcessor,
+    processStripDynamicsOffline,
     DEFAULT_FREQ_POINTS,
     FX_CATALOG,
     HALL_IR_PRESETS,
