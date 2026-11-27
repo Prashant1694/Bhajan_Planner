@@ -1110,12 +1110,33 @@
       }
     }
 
-    async function listVaultSessions(overrideRoot) {
-      const root = await getDefaultOpfsRoot(overrideRoot);
-      const recDir = await getRecordingsDirFromRoot(root);
-      if (!recDir) return [];
+    // Recordings live in the SSD folder the user chose (when its permission is granted) and/or in the
+    // default OPFS vault: listing, loading and crash recovery look in both, the chosen folder first.
+    async function getVaultRoots(overrideRoot) {
+      if (overrideRoot) return [{ root: overrideRoot, storage: "override" }];
+      const roots = [];
+      if (selectedDirHandle) roots.push({ root: selectedDirHandle, storage: "user_folder" });
+      const opfs = await getDefaultOpfsRoot();
+      if (opfs && opfs !== selectedDirHandle) roots.push({ root: opfs, storage: "opfs_vault" });
+      return roots;
+    }
 
+    async function listVaultSessions(overrideRoot) {
       const sessions = [];
+      for (const { root, storage } of await getVaultRoots(overrideRoot)) {
+        const recDir = await getRecordingsDirFromRoot(root);
+        if (recDir) await collectVaultSessions(recDir, storage, sessions);
+      }
+      sessions.sort((a, b) => {
+        const ta = a.savedAt ? Date.parse(a.savedAt) : 0;
+        const tb = b.savedAt ? Date.parse(b.savedAt) : 0;
+        if (tb !== ta) return tb - ta;
+        return String(b.sessionUid).localeCompare(String(a.sessionUid));
+      });
+      return sessions;
+    }
+
+    async function collectVaultSessions(recDir, storage, sessions) {
       const dateEntries = await iterDirEntries(recDir);
       for (const [dateName, dateHandle] of dateEntries) {
         if (!dateHandle || dateHandle.kind !== "directory") continue;
@@ -1159,27 +1180,33 @@
             sampleRate: sr,
             bitDepth: bits,
             timestamps: manifestTimestamps(manifest),
-            savedAt: manifest.savedAt || null
+            savedAt: manifest.savedAt || null,
+            storage
           });
         }
       }
-
-      sessions.sort((a, b) => {
-        const ta = a.savedAt ? Date.parse(a.savedAt) : 0;
-        const tb = b.savedAt ? Date.parse(b.savedAt) : 0;
-        if (tb !== ta) return tb - ta;
-        return String(b.sessionUid).localeCompare(String(a.sessionUid));
-      });
-      return sessions;
     }
 
     async function loadVaultSession(sessionDate, sessionUid, overrideRoot) {
-      const root = await getDefaultOpfsRoot(overrideRoot);
-      const recDir = await getRecordingsDirFromRoot(root);
-      if (!recDir) throw new Error("No recordings directory found in Default SSD Vault.");
-
-      const dateDir = await recDir.getDirectoryHandle(sessionDate, { create: false });
-      const sessDir = await dateDir.getDirectoryHandle(sessionUid, { create: false });
+      let sessDir = null;
+      let sawRecordings = false;
+      for (const { root } of await getVaultRoots(overrideRoot)) {
+        const recDir = await getRecordingsDirFromRoot(root);
+        if (!recDir) continue;
+        sawRecordings = true;
+        try {
+          const dateDir = await recDir.getDirectoryHandle(sessionDate, { create: false });
+          sessDir = await dateDir.getDirectoryHandle(sessionUid, { create: false });
+          break;
+        } catch (_) { }
+      }
+      if (!sessDir) {
+        throw new Error(
+          sawRecordings
+            ? `Recording ${sessionDate}/${sessionUid} was not found in the SSD folder or the default vault.`
+            : "No recordings directory found in the SSD folder or the default vault."
+        );
+      }
       activeSessionDirHandle = sessDir;
       lastSessionUid = sessionUid;
       try {

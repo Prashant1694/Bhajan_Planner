@@ -34,6 +34,51 @@ const MAX_TIMESTAMPS = 500;
 const UPLOAD_ID_PATTERN = /^[A-Za-z0-9+/=._~-]{1,1024}$/;
 const SAFE_AUDIO_URL = /^https?:\/\/[^\s"'<>]+$/i;
 
+const GENERIC_SINGER = "samiti singer";
+
+function normalizeBhajanText(value) {
+  return String(value || "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * Links a timestamp to the bhajan plan of its session date when the editor typed the title instead of
+ * picking it: exact title first, then a title the typed text uniquely starts (or is started by). When the
+ * same bhajan is planned twice, the singer decides, then plan order. Returns the plan row or null.
+ */
+function createPlanMatcher(planRows) {
+  const rows = (planRows || []).map((r) => ({ row: r, title: normalizeBhajanText(r.title), singer: normalizeBhajanText(r.singer_name) }));
+  const used = new Set();
+  function pick(candidates, singer) {
+    if (candidates.length === 0) return null;
+    const bySinger = singer && singer !== GENERIC_SINGER ? candidates.filter((c) => c.singer === singer) : [];
+    const pool = bySinger.length ? bySinger : candidates;
+    const chosen = pool.find((c) => !used.has(c.row.id)) || pool[0];
+    used.add(chosen.row.id);
+    return chosen.row;
+  }
+  return {
+    claim(id) {
+      used.add(id);
+    },
+    match(title, singerName) {
+      const t = normalizeBhajanText(title);
+      if (!t) return null;
+      const singer = normalizeBhajanText(singerName);
+      const exact = rows.filter((c) => c.title === t);
+      if (exact.length) return pick(exact, singer);
+      if (t.length < 6) return null;
+      const prefix = rows.filter((c) => c.title.startsWith(t) || t.startsWith(c.title));
+      const titles = new Set(prefix.map((c) => c.title));
+      return titles.size === 1 ? pick(prefix, singer) : null;
+    }
+  };
+}
+
 function rejectNonFinalUpload({ key, contentType, artifactRole }) {
   if (!String(key || "").startsWith(KEY_PREFIX)) {
     return `Uploads must go under ${KEY_PREFIX} in the bucket.`;
@@ -267,41 +312,54 @@ async function publishSessionAudio(input, ctx) {
     const rows = [];
     const seenKeys = new Map();
     const inputList = Array.isArray(timestamps) ? timestamps : [];
-    const candidateSubIds = Array.from(
-      new Set(
-        inputList
-          .map((t) => (t && t.submission_id ? parseInt(t.submission_id, 10) : 0))
-          .filter((n) => Number.isInteger(n) && n > 0)
-      )
-    );
-    const existingSubs = candidateSubIds.length > 0
-      ? await BhajanSubmission.findAll({
-          where: { id: candidateSubIds },
-          attributes: ["id"],
-          raw: true
-        })
-      : [];
-    const validSubmissionIds = new Set(existingSubs.map((s) => Number(s.id)));
+    // The plan of this session date: timestamps link to these rows (by id, or by title when typed in the DAW).
+    const planRows = await BhajanSubmission.findAll({
+      where: { session_date: cleanDate },
+      attributes: ["id", "title", "singer_name", "deity", "list_order"],
+      order: [["list_order", "ASC"], ["id", "ASC"]],
+      raw: true
+    });
+    const planById = new Map(planRows.map((r) => [Number(r.id), r]));
+    const planMatcher = createPlanMatcher(planRows);
+    const startOf = (t) =>
+      audioStorageService.parseTimestampToSeconds(t.start_timestamp != null ? t.start_timestamp : t.start_seconds);
+    // Explicit ids are claimed first so a typed title never takes a bhajan another marker already picked.
+    for (const t of inputList) {
+      const id = t && t.submission_id ? parseInt(t.submission_id, 10) : 0;
+      if (planById.has(id)) planMatcher.claim(id);
+    }
+    const resolvedPlan = new Map();
+    inputList
+      .map((t, idx) => ({ t, idx }))
+      .filter(({ t }) => t && t.bhajan_title)
+      .sort((a, b) => startOf(a.t) - startOf(b.t))
+      .forEach(({ t, idx }) => {
+        const id = t.submission_id ? parseInt(t.submission_id, 10) : 0;
+        resolvedPlan.set(idx, planById.get(id) || planMatcher.match(t.bhajan_title, t.singer_name));
+      });
 
     for (let i = 0; i < inputList.length; i++) {
       const t = inputList[i];
       if (!t || !t.bhajan_title) continue;
       const bhajanTitle = String(t.bhajan_title).trim().slice(0, 140);
       if (!bhajanTitle) continue;
-      const startSec = audioStorageService.parseTimestampToSeconds(
-        t.start_timestamp != null ? t.start_timestamp : t.start_seconds
-      );
+      const startSec = startOf(t);
       const explicitEnd = t.end_timestamp != null || t.end_seconds != null
         ? audioStorageService.parseTimestampToSeconds(t.end_timestamp != null ? t.end_timestamp : t.end_seconds)
         : null;
-      const parsedSubId = t.submission_id ? parseInt(t.submission_id, 10) : null;
+      const planRow = resolvedPlan.get(i) || null;
+      const typedSinger = String(t.singer_name || "").trim();
+      const singer =
+        typedSinger && typedSinger.toLowerCase() !== GENERIC_SINGER
+          ? typedSinger
+          : (planRow && planRow.singer_name) || typedSinger || "Samiti Singer";
       const dedupKey = `${bhajanTitle.toLowerCase()}::${startSec}`;
       const row = {
         session_audio_id: audio.id,
-        submission_id: parsedSubId && validSubmissionIds.has(parsedSubId) ? parsedSubId : null,
+        submission_id: planRow ? Number(planRow.id) : null,
         bhajan_title: bhajanTitle,
-        singer_name: String(t.singer_name || "Samiti Singer").trim().slice(0, 100),
-        deity: t.deity ? String(t.deity).trim().slice(0, 60) : null,
+        singer_name: String(singer).trim().slice(0, 100),
+        deity: t.deity ? String(t.deity).trim().slice(0, 60) : (planRow && planRow.deity) || null,
         start_seconds: startSec,
         end_seconds: explicitEnd,
         order_index: typeof t.order_index === "number" ? t.order_index : i
@@ -387,11 +445,14 @@ async function publishSessionAudio(input, ctx) {
       mergedKeys.revisions = prevRevisions.slice(-25);
       revisionsCount = mergedKeys.revisions.length;
 
-      await linkedProj.update({
+      const projectUpdate = {
         publication_status: "published",
+        title: cleanTitle,
         r2_keys_json: JSON.stringify(mergedKeys),
         updated_at: new Date()
-      }).catch(() => { });
+      };
+      if (cleanChecksum) projectUpdate.checksum_sha256 = cleanChecksum;
+      await linkedProj.update(projectUpdate).catch(() => { });
     } else {
       await StudioProject.update(
         {
@@ -447,8 +508,10 @@ async function publishSessionAudio(input, ctx) {
       is_published: audio.is_published
     },
     timestampCount: createdTimestamps.length,
+    linkedTimestampCount: createdTimestamps.filter((t) => t.submission_id != null).length,
     pushSummary
-  };}
+  };
+}
 
 module.exports = {
   UploadError,
@@ -457,6 +520,8 @@ module.exports = {
   MAX_PARTS,
   MAX_TIMESTAMPS,
   rejectNonFinalUpload,
+  createPlanMatcher,
+  normalizeBhajanText,
   presignUpload,
   initUpload,
   completeUpload,

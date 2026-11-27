@@ -3436,27 +3436,122 @@
     const baseTarget = Math.max(256, opts.targetFrames || 3072);
     const maxTarget = Math.max(baseTarget, opts.maxTargetFrames || 12000);
     const maxRatio = (opts.maxPpm || 1000) / 1e6;
-    // PI loop on the normalised fill error: settles in seconds, ratio changes are far below audibility.
-    const kp = opts.kp ?? 0.02;
-    const ki = opts.ki ?? 1e-5;
-    // Bursty delivery makes the instantaneous fill jump by a whole packet; the loop reacts to its
-    // ~0.5 s average instead (one-pole smoothing per 128-frame block).
-    const fillSmoothing = opts.fillSmoothing ?? 0.005;
+    const sampleRate = opts.sampleRate || 48000;
+    // Clock tracking. The interface and browser clocks differ by a near-constant offset (tens of ppm,
+    // moving only with temperature), while WebSocket / main-thread delivery jitters by whole packets and
+    // occasionally stalls. A loop that reacts to the instantaneous fill turns that jitter into pitch flutter
+    // (the end-to-end bridge test measured ratio swings of up to 1500 ppm within a second). So:
+    //  - the fill is read as its low-water mark per ~85 ms window (bursts only ever add frames, so the
+    //    minimum just before the next packet is the stable level); once per second the median of that
+    //    second's minima is the measurement (stalls and burst phase are rejected);
+    //  - a two-state Kalman filter (buffer level, clock offset) turns the measurements into an offset
+    //    estimate whose gain falls as its uncertainty shrinks: it locks within seconds, then barely moves;
+    //  - the ratio is that offset plus a gentle pull of the level back to the target, gliding linearly from
+    //    one second to the next, with a slew-rate cap as the last guard: no steps, no flutter.
     const T = DRIFT_SINC_TAPS;
     const HALF = T / 2;
     const P = DRIFT_SINC_PHASES;
     const table = getDriftSincTable();
     const rings = Array.from({ length: channels }, () => new Float32Array(capacity));
+    const windowFrames = Math.max(512, opts.windowFrames || 4096);
+    const windowsPerUpdate = Math.max(1, opts.windowsPerUpdate || 12);
+    const updateFrames = windowFrames * windowsPerUpdate;
+    const levelTauSec = opts.levelTauSec ?? 90; // seconds to pull a level error back to the target
+    const measVar = (opts.measNoiseFrames ?? 150) ** 2; // per 1 s measurement
+    const levelWalkVar = (opts.levelWalkFrames ?? 10) ** 2; // unexplained level wander, per second
+    const offsetWalkVar = ((opts.offsetWalkPpm ?? 0.2) / 1e6) ** 2; // temperature drift, per second
+    const offsetPriorVar = ((opts.initialOffsetPpm ?? 300) / 1e6) ** 2;
+    const maxSlew = (opts.maxSlewPpmPerSec ?? 100) / 1e6; // ratio change per second, last guard
 
     let written = 0; // total frames ever written (absolute index)
     let readPos = 0; // absolute fractional read position
     let target = baseTarget;
     let primed = false;
-    let integral = 0;
-    let ratio = 1;
-    let avgFill = 0;
+    let ratio = 1; // read step per output frame
+    let ratioStep = 0; // glide increment per frame towards the latest control output
+    let glideLeft = 0;
+    // Kalman state: level (frames) and clock offset (ratio - 1), with covariance. The offset estimate and
+    // its uncertainty survive re-primes (the clocks did not change); the level restarts.
+    let kfLevel = 0;
+    let kfOffset = 0;
+    let p00 = 0;
+    let p01 = 0;
+    let p11 = offsetPriorVar;
+    let levelKnown = false;
+    // The low-water mark sits below the mean fill by the delivery pattern (a packet, a render quantum), so
+    // the level is held where it was just after priming (= the target fill), measured the same way: the
+    // median of the first few readings, so a stall right at the start cannot set it too low.
+    let levelRef = target;
+    let refReadings = [];
+    let winMin = Infinity;
+    let winFrames = 0;
+    let updFrames = 0;
+    let updU = 0; // sum of (ratio - 1) * frames since the last update
+    let mins = [];
     let underruns = 0;
     let overflows = 0;
+
+    const clampRatio = (v) => Math.max(-maxRatio, Math.min(maxRatio, v));
+
+    function restartLoopWindow() {
+      levelKnown = false;
+      winMin = Infinity;
+      winFrames = 0;
+      updFrames = 0;
+      updU = 0;
+      mins = [];
+      ratio = 1 + clampRatio(kfOffset);
+      ratioStep = 0;
+      glideLeft = 0;
+    }
+
+    function median(values) {
+      const v = values.slice().sort((x, y) => x - y);
+      const m = v.length >> 1;
+      return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+    }
+
+    // One measurement per ~second: Kalman predict (level moves by the rate mismatch) + update.
+    function trackClock() {
+      const dt = updFrames / sampleRate;
+      const uAvg = updFrames > 0 ? updU / updFrames : ratio - 1;
+      const z = median(mins);
+      if (!levelKnown) {
+        kfLevel = z;
+        refReadings = [z];
+        levelRef = Math.min(target, z);
+        p00 = measVar;
+        p01 = 0;
+        levelKnown = true;
+      } else {
+        const a = sampleRate * dt;
+        kfLevel += a * (kfOffset - uAvg);
+        const q00 = p00 + 2 * a * p01 + a * a * p11 + levelWalkVar * dt;
+        const q01 = p01 + a * p11;
+        const q11 = p11 + offsetWalkVar * dt;
+        const sInv = 1 / (q00 + measVar);
+        const k0 = q00 * sInv;
+        const k1 = q01 * sInv;
+        const innov = z - kfLevel;
+        kfLevel += k0 * innov;
+        kfOffset = clampRatio(kfOffset + k1 * innov);
+        p00 = (1 - k0) * q00;
+        p01 = (1 - k0) * q01;
+        p11 = Math.max(0, q11 - k1 * q01);
+        if (refReadings.length < 5) {
+          refReadings.push(z);
+          levelRef = Math.min(target, median(refReadings));
+        }
+      }
+      const wanted = 1 + clampRatio(kfOffset + (kfLevel - levelRef) / (sampleRate * levelTauSec));
+      const maxStep = maxSlew * dt;
+      const next = Math.max(ratio - maxStep, Math.min(ratio + maxStep, wanted));
+      glideLeft = updateFrames;
+      ratioStep = (next - ratio) / updateFrames;
+      updFrames = 0;
+      updU = 0;
+      mins = [];
+    }
 
     function buffered() {
       return written - readPos;
@@ -3472,8 +3567,7 @@
       if (written + n - readPos + HALF > capacity) {
         overflows++;
         readPos = written + n - target;
-        integral = 0;
-        avgFill = target;
+        restartLoopWindow();
       }
       for (let i = 0; i < n; i++) {
         const idx = (written + i) % capacity;
@@ -3514,8 +3608,7 @@
         if (buffered() >= target + HALF) {
           primed = true;
           readPos = written - target; // start exactly at the target fill
-          integral = 0;
-          avgFill = target;
+          restartLoopWindow(); // the learned clock offset stays valid
         } else {
           outArrays.forEach((o) => o && o.fill(0, 0, n));
           return false;
@@ -3529,19 +3622,30 @@
         outArrays.forEach((o) => o && o.fill(0, 0, n));
         return false;
       }
-      avgFill += fillSmoothing * (buffered() - avgFill);
-      const err = (avgFill - target) / target;
-      integral = Math.max(-maxRatio, Math.min(maxRatio, integral + ki * err));
-      ratio = 1 + Math.max(-maxRatio, Math.min(maxRatio, kp * err + integral));
+      winMin = Math.min(winMin, buffered());
       let pos = readPos;
+      const r0 = ratio;
       for (let i = 0; i < n; i++) {
         for (let c = 0; c < channels; c++) {
           const o = outArrays[c];
           if (o) o[i] = sampleAt(c, pos);
         }
         pos += ratio;
+        if (glideLeft > 0) {
+          ratio += ratioStep;
+          glideLeft--;
+        }
       }
       readPos = pos;
+      updU += ((r0 + ratio) / 2 - 1) * n;
+      updFrames += n;
+      winFrames += n;
+      if (winFrames >= windowFrames) {
+        mins.push(winMin);
+        winMin = Infinity;
+        winFrames = 0;
+        if (mins.length >= windowsPerUpdate) trackClock();
+      }
       return true;
     }
 
@@ -3550,11 +3654,11 @@
       readPos = 0;
       target = baseTarget;
       primed = false;
-      integral = 0;
-      ratio = 1;
-      avgFill = 0;
+      kfOffset = 0;
+      p11 = offsetPriorVar;
       underruns = 0;
       overflows = 0;
+      restartLoopWindow();
     }
 
     function stats() {
@@ -3562,6 +3666,7 @@
         bufferedFrames: buffered(),
         targetFrames: target,
         driftPpm: (ratio - 1) * 1e6,
+        offsetPpm: kfOffset * 1e6,
         underruns,
         overflows,
         primed

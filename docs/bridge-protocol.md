@@ -86,13 +86,24 @@ never identical, and WebSocket delivery is bursty, so the ingest runs a jitter b
 compensation (`LiveStreamDsp.createDriftCompensator`):
 
 - Playback starts once the buffer reaches its target (3072 frames, 64 ms at 48 kHz).
-- A PI loop on the smoothed fill level adjusts a resampling ratio (limited to +/-1000 ppm, under 2 cents);
-  64-tap Kaiser windowed-sinc interpolation keeps the error below -100 dB up to 20 kHz and is exact at
+- The resampling ratio follows the clock offset, not the delivery jitter. The fill is read as its
+  low-water mark per ~85 ms window (bursts only add frames), and once per second the median of those
+  minima feeds a two-state Kalman filter (buffer level, clock offset). Its gain falls as the offset
+  estimate firms up, so it locks within seconds and then barely moves. The ratio is the offset estimate
+  plus a slow (~90 s) pull of the level back to where it was after priming. It glides linearly between
+  the once-a-second updates and is slew-limited to 100 ppm/s, within +/-1000 ppm overall (under 2 cents).
+- 64-tap Kaiser windowed-sinc interpolation keeps the error below -100 dB up to 20 kHz and is exact at
   whole-sample positions.
 - If delivery stalls longer than the buffer, the stall is counted and the buffer re-primes 50 % deeper
-  (up to 250 ms) instead of inserting silence again and again.
+  (up to 250 ms) instead of inserting silence again and again. The learned clock offset is kept.
 
-Raw stems are recorded after the ingest, so this protects them as well. The worklet reports
-`asio-telemetry` about every 200 ms: `bufferedFrames`, `targetFrames`, `driftPpm` (interface vs. browser
-clock), `underruns`, `overflows`, `primed`. The studio adds stalls to the dropout counter and publishes
-`ingest`, `bridge` and `bridgeStats` on `LiveStudioBridge.store`.
+Measured end to end (stand-in bridge streaming exact tones from a clock 62.5 ppm fast, through the real
+studio page): THD+N -110 dB median in 0.1 s windows (-130 dB in 25 ms windows), pitch steady to 15 ppm
+within any second, no dropouts. The previous PI loop on the smoothed fill turned delivery jitter into
+ratio swings of up to 1500 ppm within a second (audible flutter on held notes) and is replaced by this.
+
+Raw stems are recorded after the ingest, so this protects them as well (a bit-exact alternative, recording
+the stems from the bridge packets or in the bridge itself, is on the roadmap). The worklet reports
+`asio-telemetry` about every 200 ms: `bufferedFrames`, `targetFrames`, `driftPpm` (the applied ratio,
+interface vs. browser clock), `underruns`, `overflows`, `primed`. The studio adds stalls to the dropout
+counter and publishes `ingest`, `bridge` and `bridgeStats` on `LiveStudioBridge.store`.

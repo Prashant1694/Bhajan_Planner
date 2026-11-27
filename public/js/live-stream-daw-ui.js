@@ -1878,7 +1878,7 @@
       stripDspLoads.set(
         ctx,
         ctx.audioWorklet
-          .addModule("/js/live-stream-dsp.js?v=7.2")
+          .addModule("/js/live-stream-dsp.js?v=7.3")
           .then(() => ctx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.2"))
           .then(() => {
             ctx.__bpStripDspReady = true;
@@ -3659,15 +3659,6 @@
       ctx.fillStyle = coreColor;
       ctx.fillRect(clipX + px, midY - coreTop, pxStep - 0.35, coreH);
     }
-  }
-
-  function hexToRgba(hex, alpha) {
-    const clean = String(hex || "#d97706").replace("#", "");
-    if (clean.length !== 6) return `rgba(217,119,6,${alpha})`;
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    return `rgba(${r},${g},${b},${alpha})`;
   }
 
   function drawCanvas() {
@@ -5954,12 +5945,32 @@
     }
     if ($("lsDawAddMarkerBtn")) {
       $("lsDawAddMarkerBtn").onclick = () => {
-        const title = window.prompt("Bhajan Title at current playhead:", "");
+        // Suggest the next bhajan of the session plan; a title that matches the plan links the marker to it.
+        const plan =
+          window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionBhajans === "function"
+            ? window.LiveStudioBridge.getSessionBhajans()
+            : [];
+        const norm = (v) => String(v || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        const markedIds = new Set((state.markers || []).map((m) => Number(m.submission_id)).filter(Boolean));
+        const next = plan.find((b) => !markedIds.has(Number(b.id)));
+        const title = window.prompt("Bhajan Title at current playhead:", next ? next.title : "");
         if (!title || !title.trim()) return;
-        const singer = window.prompt("Singer Name:", "Samiti Singer") || "Samiti Singer";
+        const typed = norm(title);
+        const match =
+          next && norm(next.title) === typed
+            ? next
+            : plan.find((b) => norm(b.title) === typed && !markedIds.has(Number(b.id))) ||
+              plan.find((b) => norm(b.title) === typed) ||
+              null;
+        const singer =
+          window.prompt("Singer Name:", (match && match.singer_name) || "Samiti Singer") ||
+          (match && match.singer_name) ||
+          "Samiti Singer";
         Engine.addMarker(state, {
+          submission_id: match ? match.id : null,
           bhajan_title: title.trim(),
           singer_name: singer.trim(),
+          deity: (match && match.deity) || "",
           start_seconds: playheadSec
         });
         pushMarkersToStudioBridge();
@@ -6111,6 +6122,12 @@
     window.LiveStudioDaw = {
       openFromRecording: async function (recResult) {
         switchStudioTab("daw");
+        // Edits publish under the recording's own date (and link to that date's plan), even days later.
+        if (recResult && recResult.sessionDate && window.LiveStudioBridge && typeof window.LiveStudioBridge.adoptSessionDate === "function") {
+          try {
+            await window.LiveStudioBridge.adoptSessionDate(recResult.sessionDate);
+          } catch (_) { }
+        }
         pullMarkersFromStudioBridge();
         state.clips = [];
         dawExportedClean = false;

@@ -3,6 +3,21 @@
 Scope: audio engine, recording, broadcast, DAW logic, bridge, server. UI redesign is on hold; this plan
 creates the clean state/logic layer the future UI will bind to. No feature removal.
 
+## Status at a glance
+
+| Phase | What | Status |
+|---|---|---|
+| 0 + 1 | Test safety net; crash-safe raw stems, live stream copy, final-only uploads | Done (`5fcb227`) |
+| 2 | One DSP implementation; exact live strips in the DAW; versioned formats | Done (`9576f72`, `d05c92e`) |
+| 3 | Logic out of the UI files into tested modules | Done (`e8e40a7`) |
+| 4 | Bridge: jitter buffer + drift compensation, protocol v2 | Done (`0cfa2c6`) |
+| 5 | Server: R2 upload service, limits, relay health | Done (`27b716e`) |
+| 6 | Docs (architecture, bridge protocol, README) and dead code | Done |
+| E2E | End-to-end browser test pass on the laptop + fixes for what it found (section 2b) | Done |
+| 7 | FL Studio-style DAW, WASM DSP, audio editor, VST3 host | Not started |
+
+Details for each finished phase are in section 5b. How the system works today: [architecture.md](architecture.md).
+
 ## 0. Requirements traceability (what exists vs. what must change)
 
 | # | Requirement | Status today | Action |
@@ -86,6 +101,65 @@ Signal path: Bridge (or getUserMedia) → splitter/pin gains → CH1/CH2 strip (
   (proAudioWorkstation, liveStreamDawPro, Milestone1–3). They verify text, not behaviour, and **will break on
   any refactor** even when behaviour is preserved. Real hardware/browser paths (recording, broadcast, R2) have
   no automated coverage.
+
+## 2b. End-to-end test results (2026-11-28)
+
+The real studio page in headless Chrome against an isolated copy of the server (own SQLite file, fake R2
+keys answered locally, no push keys), driven like a user: log in, feed audio, record + go live, a separate
+HTTP listener, stop, DAW edit, render, preview, upload, publish. Sources: a 90 s stereo test file
+(CH1 = a CC0 voice recording, CH2 = a public-domain harmonium recording, 24-bit / 48 kHz), exact test
+tones, the real USB interface through `scripts/local_asio_bridge.py`, and a stand-in bridge streaming
+exact tones from a clock 62.5 ppm fast. The harness lives outside the repo (scratchpad).
+
+**Verified working**
+
+| Area | Result |
+|---|---|
+| Raw stems (65 s, test file) | Sample-for-sample identical to the source channels (after the 24-bit fix below); CH1/CH2 isolated (corr -0.001), sample-aligned (0 offset), 24-bit / 48 kHz WAV headers valid, 0 dropped frames / write errors; 30 s segments stitched correctly |
+| Live stream | Separate listener received 2.63 MB byte-identical to `Live_Reference.mp3` on the SSD; relay `live` throughout; 2739 valid 320 kbps frames |
+| DAW | Stems load, live console strips import, markers, WAV 24 + MP3 192 renders (-14.1 LUFS, -1.3 dBTP), preview plays, `final-master.*` + `daw-project.json` saved on the SSD |
+| Upload / publish | Only `final-master.mp3` goes to R2 (one presigned PUT); SHA-256 matches the file; SessionAudio + timestamps written, linked to the plan |
+| Crash | Browser killed at 75.9 s: relaunch offers the session, 60.1 s recovered sample-exact (the open 30 s segment is lost by design) |
+| Next-day edit | Session recorded on 11-27, reopened on 11-28, recovered from the vault: published to 11-27 and linked to that day's plan |
+| Bridge, stand-in (150 s) | THD+N -110 dB median in 0.1 s windows (-130 dB in 25 ms), pitch steady to 15 ppm within any second, crosstalk -84 dB, no gaps |
+| Bridge, real interface (180 s, record + live) | "USB Audio CODEC", WASAPI exclusive, 2 ch @ 48 kHz, CH1 = in 1, CH2 = in 2; 0 xruns / dropped frames / underruns; clock tracker settled in ~30 s, then ratio within -15..+9 ppm; stems gap-free, inputs independent (noise-floor corr -0.06, -91 dBFS = 16-bit codec floor); live copy 181 s valid |
+
+**Found and fixed**
+
+1. *Upload to Cloudflare was blocked.* The global fetch wrapper (`script.js`) added `X-CSRF-Token` to every
+   write, including the presigned PUT to R2: the R2 CORS policy rejects the header (and the token leaked to
+   a third party). Now same-origin only. Test: `csrfFetchSameOrigin`.
+2. *DAW markers were not linked to the plan.* Typed titles were saved with `submission_id = null`. Publish now
+   matches them to that date's plan (exact, accent-insensitive, unique prefix; singer and order decide repeats),
+   fills singer and deity from the plan, and no longer trusts ids from another date. The DAW's Add Marker
+   suggests the next unmarked plan bhajan and links it. The publish notice reports how many linked. Test:
+   `studioPublishPlanLink`.
+3. *Editing on a later day published to the wrong date.* Opening a recording in the DAW (or recovering it from
+   the vault) now adopts the recording's own date: plan, timestamps, R2 key and publish follow it.
+4. *Crash recovery ignored the chosen SSD folder.* Listing, loading and rebuilding looked only in the OPFS vault;
+   now the chosen folder first, then the vault, and the recovery banner refreshes after the folder permission
+   is restored. Test: `studioRecorderCrashSafety` (folder case).
+5. *24-bit stems lost 1 LSB above half scale.* Positive samples were scaled by 2^23-1; now one 2^23 scale for both
+   signs, the exact inverse of reading 24-bit PCM, so stems keep the interface's samples. Test: `wav24RoundTrip`.
+6. *Bridge ingest flutter.* The PI loop reacted to delivery jitter: ratio swings of up to 1500 ppm within a
+   second (THD+N -27 dB in 1 s windows). Replaced by a Kalman clock tracker (bridge-protocol.md). Test:
+   `studioDriftCompensator` (realistic jitter case).
+7. *PWA install overlay could cover the console mid-session.* Suppressed on `/admin/live-stream`.
+8. Studio project record now stores the published title and checksum; "Load date bhajans" no longer overwrites
+   the structured R2 key with an unstructured one.
+
+**Open (recommendations, not changed)**
+
+- Bridge-mode stems are recorded after the ingest resampler: now very clean, but not bit-identical to the
+  interface. Bit-exact option: record the stems from the bridge packets, or in the bridge process itself (also
+  survives a browser crash). Needs a decision on how disconnect gaps are kept in the timeline.
+- The interface's Windows shared-mode format is mono: browser-direct capture gets one channel. Use the bridge,
+  or set Sound Control Panel > Recording > USB Audio CODEC > Advanced to 2 channels, 48000 Hz.
+- "Auto-save copy to Downloads" (no folder chosen) triggers several downloads; Chrome blocks all but the first
+  unless "multiple downloads" is allowed. Choosing an SSD folder avoids the copy altogether.
+- The live chain has no loudness target: with these quiet test inputs the stream was -24 LUFS against the
+  archive's -14 LUFS. A live loudness meter / target belongs in the next phase.
+- A crash can lose up to the last 30 s (one open segment). 10 s segments would cut that to 10 s.
 
 ## 3. Problems found (priority order)
 
@@ -484,6 +558,18 @@ Live relay (`services/liveStreamService.js`):
 
 Tests: `tests/studioServerPhase5.test.js` (validation, rate limits, real relay with a broadcaster that goes
 silent and one whose network dies) and the superseded-window case in `tests/studioBroadcast.test.js`.
+
+**Phase 6: done (docs + cleanup).**
+- `docs/architecture.md`: ground rules, component map, browser modules and load order, live signal path,
+  SSD layout and crash safety, DAW + publishing flow, broadcast / relay, stored formats and versions, test
+  map, operating notes. README gains a Live Studio section linking the docs.
+- Dead code found with ESLint `no-unused-vars` across every studio script and removed: studio
+  `dbToLinearGain`, `rampParam`, `gainArrayForRoute` wrappers and `publishProjectManifest` (assigned, never
+  read since Phase 1); DAW `hexToRgba`. An export scan found no other dead functions: remaining unused
+  exports are used inside their modules. `DawEngine.nudgeMarker` is unused but kept as the marker-nudge
+  operation for the redesigned marker editing.
+- Earlier phases already removed: raw-stem / live-ref / manifest uploads and the byte proxy (1), the
+  hidden studio FX bus (2), the old ingest ring buffer (4), server byte-upload helpers (5).
 
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)

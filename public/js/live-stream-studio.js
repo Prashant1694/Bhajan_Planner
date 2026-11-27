@@ -32,6 +32,7 @@
   let presets = Array.isArray(boot.presets) ? boot.presets.slice() : [];
   let streamState = boot.streamState || { isLive: false, listenerCount: 0 };
   let bhajansList = Array.isArray(boot.bhajans) ? boot.bhajans.slice() : [];
+  let bhajansListDate = boot.sessionDate || "";
   let unexportedRecordingGuard = false;
   let refreshGuardOpen = false;
   let bypassUnloadOnce = false;
@@ -222,17 +223,8 @@
     box.style.color = isError ? "var(--studio-danger)" : "var(--studio-text)";
   }
 
-  function dbToLinearGain(db) {
-    return Graph.dbToLinearGain(db);
-  }
-
   function buildImpulseResponse(ctx, seconds) {
     return Graph.buildReverbImpulse(ctx, activeConfig.reverb || {}, seconds, customReverbIrBuffer);
-  }
-
-  function rampParam(param, value) {
-    if (!param || !audioCtx) return;
-    param.setTargetAtTime(value, audioCtx.currentTime, 0.025);
   }
 
   function cleanHardwareDeviceLabel(rawLabel) {
@@ -323,10 +315,6 @@
 
   function resolvePinIndicesForRoute(spec) {
     return Graph.resolvePinIndicesForRoute(spec);
-  }
-
-  function gainArrayForRoute(spec, totalPins) {
-    return Graph.gainArrayForRoute(spec, totalPins);
   }
 
   // Raw per-pin audio (BPMC) from the bridge -> multichannel subscribers (pin meters, DAW input).
@@ -2293,7 +2281,7 @@
     }
 
     // Shared DSP first: the worklet processors use LiveStreamDsp from the same AudioWorkletGlobalScope.
-    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.2");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.3");
     await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.2");
 
     let source;
@@ -2677,6 +2665,46 @@
         : "Live broadcast ended cleanly.",
       false
     );
+  }
+
+  // The bhajan plan of one session date: the Now Singing picker, DAW marker suggestions and publish links.
+  async function loadPlanForDate(date) {
+    const d = String(date || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return bhajansList;
+    const titleEl = $("lsR2TitleInput");
+    if (titleEl && (!titleEl.value.trim() || /^Bhajan Session – \d{4}-\d{2}-\d{2}$/.test(titleEl.value.trim()))) {
+      titleEl.value = `Bhajan Session – ${d}`;
+    }
+    try {
+      const res = await fetch(`/api/admin/live-stream/bhajans?date=${encodeURIComponent(d)}`, {
+        credentials: "same-origin"
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        bhajansList = data.bhajans || [];
+        bhajansListDate = d;
+        renderBhajanPickerList(streamState.nowSinging ? streamState.nowSinging.submissionId : null);
+      }
+    } catch (_) { }
+    return bhajansList;
+  }
+
+  // A recording opened for editing keeps its own session date: the publish date, the R2 key and the
+  // plan links follow it, not the date the page happened to open on.
+  async function adoptSessionDate(date) {
+    const d = String(date || "").trim();
+    const input = $("lsSessionDateInput");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !input) return false;
+    const changed = input.value !== d;
+    if (changed) {
+      input.value = d;
+      // timestamps are stored per session date: switch to the adopted date's own list
+      capturedTimestamps = [];
+      loadTimestampsFromLocal();
+      renderTimestampsEditor();
+    }
+    if (changed || bhajansListDate !== d) await loadPlanForDate(d);
+    return changed;
   }
 
   function renderBhajanPickerList(activeSubmissionId) {
@@ -3762,23 +3790,7 @@
     if ($("lsClearNowSingingBtn")) $("lsClearNowSingingBtn").onclick = () => setNowSingingItem(null);
 
     if ($("lsLoadDateBhajansBtn")) {
-      $("lsLoadDateBhajansBtn").onclick = async () => {
-        const d = $("lsSessionDateInput")?.value || "";
-        if ($("lsR2KeyInput") && d) {
-          $("lsR2KeyInput").value = `recordings/${d}-session.mp3`;
-        }
-        if ($("lsR2TitleInput") && d) {
-          $("lsR2TitleInput").value = `Bhajan Session – ${d}`;
-        }
-        const res = await fetch(`/api/admin/live-stream/bhajans?date=${encodeURIComponent(d)}`, {
-          credentials: "same-origin"
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          bhajansList = data.bhajans || [];
-          renderBhajanPickerList(streamState.nowSinging ? streamState.nowSinging.submissionId : null);
-        }
-      };
+      $("lsLoadDateBhajansBtn").onclick = () => loadPlanForDate($("lsSessionDateInput")?.value || "");
     }
 
     function updateRecorderUi() {
@@ -3879,7 +3891,6 @@
       }
     }
 
-    let publishProjectManifest = null;
 
     function resolveStructuredR2Key(artifactName) {
       const sDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
@@ -3917,7 +3928,6 @@
           activeFxConfig: activeConfig ? JSON.parse(JSON.stringify(activeConfig)) : null,
           publicationStatus: "draft"
         };
-        publishProjectManifest = manifest;
         await fetch("/api/admin/live-stream/projects", {
           method: "POST",
           credentials: "same-origin",
@@ -4051,6 +4061,7 @@
           }
           syncFolderStatusUi();
           updateResourceStrip();
+          refreshVaultRecoveryBanner();
           showStudioMessage(`Selected SSD folder "${picked.name}" for lossless WAV + MP3 capture.`, false);
         } catch (err) {
           if (err && err.name !== "AbortError") {
@@ -4204,7 +4215,15 @@
             }
           });
           showStudioMessage(
-            `Published "${pubResult.audio.title}" to Cloudflare R2 with ${pubResult.timestampCount} bhajan timestamps!`,
+            `Published "${pubResult.audio.title}" to Cloudflare R2 for ${pubResult.audio.session_date} with ` +
+            `${pubResult.timestampCount} bhajan timestamps` +
+            (typeof pubResult.linkedTimestampCount === "number"
+              ? ` (${pubResult.linkedTimestampCount} linked to that day's plan` +
+                (pubResult.linkedTimestampCount < pubResult.timestampCount
+                  ? `; ${pubResult.timestampCount - pubResult.linkedTimestampCount} titles did not match a planned bhajan)`
+                  : ")")
+              : "") +
+            "!",
             false
           );
           unexportedRecordingGuard = false;
@@ -4275,7 +4294,6 @@
       setReadyPublishFile: (file, durationSec, meta = {}) => {
         customPublishFile = file;
         publishDurationSec = Number(durationSec) || 0;
-        if (meta.projectManifest) publishProjectManifest = meta.projectManifest;
         if (file) {
           const extMatch = file.name.toLowerCase().match(/\.(mp3|wav|flac|m4a|aac|opus|ogg)$/);
           const artifactName = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
@@ -4291,6 +4309,9 @@
       },
       getActiveFxConfig: () => JSON.parse(JSON.stringify(activeConfig)),
       getSessionDate: () => ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim(),
+      // The plan of the current session date, and switching to a recording's own date (DAW edits).
+      getSessionBhajans: () => bhajansList.map((b) => Object.assign({}, b)),
+      adoptSessionDate: (date) => adoptSessionDate(date),
       getSessionMeta: () => ({
         sessionDate: ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim(),
         title: ($("lsR2TitleInput")?.value || $("lsTitleInput")?.value || "Bhajan Session").trim(),
@@ -4814,6 +4835,7 @@
             try {
               const loaded = await window.LiveStudioRecorder.loadVaultSession(latest.dirNameDate, latest.dirNameUid);
               lastRecordedResult = loaded;
+              await adoptSessionDate(loaded.sessionDate);
               if (loaded.timestamps && loaded.timestamps.length > 0 && capturedTimestamps.length === 0) {
                 capturedTimestamps = loaded.timestamps.slice();
                 saveTimestampsToLocal();
@@ -4825,7 +4847,7 @@
               if (window.LiveStudioDaw && typeof window.LiveStudioDaw.openFromRecording === "function") {
                 await window.LiveStudioDaw.openFromRecording(loaded);
               }
-              showStudioMessage(`Recovered recording "${latest.sessionUid}" from Default SSD Vault into DAW!`, false);
+              showStudioMessage(`Recovered recording "${latest.sessionUid}" from the ${latest.storage === "user_folder" ? "chosen SSD folder" : "Default SSD Vault"} into the DAW (session date ${loaded.sessionDate}).`, false);
             } catch (err) {
               showStudioMessage("Failed to recover vault session: " + err.message, true);
             } finally {
@@ -4869,9 +4891,11 @@
     window.refreshVaultRecoveryBanner = refreshVaultRecoveryBanner;
 
     if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.restoreSavedDirectory === "function") {
-      window.LiveStudioRecorder.restoreSavedDirectory().then(() => {
+      window.LiveStudioRecorder.restoreSavedDirectory().then((restored) => {
         syncFolderStatusUi();
         updateResourceStrip();
+        // sessions (and crash parts) in the restored SSD folder join the recovery list
+        if (restored && restored.restored) refreshVaultRecoveryBanner();
       });
     } else {
       syncFolderStatusUi();

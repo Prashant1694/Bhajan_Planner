@@ -78,6 +78,13 @@ Featuring an **App-First Shell Architecture**, the application delivers a seamle
 ### 🌙 8. Universal Dark & Light Night Mode
 - **Dual Visual Theme System**: Warm saffron/paper daylight palette and low-glare obsidian dark mode with anti-FOUC initialization before first paint.
 
+### 🎚️ 9. Live Studio: Record, Broadcast, Edit & Publish (`/admin/live-stream`)
+- **Two-Channel Capture**: CH1 Vocals and CH2 Instruments from the USB interface, through the local audio bridge (`python scripts/local_asio_bridge.py`) or the browser, with a soundcheck that blocks mono-summed inputs.
+- **Live Console & Broadcast**: Per-channel EQ and dynamics plus a mastered bus, streamed to listeners as MP3; the exact broadcast audio is also saved on the laptop for review.
+- **Raw, Crash-Safe Recording**: Raw 24-bit stems written to the laptop SSD in committed segments, recovered automatically after a crash. Raw audio never leaves the laptop.
+- **Post-Session DAW**: Starts from the exact live mix; edit, add bhajan markers, master, render and preview. Only the final master is uploaded to Cloudflare R2, on demand, and linked to that date's plan with its timestamps.
+- **Docs**: [Architecture](docs/architecture.md) · [Bridge protocol](docs/bridge-protocol.md) · [Refactor plan & status](docs/studio-refactor-plan.md)
+
 ---
 
 ## 🛠️ Tech Stack

@@ -166,6 +166,48 @@ test("raw stems survive a crash: committed segments are rebuilt into valid WAVs 
   afterCrash.setTestOpfsRoot(null);
 });
 
+test("crash while recording into a chosen SSD folder: that folder is listed and its stems rebuilt", async () => {
+  const opfs = makeDir("opfs-root");
+  const folder = makeDir("MandirRecordings");
+  const prevPicker = globalThis.showDirectoryPicker;
+  globalThis.showDirectoryPicker = async () => folder;
+  try {
+    const rec = freshRecorder();
+    rec.setTestOpfsRoot(opfs);
+    await rec.pickDirectory();
+    const started = await rec.startRecording({ sessionDate: "2026-11-27", sampleRate: SR, bitDepth: 16 });
+    assert.equal(rec.getState().storageBackend, "user_folder");
+    const dir = await sessionDir(folder, "2026-11-27", started.sessionUid);
+    for (let off = 0; off < 300000; off += 10000) {
+      rec.pushDryPcm(ramp(10000, off), ramp(10000, off + 7), off + 10000);
+    }
+    const committed = await settle(async () => {
+      try {
+        const parts = await dir.getDirectoryHandle("Ch1_Vocals_DRY.wav.parts");
+        return (await parts.getFileHandle("000001.part")).ref.buf.byteLength === SEGMENT_BYTES;
+      } catch {
+        return false;
+      }
+    });
+    assert.ok(committed, "segment committed inside the chosen folder");
+
+    // Crash, reload, folder permission restored (pickDirectory stands in for restoreSavedDirectory).
+    const afterCrash = freshRecorder();
+    afterCrash.setTestOpfsRoot(opfs);
+    await afterCrash.pickDirectory();
+    const sessions = await afterCrash.listVaultSessions();
+    assert.equal(sessions.length, 1, "the folder session is offered for recovery, not only the OPFS vault");
+    assert.equal(sessions[0].storage, "user_folder");
+    const loaded = await afterCrash.loadVaultSession("2026-11-27", started.sessionUid);
+    assert.equal(loaded.dryCh1File.size, 44 + SEGMENT_BYTES);
+    assert.equal(loaded.dryCh2File.size, 44 + SEGMENT_BYTES);
+    assert.ok(!dir.map.has("Ch1_Vocals_DRY.wav.parts"));
+    afterCrash.setTestOpfsRoot(null);
+  } finally {
+    globalThis.showDirectoryPicker = prevPicker;
+  }
+});
+
 test("normal stop: stems are stitched sample-exact and the parts folder is cleaned up", async () => {
   const root = makeDir("opfs-root");
   const rec = freshRecorder();
