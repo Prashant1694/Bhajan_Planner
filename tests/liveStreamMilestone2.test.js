@@ -85,7 +85,9 @@ test("Milestone 2 static guarantees: DAW tab, canvas, preview player, offline re
 
   assert.ok(studioEjs.includes('id="lsTabDawBtn"'));
   assert.ok(studioEjs.includes('id="lsDawCanvas"'));
-  assert.ok(studioEjs.includes('id="lsDawRenderPublishBtn"'));
+  // Render never uploads by itself: no "Render & Upload" button; the render lands in a preview player.
+  assert.ok(!studioEjs.includes('id="lsDawRenderPublishBtn"'));
+  assert.ok(studioEjs.includes('id="lsDawRenderPreviewAudio"'));
   assert.ok(studioEjs.includes("live-stream-daw-engine.js"));
   assert.ok(studioEjs.includes("live-stream-daw-ui.js"));
   assert.ok(dawUi.includes("OfflineAudioContext"));

@@ -299,6 +299,45 @@ Delivery order: 7a engine model (mixer inserts, sends, PDC, automation clips, ma
 6. DAW: open recording, edit, mix, export WAV/MP3; LUFS within ±0.5 of target.
 7. R2 upload + publish; resume after network drop.
 
+## 5b. Status (2026-11-27, branch `refactor/studio-core`)
+
+**Phase 0: done (partial safety net).**
+- `tests/studioRecorderCrashSafety.test.js`: crash → recovery, normal stitch, stream copy, upload guard,
+  direct-only multipart upload (fake FS that commits only on `close()`, like Chromium).
+- `tests/python/test_bridge_routing.py` (+ `tests/bridgePython.test.js` runs it from `npm test`, skips
+  without Python): CH1/CH2 routing, swap, multi-pin, single-input, BPAS/BPMC packet layout.
+- Old source-string tests that asserted removed behaviour were updated to assert the new rules.
+- Still to do: golden-audio parity tests (live worklet vs dsp.js), moved to the start of Phase 2.
+
+**Phase 1: done, except moving capture off the main thread.**
+- Crash-safe stems: 30 s committed segments in `<stem>.parts/`, stitched on stop; leftovers rebuilt on
+  vault list/load (skips the session currently being written).
+- Raw only: the second master MP3 encoder (`recordMasterMp3`/`pushMasterPcm`) and its checkbox are removed.
+- Live stream copy: exact broadcast MP3 bytes → `Live_Reference.mp3` in the session folder (SSD only);
+  stems recorded during the stream join the same session folder. Replaces the in-RAM "fallback copy".
+- Channel isolation: already implemented (`LiveStreamSoundcheck`, corr > 0.97 = mono duplicate). Gap fixed:
+  the gate no longer skips when the soundcheck session is missing.
+- Removed every automatic / raw upload: `backupDryStemsToR2`, live-ref auto-upload, manifest upload,
+  `/r2/upload-part` byte proxy (route + controller), DAW "Render & Upload" auto-click. Publish accepts only
+  a DAW-rendered file (or a picked mastered file) and the server refuses non-final keys/roles.
+- DAW render now loads into a preview player (`lsDawRenderPreviewAudio`); upload is a separate button press.
+- Deferred to Phase 3: worklet → Worker direct PCM path. The recorder's synchronous stats API is used
+  across the UI, so moving it belongs with the store refactor. Today's path is queued, not lossy.
+
+**Required one-time setup: R2 bucket CORS.** Uploads no longer fall back to the server, so the bucket
+must accept direct PUTs from the app (Cloudflare dashboard → R2 → bucket → Settings → CORS policy):
+```json
+[
+  {
+    "AllowedOrigins": ["https://<your-app-domain>", "http://localhost:5000"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["content-type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)
 → Phase 3b (3-4 d) → Phase 4 (2-3 d) → Phase 5 (1-2 d) → Phase 6 (1 d) → Phase 7a-d (3-5 weeks; 7d alone about 1-2 weeks). The UI redesign should start after Phase 3, binding to

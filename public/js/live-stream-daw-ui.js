@@ -1038,7 +1038,7 @@
       dawMonitorCtx = new Ctx({ sampleRate: 48000, latencyHint: "interactive" });
     }
     if (dawMonitorCtx.state === "suspended") {
-      dawMonitorCtx.resume().catch(() => {});
+      dawMonitorCtx.resume().catch(() => { });
     }
     teardownDawMonitors();
     const anySolo = state.tracks.some((t) => Boolean(t.solo));
@@ -4357,9 +4357,6 @@
     }
     if ($("lsDawAnalyzeMixBtn")) $("lsDawAnalyzeMixBtn").disabled = state.clips.length === 0 || isRendering;
     if ($("lsDawRenderBtn")) $("lsDawRenderBtn").disabled = state.clips.length === 0 || isRendering;
-    if ($("lsDawRenderPublishBtn")) {
-      $("lsDawRenderPublishBtn").disabled = state.clips.length === 0 || isRendering;
-    }
   }
 
   function resolveMasterDeliveryTargets() {
@@ -4560,7 +4557,9 @@
     }
   }
 
-  async function renderEditedMixToMp3(autoUploadAfter) {
+  // Renders the final mix to the SSD and loads it into the preview player. It never uploads:
+  // the user previews the result and presses "Upload to Cloudflare" themselves.
+  async function renderEditedMixToMp3() {
     if (!state || state.clips.length === 0 || isRendering) return;
     const layout = Engine.computeTimelineLayout(state.clips);
     if (layout.totalDuration <= 0.1) return;
@@ -4738,6 +4737,11 @@
         dlEl.download = lastRenderedFile.name;
         dlEl.style.display = "inline-flex";
       }
+      const previewEl = $("lsDawRenderPreviewAudio");
+      if (previewEl) {
+        previewEl.src = lastRenderedMp3Url;
+        previewEl.style.display = "block";
+      }
 
       // Persist canonical final master + exportSettings metadata to SSD directory if selected
       const canonicalName = (isWav24 || isWav16) ? "final-master.wav" : "final-master.mp3";
@@ -4767,13 +4771,10 @@
       }
 
       setStatusNotice(
-        `Rendered "${lastRenderedFile.name}" (${(lastRenderedFile.size / (1024 * 1024)).toFixed(2)} MB). Ready in Cloudflare R2 Publish!`,
+        `Rendered "${lastRenderedFile.name}" (${(lastRenderedFile.size / (1024 * 1024)).toFixed(2)} MB) and saved it on the SSD. ` +
+        "Preview it, then press Upload to Cloudflare.",
         false
       );
-
-      if (autoUploadAfter && $("lsPublishR2Btn") && !$("lsPublishR2Btn").disabled) {
-        $("lsPublishR2Btn").click();
-      }
     } catch (err) {
       setStatusNotice("Render failed: " + err.message, true);
     } finally {
@@ -6266,10 +6267,7 @@
       $("lsDawAnalyzeMixBtn").onclick = () => analyzeMixOffline();
     }
     if ($("lsDawRenderBtn")) {
-      $("lsDawRenderBtn").onclick = () => renderEditedMixToMp3(false);
-    }
-    if ($("lsDawRenderPublishBtn")) {
-      $("lsDawRenderPublishBtn").onclick = () => renderEditedMixToMp3(true);
+      $("lsDawRenderBtn").onclick = () => renderEditedMixToMp3();
     }
 
     window.LiveStudioDaw = {

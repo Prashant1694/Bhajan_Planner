@@ -1,6 +1,7 @@
 /**
  * Admin Pro Live Broadcast Studio (Mode A Dual-Bus Mixer + Stereo Master)
- * - Behringer 2-channel digital split (Ch1 Instruments / Ch2 Vocals)
+ * - 2-channel interface split (Ch1 Vocals / Ch2 Instruments); raw stems recorded pre-FX to the SSD
+ * - The broadcast MP3 is also saved to the SSD as the live stream copy; nothing raw is uploaded
  * - Independent channel HPF, 3-band EQ, Vocal Compressor & PFL Solo
  * - 5-band Master EQ + Mandir Hall Reverb + Brickwall Safety Limiter
  * - Real-time Earphone Monitor with output device selection (setSinkId)
@@ -236,7 +237,6 @@
   let meterRaf = null;
   let liveStartedMs = streamState.startedAt ? Date.parse(streamState.startedAt) : null;
   let bytesSentTotal = 0;
-  let recordedChunks = [];
   let backupDownloadUrl = null;
   let eventSource = null;
 
@@ -244,6 +244,7 @@
   let capturedTimestamps = [];
   let lastRecordedResult = null;
   let customPublishFile = null;
+  let publishDurationSec = 0;
   let recStatsTimer = null;
 
   // DSP Nodes
@@ -1691,7 +1692,7 @@
     const canvas = $("lsEqSpectrumCanvas");
     if (!canvas) return;
     const pal = getStudioPalette();
-    const { ctx, w, h } = prepareHiDpiCanvas(canvas, 820, 174);
+    const { ctx, w, h } = prepareHiDpiCanvas(canvas, 820, 204);
 
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = pal.canvasBg;
@@ -1699,11 +1700,8 @@
 
     const minF = 20;
     const maxF = 18000;
-    const padL = 6;
-    const padR = 18;
-    const plotW = Math.max(80, w - padL - padR);
     const logRange = Math.log10(maxF / minF);
-    const freqToX = (f) => padL + (Math.log10(Math.max(minF, Math.min(maxF, f)) / minF) / logRange) * plotW;
+    const freqToX = (f) => (Math.log10(Math.max(minF, Math.min(maxF, f)) / minF) / logRange) * w;
 
     // Subtle Studio Gain Gridlines (+12, +6, 0, -6, -12 dB)
     ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -1722,21 +1720,19 @@
       ctx.lineTo(w, y);
       ctx.stroke();
       ctx.fillStyle = row.db === 0 ? pal.textSecondary : pal.textMuted;
-      ctx.fillText(row.label, 6, y - 5);
+      ctx.fillText(row.label, 6, y - 4);
     });
 
-    // Full Decade & Octave Frequency Markers (30 Hz - 12 kHz)
-    [30, 60, 125, 250, 500, 1000, 2000, 4000, 8000, 14000].forEach((f) => {
+    // Full Decade & Octave Frequency Markers (30 Hz - 16 kHz)
+    [30, 60, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].forEach((f) => {
       const x = Math.round(freqToX(f)) + 0.5;
       ctx.strokeStyle = pal.grid;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, h);
       ctx.stroke();
-      if (x < w - 26) {
-        ctx.fillStyle = pal.textMuted;
-        ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x + 3, h - 5);
-      }
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x + 3, h - 5);
     });
 
     // Live FFT Spectrum Analyzer (Smooth Cyan Fill + Trace)
@@ -3252,12 +3248,7 @@
         return;
       }
       if (msg.type === "pcm") {
-        if (
-          window.LiveStudioRecorder &&
-          window.LiveStudioRecorder.isRecording()
-        ) {
-          window.LiveStudioRecorder.pushMasterPcm(msg.left, msg.right);
-        }
+        // Recording keeps raw stems only; the processed mix is saved solely as the live stream copy.
         if (encoderWorker && isLive) {
           encoderWorker.postMessage(
             { type: "encode", left: msg.left, right: msg.right },
@@ -3378,8 +3369,10 @@
       if (!msg) return;
       if (msg.type === "chunk" && msg.buffer) {
         const u8 = new Uint8Array(msg.buffer);
-        if ($("lsBackupRecordCheck") && $("lsBackupRecordCheck").checked) {
-          recordedChunks.push(u8);
+        // Copy the exact stream bytes to the SSD before the socket check, so a network drop
+        // doesn't leave gaps in the operator's review copy.
+        if (window.LiveStudioRecorder && window.LiveStudioRecorder.isStreamCopyActive()) {
+          window.LiveStudioRecorder.pushStreamChunk(u8);
         }
         if (ws && ws.readyState === WebSocket.OPEN && isLive) {
           ws.send(msg.buffer);
@@ -3493,7 +3486,6 @@
     try {
       showStudioMessage("Initializing 320 kbps audio capture & broadcast...", false);
       intentionalStop = false;
-      recordedChunks = [];
       if (backupDownloadUrl) {
         URL.revokeObjectURL(backupDownloadUrl);
         backupDownloadUrl = null;
@@ -3531,6 +3523,13 @@
       liveStartedMs = Date.now();
       bytesSentTotal = 0;
 
+      if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.startStreamCopy === "function") {
+        try {
+          await window.LiveStudioRecorder.startStreamCopy({ sessionDate, bitrateKbps: kbps });
+        } catch (copyErr) {
+          showStudioMessage("Live stream copy could not be saved to the SSD: " + copyErr.message, true);
+        }
+      }
       startEncoderWorker(audioCtx.sampleRate || 48000, kbps);
       openIngestSocket(ingestToken);
       startTelemetryLoop();
@@ -3576,28 +3575,43 @@
         });
       } catch (_) { }
 
+      // Finalize the SSD stream copy first so a recording of the same session can reference it.
+      let streamCopy = null;
+      if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.stopStreamCopy === "function") {
+        try {
+          streamCopy = await window.LiveStudioRecorder.stopStreamCopy();
+        } catch (copyErr) {
+          showStudioMessage("Could not finalize the live stream copy: " + copyErr.message, true);
+        }
+      }
+
       if (window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording()) {
         await stopRecordingWorkflow();
       }
 
-      if (recordedChunks.length > 0) {
-        const blob = new Blob(recordedChunks, { type: "audio/mpeg" });
-        backupDownloadUrl = URL.createObjectURL(blob);
+      if (streamCopy && streamCopy.file) {
+        backupDownloadUrl = URL.createObjectURL(streamCopy.file);
         const dl = $("lsBackupDownloadLink");
         const box = $("lsBackupBox");
         const sizeEl = $("lsBackupSizeText");
         if (dl) {
           dl.href = backupDownloadUrl;
-          dl.download = `bhajan-live-${new Date().toISOString().slice(0, 10)}.mp3`;
+          dl.download = `${streamCopy.sessionDate}_Live_Stream_${streamCopy.bitrateKbps}k.mp3`;
         }
         if (sizeEl) {
-          sizeEl.textContent = `${(blob.size / (1024 * 1024)).toFixed(2)} MB MP3 ready`;
+          sizeEl.textContent = `${(streamCopy.file.size / (1024 * 1024)).toFixed(2)} MB live stream copy` +
+            (streamCopy.savedToDisk ? " saved on SSD" : " (in browser memory, download it)");
         }
         if (box) box.style.display = "flex";
       }
 
       updateHeroStatusUi();
-      showStudioMessage("Live broadcast ended cleanly.", false);
+      showStudioMessage(
+        streamCopy && streamCopy.savedToDisk
+          ? "Live broadcast ended. The stream copy (live EQ version) is saved on the SSD for review."
+          : "Live broadcast ended cleanly.",
+        false
+      );
     }, 180);
   }
 
@@ -4736,19 +4750,26 @@
           await probeLocalAudioBridge(true);
         }
         await initAudioEngine();
-        if (soundcheckSession && window.LiveStreamSoundcheck && activeConfig.mode === "split") {
+        const wantsBothStems =
+          Boolean($("lsRecDryCh1Check")?.checked) && Boolean($("lsRecDryCh2Check")?.checked);
+        // Two independent stems require a verified 2-channel source. A missing soundcheck session is
+        // treated as "not verified" (evaluateReadiness(null) blocks) instead of silently skipping the check.
+        if (window.LiveStreamSoundcheck && activeConfig.mode === "split" && wantsBothStems) {
           soundcheckSession.swapChannels = Boolean(activeConfig.swapChannels);
           soundcheckSession.singleChannelAllowed = Boolean($("lsScSingleOkCheck")?.checked);
           const readiness = window.LiveStreamSoundcheck.evaluateReadiness(soundcheckSession, {
             requireDualInput: true
           });
+          if (!soundcheckSession && readiness) {
+            readiness.message = "Start the audio soundcheck so CH1/CH2 isolation can be verified before recording.";
+          }
           if (!readiness.canRecordDualStems) {
             refreshSoundcheckUi();
             const drawer = $("lsSoundcheckDrawer");
             if (drawer) drawer.open = true;
             showStudioMessage(
               "Dual-input check blocked startRecording: " +
-                (readiness.message || "2 independent channels required. Check USB driver / ASIO Bridge or enable 'Allow 1-Ch Mode'."),
+              (readiness.message || "2 independent channels required. Check USB driver / ASIO Bridge or enable 'Allow 1-Ch Mode'."),
               true
             );
             updateRecorderUi();
@@ -4773,8 +4794,7 @@
           sampleRate: (audioCtx && audioCtx.sampleRate) || 48000,
           hardwareCaptureFormat: activeHardwareCaptureFormat,
           recordDryCh1: Boolean($("lsRecDryCh1Check")?.checked),
-          recordDryCh2: Boolean($("lsRecDryCh2Check")?.checked),
-          recordMasterMp3: Boolean($("lsRecMasterCheck")?.checked)
+          recordDryCh2: Boolean($("lsRecDryCh2Check")?.checked)
         });
         unexportedRecordingGuard = true;
         if (typeof window.armStudioHistoryGuard === "function") {
@@ -4801,7 +4821,6 @@
       }
     }
 
-    let publishArtifactRole = "final_master";
     let publishProjectManifest = null;
 
     function resolveStructuredR2Key(artifactName) {
@@ -4858,7 +4877,7 @@
             manifest
           })
         });
-      } catch (_) {}
+      } catch (_) { }
     }
 
     async function stopRecordingWorkflow() {
@@ -4876,19 +4895,9 @@
         if (!res) return;
 
         lastRecordedResult = res;
-        publishArtifactRole = "live_ref";
-        if ($("lsBackupDryStemsR2Btn")) {
-          $("lsBackupDryStemsR2Btn").disabled = !(res.dryCh1File || res.dryCh2File);
-        }
-        if (res.masterFile) {
-          customPublishFile = null;
-          if ($("lsR2SourceLabel")) {
-            $("lsR2SourceLabel").textContent = `Ready to publish (Live Ref): ${res.masterFile.name} (${(res.masterFile.size / (1024 * 1024)).toFixed(2)} MB)`;
-          }
-          if ($("lsR2KeyInput") && /^recordings\/\d{4}-\d{2}-\d{2}-session\.mp3$/.test($("lsR2KeyInput").value.trim())) {
-            $("lsR2KeyInput").value = resolveStructuredR2Key("live-ref.mp3");
-          }
-          if ($("lsPublishR2Btn")) $("lsPublishR2Btn").disabled = false;
+        // Raw stems stay on the SSD. Publishing unlocks only after a final mix is rendered in the DAW.
+        if ($("lsR2SourceLabel") && !customPublishFile) {
+          $("lsR2SourceLabel").textContent = "Raw stems saved on the SSD. Edit and render the final mix in the DAW, preview it, then upload.";
         }
         if ($("lsDawAutoLoadRecBtn")) {
           $("lsDawAutoLoadRecBtn").disabled = !(res.dryCh1File || res.dryCh2File || res.masterFile);
@@ -4957,36 +4966,6 @@
           );
         }
 
-        if ($("lsAutoUploadRefCheck")?.checked && res.masterFile) {
-          try {
-            const refKey = resolveStructuredR2Key("live-ref.mp3");
-            const sDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-            const title = ($("lsR2TitleInput")?.value || "Bhajan Session").trim();
-            await window.LiveStudioRecorder.uploadFileToR2AndPublish({
-              file: res.masterFile,
-              sessionDate: sDate,
-              sessionUid: res.projectUid,
-              title,
-              storageKey: refKey,
-              durationSeconds: res.durationSeconds || 0,
-              timestamps: capturedTimestamps,
-              isPublished: true,
-              notifyDevotees: false,
-              artifactRole: "live_ref",
-              projectManifest: publishProjectManifest,
-              csrfToken,
-              onProgress: (info) => {
-                if ($("lsR2ProgressWrap")) $("lsR2ProgressWrap").style.display = "block";
-                if ($("lsR2ProgressFill")) $("lsR2ProgressFill").style.width = `${info.pct || 0}%`;
-                if ($("lsR2StatusText")) $("lsR2StatusText").textContent = info.message || "";
-              }
-            });
-            showStudioMessage("Live reference MP3 automatically synced to Cloudflare R2!", false);
-          } catch (upErr) {
-            showStudioMessage("Live reference auto-upload queued: " + upErr.message, true);
-          }
-        }
-
         if ($("lsAutoOpenDawCheck")?.checked && window.LiveStudioDaw && (res.dryCh1File || res.dryCh2File || res.masterFile)) {
           window.LiveStudioDaw.openFromRecording(res);
         }
@@ -5035,11 +5014,21 @@
 
     if ($("lsR2CustomFileInput")) {
       $("lsR2CustomFileInput").onchange = function () {
-        const file = this.files && this.files[0] ? this.files[0] : null;
+        let file = this.files && this.files[0] ? this.files[0] : null;
+        if (file && window.LiveStudioRecorder) {
+          try {
+            window.LiveStudioRecorder.assertFinalAudioUpload(file, "final_master");
+          } catch (guardErr) {
+            showStudioMessage(guardErr.message, true);
+            this.value = "";
+            file = null;
+          }
+        }
         customPublishFile = file;
+        publishDurationSec = 0;
         if (file) {
-          publishArtifactRole = "final_master";
-          const artifactName = file.name.toLowerCase().endsWith(".wav") ? "final-master.wav" : "final-master.mp3";
+          const extMatch = file.name.toLowerCase().match(/\.(mp3|wav|flac|m4a|aac|opus|ogg)$/);
+          const artifactName = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
           if ($("lsR2SourceLabel")) {
             $("lsR2SourceLabel").textContent = `Selected Master: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
           }
@@ -5092,9 +5081,17 @@
 
     if ($("lsPublishR2Btn")) {
       $("lsPublishR2Btn").onclick = async function () {
-        const fileToUpload = customPublishFile || (lastRecordedResult && lastRecordedResult.masterFile);
+        // Only a final rendered master (from the DAW, or a mastered file the user picks) can be uploaded.
+        // Raw stems and the live stream copy never go to Cloudflare.
+        const fileToUpload = customPublishFile;
         if (!fileToUpload) {
-          showStudioMessage("Record a session or select an MP3/WAV file to upload first.", true);
+          showStudioMessage("Render the edited mix in the DAW (or pick a mastered file), preview it, then upload.", true);
+          return;
+        }
+        try {
+          window.LiveStudioRecorder.assertFinalAudioUpload(fileToUpload, "final_master");
+        } catch (guardErr) {
+          showStudioMessage(guardErr.message, true);
           return;
         }
 
@@ -5106,8 +5103,7 @@
         if (progressWrap) progressWrap.style.display = "block";
         if (progressFill) progressFill.style.width = "2%";
 
-        let durationSec =
-          !customPublishFile && lastRecordedResult ? lastRecordedResult.durationSeconds : 0;
+        let durationSec = publishDurationSec || 0;
         if (!durationSec) {
           durationSec = await new Promise((resolve) => {
             const tempAudio = document.createElement("audio");
@@ -5142,8 +5138,7 @@
             timestamps: capturedTimestamps,
             isPublished: true,
             notifyDevotees: Boolean($("lsR2NotifyDevoteesCheck")?.checked),
-            artifactRole: customPublishFile ? publishArtifactRole : "live_ref",
-            projectManifest: publishProjectManifest,
+            artifactRole: "final_master",
             csrfToken,
             onProgress: (info) => {
               if (progressFill) progressFill.style.width = `${info.pct || 0}%`;
@@ -5164,37 +5159,6 @@
         } finally {
           btn.disabled = false;
           updateResourceStrip();
-        }
-      };
-    }
-
-    if ($("lsBackupDryStemsR2Btn")) {
-      $("lsBackupDryStemsR2Btn").onclick = async function () {
-        if (!lastRecordedResult || (!lastRecordedResult.dryCh1File && !lastRecordedResult.dryCh2File)) {
-          showStudioMessage("No dry Ch1/Ch2 WAV stems available from current session.", true);
-          return;
-        }
-        const btn = this;
-        btn.disabled = true;
-        const files = [lastRecordedResult.dryCh1File, lastRecordedResult.dryCh2File].filter(Boolean);
-        try {
-          const sDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-          const uploaded = await window.LiveStudioRecorder.backupDryStemsToR2({
-            files,
-            sessionDate: sDate,
-            sessionUid: lastRecordedResult.projectUid,
-            csrfToken,
-            onProgress: (info) => {
-              if ($("lsR2ProgressWrap")) $("lsR2ProgressWrap").style.display = "block";
-              if ($("lsR2ProgressFill")) $("lsR2ProgressFill").style.width = `${info.pct || 0}%`;
-              if ($("lsR2StatusText")) $("lsR2StatusText").textContent = info.message || "";
-            }
-          });
-          showStudioMessage(`Backed up ${uploaded.length} dry WAV stem(s) privately to Cloudflare R2!`, false);
-        } catch (err) {
-          showStudioMessage("Dry stem backup failed: " + err.message, true);
-        } finally {
-          btn.disabled = false;
         }
       };
     }
@@ -5245,14 +5209,14 @@
       },
       setReadyPublishFile: (file, durationSec, meta = {}) => {
         customPublishFile = file;
-        publishArtifactRole = meta.artifactRole || "final_master";
+        publishDurationSec = Number(durationSec) || 0;
         if (meta.projectManifest) publishProjectManifest = meta.projectManifest;
-        if (!lastRecordedResult) lastRecordedResult = {};
-        if (durationSec) lastRecordedResult.durationSeconds = durationSec;
         if (file) {
-          const artifactName = file.name.toLowerCase().endsWith(".wav") ? "final-master.wav" : "final-master.mp3";
+          const extMatch = file.name.toLowerCase().match(/\.(mp3|wav|flac|m4a|aac|opus|ogg)$/);
+          const artifactName = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
           if ($("lsR2SourceLabel")) {
-            $("lsR2SourceLabel").textContent = `Edited Master Ready: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+            $("lsR2SourceLabel").textContent =
+              `Final mix ready: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB). Preview it, then press Upload.`;
           }
           if ($("lsR2KeyInput")) {
             $("lsR2KeyInput").value = resolveStructuredR2Key(artifactName);
@@ -5789,15 +5753,8 @@
                 saveTimestampsToLocal();
                 renderTimestampsEditor();
               }
-              if ($("lsBackupDryStemsR2Btn")) {
-                $("lsBackupDryStemsR2Btn").disabled = !(loaded.dryCh1File || loaded.dryCh2File);
-              }
               if ($("lsDawAutoLoadRecBtn")) {
                 $("lsDawAutoLoadRecBtn").disabled = !(loaded.dryCh1File || loaded.dryCh2File || loaded.masterFile);
-              }
-              if (loaded.masterFile && $("lsR2SourceLabel")) {
-                $("lsR2SourceLabel").textContent = `Recovered from SSD Vault: ${loaded.masterFile.name} (${(loaded.masterFile.size / (1024 * 1024)).toFixed(2)} MB)`;
-                if ($("lsPublishR2Btn")) $("lsPublishR2Btn").disabled = false;
               }
               if (window.LiveStudioDaw && typeof window.LiveStudioDaw.openFromRecording === "function") {
                 await window.LiveStudioDaw.openFromRecording(loaded);

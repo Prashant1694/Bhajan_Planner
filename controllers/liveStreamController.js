@@ -10,6 +10,30 @@ const liveStreamService = require("../services/liveStreamService");
 const notificationService = require("../services/notificationService");
 const { getLocalDateStr } = require("../services/helpers");
 
+// Only the final rendered master may go to Cloudflare R2. Raw stems, the live stream copy and project
+// files stay on the operator's SSD. Audio bytes go browser -> R2 directly; this server only signs URLs.
+const FINAL_ARTIFACT_ROLE = "final_master";
+const FINAL_AUDIO_KEY_PATTERN = /\.(mp3|wav|flac|m4a|aac|opus|ogg)$/i;
+const NON_FINAL_KEY_PATTERN =
+  /(^|[_\-\s.])(dry|raw|stems?)([_\-\s.]|$)|ch[12]_(vocals|instruments)|live[_-]?ref(erence)?|\.parts/i;
+
+function rejectNonFinalUpload({ key, contentType, artifactRole }) {
+  if (artifactRole != null && artifactRole !== "" && String(artifactRole) !== FINAL_ARTIFACT_ROLE) {
+    return "Only the final rendered master can be uploaded to Cloudflare R2.";
+  }
+  const base = String(key || "").split("/").pop();
+  if (!FINAL_AUDIO_KEY_PATTERN.test(base)) {
+    return "Upload key must be an audio file (mp3, wav, flac, m4a, aac, opus or ogg).";
+  }
+  if (NON_FINAL_KEY_PATTERN.test(base)) {
+    return "Raw stems and the live stream copy stay on the SSD and cannot be uploaded.";
+  }
+  if (contentType != null && contentType !== "" && !/^audio\//i.test(String(contentType))) {
+    return "Only audio content can be uploaded.";
+  }
+  return null;
+}
+
 async function loadSessionBhajansWithMasterIds(sessionDate) {
   if (!sessionDate) return [];
   const rows = await BhajanSubmission.findAll({
@@ -403,9 +427,13 @@ exports.r2InitUpload = async (req, res) => {
       });
     }
 
-    const { key, session_date, content_type, single_part } = req.body || {};
+    const { key, session_date, content_type, single_part, artifact_role } = req.body || {};
     const cleanKey = audioStorageService.sanitizeR2StorageKey(key, session_date);
     const contentType = String(content_type || "audio/mpeg").trim() || "audio/mpeg";
+    const rejection = rejectNonFinalUpload({ key: cleanKey, contentType, artifactRole: artifact_role });
+    if (rejection) {
+      return res.status(400).json({ success: false, error: rejection });
+    }
 
     if (single_part === true || single_part === "true") {
       return res.json({
@@ -431,71 +459,6 @@ exports.r2InitUpload = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: err.message || "Failed to initialize Cloudflare R2 upload."
-    });
-  }
-};
-
-exports.r2UploadPart = async (req, res) => {
-  try {
-    const mode = String(req.query.mode || "multipart").trim();
-    const rawKey = req.query.key;
-    const cleanKey = audioStorageService.sanitizeR2StorageKey(rawKey);
-    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || "");
-
-    if (!body || body.length === 0) {
-      return res.status(400).json({ success: false, error: "Empty audio chunk body." });
-    }
-
-    if (mode === "single") {
-      const allowedTypes = new Set([
-        "audio/mpeg",
-        "audio/wav",
-        "audio/wave",
-        "audio/x-wav",
-        "application/json",
-        "audio/mp4",
-        "audio/ogg",
-        "audio/webm",
-        "application/octet-stream"
-      ]);
-      const requestedType = req.query.contentType ? String(req.query.contentType).split(";")[0].trim().toLowerCase() : "";
-      const contentType = allowedTypes.has(requestedType) ? requestedType : "audio/mpeg";
-      const putRes = await audioStorageService.putSingleObject({
-        key: cleanKey,
-        contentType,
-        body
-      });
-      return res.json({
-        success: true,
-        mode: "single",
-        key: putRes.key,
-        contentType,
-        publicUrl: putRes.publicUrl,
-        etag: putRes.etag
-      });
-    }
-
-    const uploadId = String(req.query.uploadId || "").trim();
-    const partNumber = Number(req.query.partNumber);
-    const partRes = await audioStorageService.uploadMultipartPart({
-      key: cleanKey,
-      uploadId,
-      partNumber,
-      body
-    });
-
-    return res.json({
-      success: true,
-      mode: "multipart",
-      key: cleanKey,
-      partNumber: partRes.partNumber,
-      etag: partRes.etag
-    });
-  } catch (err) {
-    console.error("r2UploadPart error:", err);
-    return res.status(500).json({
-      success: false,
-      error: err.message || "Failed to upload audio chunk to Cloudflare R2."
     });
   }
 };
@@ -573,9 +536,19 @@ exports.r2PublishSession = async (req, res) => {
     const cleanDuration = Math.max(0, parseInt(duration_seconds, 10) || 0);
     const cleanSize = file_size_bytes != null ? Math.max(0, parseInt(file_size_bytes, 10) || 0) : null;
     const publishedFlag = typeof is_published === "boolean" ? is_published : true;
-    const role = ["live_ref", "final_master", "stem_ch1", "stem_ch2"].includes(String(artifact_role || ""))
-      ? String(artifact_role)
-      : "final_master";
+    if (artifact_role && String(artifact_role) !== FINAL_ARTIFACT_ROLE) {
+      return res.status(400).json({
+        success: false,
+        error: "Only the final rendered master can be published. Raw stems and the live stream copy stay on the SSD."
+      });
+    }
+    if (cleanKey) {
+      const rejection = rejectNonFinalUpload({ key: cleanKey });
+      if (rejection) {
+        return res.status(400).json({ success: false, error: rejection });
+      }
+    }
+    const role = FINAL_ARTIFACT_ROLE;
     const cleanChecksum = checksum_sha256 ? String(checksum_sha256).trim().slice(0, 64) : null;
 
     const existingBefore = await SessionAudio.findOne({ where: { session_date: cleanDate } });
@@ -822,13 +795,21 @@ exports.r2PresignUpload = async (req, res) => {
         error: "Cloudflare R2 credentials are not configured in environment."
       });
     }
-    const { key, session_date, session_id, artifact_type, uploadId, partNumber, method } = req.body || {};
+    const { key, session_date, session_id, artifact_type, uploadId, partNumber, method, content_type, artifact_role } =
+      req.body || {};
     const rawKey = key || audioStorageService.buildSessionObjectKey({
       sessionDate: session_date,
       sessionId: session_id,
       artifactType: artifact_type || "final-master.mp3"
     });
     const cleanKey = audioStorageService.sanitizeR2StorageKey(rawKey, session_date);
+    if (method && String(method).toUpperCase() !== "PUT") {
+      return res.status(400).json({ success: false, error: "Only PUT upload URLs can be issued." });
+    }
+    const rejection = rejectNonFinalUpload({ key: cleanKey, contentType: content_type, artifactRole: artifact_role });
+    if (rejection) {
+      return res.status(400).json({ success: false, error: rejection });
+    }
     const queryParams = {};
     if (uploadId && partNumber) {
       queryParams.uploadId = String(uploadId);

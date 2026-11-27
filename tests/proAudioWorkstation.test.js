@@ -1211,7 +1211,19 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   assert.equal(saveProjRes.statusCode, 200);
   assert.equal(saveProjRes.body.success, true);
 
-  // First publish (live_ref) with duplicate timestamp entry -> deduplicated & sorted
+  // Live stream copies / raw stems can never be published (they stay on the SSD)
+  const liveRefRejectRes = makeMockRes();
+  await liveCtrl.r2PublishSession({
+    ip: "127.0.0.1",
+    body: {
+      session_date: "2026-11-26",
+      storage_key: "recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
+      artifact_role: "live_ref"
+    }
+  }, liveRefRejectRes);
+  assert.equal(liveRefRejectRes.statusCode, 400);
+
+  // First publish (first final render) with duplicate timestamp entry -> deduplicated & sorted
   const pub1Res = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
@@ -1219,11 +1231,11 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
       session_date: "2026-11-26",
       project_uid: "proj-phase7-test",
       title: "Phase 7 Test Session",
-      storage_key: "recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
-      audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
+      storage_key: "recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
+      audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
       duration_seconds: 620,
       file_size_bytes: 512000,
-      artifact_role: "live_ref",
+      artifact_role: "final_master",
       checksum_sha256: "aaa111",
       timestamps: [
         { bhajan_title: "Second Bhajan", start_seconds: 180 },
@@ -1244,11 +1256,11 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
       session_date: "2026-11-26",
       project_uid: "proj-phase7-test",
       title: "Phase 7 Test Session",
-      storage_key: "recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
-      audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
+      storage_key: "recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
+      audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
       duration_seconds: 620,
       file_size_bytes: 512000,
-      artifact_role: "live_ref",
+      artifact_role: "final_master",
       checksum_sha256: "aaa111"
     }
   }, retryRes);
@@ -1305,14 +1317,14 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   const ctrlSrc = fs.readFileSync(path.join(ROOT, "controllers/liveStreamController.js"), "utf8");
 
   assert.ok(recSrc.includes("buildStructuredR2Key") && recSrc.includes("bp_studio_uploads_v1"));
-  assert.ok(recSrc.includes("uploadAuxObjectToR2") && recSrc.includes("retryPendingUploads") && recSrc.includes("backupDryStemsToR2"));
+  assert.ok(recSrc.includes("retryPendingUploads") && recSrc.includes("assertFinalAudioUpload"));
+  assert.ok(!recSrc.includes("backupDryStemsToR2") && !recSrc.includes("uploadAuxObjectToR2") && !recSrc.includes("upload-part"));
   assert.ok(studioSrc.includes("syncInitialStudioProject") && studioSrc.includes("sample_frame"));
-  assert.ok(studioSrc.includes("lsBackupDryStemsR2Btn") && studioSrc.includes("lsRetryQueuedUploadsBtn"));
+  assert.ok(!studioSrc.includes("lsBackupDryStemsR2Btn") && studioSrc.includes("lsRetryQueuedUploadsBtn"));
   assert.ok(dawUiSrc.includes('artifactRole: "final_master"') && dawUiSrc.includes("projectManifest: exportManifest"));
-  assert.ok(ctrlSrc.includes("requestedType") && ctrlSrc.includes("idempotentRetry"));
+  assert.ok(ctrlSrc.includes("rejectNonFinalUpload") && !ctrlSrc.includes("r2UploadPart") && ctrlSrc.includes("idempotentRetry"));
   [
-    "lsAutoOpenDawCheck", "lsAutoUploadRefCheck",
-    "lsBackupDryStemsR2Btn", "lsRetryQueuedUploadsBtn", "lsQueuedCountBadge"
+    "lsAutoOpenDawCheck", "lsRetryQueuedUploadsBtn", "lsQueuedCountBadge"
   ].forEach((id) => {
     assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Phase 7 element #${id}`);
   });
@@ -1564,7 +1576,7 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
   process.env.CLOUDFLARE_R2_ACCESS_KEY_ID = "AKIAEXAMPLEKEY999";
   process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY = "SecretExampleKeyValueForPhase9E2ETest";
 
-  const liveRefKey = "recordings/2026-11-27/proj-phase9-e2e/live-ref.mp3";
+  const liveRefKey = "recordings/2026-11-27/proj-phase9-e2e/final-master-v1.mp3";
   const finalMasterKey = "recordings/2026-11-27/proj-phase9-e2e/final-master.mp3";
   const presignedFinal = audioStorageService.createPresignedR2Url({ key: finalMasterKey, expiresIn: 900 });
   assert.ok(presignedFinal.url.includes("X-Amz-Signature="));
@@ -1615,12 +1627,12 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
     body: {
       session_date: "2026-11-27",
       project_uid: "proj-phase9-e2e",
-      title: "Phase 9 Live Reference",
+      title: "Phase 9 First Render",
       storage_key: liveRefKey,
       audio_url: `https://cdn.example.com/${liveRefKey}`,
       duration_seconds: 5,
       file_size_bytes: masterMp3Buf.byteLength,
-      artifact_role: "live_ref",
+      artifact_role: "final_master",
       timestamps: daw.markers
     }
   }, pubLiveRes);

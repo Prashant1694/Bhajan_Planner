@@ -17,11 +17,9 @@ test("WAV recording bugfix: explicit file offsets, worklet flush, and discrete d
   assert.ok(workletSrc.includes('ev.data.type === "flush"'));
   assert.ok(workletSrc.includes("this.blockSize = 2048"));
 
-  // Recorder writes dry PCM at explicit sequential byte offsets (>= 44) so header updates never reset the write cursor
-  assert.ok(recSrc.includes("ch1WritePos: 44"));
-  assert.ok(recSrc.includes("ch2WritePos: 44"));
-  assert.ok(recSrc.includes("position: pos1"));
-  assert.ok(recSrc.includes("position: pos2"));
+  // Recorder writes dry PCM through crash-safe committed segments (behaviour covered in studioRecorderCrashSafety.test.js)
+  assert.ok(recSrc.includes("segmentedWrite(st.ch1Writer, bytes1)"));
+  assert.ok(recSrc.includes("segmentedWrite(st.ch2Writer, bytes2)"));
 
   // Studio loads v2.0 worklet, configures discrete 2-ch capture, includes fallback & flushes on stop
   assert.ok(studioSrc.includes("/js/live-stream-worklet.js?v=2.0"));

@@ -1,11 +1,12 @@
 /**
  * Multitrack Direct-to-SSD Recorder, State Machine, Local Session Storage & Direct-to-R2 Publisher
- * Streams pre-FX 24-bit/48kHz discrete WAV stems + post-FX live reference MP3 to:
+ * Streams raw pre-FX 24-bit/48kHz discrete WAV stems (crash-safe 30 s segments) and, while live, the
+ * exact broadcast MP3 bytes (live stream copy) to:
  *   1) User-picked SSD Folder: <PickedFolder>/BhajanPlanner/Recordings/YYYY-MM-DD/<session-uid>/
  *   2) Automatic Default SSD Vault (OPFS, zero-prompt fallback):
  *      BhajanPlanner/Recordings/YYYY-MM-DD/<session-uid>/
- * Supports direct browser -> Cloudflare R2 SigV4 presigned PUT uploads (0 audio bytes via Railway)
- * with automatic multipart fallback, crash/refresh WAV recovery, and offline upload queue tracking.
+ * Only the final rendered master is uploaded: direct browser -> Cloudflare R2 presigned PUT / multipart
+ * (0 audio bytes via Railway), with crash recovery of stems and an offline queue for final masters.
  */
 (function (rootScope, factory) {
   const api = factory(rootScope);
@@ -41,6 +42,13 @@
     let machineState = "idle"; // idle | preflight | recording | finalizing | verified | error
     let writeChain = Promise.resolve();
     let headerSyncTimer = null;
+    let streamCopyState = null;
+    let lastStreamCopy = null;
+
+    const STEM_CH1_FILENAME = "Ch1_Vocals_DRY.wav";
+    const STEM_CH2_FILENAME = "Ch2_Instruments_DRY.wav";
+    // Exact MP3 bytes sent to listeners (live EQ version), saved on the SSD only, never uploaded.
+    const LIVE_COPY_FILENAME = "Live_Reference.mp3";
 
     function makeFileBlob(parts, filename, type) {
       if (typeof File === "function") {
@@ -179,15 +187,137 @@
       return writeChain;
     }
 
-    async function writeHeaderAtStart(writable, sampleRate, bitDepth, dataByteLength) {
-      if (!writable) return;
-      const header = WavUtils.buildWavHeader({
-        sampleRate,
-        numChannels: 1,
-        bitDepth,
-        dataByteLength
-      });
-      await writable.write({ type: "write", position: 0, data: header });
+    // ---- Crash-safe segmented writer ------------------------------------------------------------
+    // createWritable() writes into a swap file that only replaces the real file on close(), so one
+    // long-lived stream per stem loses the whole recording on a tab crash or power loss. Instead,
+    // bytes go into numbered part files inside "<filename>.parts/", each closed (= committed to disk)
+    // every SEGMENT_SECONDS. finalize stitches header + parts into <filename>; a crash loses at most
+    // the open segment, and recoverSegmentedFile() rebuilds the file from the parts on next load.
+    const SEGMENT_SECONDS = 30;
+    const PARTS_SUFFIX = ".parts";
+    const WAV_HEADER_BYTES = 44;
+
+    function partName(index) {
+      return `${String(index).padStart(6, "0")}.part`;
+    }
+
+    async function writeJsonFile(dirHandle, filename, obj) {
+      const fh = await dirHandle.getFileHandle(filename, { create: true });
+      const wr = await fh.createWritable();
+      await wr.write(JSON.stringify(obj, null, 2));
+      await wr.close();
+    }
+
+    async function createSegmentedWriter(dirHandle, filename, format) {
+      const partsDir = await dirHandle.getDirectoryHandle(filename + PARTS_SUFFIX, { create: true });
+      await writeJsonFile(partsDir, "format.json", format);
+      return {
+        dirHandle,
+        filename,
+        format,
+        partsDir,
+        partIndex: 0,
+        current: null,
+        currentBytes: 0,
+        totalBytes: 0,
+        segmentBytes: Math.max(64 * 1024, Math.round((format.bytesPerSecond || 144000) * SEGMENT_SECONDS))
+      };
+    }
+
+    async function closeCurrentSegment(w) {
+      if (!w || !w.current) return;
+      const cur = w.current;
+      w.current = null;
+      await cur.close();
+    }
+
+    async function segmentedWrite(w, bytes) {
+      if (!w.current) {
+        w.partIndex += 1;
+        const fh = await w.partsDir.getFileHandle(partName(w.partIndex), { create: true });
+        w.current = await fh.createWritable();
+        w.currentBytes = 0;
+      }
+      await w.current.write(bytes);
+      w.currentBytes += bytes.byteLength;
+      w.totalBytes += bytes.byteLength;
+      if (w.currentBytes >= w.segmentBytes) {
+        await closeCurrentSegment(w);
+      }
+    }
+
+    async function stitchParts(dirHandle, filename, partsDir, format) {
+      const entries = await iterDirEntries(partsDir);
+      const partHandles = entries
+        .filter(([n, h]) => h && h.kind === "file" && /^\d{6}\.part$/.test(n))
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([, h]) => h);
+      const partFiles = [];
+      let dataBytes = 0;
+      for (const h of partHandles) {
+        const f = await h.getFile();
+        partFiles.push(f);
+        dataBytes += f.size;
+      }
+      const isWav = format && format.kind === "wav";
+      const fh = await dirHandle.getFileHandle(filename, { create: true });
+      const wr = await fh.createWritable();
+      if (isWav) {
+        await wr.write(WavUtils.buildWavHeader({
+          sampleRate: Number(format.sampleRate) || 48000,
+          numChannels: Number(format.numChannels) || 1,
+          bitDepth: Number(format.bitDepth) || 24,
+          dataByteLength: dataBytes
+        }));
+      }
+      // Parts are small (one segment each), so reading them one at a time keeps memory bounded.
+      for (const f of partFiles) {
+        await wr.write(new Uint8Array(await f.arrayBuffer()));
+      }
+      await wr.close();
+      const out = await fh.getFile();
+      const expected = (isWav ? WAV_HEADER_BYTES : 0) + dataBytes;
+      if (out && out.size === expected) {
+        try {
+          await dirHandle.removeEntry(filename + PARTS_SUFFIX, { recursive: true });
+        } catch (_) { }
+      }
+      return out;
+    }
+
+    async function finalizeSegmentedWriter(w) {
+      if (!w) return null;
+      await closeCurrentSegment(w);
+      return stitchParts(w.dirHandle, w.filename, w.partsDir, w.format);
+    }
+
+    function isSessionBeingWritten(sessionUid) {
+      return Boolean(
+        sessionUid &&
+        ((recordingState && recordingState.active && recordingState.sessionUid === sessionUid) ||
+          (streamCopyState && streamCopyState.active && streamCopyState.sessionUid === sessionUid))
+      );
+    }
+
+    async function recoverSegmentedFile(dirHandle, filename) {
+      let partsDir;
+      try {
+        partsDir = await dirHandle.getDirectoryHandle(filename + PARTS_SUFFIX, { create: false });
+      } catch (_) {
+        return null;
+      }
+      const format = await readVaultJsonSafe(partsDir, "format.json");
+      if (!format) return null;
+      return stitchParts(dirHandle, filename, partsDir, format);
+    }
+
+    async function recoverSessionFiles(sessDir, sessionUid) {
+      if (isSessionBeingWritten(sessionUid)) return 0;
+      let recovered = 0;
+      for (const name of [STEM_CH1_FILENAME, STEM_CH2_FILENAME, LIVE_COPY_FILENAME]) {
+        if (await recoverSegmentedFile(sessDir, name)) recovered += 1;
+      }
+      return recovered;
     }
 
     function isFileSystemApiSupported() {
@@ -394,14 +524,19 @@
         options.sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(options.sessionDate)
           ? options.sessionDate
           : new Date().toISOString().slice(0, 10);
-      const sessionUid = options.sessionUid || `${sessionDate}_Satsang_${Date.now().toString(36)}`;
+      // If a live stream copy is already being written for this date, record the stems into the same
+      // session folder so stems + stream copy stay together.
+      const sharedStreamUid =
+        streamCopyState && streamCopyState.active && streamCopyState.sessionDate === sessionDate
+          ? streamCopyState.sessionUid
+          : null;
+      const sessionUid = options.sessionUid || sharedStreamUid || `${sessionDate}_Satsang_${Date.now().toString(36)}`;
       lastSessionUid = sessionUid;
       const bitDepth = [16, 24, 32].includes(Number(options.bitDepth)) ? Number(options.bitDepth) : 24;
       const sampleRate = Number(options.sampleRate) || 48000;
       const publishBitrateKbps = Number(options.publishBitrateKbps) || 192;
       const recordDryCh1 = options.recordDryCh1 !== false;
       const recordDryCh2 = options.recordDryCh2 !== false;
-      const recordMasterMp3 = options.recordMasterMp3 !== false;
 
       if (!selectedDirHandle && savedPendingDirHandle && typeof savedPendingDirHandle.queryPermission === "function") {
         try {
@@ -417,9 +552,8 @@
       const rootHandle = selectedDirHandle || opfsRoot || null;
       const storageBackend = selectedDirHandle ? "user_folder" : (opfsRoot ? "opfs_vault" : "memory");
 
-      const ch1Filename = options.ch1Filename || (rootHandle ? "Ch1_Vocals_DRY.wav" : `${sessionDate}_Ch1_Vocals_DRY.wav`);
-      const ch2Filename = options.ch2Filename || (rootHandle ? "Ch2_Instruments_DRY.wav" : `${sessionDate}_Ch2_Instruments_DRY.wav`);
-      const masterFilename = options.masterFilename || (rootHandle ? "Live_Reference.mp3" : `${sessionDate}_Live_Reference_${publishBitrateKbps}k.mp3`);
+      const ch1Filename = options.ch1Filename || (rootHandle ? STEM_CH1_FILENAME : `${sessionDate}_${STEM_CH1_FILENAME}`);
+      const ch2Filename = options.ch2Filename || (rootHandle ? STEM_CH2_FILENAME : `${sessionDate}_${STEM_CH2_FILENAME}`);
 
       const st = {
         active: true,
@@ -439,10 +573,8 @@
         },
         recordDryCh1,
         recordDryCh2,
-        recordMasterMp3,
         ch1Filename,
         ch2Filename,
-        masterFilename,
         startedAt: Date.now(),
         clockOriginFrames: null,
         totalFrames: 0,
@@ -451,69 +583,33 @@
         droppedFrames: 0,
         dryCh1Bytes: 0,
         dryCh2Bytes: 0,
-        ch1WritePos: 44,
-        ch2WritePos: 44,
         masterBytes: 0,
         writeErrorCount: 0,
         lastWriteError: null,
-        ch1Writable: null,
-        ch2Writable: null,
-        ch1FileHandle: null,
-        ch2FileHandle: null,
-        masterWritable: null,
-        masterFileHandle: null,
+        ch1Writer: null,
+        ch2Writer: null,
         fallbackCh1Chunks: [],
-        fallbackCh2Chunks: [],
-        fallbackMasterChunks: [],
-        worker: null,
-        flushResolver: null
+        fallbackCh2Chunks: []
       };
 
       if (rootHandle) {
         activeSessionDirHandle = await resolveSessionDirectory(rootHandle, sessionDate, sessionUid);
         const targetDir = activeSessionDirHandle || rootHandle;
+        st.targetDir = targetDir;
+        const stemFormat = {
+          kind: "wav",
+          sampleRate,
+          bitDepth,
+          numChannels: 1,
+          bytesPerSecond: sampleRate * (bitDepth / 8),
+          raw: true
+        };
         if (recordDryCh1) {
-          st.ch1FileHandle = await targetDir.getFileHandle(ch1Filename, { create: true });
-          st.ch1Writable = await st.ch1FileHandle.createWritable();
-          await writeHeaderAtStart(st.ch1Writable, sampleRate, bitDepth, 0);
+          st.ch1Writer = await createSegmentedWriter(targetDir, ch1Filename, stemFormat);
         }
         if (recordDryCh2) {
-          st.ch2FileHandle = await targetDir.getFileHandle(ch2Filename, { create: true });
-          st.ch2Writable = await st.ch2FileHandle.createWritable();
-          await writeHeaderAtStart(st.ch2Writable, sampleRate, bitDepth, 0);
+          st.ch2Writer = await createSegmentedWriter(targetDir, ch2Filename, stemFormat);
         }
-        if (recordMasterMp3) {
-          st.masterFileHandle = await targetDir.getFileHandle(masterFilename, { create: true });
-          st.masterWritable = await st.masterFileHandle.createWritable();
-        }
-      }
-
-      if (recordMasterMp3 && typeof Worker === "function") {
-        const worker = new Worker("/js/live-stream-encoder-worker.js?v=1.0");
-        worker.onmessage = function (ev) {
-          const msg = ev.data;
-          if (!msg) return;
-          if (msg.type === "chunk" && msg.buffer) {
-            const u8 = new Uint8Array(msg.buffer);
-            st.masterBytes += u8.byteLength;
-            if (st.masterWritable) {
-              enqueueWrite(() => st.masterWritable.write(u8));
-            } else {
-              st.fallbackMasterChunks.push(u8);
-            }
-          } else if (msg.type === "flushed" && st.flushResolver) {
-            const r = st.flushResolver;
-            st.flushResolver = null;
-            r();
-          }
-        };
-        worker.postMessage({
-          type: "init",
-          channels: 2,
-          sampleRate,
-          kbps: publishBitrateKbps
-        });
-        st.worker = worker;
       }
 
       recordingState = st;
@@ -531,7 +627,6 @@
             bitDepth,
             ch1Filename,
             ch2Filename,
-            masterFilename,
             active: true
           }));
         }
@@ -542,22 +637,7 @@
         headerSyncTimer = setInterval(() => {
           if (!recordingState || !recordingState.active) return;
           enqueueWrite(async () => {
-            if (recordingState.ch1Writable) {
-              await writeHeaderAtStart(
-                recordingState.ch1Writable,
-                recordingState.sampleRate,
-                recordingState.bitDepth,
-                recordingState.dryCh1Bytes
-              );
-            }
-            if (recordingState.ch2Writable) {
-              await writeHeaderAtStart(
-                recordingState.ch2Writable,
-                recordingState.sampleRate,
-                recordingState.bitDepth,
-                recordingState.dryCh2Bytes
-              );
-            }
+            if (!recordingState) return;
             await writeFileInSessionDir(
               "project.checkpoint.json",
               JSON.stringify({
@@ -579,6 +659,8 @@
             );
           });
         }, 15000);
+        // Node (tests) only: don't let the checkpoint timer keep the process alive. No-op in browsers.
+        if (headerSyncTimer && typeof headerSyncTimer.unref === "function") headerSyncTimer.unref();
       }
 
       return getStats();
@@ -607,11 +689,9 @@
       if (st.recordDryCh1 && ch1Float && ch1Float.length > 0) {
         st.ch1Samples += ch1Float.length;
         const bytes1 = WavUtils.floatToPcmBytes(ch1Float, st.bitDepth);
-        const pos1 = st.ch1WritePos;
-        st.ch1WritePos += bytes1.byteLength;
         st.dryCh1Bytes += bytes1.byteLength;
-        if (st.ch1Writable) {
-          enqueueWrite(() => st.ch1Writable.write({ type: "write", position: pos1, data: bytes1 }));
+        if (st.ch1Writer) {
+          enqueueWrite(() => segmentedWrite(st.ch1Writer, bytes1));
         } else {
           st.fallbackCh1Chunks.push(bytes1);
         }
@@ -620,26 +700,127 @@
       if (st.recordDryCh2 && ch2Float && ch2Float.length > 0) {
         st.ch2Samples += ch2Float.length;
         const bytes2 = WavUtils.floatToPcmBytes(ch2Float, st.bitDepth);
-        const pos2 = st.ch2WritePos;
-        st.ch2WritePos += bytes2.byteLength;
         st.dryCh2Bytes += bytes2.byteLength;
-        if (st.ch2Writable) {
-          enqueueWrite(() => st.ch2Writable.write({ type: "write", position: pos2, data: bytes2 }));
+        if (st.ch2Writer) {
+          enqueueWrite(() => segmentedWrite(st.ch2Writer, bytes2));
         } else {
           st.fallbackCh2Chunks.push(bytes2);
         }
       }
     }
 
-    function pushMasterPcm(leftInt16, rightInt16) {
-      const st = recordingState;
-      if (!st || !st.active || !st.worker || !st.recordMasterMp3) return;
-      const lCopy = new Int16Array(leftInt16);
-      const rCopy = new Int16Array(rightInt16 || leftInt16);
-      st.worker.postMessage(
-        { type: "encode", left: lCopy, right: rCopy },
-        [lCopy.buffer, rCopy.buffer]
-      );
+    // ---- Live stream copy (SSD only) ---------------------------------------------------------------
+    // Saves the exact encoded MP3 bytes that go to listeners, so the operator can review how the
+    // stream sounded. It is written whether or not the ingest socket is connected, so network drops
+    // don't create gaps. Never uploaded anywhere.
+    function isStreamCopyActive() {
+      return Boolean(streamCopyState && streamCopyState.active);
+    }
+
+    async function startStreamCopy(options = {}) {
+      if (isStreamCopyActive()) return getStreamCopyStats();
+      const sessionDate =
+        options.sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(options.sessionDate)
+          ? options.sessionDate
+          : new Date().toISOString().slice(0, 10);
+      const bitrateKbps = Number(options.bitrateKbps) || 320;
+      const sharedRecUid =
+        recordingState && recordingState.active && recordingState.sessionDate === sessionDate
+          ? recordingState.sessionUid
+          : null;
+      const sessionUid = options.sessionUid || sharedRecUid || `${sessionDate}_Live_${Date.now().toString(36)}`;
+
+      const opfsRoot = selectedDirHandle ? null : await getDefaultOpfsRoot(options.opfsRootHandle);
+      const rootHandle = selectedDirHandle || opfsRoot || null;
+      const st = {
+        active: true,
+        sessionDate,
+        sessionUid,
+        bitrateKbps,
+        startedAt: Date.now(),
+        bytes: 0,
+        writer: null,
+        targetDir: null,
+        fallbackChunks: [],
+        chain: Promise.resolve(),
+        writeErrorCount: 0
+      };
+      if (rootHandle) {
+        st.targetDir = await resolveSessionDirectory(rootHandle, sessionDate, sessionUid);
+        st.writer = await createSegmentedWriter(st.targetDir, LIVE_COPY_FILENAME, {
+          kind: "mp3",
+          bitrateKbps,
+          bytesPerSecond: (bitrateKbps * 1000) / 8,
+          source: "live_stream"
+        });
+      }
+      streamCopyState = st;
+      return getStreamCopyStats();
+    }
+
+    function pushStreamChunk(u8) {
+      const st = streamCopyState;
+      if (!st || !st.active || !u8 || !u8.byteLength) return;
+      const copy = new Uint8Array(u8);
+      st.bytes += copy.byteLength;
+      if (st.writer) {
+        st.chain = st.chain.then(() => segmentedWrite(st.writer, copy)).catch((err) => {
+          st.writeErrorCount += 1;
+          console.error("[LiveRecorder] Stream copy write error:", err);
+        });
+      } else {
+        st.fallbackChunks.push(copy);
+      }
+    }
+
+    function getStreamCopyStats() {
+      const st = streamCopyState;
+      if (!st) return { active: false, bytes: 0 };
+      return {
+        active: st.active,
+        sessionUid: st.sessionUid,
+        sessionDate: st.sessionDate,
+        bitrateKbps: st.bitrateKbps,
+        bytes: st.bytes,
+        writeErrorCount: st.writeErrorCount
+      };
+    }
+
+    async function stopStreamCopy() {
+      const st = streamCopyState;
+      if (!st || !st.active) return null;
+      st.active = false;
+      await st.chain;
+      let file = null;
+      if (st.writer) {
+        file = await finalizeSegmentedWriter(st.writer);
+        try {
+          await writeJsonFile(st.targetDir, "live-stream.json", {
+            sessionUid: st.sessionUid,
+            sessionDate: st.sessionDate,
+            source: "live_stream",
+            bitrateKbps: st.bitrateKbps,
+            bytes: st.bytes,
+            startedAt: new Date(st.startedAt).toISOString(),
+            endedAt: new Date().toISOString(),
+            savedAt: new Date().toISOString()
+          });
+        } catch (_) { }
+      } else if (st.fallbackChunks.length > 0) {
+        file = makeFileBlob(st.fallbackChunks, `${st.sessionDate}_${LIVE_COPY_FILENAME}`, "audio/mpeg");
+      }
+      const result = {
+        sessionUid: st.sessionUid,
+        sessionDate: st.sessionDate,
+        bitrateKbps: st.bitrateKbps,
+        bytes: st.bytes,
+        file,
+        savedToDisk: Boolean(st.writer),
+        writeErrorCount: st.writeErrorCount
+      };
+      lastStreamCopy = result;
+      streamCopyState = null;
+      return result;
     }
 
     async function verifyStemFile(file) {
@@ -677,30 +858,21 @@
         : 0;
       const durationSeconds = Math.max(1, sampleDuration || Math.round((Date.now() - st.startedAt) / 1000));
 
-      if (st.worker) {
-        await new Promise((resolve) => {
-          st.flushResolver = resolve;
-          st.worker.postMessage({ type: "flush" });
-          setTimeout(resolve, 1500);
-        });
-        try {
-          st.worker.terminate();
-        } catch (_) { }
-        st.worker = null;
-      }
-
       await writeChain;
 
-      if (st.ch1Writable) {
-        await writeHeaderAtStart(st.ch1Writable, st.sampleRate, st.bitDepth, st.dryCh1Bytes);
-        await st.ch1Writable.close();
+      let dryCh1File = null;
+      let dryCh2File = null;
+      try {
+        if (st.ch1Writer) dryCh1File = await finalizeSegmentedWriter(st.ch1Writer);
+      } catch (err) {
+        st.writeErrorCount = (st.writeErrorCount || 0) + 1;
+        st.lastWriteError = err.message || String(err);
       }
-      if (st.ch2Writable) {
-        await writeHeaderAtStart(st.ch2Writable, st.sampleRate, st.bitDepth, st.dryCh2Bytes);
-        await st.ch2Writable.close();
-      }
-      if (st.masterWritable) {
-        await st.masterWritable.close();
+      try {
+        if (st.ch2Writer) dryCh2File = await finalizeSegmentedWriter(st.ch2Writer);
+      } catch (err) {
+        st.writeErrorCount = (st.writeErrorCount || 0) + 1;
+        st.lastWriteError = err.message || String(err);
       }
 
       if ((activeSessionDirHandle || selectedDirHandle) && Array.isArray(timestamps) && timestamps.length > 0) {
@@ -710,32 +882,26 @@
         );
       }
 
-      let dryCh1File = null;
-      if (st.ch1FileHandle) {
-        try { dryCh1File = await st.ch1FileHandle.getFile(); } catch (_) { }
-      } else if (st.fallbackCh1Chunks.length > 0) {
+      if (!dryCh1File && st.fallbackCh1Chunks.length > 0) {
         const h1 = WavUtils.buildWavHeader({
           sampleRate: st.sampleRate, numChannels: 1, bitDepth: st.bitDepth, dataByteLength: st.dryCh1Bytes
         });
         dryCh1File = makeFileBlob([h1, ...st.fallbackCh1Chunks], st.ch1Filename, "audio/wav");
       }
 
-      let dryCh2File = null;
-      if (st.ch2FileHandle) {
-        try { dryCh2File = await st.ch2FileHandle.getFile(); } catch (_) { }
-      } else if (st.fallbackCh2Chunks.length > 0) {
+      if (!dryCh2File && st.fallbackCh2Chunks.length > 0) {
         const h2 = WavUtils.buildWavHeader({
           sampleRate: st.sampleRate, numChannels: 1, bitDepth: st.bitDepth, dataByteLength: st.dryCh2Bytes
         });
         dryCh2File = makeFileBlob([h2, ...st.fallbackCh2Chunks], st.ch2Filename, "audio/wav");
       }
 
-      let masterFile = null;
-      if (st.masterFileHandle) {
-        try { masterFile = await st.masterFileHandle.getFile(); } catch (_) { }
-      } else if (st.fallbackMasterChunks.length > 0) {
-        masterFile = makeFileBlob(st.fallbackMasterChunks, st.masterFilename, "audio/mpeg");
-      }
+      // The live stream copy (if this session was also streamed) is finalized by stopStreamCopy().
+      // Only hand it back here when it has already been finalized for this same session.
+      const masterFile =
+        lastStreamCopy && lastStreamCopy.sessionUid === st.sessionUid ? lastStreamCopy.file : null;
+      const streamCopySharesSession =
+        Boolean(masterFile) || Boolean(streamCopyState && streamCopyState.sessionUid === st.sessionUid);
 
       const v1 = dryCh1File ? await verifyStemFile(dryCh1File) : { valid: !st.recordDryCh1 };
       const v2 = dryCh2File ? await verifyStemFile(dryCh2File) : { valid: !st.recordDryCh2 };
@@ -759,8 +925,9 @@
         localFiles: {
           ch1Dry: dryCh1File ? dryCh1File.name : null,
           ch2Dry: dryCh2File ? dryCh2File.name : null,
-          liveReferenceMp3: masterFile ? masterFile.name : null
+          liveReferenceMp3: streamCopySharesSession ? LIVE_COPY_FILENAME : null
         },
+        stemsAreRaw: true,
         timestamps,
         verification: { ch1: v1, ch2: v2, verified },
         savedAt: new Date().toISOString()
@@ -975,24 +1142,77 @@
       } catch (_) { }
     }
 
-    async function uploadChunkWithRetry(url, buffer, csrfToken, attempts = 3) {
+    // ---- Cloudflare R2 upload: final rendered audio only -------------------------------------------
+    // Raw stems, the live stream copy and project files never leave the laptop. Audio bytes go straight
+    // from the browser to R2 through presigned URLs; Railway only signs URLs and stores DB rows.
+    // Multipart uploads need the bucket CORS policy to allow PUT from this origin and expose "ETag".
+    const FINAL_ARTIFACT_ROLE = "final_master";
+    const NON_FINAL_NAME_PATTERN =
+      /(^|[_\-\s.])(dry|raw|stems?)([_\-\s.]|$)|ch[12]_(vocals|instruments)|live[_-]?ref(erence)?|\.parts/i;
+    const FINAL_AUDIO_EXT_PATTERN = /\.(mp3|wav|flac|m4a|aac|opus|ogg)$/i;
+    const AUDIO_CONTENT_TYPES = {
+      mp3: "audio/mpeg",
+      wav: "audio/wav",
+      flac: "audio/flac",
+      m4a: "audio/mp4",
+      aac: "audio/aac",
+      opus: "audio/ogg",
+      ogg: "audio/ogg"
+    };
+
+    function assertFinalAudioUpload(file, artifactRole) {
+      if (artifactRole && artifactRole !== FINAL_ARTIFACT_ROLE) {
+        throw new Error("Only the final rendered master can be uploaded to Cloudflare R2.");
+      }
+      const name = String((file && file.name) || "");
+      if (NON_FINAL_NAME_PATTERN.test(name)) {
+        throw new Error(
+          `"${name}" looks like a raw stem or the live stream copy. Those stay on the SSD. ` +
+          "Render the edited mix in the DAW and upload that."
+        );
+      }
+      if (name && !FINAL_AUDIO_EXT_PATTERN.test(name)) {
+        throw new Error(`"${name}" is not a supported audio format for publishing.`);
+      }
+    }
+
+    function resolveAudioContentType(file) {
+      const m = String((file && file.name) || "").toLowerCase().match(FINAL_AUDIO_EXT_PATTERN);
+      const ext = m ? m[1] : "mp3";
+      return (file && file.type) || AUDIO_CONTENT_TYPES[ext] || "audio/mpeg";
+    }
+
+    async function postStudioJson(url, body, csrfToken) {
+      const res = await fetch(url, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+        body: JSON.stringify(body)
+      });
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (_) { }
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    }
+
+    async function putDirectToR2(presignUrl, bodyBytes, contentType, attempts = 3) {
       let lastErr;
       for (let attempt = 1; attempt <= attempts; attempt++) {
         try {
-          const res = await fetch(url, {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/octet-stream",
-              "X-CSRF-Token": csrfToken
-            },
-            body: buffer
+          const res = await fetch(presignUrl, {
+            method: "PUT",
+            mode: "cors",
+            headers: contentType ? { "Content-Type": contentType } : {},
+            body: bodyBytes
           });
-          const data = await res.json();
-          if (!res.ok || !data.success) {
-            throw new Error(data.error || `Part upload failed (${res.status})`);
+          if (!res.ok) {
+            throw new Error(`Cloudflare R2 rejected the upload (${res.status}).`);
           }
-          return data;
+          return res.headers.get("ETag") || res.headers.get("etag") || "";
         } catch (err) {
           lastErr = err;
           if (attempt < attempts) {
@@ -1000,129 +1220,13 @@
           }
         }
       }
+      if (lastErr && lastErr.name === "TypeError") {
+        throw new Error(
+          "Could not reach Cloudflare R2 directly. Check the internet connection and the bucket CORS policy " +
+          "(allow PUT from this site, expose the ETag header)."
+        );
+      }
       throw lastErr;
-    }
-
-    async function tryDirectPresignedPut(presignUrl, bodyBytes, contentType) {
-      const res = await fetch(presignUrl, {
-        method: "PUT",
-        mode: "cors",
-        headers: contentType ? { "Content-Type": contentType } : {},
-        body: bodyBytes
-      });
-      if (!res.ok) {
-        throw new Error(`Direct R2 PUT rejected (${res.status})`);
-      }
-      return res.headers.get("ETag") || res.headers.get("etag") || "";
-    }
-
-    async function uploadAuxObjectToR2({
-      body,
-      contentType = "application/json",
-      sessionDate,
-      sessionUid,
-      storageKey,
-      csrfToken,
-      onProgress
-    }) {
-      const blob = body instanceof Blob
-        ? body
-        : new Blob([typeof body === "string" ? body : JSON.stringify(body, null, 2)], { type: contentType });
-      const resolvedKey = storageKey || buildStructuredR2Key(sessionDate, sessionUid, "project.json");
-      const isSingle = blob.size <= SINGLE_PUT_LIMIT_BYTES;
-      const emit = (info) => {
-        if (typeof onProgress === "function") onProgress(info);
-      };
-
-      if (isSingle) {
-        try {
-          const psRes = await fetch("/api/admin/live-stream/r2/presign", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-            body: JSON.stringify({ key: resolvedKey, session_date: sessionDate, session_id: sessionUid })
-          });
-          const psData = await psRes.json();
-          if (psRes.ok && psData.success && psData.url) {
-            const buf = await blob.arrayBuffer();
-            await tryDirectPresignedPut(psData.url, buf, contentType);
-            return { key: psData.key, publicUrl: psData.publicUrl, directToR2: true };
-          }
-        } catch (_) { }
-      }
-
-      const initRes = await fetch("/api/admin/live-stream/r2/upload-init", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-        body: JSON.stringify({
-          key: resolvedKey,
-          session_date: sessionDate,
-          content_type: contentType,
-          single_part: isSingle
-        })
-      });
-      const initData = await initRes.json();
-      if (!initRes.ok || !initData.success) {
-        throw new Error(initData.error || "Could not initialize auxiliary R2 upload.");
-      }
-
-      const cleanKey = initData.key;
-      const uploadId = initData.uploadId || "";
-
-      if (initData.mode === "single") {
-        const buf = await blob.arrayBuffer();
-        const partUrl = `/api/admin/live-stream/r2/upload-part?mode=single&key=${encodeURIComponent(cleanKey)}&contentType=${encodeURIComponent(contentType)}`;
-        const upRes = await uploadChunkWithRetry(partUrl, buf, csrfToken);
-        return { key: cleanKey, publicUrl: upRes.publicUrl, directToR2: false };
-      }
-
-      const totalParts = Math.ceil(blob.size / CHUNK_SIZE_BYTES);
-      const completedParts = [];
-      for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
-        const start = (partNumber - 1) * CHUNK_SIZE_BYTES;
-        const end = Math.min(blob.size, start + CHUNK_SIZE_BYTES);
-        const buf = await blob.slice(start, end).arrayBuffer();
-        emit({
-          stage: "uploading_aux",
-          pct: Math.round((partNumber / totalParts) * 100),
-          message: `Uploading ${cleanKey.split("/").pop()} chunk ${partNumber}/${totalParts}...`
-        });
-
-        let partEtag = "";
-        try {
-          const psPartRes = await fetch("/api/admin/live-stream/r2/presign", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-            body: JSON.stringify({ key: cleanKey, session_date: sessionDate, uploadId, partNumber })
-          });
-          const psPart = await psPartRes.json();
-          if (psPartRes.ok && psPart.success && psPart.url) {
-            partEtag = await tryDirectPresignedPut(psPart.url, buf, "application/octet-stream");
-          }
-        } catch (_) {
-          partEtag = "";
-        }
-        if (!partEtag) {
-          const partUrl = `/api/admin/live-stream/r2/upload-part?mode=multipart&key=${encodeURIComponent(cleanKey)}&uploadId=${encodeURIComponent(uploadId)}&partNumber=${partNumber}`;
-          const partData = await uploadChunkWithRetry(partUrl, buf, csrfToken);
-          partEtag = partData.etag;
-        }
-        completedParts.push({ PartNumber: partNumber, ETag: partEtag });
-      }
-
-      const compRes = await fetch("/api/admin/live-stream/r2/upload-complete", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-        body: JSON.stringify({ key: cleanKey, uploadId, parts: completedParts })
-      });
-      const compData = await compRes.json();
-      if (!compRes.ok || !compData.success) {
-        throw new Error(compData.error || "Failed to finalize multipart auxiliary upload.");
-      }
-      return { key: cleanKey, publicUrl: compData.publicUrl, directToR2: false };
     }
 
     async function uploadFileToR2AndPublish({
@@ -1135,21 +1239,20 @@
       timestamps = [],
       isPublished = true,
       notifyDevotees = true,
-      artifactRole = "final_master",
-      projectManifest = null,
+      artifactRole = FINAL_ARTIFACT_ROLE,
       r2Keys = null,
       csrfToken,
       onProgress
     }) {
       if (!file) throw new Error("No audio file selected to upload.");
+      assertFinalAudioUpload(file, artifactRole);
 
       const emit = (info) => {
         if (typeof onProgress === "function") onProgress(info);
       };
-
-      const defaultArtifact = artifactRole === "live_ref"
-        ? "live-ref.mp3"
-        : (file.name && file.name.toLowerCase().endsWith(".wav") ? "final-master.wav" : "final-master.mp3");
+      const contentType = resolveAudioContentType(file);
+      const extMatch = String(file.name || "").toLowerCase().match(FINAL_AUDIO_EXT_PATTERN);
+      const defaultArtifact = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
       const targetStorageKey = storageKey || buildStructuredR2Key(sessionDate, sessionUid, defaultArtifact);
 
       const queuePayload = {
@@ -1161,8 +1264,7 @@
         timestamps,
         isPublished,
         notifyDevotees,
-        artifactRole,
-        projectManifest,
+        artifactRole: FINAL_ARTIFACT_ROLE,
         r2Keys,
         filename: file.name,
         size: file.size
@@ -1170,186 +1272,98 @@
 
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         queuePendingUpload(queuePayload, file);
-        throw new Error("Offline: audio blob cached locally in IndexedDB. Reconnect internet and click Retry Queued Uploads.");
+        throw new Error("Offline: the rendered file is kept locally. Reconnect and click Retry Queued Uploads.");
       }
 
       const checksumSha256 = await computeSha256Hex(file);
-      const contentType = file.type || (file.name.toLowerCase().endsWith(".wav") ? "audio/wav" : "audio/mpeg");
-      const isSingle = file.size <= SINGLE_PUT_LIMIT_BYTES;
-      emit({ stage: "initializing", pct: 4, message: "Requesting secure Cloudflare R2 upload authorization..." });
+      emit({ stage: "initializing", pct: 4, message: "Requesting Cloudflare R2 upload authorization..." });
 
-      let finalUrl = "";
       let cleanKey = targetStorageKey;
-      let directToR2Used = false;
+      let finalUrl = "";
+      let uploadId = "";
+      try {
+        if (file.size <= SINGLE_PUT_LIMIT_BYTES) {
+          const ps = await postStudioJson("/api/admin/live-stream/r2/presign", {
+            key: targetStorageKey,
+            session_date: sessionDate,
+            session_id: sessionUid,
+            content_type: contentType,
+            artifact_role: FINAL_ARTIFACT_ROLE
+          }, csrfToken);
+          emit({ stage: "uploading", pct: 35, message: "Uploading directly from this laptop to Cloudflare R2..." });
+          await putDirectToR2(ps.url, await file.arrayBuffer(), contentType);
+          cleanKey = ps.key;
+          finalUrl = ps.publicUrl;
+        } else {
+          const init = await postStudioJson("/api/admin/live-stream/r2/upload-init", {
+            key: targetStorageKey,
+            session_date: sessionDate,
+            content_type: contentType,
+            artifact_role: FINAL_ARTIFACT_ROLE
+          }, csrfToken);
+          cleanKey = init.key;
+          uploadId = init.uploadId || "";
+          if (!uploadId) throw new Error("Cloudflare R2 did not return a multipart upload id.");
 
-      // 1. Attempt zero-relay Direct-to-R2 SigV4 Presigned PUT for single-part files <= 8 MB
-      if (isSingle) {
-        try {
-          const psRes = await fetch("/api/admin/live-stream/r2/presign", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-            body: JSON.stringify({ key: targetStorageKey, session_date: sessionDate, session_id: sessionUid })
-          });
-          const psData = await psRes.json();
-          if (psRes.ok && psData.success && psData.url) {
-            emit({ stage: "uploading", pct: 35, message: "Uploading directly from laptop to Cloudflare R2 (0 MB relay)..." });
-            const buf = await file.arrayBuffer();
-            await tryDirectPresignedPut(psData.url, buf, contentType);
-            cleanKey = psData.key;
-            finalUrl = psData.publicUrl;
-            directToR2Used = true;
-          }
-        } catch (_) {
-          directToR2Used = false;
-        }
-      }
-
-      // 2. Multipart / CORS Fallback through authorized endpoint if single presigned PUT didn't complete
-      if (!directToR2Used) {
-        let uploadId = "";
-        try {
-          const initRes = await fetch("/api/admin/live-stream/r2/upload-init", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-            body: JSON.stringify({
-              key: targetStorageKey,
-              session_date: sessionDate,
-              content_type: contentType,
-              single_part: isSingle
-            })
-          });
-          const initData = await initRes.json();
-          if (!initRes.ok || !initData.success) {
-            throw new Error(initData.error || "Could not start Cloudflare R2 upload.");
-          }
-
-          cleanKey = initData.key;
-          uploadId = initData.uploadId || "";
-
-          if (initData.mode === "single") {
-            emit({ stage: "uploading", pct: 35, message: "Uploading audio to Cloudflare R2..." });
-            const buf = await file.arrayBuffer();
-            const partUrl = `/api/admin/live-stream/r2/upload-part?mode=single&key=${encodeURIComponent(cleanKey)}&contentType=${encodeURIComponent(contentType)}`;
-            const upRes = await uploadChunkWithRetry(partUrl, buf, csrfToken);
-            finalUrl = upRes.publicUrl;
-          } else {
-            const totalParts = Math.ceil(file.size / CHUNK_SIZE_BYTES);
-            const completedParts = [];
-            for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
-              const start = (partNumber - 1) * CHUNK_SIZE_BYTES;
-              const end = Math.min(file.size, start + CHUNK_SIZE_BYTES);
-              const buf = await file.slice(start, end).arrayBuffer();
-              const pct = Math.min(92, Math.round((partNumber / totalParts) * 90));
-              emit({
-                stage: "uploading",
-                pct: Math.max(8, Math.round(((partNumber - 1) / totalParts) * 90)),
-                message: `Uploading chunk ${partNumber} of ${totalParts} to Cloudflare R2...`
-              });
-
-              let partEtag = "";
-              try {
-                const psPartRes = await fetch("/api/admin/live-stream/r2/presign", {
-                  method: "POST",
-                  credentials: "same-origin",
-                  headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-                  body: JSON.stringify({ key: cleanKey, session_date: sessionDate, uploadId, partNumber })
-                });
-                const psPart = await psPartRes.json();
-                if (psPartRes.ok && psPart.success && psPart.url) {
-                  partEtag = await tryDirectPresignedPut(psPart.url, buf, "application/octet-stream");
-                }
-              } catch (_) {
-                partEtag = "";
-              }
-
-              if (!partEtag) {
-                const partUrl = `/api/admin/live-stream/r2/upload-part?mode=multipart&key=${encodeURIComponent(cleanKey)}&uploadId=${encodeURIComponent(uploadId)}&partNumber=${partNumber}`;
-                const partData = await uploadChunkWithRetry(partUrl, buf, csrfToken);
-                partEtag = partData.etag;
-              } else {
-                directToR2Used = true;
-              }
-
-              completedParts.push({ PartNumber: partNumber, ETag: partEtag });
-              emit({
-                stage: "uploading",
-                pct,
-                message: `Uploaded chunk ${partNumber} of ${totalParts} (${pct}%)`
-              });
-            }
-
-            emit({ stage: "completing", pct: 94, message: "Finalizing multipart upload in Cloudflare R2..." });
-            const compRes = await fetch("/api/admin/live-stream/r2/upload-complete", {
-              method: "POST",
-              credentials: "same-origin",
-              headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-              body: JSON.stringify({ key: cleanKey, uploadId, parts: completedParts })
+          const totalParts = Math.ceil(file.size / CHUNK_SIZE_BYTES);
+          const completedParts = [];
+          for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
+            const start = (partNumber - 1) * CHUNK_SIZE_BYTES;
+            const end = Math.min(file.size, start + CHUNK_SIZE_BYTES);
+            emit({
+              stage: "uploading",
+              pct: Math.max(8, Math.round(((partNumber - 1) / totalParts) * 90)),
+              message: `Uploading part ${partNumber} of ${totalParts} directly to Cloudflare R2...`
             });
-            const compData = await compRes.json();
-            if (!compRes.ok || !compData.success) {
-              throw new Error(compData.error || "Failed to finalize Cloudflare R2 multipart upload.");
+            const ps = await postStudioJson("/api/admin/live-stream/r2/presign", {
+              key: cleanKey,
+              session_date: sessionDate,
+              uploadId,
+              partNumber,
+              content_type: contentType,
+              artifact_role: FINAL_ARTIFACT_ROLE
+            }, csrfToken);
+            const etag = await putDirectToR2(ps.url, await file.slice(start, end).arrayBuffer(), null);
+            if (!etag) {
+              throw new Error('Cloudflare R2 did not expose the ETag header. Add "ETag" to ExposeHeaders in the bucket CORS policy.');
             }
-            finalUrl = compData.publicUrl;
+            completedParts.push({ PartNumber: partNumber, ETag: etag });
           }
-        } catch (err) {
-          if (uploadId) {
-            fetch("/api/admin/live-stream/r2/upload-abort", {
-              method: "POST",
-              credentials: "same-origin",
-              headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-              body: JSON.stringify({ key: cleanKey, uploadId })
-            }).catch(() => { });
-          }
-          queuePendingUpload({ ...queuePayload, storageKey: cleanKey }, file);
-          throw err;
+
+          emit({ stage: "completing", pct: 94, message: "Finalizing multipart upload in Cloudflare R2..." });
+          const comp = await postStudioJson("/api/admin/live-stream/r2/upload-complete", {
+            key: cleanKey,
+            uploadId,
+            parts: completedParts
+          }, csrfToken);
+          finalUrl = comp.publicUrl;
         }
+      } catch (err) {
+        if (uploadId) {
+          postStudioJson("/api/admin/live-stream/r2/upload-abort", { key: cleanKey, uploadId }, csrfToken).catch(() => { });
+        }
+        queuePendingUpload({ ...queuePayload, storageKey: cleanKey }, file);
+        throw err;
       }
 
-      const mergedR2Keys = Object.assign({}, r2Keys || {});
-      if (projectManifest && typeof projectManifest === "object") {
-        try {
-          emit({ stage: "publishing", pct: 96, message: "Syncing project.json manifest to Cloudflare R2..." });
-          const manifestRes = await uploadAuxObjectToR2({
-            body: JSON.stringify(projectManifest, null, 2),
-            contentType: "application/json",
-            sessionDate,
-            sessionUid,
-            storageKey: buildStructuredR2Key(sessionDate, sessionUid, "project.json"),
-            csrfToken
-          });
-          if (manifestRes?.key) mergedR2Keys.project_json_key = manifestRes.key;
-        } catch (_) { }
-      }
-
-      emit({ stage: "publishing", pct: 98, message: "Linking SessionAudio & synchronized bhajan timestamps..." });
+      emit({ stage: "publishing", pct: 98, message: "Linking session audio to the bhajan plan and timestamps..." });
       let pubData;
       try {
-        const pubRes = await fetch("/api/admin/live-stream/r2/publish", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-          body: JSON.stringify({
-            session_date: sessionDate,
-            project_uid: sessionUid || null,
-            title,
-            storage_key: cleanKey,
-            audio_url: finalUrl,
-            duration_seconds: durationSeconds,
-            file_size_bytes: file.size,
-            checksum_sha256: checksumSha256,
-            is_published: isPublished,
-            notify_devotees: notifyDevotees,
-            artifact_role: artifactRole,
-            r2_keys: mergedR2Keys,
-            timestamps
-          })
-        });
-        pubData = await pubRes.json();
-        if (!pubRes.ok || !pubData.success) {
-          throw new Error(pubData.error || "Uploaded to R2, but failed to publish session audio.");
-        }
+        pubData = await postStudioJson("/api/admin/live-stream/r2/publish", {
+          session_date: sessionDate,
+          project_uid: sessionUid || null,
+          title,
+          storage_key: cleanKey,
+          audio_url: finalUrl,
+          duration_seconds: durationSeconds,
+          file_size_bytes: file.size,
+          checksum_sha256: checksumSha256,
+          is_published: isPublished,
+          notify_devotees: notifyDevotees,
+          artifact_role: FINAL_ARTIFACT_ROLE,
+          r2_keys: Object.assign({}, r2Keys || {}),
+          timestamps
+        }, csrfToken);
       } catch (err) {
         queuePendingUpload({ ...queuePayload, storageKey: cleanKey }, file);
         throw err;
@@ -1357,14 +1371,7 @@
 
       removePendingUpload(cleanKey);
       removePendingUpload(targetStorageKey);
-      emit({
-        stage: "done",
-        pct: 100,
-        message: directToR2Used
-          ? "Uploaded Direct-to-R2 & published to Bhajan Planner!"
-          : "Uploaded to Cloudflare R2 & published to Bhajan Planner!",
-        directToR2: directToR2Used
-      });
+      emit({ stage: "done", pct: 100, message: "Uploaded to Cloudflare R2 and published to Bhajan Planner.", directToR2: true });
       return pubData;
     }
 
@@ -1372,6 +1379,12 @@
       const queue = getPendingUploads();
       const results = [];
       for (const item of queue) {
+        if (item.artifactRole && item.artifactRole !== FINAL_ARTIFACT_ROLE) {
+          // Older builds could queue raw stems / live reference uploads. Drop them: they stay on the SSD.
+          removePendingUpload(item.storageKey);
+          results.push({ storageKey: item.storageKey, skipped: true, reason: "Not a final master (kept on SSD only)" });
+          continue;
+        }
         const stored = await loadQueuedBlob(item.storageKey);
         if (!stored || !stored.blob) {
           results.push({ storageKey: item.storageKey, skipped: true, reason: "Blob missing (pick file manually)" });
@@ -1380,7 +1393,7 @@
         try {
           const fileObj = stored.blob instanceof File
             ? stored.blob
-            : new File([stored.blob], stored.filename || item.filename || "recording.mp3", {
+            : new File([stored.blob], stored.filename || item.filename || "final-master.mp3", {
               type: stored.contentType || "audio/mpeg"
             });
           const pubRes = await uploadFileToR2AndPublish({
@@ -1393,8 +1406,6 @@
             timestamps: item.timestamps || [],
             isPublished: item.isPublished !== false,
             notifyDevotees: Boolean(item.notifyDevotees),
-            artifactRole: item.artifactRole || "final_master",
-            projectManifest: item.projectManifest || null,
             r2Keys: item.r2Keys || null,
             csrfToken,
             onProgress
@@ -1405,29 +1416,6 @@
         }
       }
       return results;
-    }
-
-    async function backupDryStemsToR2({ files = [], sessionDate, sessionUid, csrfToken, onProgress } = {}) {
-      const uploaded = [];
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i];
-        if (!f) continue;
-        const roleName = f.name && f.name.trim()
-          ? f.name.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-")
-          : `stem-${i + 1}.wav`;
-        const key = buildStructuredR2Key(sessionDate, sessionUid, roleName);
-        const res = await uploadAuxObjectToR2({
-          body: f,
-          contentType: f.type || "audio/wav",
-          sessionDate,
-          sessionUid,
-          storageKey: key,
-          csrfToken,
-          onProgress
-        });
-        uploaded.push({ name: f.name, key: res.key, publicUrl: res.publicUrl, size: f.size });
-      }
-      return uploaded;
     }
 
     async function repairWavFileIfNeeded(dirHandle, filename, fallbackSampleRate = 48000, fallbackBitDepth = 24) {
@@ -1536,6 +1524,10 @@
         const sessEntries = await iterDirEntries(dateHandle);
         for (const [uidName, sessHandle] of sessEntries) {
           if (!sessHandle || sessHandle.kind !== "directory") continue;
+          // Rebuild stems / stream copy left as committed parts by a crash or power loss.
+          try {
+            await recoverSessionFiles(sessHandle, uidName);
+          } catch (_) { }
           const manifest =
             (await readVaultJsonSafe(sessHandle, "project.json")) ||
             (await readVaultJsonSafe(sessHandle, "project.checkpoint.json")) ||
@@ -1592,6 +1584,9 @@
       const sessDir = await dateDir.getDirectoryHandle(sessionUid, { create: false });
       activeSessionDirHandle = sessDir;
       lastSessionUid = sessionUid;
+      try {
+        await recoverSessionFiles(sessDir, sessionUid);
+      } catch (_) { }
 
       const manifest =
         (await readVaultJsonSafe(sessDir, "project.json")) ||
@@ -1705,15 +1700,19 @@
       computeSha256Hex,
       startRecording,
       pushDryPcm,
-      pushMasterPcm,
       stopRecording,
+      isStreamCopyActive,
+      startStreamCopy,
+      pushStreamChunk,
+      getStreamCopyStats,
+      stopStreamCopy,
+      recoverSessionFiles,
+      assertFinalAudioUpload,
       repairWavFileIfNeeded,
       listVaultSessions,
       loadVaultSession,
       deleteVaultSession,
-      uploadAuxObjectToR2,
       uploadFileToR2AndPublish,
-      retryPendingUploads,
-      backupDryStemsToR2
+      retryPendingUploads
     };
   });

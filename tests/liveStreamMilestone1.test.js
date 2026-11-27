@@ -214,17 +214,39 @@ test("R2 Cloud Upload & Publish Routes: multipart upload + SessionAudio & timest
     assert.strictEqual(initRes.body.mode, "multipart");
     assert.strictEqual(initRes.body.uploadId, "mp-100");
 
-    const chunkBytes = Buffer.from("ID3-FAKE-MP3-CHUNK-1");
-    const partRes = await agent
+    // Audio bytes never pass through the server: the old byte-proxy route is gone and parts are PUT
+    // straight to R2 via presigned URLs from the browser.
+    const proxyRes = await agent
       .post(
         `/api/admin/live-stream/r2/upload-part?mode=multipart&key=${encodeURIComponent(initRes.body.key)}&uploadId=mp-100&partNumber=1`
       )
       .set("X-CSRF-Token", csrf)
       .set("Content-Type", "application/octet-stream")
-      .send(chunkBytes);
-    assert.strictEqual(partRes.status, 200);
-    assert.strictEqual(partRes.body.etag, '"part-1"');
-    assert.strictEqual(uploadedBodies[0].toString("utf8"), "ID3-FAKE-MP3-CHUNK-1");
+      .send(Buffer.from("ID3-FAKE-MP3-CHUNK-1"));
+    assert.strictEqual(proxyRes.status, 404);
+    assert.strictEqual(uploadedBodies.length, 0);
+
+    // Raw stems, the live stream copy and non-audio files are refused by the server guard.
+    const rawInit = await agent
+      .post("/api/admin/live-stream/r2/upload-init")
+      .set("X-CSRF-Token", csrf)
+      .send({ key: "recordings/2026-11-24/s1/ch1_vocals_dry.wav", single_part: false });
+    assert.strictEqual(rawInit.status, 400);
+    const liveCopyPresign = await agent
+      .post("/api/admin/live-stream/r2/presign")
+      .set("X-CSRF-Token", csrf)
+      .send({ key: "recordings/2026-11-24/s1/live-ref.mp3" });
+    assert.strictEqual(liveCopyPresign.status, 400);
+    const manifestPresign = await agent
+      .post("/api/admin/live-stream/r2/presign")
+      .set("X-CSRF-Token", csrf)
+      .send({ key: "recordings/2026-11-24/s1/project.json" });
+    assert.strictEqual(manifestPresign.status, 400);
+    const stemRolePublish = await agent
+      .post("/api/admin/live-stream/r2/publish")
+      .set("X-CSRF-Token", csrf)
+      .send({ session_date: "2026-11-24", storage_key: "recordings/2026-11-24/s1/final-master.wav", artifact_role: "stem_ch1" });
+    assert.strictEqual(stemRolePublish.status, 400);
 
     const compRes = await agent
       .post("/api/admin/live-stream/r2/upload-complete")

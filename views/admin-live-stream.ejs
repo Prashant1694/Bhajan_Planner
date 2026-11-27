@@ -1146,10 +1146,6 @@
               <input type="checkbox" id="lsNotifyDevoteesCheck" checked>
               Push notify devotees on Go Live
             </label>
-            <label class="ls-checkbox-line">
-              <input type="checkbox" id="lsBackupRecordCheck" checked>
-              Keep in-browser 320 kbps MP3 fallback copy
-            </label>
           </div>
 
           <div class="ls-btn-row ls-transport-actions">
@@ -1170,7 +1166,7 @@
 
           <div class="ls-backup-box" id="lsBackupBox" style="display:none;">
             <div>
-              <strong>Browser Master Backup Ready</strong>
+              <strong>Live Stream Copy Ready (live EQ version)</strong>
               <div class="ls-hero-sub" id="lsBackupSizeText"></div>
             </div>
             <a class="ls-btn ls-btn-primary" id="lsBackupDownloadLink" href="#" download="bhajan-live.mp3"
@@ -1247,11 +1243,9 @@
                   <div class="ls-inline-checks">
                     <label class="ls-checkbox-line"><input type="checkbox" id="lsRecDryCh1Check" checked> Ch1 Dry WAV</label>
                     <label class="ls-checkbox-line"><input type="checkbox" id="lsRecDryCh2Check" checked> Ch2 Dry WAV</label>
-                    <label class="ls-checkbox-line"><input type="checkbox" id="lsRecMasterCheck" checked> Master MP3</label>
                   </div>
                   <div class="ls-inline-checks">
                     <label class="ls-checkbox-line"><input type="checkbox" id="lsAutoOpenDawCheck" checked> Auto-open DAW on Stop</label>
-                    <label class="ls-checkbox-line"><input type="checkbox" id="lsAutoUploadRefCheck"> Auto-upload Live Ref</label>
                     <label class="ls-checkbox-line"><input type="checkbox" id="lsAutoExportDownloadsCheck" checked> Auto-save copy to Downloads if no folder chosen</label>
                   </div>
                 </div>
@@ -1324,12 +1318,9 @@
                 </div>
                 <div class="ls-hero-sub" id="lsR2StatusText" style="margin-bottom:7px;"></div>
                 <button type="button" class="ls-btn ls-btn-primary" id="lsPublishR2Btn" style="width:100%;" disabled>
-                  Upload Master to Cloudflare R2 &amp; Publish
+                  Upload Final Mix to Cloudflare &amp; Publish
                 </button>
                 <div style="display:flex;gap:6px;margin-top:6px;">
-                  <button type="button" class="ls-btn ls-btn-mini" id="lsBackupDryStemsR2Btn" style="flex:1;" disabled>
-                    Backup Dry WAV Stems
-                  </button>
                   <button type="button" class="ls-btn ls-btn-mini" id="lsRetryQueuedUploadsBtn" style="flex:1;" disabled>
                     Retry Queued (<span id="lsQueuedCountBadge">0</span>)
                   </button>
@@ -1858,11 +1849,10 @@
             <button type="button" class="ls-btn ls-btn-sm" id="lsDawAnalyzeMixBtn" disabled
               title="Measure ITU-R BS.1770-4 Loudness &amp; True-Peak headroom before rendering">Measure Loudness</button>
             <button type="button" class="ls-btn ls-btn-primary" id="lsDawRenderBtn" disabled>Render Master Mix</button>
-            <button type="button" class="ls-btn ls-btn-go-live ls-btn-sm" id="lsDawRenderPublishBtn" disabled>Render
-              &amp; Upload R2</button>
             <a class="ls-btn" id="lsDawDownloadRenderedBtn" href="#" download="edited-session.mp3"
               style="display:none;text-decoration:none;">Download Export</a>
           </div>
+          <audio id="lsDawRenderPreviewAudio" controls preload="metadata" style="display:none;width:100%;margin-top:8px;"></audio>
 
           <div class="ls-kbd-hints">
             <strong>V</strong> Move · <strong>R</strong> Razor · <strong>Y</strong> Slip · <strong>T</strong> Time ·
