@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
+const { dawSource } = require("./helpers/studioSources");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -80,7 +81,7 @@ test("DAW Engine: splitAt, trimClip, rippleDeleteRange & rippleDeleteClip shift 
 test("Milestone 2 static guarantees: DAW tab, canvas, preview player, offline renderer & zero !important", () => {
   const studioEjs = fs.readFileSync(path.join(ROOT, "views", "admin-live-stream.ejs"), "utf8");
   const studioCss = fs.readFileSync(path.join(ROOT, "public", "css", "live-stream-studio.css"), "utf8");
-  const dawUi = fs.readFileSync(path.join(ROOT, "public", "js", "live-stream-daw-ui.js"), "utf8");
+  const dawUi = dawSource();
   const recJs = fs.readFileSync(path.join(ROOT, "public", "js", "live-stream-recorder.js"), "utf8");
 
   assert.ok(studioEjs.includes('id="lsTabDawBtn"'));

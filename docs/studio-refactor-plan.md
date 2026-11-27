@@ -384,6 +384,46 @@ Stored formats (`public/js/live-stream-schema.js`, shared by browser and server)
 Remaining approximation (Phase 7): the live hall reverb is a shared send bus; the DAW imports it as a
 per-track reverb on CH1 until the Phase 7 mixer adds real sends.
 
+**Phase 3: done (logic out of the UI files).** Flat `live-stream-*.js` files (same convention as the existing
+modules) instead of the `studio/*/` folders sketched above. Every new module is DOM-free unless noted,
+loads in the browser and in Node, and has its own tests:
+
+| Module | What moved there | Tests |
+|---|---|---|
+| `live-stream-graph.js` | Live graph construction, `applyConfigToGraph`, routing maths, reverb impulse, teardown | `studioLiveGraph` (mock AudioContext records every connection: channel order, no native comp in series with the worklet, raw tap before trim, broadcast tap, settings via shared mapping, solo, bridge routing, teardown) |
+| `live-stream-broadcast.js` | Broadcast state machine: start, ingest socket, reconnect with exponential backoff (1 s .. 15 s), telemetry, stop ordering, SSD stream copy feed | `studioBroadcast` (fake socket / worker / fetch / clock) |
+| `live-stream-bridge-protocol.js` | BPAS / BPMC packet parsing with length checks, JSON frames, command builder | `studioBridgeProtocol` (incl. packets packed by the Python bridge) |
+| `live-stream-store.js` | Observable studio state (broadcast, recording, engine, config) exposed as `LiveStudioBridge.store` for the new UI; lifecycle with one `dispose()` | `studioStore` |
+| `live-stream-meters.js` | Peak/RMS, meter scaling, gain-reduction scaling, short-term LUFS | `studioMeters` |
+| `live-stream-ui-kit.js` (UI) | Helpers duplicated in studio + DAW (colour, HiDPI canvas, pan label, palette reader) | via the UI tests |
+| `live-stream-daw-media.js` | WAV fallback decoder, peaks, waveform pyramid, chunk concat | `studioDawMedia` |
+| `live-stream-export.js` | MP3 export through the LAME worker (worker always terminated, also on error) | `studioExport` |
+| `live-stream-r2-upload.js` | Cloudflare publishing split from the recorder (recorder = SSD only); recorder re-exports the same API | existing upload tests |
+
+Bugs found and fixed while extracting:
+- Ending a broadcast while recording called `stopRecordingWorkflow` out of scope (ReferenceError): the
+  raw recording was never stopped automatically and the end-of-stream handling was skipped. Same scoping
+  problem silently skipped the knob refresh when settings were loaded. Both pre-existed (also in
+  `a5f2877`). New test `studioNoUndefinedRefs` runs ESLint `no-undef` over every studio script, so this
+  class of bug can't come back.
+- Bridge BPAS packets were read without a length check (a truncated / mono packet threw in the handler).
+- Stop now waits for the encoder's `flushed` message (was a fixed 180 ms), so the last MP3 frames reach
+  listeners and the SSD copy; a failed encoder start now also stops the server stream it had started.
+- DAW MP3 export never terminated the encoder worker when encoding failed.
+
+Test sources: `tests/helpers/studioSources.js` reads each UI file together with its extracted modules, so the
+older source-contract tests survive code moves.
+
+Not done, on purpose:
+- Capture worker (raw PCM worklet -> Worker): the main-thread path is lossless (messages queue; ~384 KB/s
+  for both raw stems, so even a 30 s UI stall is ~11 MB). Revisit if the redesigned UI shows main-thread
+  pressure while recording.
+- Declarative event table for `wireStudioEvents` and splitting the remaining DOM code: `live-stream-studio.js`
+  (~5.2k lines) and `live-stream-daw-ui.js` (~6.4k) are now mostly UI (rendering, DOM wiring, device
+  pickers) that the UI redesign replaces; it binds to the modules and the store instead.
+- Bridge connection client (probe, passive monitor, device lists) is still in the studio file; it moves
+  with Phase 4, which changes the same code (protocol version handshake).
+
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)
 → Phase 3b (3-4 d) → Phase 4 (2-3 d) → Phase 5 (1-2 d) → Phase 6 (1 d) → Phase 7a-d (3-5 weeks; 7d alone about 1-2 weeks). The UI redesign should start after Phase 3, binding to

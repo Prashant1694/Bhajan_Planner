@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
+const { studioSource } = require("./helpers/studioSources");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -298,7 +299,7 @@ test("Live Stream static integration: SW bypass, router shell script & zero !imp
   const studioCss = fs.readFileSync(path.join(ROOT, "public", "css", "live-stream-studio.css"), "utf8");
   const playerCss = fs.readFileSync(path.join(ROOT, "public", "css", "live-stream.css"), "utf8");
   const studioEjs = fs.readFileSync(path.join(ROOT, "views", "admin-live-stream.ejs"), "utf8");
-  const studioJs = fs.readFileSync(path.join(ROOT, "public", "js", "live-stream-studio.js"), "utf8");
+  const studioJs = studioSource();
 
   assert.ok(swSrc.includes('url.pathname.startsWith("/api/live-stream/")'));
   assert.ok(routerSrc.includes('"live-stream-player.js"'));

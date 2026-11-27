@@ -7,6 +7,9 @@
 
   const Engine = window.LiveStreamDawEngine;
   const Dsp = window.LiveStreamDsp;
+  const UiKit = window.LiveStudioUiKit;
+  const DawMedia = window.LiveStudioDawMedia;
+  const DawExport = window.LiveStudioExport;
 
   const state = Engine ? Engine.createInitialState() : null;
   // The DAW project file. project.json in the same folder is the recorder's raw-recording manifest.
@@ -133,8 +136,7 @@
   }
 
   function formatPanLabel(panVal) {
-    const p = Math.round(Number(panVal) || 0);
-    return p === 0 ? "C" : (p > 0 ? `R${p}` : `L${Math.abs(p)}`);
+    return UiKit.formatPanLabel(panVal);
   }
 
   function syncRangeDigits() {
@@ -539,76 +541,37 @@
   }
 
   function colorWithAlpha(col, alpha) {
-    const s = String(col || "").trim();
-    if (s.startsWith("#")) {
-      const hex = s.slice(1);
-      const full = hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex;
-      if (full.length === 6) {
-        const r = parseInt(full.slice(0, 2), 16);
-        const g = parseInt(full.slice(2, 4), 16);
-        const b = parseInt(full.slice(4, 6), 16);
-        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-      }
-    }
-    const rgbMatch = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
-    if (rgbMatch) {
-      return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${alpha})`;
-    }
-    return `rgba(129, 69, 217, ${alpha})`;
+    return UiKit.colorWithAlpha(col, alpha);
   }
 
   function getStudioPalette() {
-    const host = document.querySelector(".ls-studio-wrap") || document.documentElement;
-    const cs =
-      typeof window !== "undefined" && typeof window.getComputedStyle === "function" && host
-        ? window.getComputedStyle(host)
-        : { getPropertyValue: () => "" };
-    const v = (name, fb) => (cs.getPropertyValue(name) || "").trim() || fb;
-    const isCosmic = Boolean(host && host.hasAttribute && host.hasAttribute("data-studio-cosmic"));
-    const rootDark =
-      isCosmic ||
-      document.documentElement.getAttribute("data-theme") === "dark" ||
-      document.documentElement.classList.contains("dark") ||
-      Boolean(document.body && (document.body.getAttribute("data-theme") === "dark" || document.body.classList.contains("dark")));
-    return {
-      isDark: rootDark,
-      panel: v("--studio-panel", "#101521"),
-      canvasBg: v("--studio-canvas-bg", "#060810"),
-      rulerBg: v("--studio-ruler-bg", "#0e1320"),
-      laneA: v("--studio-lane-a", "#0a0e18"),
-      laneB: v("--studio-lane-b", "#0d121f"),
-      laneSelected: v("--studio-lane-selected", "#141a2e"),
-      border: v("--studio-border", "rgba(255, 255, 255, 0.06)"),
-      grid: v("--studio-grid", "rgba(255, 255, 255, 0.06)"),
-      gridZero: v("--studio-grid-zero", "rgba(245, 185, 66, 0.24)"),
-      text: v("--studio-text", "#f3f5f8"),
-      textSecondary: v("--studio-text-secondary", "#b6c2da"),
-      textMuted: v("--studio-text-muted", "#7885a6"),
-      accent: v("--studio-accent", "#8b5cf6"),
-      accentSecondary: v("--studio-accent-secondary", "#22d3ee"),
-      vocalWave: v("--studio-vocal-wave", "#f5b942"),
-      instWave: v("--studio-inst-wave", "#22d3ee"),
-      gold: v("--studio-gold", "#f5b942"),
-      playhead: v("--studio-playhead", "#f5b942"),
-      warn: v("--studio-warn", "#f59e0b"),
-      danger: v("--studio-danger", "#ef4444"),
-      success: v("--studio-success", "#22c55e")
-    };
+    return UiKit.readStudioPalette({
+      panel: ["--studio-panel", "#101521"],
+      canvasBg: ["--studio-canvas-bg", "#060810"],
+      rulerBg: ["--studio-ruler-bg", "#0e1320"],
+      laneA: ["--studio-lane-a", "#0a0e18"],
+      laneB: ["--studio-lane-b", "#0d121f"],
+      laneSelected: ["--studio-lane-selected", "#141a2e"],
+      border: ["--studio-border", "rgba(255, 255, 255, 0.06)"],
+      grid: ["--studio-grid", "rgba(255, 255, 255, 0.06)"],
+      gridZero: ["--studio-grid-zero", "rgba(245, 185, 66, 0.24)"],
+      text: ["--studio-text", "#f3f5f8"],
+      textSecondary: ["--studio-text-secondary", "#b6c2da"],
+      textMuted: ["--studio-text-muted", "#7885a6"],
+      accent: ["--studio-accent", "#8b5cf6"],
+      accentSecondary: ["--studio-accent-secondary", "#22d3ee"],
+      vocalWave: ["--studio-vocal-wave", "#f5b942"],
+      instWave: ["--studio-inst-wave", "#22d3ee"],
+      gold: ["--studio-gold", "#f5b942"],
+      playhead: ["--studio-playhead", "#f5b942"],
+      warn: ["--studio-warn", "#f59e0b"],
+      danger: ["--studio-danger", "#ef4444"],
+      success: ["--studio-success", "#22c55e"]
+    });
   }
 
   function prepareHiDpiCanvas(canvas, fallbackW, fallbackH) {
-    const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-    const cssW = Math.max(120, Math.round(canvas.clientWidth || fallbackW || 420));
-    const cssH = Math.max(64, Math.round(canvas.clientHeight || fallbackH || 120));
-    const targetW = Math.round(cssW * dpr);
-    const targetH = Math.round(cssH * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx, w: cssW, h: cssH };
+    return UiKit.prepareHiDpiCanvas(canvas, fallbackW, fallbackH);
   }
 
   function getDecodeContext() {
@@ -649,80 +612,8 @@
   /**
    * Pure-JS RIFF/WAV fallback decoder for 16-bit PCM, 24-bit PCM, and 32-bit IEEE Float WAVs.
    */
-  function decodeWavFallback(arrayBuf, ctx) {
-    if (!arrayBuf || arrayBuf.byteLength < 44) return null;
-    const view = new DataView(arrayBuf);
-    const riff = String.fromCharCode(
-      view.getUint8(0),
-      view.getUint8(1),
-      view.getUint8(2),
-      view.getUint8(3)
-    );
-    const wave = String.fromCharCode(
-      view.getUint8(8),
-      view.getUint8(9),
-      view.getUint8(10),
-      view.getUint8(11)
-    );
-    if (riff !== "RIFF" || wave !== "WAVE") return null;
-
-    let offset = 12;
-    let audioFormat = 1;
-    let numChannels = 1;
-    let sampleRate = 48000;
-    let bitsPerSample = 24;
-    let dataOffset = -1;
-    let dataSize = 0;
-
-    while (offset + 8 <= arrayBuf.byteLength) {
-      const id = String.fromCharCode(
-        view.getUint8(offset),
-        view.getUint8(offset + 1),
-        view.getUint8(offset + 2),
-        view.getUint8(offset + 3)
-      );
-      const chunkSize = view.getUint32(offset + 4, true);
-      if (id === "fmt ") {
-        audioFormat = view.getUint16(offset + 8, true);
-        numChannels = view.getUint16(offset + 10, true);
-        sampleRate = view.getUint32(offset + 12, true);
-        bitsPerSample = view.getUint16(offset + 22, true);
-      } else if (id === "data") {
-        dataOffset = offset + 8;
-        dataSize = Math.min(chunkSize || arrayBuf.byteLength - dataOffset, arrayBuf.byteLength - dataOffset);
-        break;
-      }
-      offset += 8 + chunkSize + (chunkSize % 2);
-    }
-
-    if (dataOffset < 0 || dataSize <= 0) return null;
-    const bytesPerSample = bitsPerSample / 8;
-    const frameCount = Math.floor(dataSize / (bytesPerSample * numChannels));
-    if (frameCount <= 0) return null;
-
-    const audioBuf = ctx.createBuffer(numChannels, frameCount, sampleRate);
-    let pos = dataOffset;
-    const channels = Array.from({ length: numChannels }, (_, c) => audioBuf.getChannelData(c));
-    for (let i = 0; i < frameCount; i++) {
-      for (let ch = 0; ch < numChannels; ch++) {
-        let sample = 0;
-        if (audioFormat === 3 && bitsPerSample === 32) {
-          sample = view.getFloat32(pos, true);
-        } else if (bitsPerSample === 24) {
-          const b0 = view.getUint8(pos);
-          const b1 = view.getUint8(pos + 1);
-          const b2 = view.getUint8(pos + 2);
-          let raw = b0 | (b1 << 8) | (b2 << 16);
-          if (raw & 0x800000) raw |= ~0xffffff;
-          sample = raw / 8388608;
-        } else if (bitsPerSample === 16) {
-          sample = view.getInt16(pos, true) / 32768;
-        }
-        channels[ch][i] = sample;
-        pos += bytesPerSample;
-      }
-    }
-    return audioBuf;
+  function decodeWavFallback(...args) {
+    return DawMedia.decodeWavFallback(...args);
   }
 
   async function decodeAudioFile(file) {
@@ -741,53 +632,16 @@
     }
   }
 
-  function extractPeaks(floatArray, buckets = 4800) {
-    const len = floatArray ? floatArray.length : 0;
-    const actualBuckets = Math.min(buckets, Math.max(200, len));
-    const minArr = new Float32Array(actualBuckets);
-    const maxArr = new Float32Array(actualBuckets);
-    if (len === 0) return { min: minArr, max: maxArr };
-
-    const blockSize = len / actualBuckets;
-    for (let b = 0; b < actualBuckets; b++) {
-      const start = Math.floor(b * blockSize);
-      const end = Math.min(len, Math.floor((b + 1) * blockSize));
-      let minV = 1;
-      let maxV = -1;
-      const step = Math.max(1, Math.floor((end - start) / 64));
-      for (let i = start; i < end; i += step) {
-        const v = floatArray[i];
-        if (v < minV) minV = v;
-        if (v > maxV) maxV = v;
-      }
-      if (minV > maxV) {
-        minV = 0;
-        maxV = 0;
-      }
-      minArr[b] = minV;
-      maxArr[b] = maxV;
-    }
-    return { min: minArr, max: maxArr };
+  function extractPeaks(...args) {
+    return DawMedia.extractPeaks(...args);
   }
 
-  function buildWaveformPyramid(floatArray) {
-    const len = floatArray ? floatArray.length : 0;
-    if (len === 0) {
-      const empty = { min: new Float32Array(0), max: new Float32Array(0) };
-      return { coarse: empty, medium: empty, fine: empty };
-    }
-    return {
-      coarse: extractPeaks(floatArray, 1200),
-      medium: extractPeaks(floatArray, 4800),
-      fine: extractPeaks(floatArray, 24000)
-    };
+  function buildWaveformPyramid(...args) {
+    return DawMedia.buildWaveformPyramid(...args);
   }
 
   function pickPyramidTier(pyramid, fallbackPeaks, pxWidth) {
-    if (!pyramid) return fallbackPeaks;
-    if (zoomLevel >= 4 || pxWidth > 2200) return pyramid.fine || pyramid.medium || fallbackPeaks;
-    if (zoomLevel >= 1.8 || pxWidth > 1000) return pyramid.medium || pyramid.coarse || fallbackPeaks;
-    return pyramid.coarse || pyramid.medium || fallbackPeaks;
+    return DawMedia.pickPyramidTier(pyramid, fallbackPeaks, pxWidth, zoomLevel);
   }
 
   async function persistWaveformPyramid(stemKey, pyramid) {
@@ -1326,14 +1180,8 @@
     if (needFeed) startDawTrackMeterRaf();
   }
 
-  function concatFloat32Chunks(chunks, totalFrames) {
-    const out = new Float32Array(totalFrames);
-    let offset = 0;
-    for (let i = 0; i < chunks.length; i++) {
-      out.set(chunks[i], offset);
-      offset += chunks[i].length;
-    }
-    return out;
+  function concatFloat32Chunks(...args) {
+    return DawMedia.concatFloat32Chunks(...args);
   }
 
   async function startDawMultitrackRecording() {
@@ -4708,52 +4556,18 @@
         if (progFill) progFill.style.width = "100%";
       } else {
         setStatusNotice(`Encoding ${kbps} kbps / ${outSampleRate / 1000} kHz stereo MP3 (${formatTimecode(layout.totalDuration)})...`, false);
-        const mp3Chunks = [];
-        const worker = new Worker("/js/live-stream-encoder-worker.js?v=1.0");
-        const useTpdfInt16 = Boolean(window.LiveStreamWavUtils && typeof window.LiveStreamWavUtils.floatToInt16Dithered === "function");
-        await new Promise((resolve, reject) => {
-          worker.onerror = reject;
-          worker.onmessage = (ev) => {
-            const msg = ev.data;
-            if (!msg) return;
-            if (msg.type === "chunk" && msg.buffer) {
-              mp3Chunks.push(new Uint8Array(msg.buffer));
-            } else if (msg.type === "flushed") {
-              resolve();
-            }
-          };
-          worker.postMessage({ type: "init", channels: 2, sampleRate: outSampleRate, kbps });
-
-          (async () => {
-            const blockSize = 11520;
-            for (let offset = 0; offset < chL.length; offset += blockSize) {
-              const end = Math.min(chL.length, offset + blockSize);
-              const sliceL = chL.subarray(offset, end);
-              const sliceR = chR.subarray(offset, end);
-              let left, right;
-              if (useTpdfInt16) {
-                left = window.LiveStreamWavUtils.floatToInt16Dithered(sliceL, { dither: true });
-                right = window.LiveStreamWavUtils.floatToInt16Dithered(sliceR, { dither: true });
-              } else {
-                const len = end - offset;
-                left = new Int16Array(len);
-                right = new Int16Array(len);
-                for (let j = 0; j < len; j++) {
-                  const l = Math.max(-1, Math.min(1, sliceL[j]));
-                  const r = Math.max(-1, Math.min(1, sliceR[j]));
-                  left[j] = l < 0 ? (l * 32768) | 0 : (l * 32767) | 0;
-                  right[j] = r < 0 ? (r * 32768) | 0 : (r * 32767) | 0;
-                }
-              }
-              worker.postMessage({ type: "encode", left, right }, [left.buffer, right.buffer]);
-              const pct = 42 + Math.round((offset / chL.length) * 53);
-              if (progFill) progFill.style.width = `${pct}%`;
-              await new Promise((r) => setTimeout(r, 0));
-            }
-            worker.postMessage({ type: "flush" });
-          })();
+        const wavUtils = window.LiveStreamWavUtils;
+        const mp3Chunks = await DawExport.encodeMp3(chL, chR, {
+          sampleRate: outSampleRate,
+          kbps,
+          // TPDF-dithered 16-bit input to LAME when available
+          toInt16: wavUtils && typeof wavUtils.floatToInt16Dithered === "function"
+            ? (x) => wavUtils.floatToInt16Dithered(x, { dither: true })
+            : null,
+          onProgress: (frac) => {
+            if (progFill) progFill.style.width = `${42 + Math.round(frac * 53)}%`;
+          }
         });
-        worker.terminate();
         if (progFill) progFill.style.width = "100%";
         outFile = new File(mp3Chunks, `${sDate}_Edited_${kbps}k.mp3`, { type: "audio/mpeg" });
       }

@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { studioSource, dawSource } = require("./helpers/studioSources");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -11,7 +12,7 @@ const ROOT = path.join(__dirname, "..");
 test("WAV recording bugfix: explicit file offsets, worklet flush, and discrete dual-channel capture", () => {
   const workletSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-worklet.js"), "utf8");
   const recSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-recorder.js"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
+  const studioSrc = studioSource();
 
   // Worklet handles explicit flush & uses 2048-sample dry blocks
   assert.ok(workletSrc.includes('ev.data.type === "flush"'));
@@ -121,7 +122,7 @@ test("DAW Engine: per-track FX racks allow independent manual EQ curves, reorder
 
 test("DAW Pro Studio markup & CSS contracts are wired cleanly with zero !important", () => {
   const ejs = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const dawUi = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUi = dawSource();
   const studioCss = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
 
   [

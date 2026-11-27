@@ -5,6 +5,7 @@
 /* global Blob, File, Response, setImmediate */
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { dawSource } = require("./helpers/studioSources");
 const path = require("node:path");
 
 const RECORDER_PATH = path.join(__dirname, "../public/js/live-stream-recorder.js");
@@ -319,8 +320,7 @@ test("final master upload goes browser -> R2 directly (multipart via presigned p
 });
 
 test("recording manifest and DAW project are separate files; older overwritten sessions keep their timestamps", async () => {
-  const fs = require("node:fs");
-  const dawUi = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUi = dawSource();
   assert.ok(dawUi.includes('const DAW_PROJECT_FILENAME = "daw-project.json"'));
   assert.ok(!dawUi.includes('saveArtifactFile("project.json"'), "the DAW must not overwrite the recording manifest");
 

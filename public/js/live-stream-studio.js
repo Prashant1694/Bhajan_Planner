@@ -11,6 +11,18 @@
   "use strict";
 
   const boot = window.__LIVE_STUDIO_BOOT__ || {};
+  const Graph = window.LiveStudioGraph;
+  const BridgeProto = window.LiveStudioBridgeProtocol;
+  const Meters = window.LiveStudioMeters;
+  const UiKit = window.LiveStudioUiKit;
+  // Observable studio state for the UI layer (live-stream-store.js) + one teardown for page timers.
+  const studioStore = window.LiveStudioStore.createStore({
+    broadcast: { status: "idle" },
+    recording: { state: "idle", active: false },
+    engine: { running: false },
+    config: null
+  });
+  const pageLifecycle = window.LiveStudioStore.createLifecycle(window);
   const csrfToken =
     (document.querySelector('meta[name="csrf-token"]') &&
       document.querySelector('meta[name="csrf-token"]').getAttribute("content")) ||
@@ -117,15 +129,9 @@
   let vocalDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
   let instDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
   let masterDspMeters = { limiterGrDb: 0 };
-  const masterTelem = {
-    peakL: 0,
-    peakR: 0,
-    rmsL: 0,
-    rmsR: 0,
-    truePeak: 0,
-    shortTermLufs: -Infinity,
-    kwRing: []
-  };
+  // Peaks / true peak / short-term LUFS from the capture worklet (maths in live-stream-meters.js).
+  const masterMeter = window.LiveStudioMeters.createMasterMeter();
+  const masterTelem = masterMeter.state;
 
   // Web Audio & Worker instances
   let activeSourceMode = "device"; // "device" | "file"
@@ -135,16 +141,8 @@
   let mediaStream = null;
   let audioCtx = null;
   let workletNode = null;
-  let encoderWorker = null;
-  let ws = null;
-  let ingestToken = null;
   let isLive = Boolean(streamState.isLive);
-  let intentionalStop = false;
-  let reconnectTimer = null;
-  let statsTimer = null;
   let meterRaf = null;
-  let liveStartedMs = streamState.startedAt ? Date.parse(streamState.startedAt) : null;
-  let bytesSentTotal = 0;
   let backupDownloadUrl = null;
   let eventSource = null;
 
@@ -154,6 +152,10 @@
   let customPublishFile = null;
   let publishDurationSec = 0;
   let recStatsTimer = null;
+  // Declared inside wireStudioEvents but needed by top-level code: ending a broadcast stops the
+  // recording, and loading settings refreshes the knobs. Calling them by name from there threw.
+  let stopRecordingWorkflowImpl = null;
+  let syncRotaryVisualsImpl = null;
 
   // DSP Nodes
   let nodes = null;
@@ -166,68 +168,31 @@
   let activeProcTab = "vocal";
 
   function colorWithAlpha(col, alpha) {
-    const s = String(col || "").trim();
-    if (s.startsWith("#")) {
-      const hex = s.slice(1);
-      const full = hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex;
-      if (full.length === 6) {
-        const r = parseInt(full.slice(0, 2), 16);
-        const g = parseInt(full.slice(2, 4), 16);
-        const b = parseInt(full.slice(4, 6), 16);
-        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-      }
-    }
-    const rgbMatch = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
-    if (rgbMatch) {
-      return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${alpha})`;
-    }
-    return `rgba(129, 69, 217, ${alpha})`;
+    return UiKit.colorWithAlpha(col, alpha);
   }
 
   function getStudioPalette() {
-    const host = document.querySelector(".ls-studio-wrap") || document.documentElement;
-    const cs =
-      typeof window !== "undefined" && typeof window.getComputedStyle === "function" && host
-        ? window.getComputedStyle(host)
-        : { getPropertyValue: () => "" };
-    const v = (name, fb) => (cs.getPropertyValue(name) || "").trim() || fb;
-    const rootDark =
-      document.documentElement.getAttribute("data-theme") === "dark" ||
-      document.documentElement.classList.contains("dark") ||
-      Boolean(document.body && (document.body.getAttribute("data-theme") === "dark" || document.body.classList.contains("dark")));
-    return {
-      isDark: Boolean(host && host.hasAttribute && host.hasAttribute("data-studio-cosmic")) || rootDark,
-      panel: v("--studio-panel", "#10142a"),
-      border: v("--studio-border", "rgba(145, 130, 224, 0.24)"),
-      canvasBg: v("--studio-canvas-bg", "#070a18"),
-      grid: v("--studio-grid", "rgba(186, 200, 255, 0.08)"),
-      gridZero: v("--studio-grid-zero", "rgba(251, 191, 36, 0.25)"),
-      text: v("--studio-text", "#f3f5f8"),
-      textSecondary: v("--studio-text-secondary", "#b6c2da"),
-      textMuted: v("--studio-text-muted", "#7885a6"),
-      accent: v("--studio-accent", "#a855f7"),
-      accentSecondary: v("--studio-accent-secondary", "#38bdf8"),
-      cyan: v("--studio-cyan", "#38bdf8"),
-      gold: v("--studio-gold", "#fbbf24"),
-      warn: v("--studio-warn", "#f59e0b"),
-      danger: v("--studio-danger", "#f05252"),
-      success: v("--studio-success", "#22c55e")
-    };
+    return UiKit.readStudioPalette({
+      panel: ["--studio-panel", "#10142a"],
+      border: ["--studio-border", "rgba(145, 130, 224, 0.24)"],
+      canvasBg: ["--studio-canvas-bg", "#070a18"],
+      grid: ["--studio-grid", "rgba(186, 200, 255, 0.08)"],
+      gridZero: ["--studio-grid-zero", "rgba(251, 191, 36, 0.25)"],
+      text: ["--studio-text", "#f3f5f8"],
+      textSecondary: ["--studio-text-secondary", "#b6c2da"],
+      textMuted: ["--studio-text-muted", "#7885a6"],
+      accent: ["--studio-accent", "#a855f7"],
+      accentSecondary: ["--studio-accent-secondary", "#38bdf8"],
+      cyan: ["--studio-cyan", "#38bdf8"],
+      gold: ["--studio-gold", "#fbbf24"],
+      warn: ["--studio-warn", "#f59e0b"],
+      danger: ["--studio-danger", "#f05252"],
+      success: ["--studio-success", "#22c55e"]
+    });
   }
 
   function prepareHiDpiCanvas(canvas, fallbackW, fallbackH) {
-    const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-    const cssW = Math.max(120, Math.round(canvas.clientWidth || fallbackW || 420));
-    const cssH = Math.max(64, Math.round(canvas.clientHeight || fallbackH || 120));
-    const targetW = Math.round(cssW * dpr);
-    const targetH = Math.round(cssH * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx, w: cssW, h: cssH };
+    return UiKit.prepareHiDpiCanvas(canvas, fallbackW, fallbackH);
   }
 
   function apiHeaders(extra) {
@@ -255,39 +220,11 @@
   }
 
   function dbToLinearGain(db) {
-    const n = Number(db) || 0;
-    return Math.pow(10, Math.max(-24, Math.min(24, n)) / 20);
+    return Graph.dbToLinearGain(db);
   }
 
   function buildImpulseResponse(ctx, seconds) {
-    if (customReverbIrBuffer && customReverbIrBuffer.sampleRate === (ctx && ctx.sampleRate)) {
-      return customReverbIrBuffer;
-    }
-    if (window.LiveStreamDsp && typeof window.LiveStreamDsp.buildHallImpulseResponse === "function") {
-      const rev = activeConfig.reverb || {};
-      return window.LiveStreamDsp.buildHallImpulseResponse(ctx, {
-        decay: seconds,
-        preDelayMs: rev.preDelayMs !== undefined ? Number(rev.preDelayMs) : 20,
-        preset: rev.preset || "medium_prayer_hall",
-        toneHz: rev.toneHz !== undefined ? Number(rev.toneHz) : 7600,
-        roomSize: rev.roomSize !== undefined ? Number(rev.roomSize) : 62,
-        stereoWidth: rev.stereoWidth !== undefined ? Number(rev.stereoWidth) : 110
-      });
-    }
-    const rate = ctx.sampleRate || 48000;
-    const len = Math.max(rate * 0.3, Math.floor(rate * Math.min(3.5, Math.max(0.4, seconds))));
-    const impulse = ctx.createBuffer(2, len, rate);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = impulse.getChannelData(ch);
-      let lp = 0;
-      for (let i = 0; i < len; i++) {
-        const decay = Math.pow(1 - i / len, 2.6);
-        const white = Math.random() * 2 - 1;
-        lp = lp * 0.65 + white * 0.35;
-        data[i] = lp * decay * 0.6;
-      }
-    }
-    return impulse;
+    return Graph.buildReverbImpulse(ctx, activeConfig.reverb || {}, seconds, customReverbIrBuffer);
   }
 
   function rampParam(param, value) {
@@ -382,49 +319,20 @@
   }
 
   function resolvePinIndicesForRoute(spec) {
-    const s = String(spec == null ? "none" : spec).trim().toLowerCase();
-    if (s === "none" || s === "off" || s === "-1" || !s) return [];
-    if (s === "stereo") return [0, 1];
-    if (s.startsWith("stereo:")) {
-      const parts = s.split(":").slice(1);
-      const a = Number(parts[0]);
-      const b = Number(parts[1]);
-      return [Number.isFinite(a) ? a : 0, Number.isFinite(b) ? b : 1];
-    }
-    const idx = Number(s);
-    return Number.isInteger(idx) && idx >= 0 ? [idx] : [];
+    return Graph.resolvePinIndicesForRoute(spec);
   }
 
   function gainArrayForRoute(spec, totalPins) {
-    const n = Math.max(1, Number(totalPins) || 1);
-    const gains = new Array(n).fill(0);
-    const pins = resolvePinIndicesForRoute(spec).filter((p) => p >= 0 && p < n);
-    if (pins.length === 0) return gains;
-    const weight = pins.length > 1 ? 1 / pins.length : 1;
-    pins.forEach((p) => {
-      gains[p] = weight;
-    });
-    return gains;
+    return Graph.gainArrayForRoute(spec, totalPins);
   }
 
+  // Raw per-pin audio (BPMC) from the bridge -> multichannel subscribers (pin meters, DAW input).
   function dispatchBpmcBinaryPacket(buf) {
-    if (!(buf instanceof ArrayBuffer) || buf.byteLength < 8) return false;
-    const view = new DataView(buf);
-    if (
-      view.getUint8(0) !== 0x42 ||
-      view.getUint8(1) !== 0x50 ||
-      view.getUint8(2) !== 0x4d ||
-      view.getUint8(3) !== 0x43
-    ) {
-      return false;
-    }
-    const numCh = view.getUint16(4, true);
-    const nf = view.getUint16(6, true);
-    if (numCh <= 0 || nf <= 0 || buf.byteLength < 8 + numCh * nf * 4) return true;
-    const channels = new Array(numCh);
-    for (let c = 0; c < numCh; c++) {
-      channels[c] = new Float32Array(buf, 8 + c * nf * 4, nf);
-    }
+    const pkt = BridgeProto.parseBridgePacket(buf);
+    if (!pkt || pkt.kind !== "bpmc") return false;
+    if (!pkt.valid) return true;
+    const channels = pkt.channels;
+    const nf = pkt.frames;
     rawMcSubscribers.forEach((fn) => {
       try {
         fn({
@@ -909,192 +817,23 @@
     }
   }
 
-  function applyStripEqToNodes(eq, hpf, hpf2, lpf, low, mid, high) {
-    rampParam(hpf.frequency, eq.hpfHz);
-    if (hpf2) rampParam(hpf2.frequency, eq.hpf2Hz);
-    if (lpf) rampParam(lpf.frequency, eq.lpfHz);
-    rampParam(low.gain, eq.b1Gain);
-    rampParam(mid.frequency, eq.b2Freq);
-    rampParam(mid.Q, eq.b2Q);
-    rampParam(mid.gain, eq.b2Gain);
-    rampParam(high.gain, eq.b3Gain);
-  }
-
   function applyConfigToGraph() {
     if (!nodes || !audioCtx) return;
-    const c = activeConfig;
-    const isSplit = c.mode !== "stereo";
-
-    // Channel routing matrix: supports arbitrary N-pin hardware mono/stereo pairs or None per bus
-    // Dry capture ALWAYS taps ch1PinGains/ch2PinGains strictly upstream of Trim, EQ, Dynamics & Faders
-    const ch1List = Array.isArray(nodes.ch1PinGains)
-      ? nodes.ch1PinGains
-      : [nodes.ch1FromL, nodes.ch1FromR].filter(Boolean);
-    const ch2List = Array.isArray(nodes.ch2PinGains)
-      ? nodes.ch2PinGains
-      : [nodes.ch2FromL, nodes.ch2FromR].filter(Boolean);
-
-    if (activeSourceMode === "asio" && asioSocket && asioSocket.readyState === 1) {
-      const routeSig = `${c.ch1InputSource}|${c.ch2InputSource}`;
-      if (lastSentBridgeRouting !== routeSig) {
-        lastSentBridgeRouting = routeSig;
+    const res = Graph.applyConfigToGraph(audioCtx, nodes, activeConfig, {
+      bridgeRoutingActive: Boolean(activeSourceMode === "asio" && asioSocket && asioSocket.readyState === 1),
+      lastBridgeRoutingSig: lastSentBridgeRouting,
+      sendBridgeCommand: (msg) => {
         try {
-          asioSocket.send(JSON.stringify({ type: "set-routing", ch1: c.ch1InputSource, ch2: c.ch2InputSource }));
+          asioSocket.send(JSON.stringify(msg));
         } catch (_) { }
-      }
-      ch1List.forEach((g, idx) => rampParam(g.gain, idx === 0 && c.ch1InputSource !== "none" ? 1 : 0));
-      ch2List.forEach((g, idx) => rampParam(g.gain, idx === 1 && c.ch2InputSource !== "none" ? 1 : 0));
-    } else {
-      const g1 = gainArrayForRoute(c.ch1InputSource, ch1List.length);
-      const g2 = gainArrayForRoute(c.ch2InputSource, ch2List.length);
-      ch1List.forEach((g, idx) => rampParam(g.gain, g1[idx] || 0));
-      ch2List.forEach((g, idx) => rampParam(g.gain, g2[idx] || 0));
-    }
-    if (isSplit) {
-      rampParam(nodes.splitMasterGate.gain, 1);
-      rampParam(nodes.stereoPassGain.gain, 0);
-    } else {
-      rampParam(nodes.splitMasterGate.gain, 0);
-      rampParam(nodes.stereoPassGain.gain, 1);
-    }
-
-    // Channel 2 (Instruments): Trim -> HPF1/HPF2 -> LPF -> 3-Band EQ -> ProDSP -> Fader -> Mute -> Sends -> Pan
-    const inst = c.inst;
-    if (nodes.instTrimGain) {
-      const instSign = inst.polarity ? -1 : 1;
-      rampParam(nodes.instTrimGain.gain, instSign * dbToLinearGain(inst.trimDb || 0));
-    }
-    // EQ + dynamics values come from the shared mapping, so the DAW import gets exactly the same strip.
-    const instStrip = window.LiveStreamDsp.mapLiveChannelToStrip("inst", inst);
-    applyStripEqToNodes(instStrip.eq, nodes.instHpf, nodes.instHpf2, nodes.instLpf, nodes.instEqLow, nodes.instEqMid, nodes.instEqHigh);
-    if (nodes.instProDspNode && nodes.instProDspNode.port) {
-      nodes.instProDspNode.port.postMessage({ type: "params", params: instStrip.dynamics });
-    }
-    if (nodes.instComp) {
-      if (!nodes.instProDspNode && inst.comp) {
-        rampParam(nodes.instComp.threshold, Number(inst.compThreshDb ?? -16));
-        rampParam(nodes.instComp.ratio, Number(inst.compRatio ?? 2.5));
-      } else {
-        rampParam(nodes.instComp.threshold, 0);
-        rampParam(nodes.instComp.ratio, 1);
-      }
-    }
-    rampParam(nodes.instGain.gain, (inst.gain ?? 100) / 100);
-    rampParam(nodes.instMuteGain.gain, inst.mute ? 0 : 1);
-    const instRevLvl = Math.max(0, Math.min(1.5, Number(inst.reverbSend ?? 65) / 100));
-    if (nodes.instPreRevSendGain) {
-      rampParam(nodes.instPreRevSendGain.gain, isSplit && inst.preFaderSend && !inst.mute ? instRevLvl : 0);
-    }
-    if (nodes.instPostRevSendGain) {
-      rampParam(nodes.instPostRevSendGain.gain, isSplit && !inst.preFaderSend ? instRevLvl : 0);
-    }
-    if (nodes.instPanner && nodes.instPanner.pan) {
-      rampParam(nodes.instPanner.pan, Math.max(-1, Math.min(1, (inst.pan || 0) / 100)));
-    }
-
-    // Channel 1 (Vocals): Trim -> HPF1/HPF2 -> LPF -> 3-Band EQ -> ProDSP -> Fader -> Mute -> Sends -> Pan
-    const vocal = c.vocal;
-    if (nodes.vocalTrimGain) {
-      const vocalSign = vocal.polarity ? -1 : 1;
-      rampParam(nodes.vocalTrimGain.gain, vocalSign * dbToLinearGain(vocal.trimDb || 0));
-    }
-    const vocalStrip = window.LiveStreamDsp.mapLiveChannelToStrip("vocal", vocal);
-    applyStripEqToNodes(vocalStrip.eq, nodes.vocalHpf, nodes.vocalHpf2, nodes.vocalLpf, nodes.vocalEqLow, nodes.vocalEqMid, nodes.vocalEqHigh);
-    // Native de-esser is only in the signal path as the no-AudioWorklet fallback.
-    const deessAmount = Math.max(0, Number(vocal.deesser) || 0);
-    if (nodes.vocalDeesser) {
-      rampParam(nodes.vocalDeesser.frequency, Math.max(3500, Math.min(11000, Number(vocal.deessFreq) || 6500)));
-      rampParam(nodes.vocalDeesser.Q, Number(vocal.deessQ) || 3.2);
-      rampParam(nodes.vocalDeesser.gain, nodes.vocalProDspNode ? 0 : -deessAmount * 0.4);
-    }
-    if (nodes.vocalProDspNode && nodes.vocalProDspNode.port) {
-      nodes.vocalProDspNode.port.postMessage({ type: "params", params: vocalStrip.dynamics });
-    }
-
-    if (!nodes.vocalProDspNode && vocal.comp !== false) {
-      rampParam(nodes.vocalComp.threshold, Number(vocal.compThreshDb ?? -18));
-      rampParam(nodes.vocalComp.ratio, Number(vocal.compRatio ?? 3.5));
-    } else {
-      rampParam(nodes.vocalComp.threshold, 0);
-      rampParam(nodes.vocalComp.ratio, 1);
-    }
-    rampParam(nodes.vocalGain.gain, (vocal.gain ?? 112) / 100);
-    rampParam(nodes.vocalMuteGain.gain, vocal.mute ? 0 : 1);
-    const vocalRevLvl = Math.max(0, Math.min(1.5, Number(vocal.reverbSend ?? 100) / 100));
-    if (nodes.vocalPreRevSendGain) {
-      rampParam(nodes.vocalPreRevSendGain.gain, isSplit && vocal.preFaderSend && !vocal.mute ? vocalRevLvl : 0);
-    }
-    if (nodes.vocalPostRevSendGain) {
-      rampParam(nodes.vocalPostRevSendGain.gain, isSplit && !vocal.preFaderSend ? vocalRevLvl : 0);
-    }
-    if (nodes.vocalPanner && nodes.vocalPanner.pan) {
-      rampParam(nodes.vocalPanner.pan, Math.max(-1, Math.min(1, (vocal.pan || 0) / 100)));
-    }
-
-    // Reverb send & return
-    rampParam(nodes.reverbSendGain.gain, isSplit ? 0 : 0.65);
-    const revReturnAmt = Math.max(0, Math.min(1, (Number(c.reverb.wet) || 0) / 100));
-    if (nodes.reverbReturnGain) {
-      rampParam(nodes.reverbReturnGain.gain, revReturnAmt);
-    }
-
-    // 5-Band Master EQ (bypass handled by the shared mapping)
-    const masterStrip = window.LiveStreamDsp.mapLiveMasterToStrip(c.master);
-    rampParam(nodes.m80.gain, masterStrip.eq.b1Gain);
-    rampParam(nodes.m250.gain, masterStrip.eq.b2Gain);
-    rampParam(nodes.m1k.gain, masterStrip.eq.b3Gain);
-    rampParam(nodes.m3k5.gain, masterStrip.eq.b4Gain);
-    rampParam(nodes.m10k.gain, masterStrip.eq.b5Gain);
-
-    // Master Bus Glue Compressor
-    if (nodes.glueComp) {
-      if (c.master.glueComp !== false) {
-        rampParam(nodes.glueComp.threshold, -14);
-        rampParam(nodes.glueComp.ratio, 2.2);
-      } else {
-        rampParam(nodes.glueComp.threshold, 0);
-        rampParam(nodes.glueComp.ratio, 1);
-      }
-    }
-
-    // Master Lookahead True-Peak Limiter (-1.0 dBTP default)
-    const limOn = c.master.limiter !== false;
-    if (nodes.masterProDspNode && nodes.masterProDspNode.port) {
-      nodes.masterProDspNode.port.postMessage({
-        type: "params",
-        params: masterStrip.dynamics
-      });
-      rampParam(nodes.limiter.threshold, 0);
-      rampParam(nodes.limiter.ratio, 1);
-    } else if (limOn) {
-      rampParam(nodes.limiter.threshold, -1.0);
-      rampParam(nodes.limiter.ratio, 20);
-    } else {
-      rampParam(nodes.limiter.threshold, 0);
-      rampParam(nodes.limiter.ratio, 1);
-    }
-
-    rampParam(nodes.masterOutGain.gain, (c.master.gain ?? 100) / 100);
-    rampParam(nodes.broadcastMuteGain.gain, broadcastMuted ? 0 : 1);
-
-    // Earphone Monitor & True Pre-Fader Listen (PFL) Solo routing
-    if (!monitorEnabled) {
-      rampParam(nodes.monMasterGain.gain, 0);
-      rampParam(nodes.monInstPflGain.gain, 0);
-      rampParam(nodes.monVocalPflGain.gain, 0);
-    } else if (soloChannel === "inst") {
-      rampParam(nodes.monMasterGain.gain, 0);
-      rampParam(nodes.monInstPflGain.gain, monitorVolume);
-      rampParam(nodes.monVocalPflGain.gain, 0);
-    } else if (soloChannel === "vocal") {
-      rampParam(nodes.monMasterGain.gain, 0);
-      rampParam(nodes.monInstPflGain.gain, 0);
-      rampParam(nodes.monVocalPflGain.gain, monitorVolume);
-    } else {
-      rampParam(nodes.monMasterGain.gain, monitorVolume);
-      rampParam(nodes.monInstPflGain.gain, 0);
-      rampParam(nodes.monVocalPflGain.gain, 0);
-    }
+      },
+      broadcastMuted,
+      monitorEnabled,
+      soloChannel,
+      monitorVolume
+    });
+    if (res && res.bridgeRoutingSig) lastSentBridgeRouting = res.bridgeRoutingSig;
+    studioStore.set({ config: Object.assign({}, activeConfig) });
   }
 
   function bindVal(sliderId, labelId, suffix, getter, setter, formatFn) {
@@ -1115,9 +854,7 @@
   }
 
   function formatPanLabel(v) {
-    const n = Math.round(Number(v) || 0);
-    if (n === 0) return "C";
-    return n < 0 ? `L${Math.abs(n)}` : `R${n}`;
+    return UiKit.formatPanLabel(v);
   }
 
   function formatTrimLabel(v) {
@@ -1358,7 +1095,7 @@
     }
     renderInputChannelSelectors();
     renderLivePinDetectionUi(true);
-    if (typeof syncRotaryVisuals === "function") syncRotaryVisuals();
+    if (syncRotaryVisualsImpl) syncRotaryVisualsImpl();
     applyConfigToGraph();
     drawEqAndSpectrum();
     drawChannelProcCanvas();
@@ -2045,18 +1782,10 @@
       if (!analyser) return;
       const arr = new Float32Array(analyser.fftSize);
       analyser.getFloatTimeDomainData(arr);
-      let peak = 0;
-      let sumSq = 0;
-      for (let i = 0; i < arr.length; i++) {
-        const s = arr[i];
-        const a = Math.abs(s);
-        if (a > peak) peak = a;
-        sumSq += s * s;
-      }
-      const rms = Math.sqrt(sumSq / arr.length);
-      const db = peak > 0.00001 ? 20 * Math.log10(peak) : -60;
-      const rmsDb = rms > 0.00001 ? 20 * Math.log10(rms) : -60;
-      const pct = Math.max(0, Math.min(100, ((db + 54) / 54) * 100));
+      const m = Meters.measureBlock(arr);
+      const db = m.peakDb;
+      const rmsDb = m.rmsDb;
+      const pct = Meters.meterPercent(db);
       if (fillEl) {
         if (fillEl.dataset && fillEl.dataset.meterOrient === "vertical") {
           fillEl.style.height = `${pct.toFixed(1)}%`;
@@ -2064,22 +1793,16 @@
           fillEl.style.width = `${pct.toFixed(1)}%`;
         }
       }
-      if (peakTextEl) {
-        peakTextEl.textContent = db <= -59.5 ? "-∞ dB" : `${db.toFixed(1)} dB`;
-      }
-      if (rmsTextEl) {
-        rmsTextEl.textContent = rmsDb <= -59.5 ? "-∞ dB" : `${rmsDb.toFixed(1)} dB`;
-      }
-      if (clipEl) {
-        clipEl.classList.toggle("is-clipping", peak >= 0.96);
-      }
+      if (peakTextEl) peakTextEl.textContent = Meters.formatMeterDb(db);
+      if (rmsTextEl) rmsTextEl.textContent = Meters.formatMeterDb(rmsDb);
+      if (clipEl) clipEl.classList.toggle("is-clipping", m.clipping);
     }
 
     function applyGrReadout(grDb, barId, valId) {
       const bar = $(barId);
       const val = $(valId);
-      const clamped = Math.min(0, Number(grDb) || 0);
-      if (bar) bar.style.width = `${Math.max(0, Math.min(100, (Math.abs(clamped) / 18) * 100)).toFixed(1)}%`;
+      const clamped = Meters.clampGainReduction(grDb);
+      if (bar) bar.style.width = `${Meters.gainReductionPercent(clamped).toFixed(1)}%`;
       if (val) val.textContent = `${clamped.toFixed(1)} dB`;
     }
 
@@ -2585,19 +2308,13 @@
           } catch (_) { }
           return;
         }
-        if (ev.data instanceof ArrayBuffer && ev.data.byteLength >= 8) {
-          const view = new DataView(ev.data);
-          if (
-            view.getUint8(0) === 0x42 &&
-            view.getUint8(1) === 0x50 &&
-            view.getUint8(2) === 0x41 &&
-            view.getUint8(3) === 0x53
-          ) {
-            const count = view.getUint32(4, true);
-            const ch1 = new Float32Array(ev.data, 8, count);
-            const ch2 = new Float32Array(ev.data, 8 + count * 4, count);
-            const c1Copy = new Float32Array(ch1);
-            const c2Copy = new Float32Array(ch2);
+        if (ev.data instanceof ArrayBuffer) {
+          const pkt = BridgeProto.parseBridgePacket(ev.data);
+          if (pkt && pkt.kind === "bpas") {
+            // A truncated packet is dropped (one block) instead of throwing in this handler.
+            if (!pkt.valid) return;
+            const c1Copy = new Float32Array(pkt.ch1);
+            const c2Copy = new Float32Array(pkt.ch2);
             asioNode.port.postMessage({ type: "asio-pcm", ch1: c1Copy, ch2: c2Copy, channels: hwChannels }, [
               c1Copy.buffer,
               c2Copy.buffer
@@ -2618,349 +2335,29 @@
       source = audioCtx.createMediaStreamSource(mediaStream);
     }
 
-    try {
-      source.channelInterpretation = "discrete";
-    } catch (_) { }
-    const splitterCount = mode === "asio" ? 2 : Math.max(1, hwChannels, source.channelCount || 1);
-    const splitter = audioCtx.createChannelSplitter(splitterCount);
-    try {
-      splitter.channelCount = splitterCount;
-      splitter.channelCountMode = "explicit";
-      splitter.channelInterpretation = "discrete";
-    } catch (_) { }
-    source.connect(splitter);
+    // Graph construction lives in live-stream-graph.js (DOM-free, unit-tested with a mock context).
+    const built = Graph.buildLiveGraph(audioCtx, {
+      source,
+      mode,
+      hwChannels,
+      impulse: buildImpulseResponse(audioCtx, activeConfig.reverb.decay || 1.4),
+      onDspMeters: (role, meters) => {
+        if (role === "vocal") vocalDspMeters = meters;
+        else if (role === "inst") instDspMeters = meters;
+        else masterDspMeters = meters;
+      },
+      onDryPcmFallback: (c1, c2) => {
+        if (window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording()) {
+          window.LiveStudioRecorder.pushDryPcm(c1, c2);
+        }
+      }
+    });
+    workletNode = built.workletNode;
+    const { monitorDest, dryWorkletNode } = built.nodes;
 
     if (mode === "file" && testFileAudioEl) {
       await testFileAudioEl.play();
     }
-
-    // Channel routing matrix: supports arbitrary N-pin hardware inputs -> CH 1 (Vocals) & CH 2 (Instruments)
-    const rawPinAnalysers = [];
-    const ch1PinGains = [];
-    const ch2PinGains = [];
-    for (let pin = 0; pin < splitterCount; pin++) {
-      const g1 = audioCtx.createGain();
-      const g2 = audioCtx.createGain();
-      splitter.connect(g1, pin);
-      splitter.connect(g2, pin);
-      ch1PinGains.push(g1);
-      ch2PinGains.push(g2);
-      if (mode !== "asio" && pin < hwChannels) {
-        const pinAn = audioCtx.createAnalyser();
-        pinAn.fftSize = 256;
-        pinAn.smoothingTimeConstant = 0.25;
-        splitter.connect(pinAn, pin);
-        rawPinAnalysers.push(pinAn);
-      }
-    }
-    const ch1FromL = ch1PinGains[0];
-    const ch1FromR = ch1PinGains[1] || null;
-    const ch2FromL = ch2PinGains[0];
-    const ch2FromR = ch2PinGains[1] || null;
-
-    // Both channels use the same order: Trim -> HPF1/HPF2 -> LPF -> 3-band EQ -> Dynamics -> Fader -> Mute -> Pan.
-    // Dynamics = the shared strip processor (gate, de-esser, comp, limiter; same code as the DAW render).
-    // The native de-esser/compressor are only connected as a fallback when AudioWorklet is unavailable,
-    // never in series with it (a neutralised DynamicsCompressor still adds ~6 ms look-ahead delay).
-    const vocalTrimGain = audioCtx.createGain();
-    const vocalHpf = audioCtx.createBiquadFilter();
-    vocalHpf.type = "highpass";
-    vocalHpf.Q.value = 0.707;
-    const vocalHpf2 = audioCtx.createBiquadFilter();
-    vocalHpf2.type = "highpass";
-    vocalHpf2.Q.value = 0.707;
-    vocalHpf2.frequency.value = 10;
-    const vocalLpf = audioCtx.createBiquadFilter();
-    vocalLpf.type = "lowpass";
-    vocalLpf.Q.value = 0.707;
-    vocalLpf.frequency.value = 20000;
-    const vocalEqLow = audioCtx.createBiquadFilter();
-    vocalEqLow.type = "lowshelf";
-    vocalEqLow.frequency.value = 220;
-    const vocalEqMid = audioCtx.createBiquadFilter();
-    vocalEqMid.type = "peaking";
-    vocalEqMid.frequency.value = 3200;
-    vocalEqMid.Q.value = 1.1;
-    let vocalProDspNode = null;
-    try {
-      vocalProDspNode = new AudioWorkletNode(audioCtx, "bp-pro-dsp", {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [1]
-      });
-      vocalProDspNode.port.onmessage = (ev) => {
-        if (ev.data && ev.data.type === "dsp-meters") {
-          vocalDspMeters = ev.data;
-        }
-      };
-    } catch (_) {
-      vocalProDspNode = null;
-    }
-    const vocalDeesser = audioCtx.createBiquadFilter();
-    vocalDeesser.type = "peaking";
-    vocalDeesser.frequency.value = 6500;
-    vocalDeesser.Q.value = 3.2;
-    const vocalEqHigh = audioCtx.createBiquadFilter();
-    vocalEqHigh.type = "highshelf";
-    vocalEqHigh.frequency.value = 9000;
-    const vocalComp = audioCtx.createDynamicsCompressor();
-    vocalComp.knee.value = 10;
-    vocalComp.attack.value = 0.006;
-    vocalComp.release.value = 0.16;
-    const vocalGain = audioCtx.createGain();
-    const vocalMuteGain = audioCtx.createGain();
-    const vocalAnalyser = audioCtx.createAnalyser();
-    vocalAnalyser.fftSize = 1024;
-    const vocalPreRevSendGain = audioCtx.createGain();
-    const vocalPostRevSendGain = audioCtx.createGain();
-    const vocalPanner = typeof audioCtx.createStereoPanner === "function" ? audioCtx.createStereoPanner() : null;
-
-    ch1PinGains.forEach((g) => g.connect(vocalTrimGain));
-    let vocalPreFader = vocalTrimGain
-      .connect(vocalHpf)
-      .connect(vocalHpf2)
-      .connect(vocalLpf)
-      .connect(vocalEqLow)
-      .connect(vocalEqMid)
-      .connect(vocalEqHigh);
-    vocalPreFader = vocalProDspNode
-      ? vocalPreFader.connect(vocalProDspNode)
-      : vocalPreFader.connect(vocalDeesser).connect(vocalComp);
-
-    const vocalPostFader = vocalPreFader
-      .connect(vocalGain)
-      .connect(vocalMuteGain);
-    vocalPostFader.connect(vocalAnalyser);
-    let vocalOut = vocalPostFader;
-    if (vocalPanner) {
-      vocalOut = vocalPostFader.connect(vocalPanner);
-    }
-
-    // Ch2 Instruments: same order as Ch1 (see above).
-    const instTrimGain = audioCtx.createGain();
-    const instHpf = audioCtx.createBiquadFilter();
-    instHpf.type = "highpass";
-    instHpf.Q.value = 0.707;
-    const instHpf2 = audioCtx.createBiquadFilter();
-    instHpf2.type = "highpass";
-    instHpf2.Q.value = 0.707;
-    instHpf2.frequency.value = 10;
-    const instLpf = audioCtx.createBiquadFilter();
-    instLpf.type = "lowpass";
-    instLpf.Q.value = 0.707;
-    instLpf.frequency.value = 20000;
-    const instEqLow = audioCtx.createBiquadFilter();
-    instEqLow.type = "lowshelf";
-    instEqLow.frequency.value = 90;
-    const instEqMid = audioCtx.createBiquadFilter();
-    instEqMid.type = "peaking";
-    instEqMid.frequency.value = 450;
-    instEqMid.Q.value = 1.0;
-    const instEqHigh = audioCtx.createBiquadFilter();
-    instEqHigh.type = "highshelf";
-    instEqHigh.frequency.value = 4500;
-    let instProDspNode = null;
-    try {
-      instProDspNode = new AudioWorkletNode(audioCtx, "bp-pro-dsp", {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [1]
-      });
-      instProDspNode.port.onmessage = (ev) => {
-        if (ev.data && ev.data.type === "dsp-meters") {
-          instDspMeters = ev.data;
-        }
-      };
-    } catch (_) {
-      instProDspNode = null;
-    }
-    const instComp = audioCtx.createDynamicsCompressor();
-    instComp.knee.value = 8;
-    instComp.attack.value = 0.014;
-    instComp.release.value = 0.18;
-    const instGain = audioCtx.createGain();
-    const instMuteGain = audioCtx.createGain();
-    const instAnalyser = audioCtx.createAnalyser();
-    instAnalyser.fftSize = 1024;
-    const instPreRevSendGain = audioCtx.createGain();
-    const instPostRevSendGain = audioCtx.createGain();
-    const instPanner = typeof audioCtx.createStereoPanner === "function" ? audioCtx.createStereoPanner() : null;
-
-    ch2PinGains.forEach((g) => g.connect(instTrimGain));
-    let instPreFader = instTrimGain
-      .connect(instHpf)
-      .connect(instHpf2)
-      .connect(instLpf)
-      .connect(instEqLow)
-      .connect(instEqMid)
-      .connect(instEqHigh);
-    instPreFader = instProDspNode ? instPreFader.connect(instProDspNode) : instPreFader.connect(instComp);
-
-    const instPostFader = instPreFader
-      .connect(instGain)
-      .connect(instMuteGain);
-    instPostFader.connect(instAnalyser);
-    let instOut = instPostFader;
-    if (instPanner) {
-      instOut = instPostFader.connect(instPanner);
-    }
-
-    // Stereo Pan Sum + Independent Per-Channel Pre/Post Reverb Bus
-    const mixCenterMerger = audioCtx.createGain();
-    instOut.connect(mixCenterMerger);
-    vocalOut.connect(mixCenterMerger);
-
-    const splitMasterGate = audioCtx.createGain();
-    const stereoPassGain = audioCtx.createGain();
-    mixCenterMerger.connect(splitMasterGate);
-    source.connect(stereoPassGain);
-
-    const reverbSendGain = audioCtx.createGain();
-    const convolver = audioCtx.createConvolver();
-    convolver.buffer = buildImpulseResponse(audioCtx, activeConfig.reverb.decay || 1.4);
-    const reverbReturnGain = audioCtx.createGain();
-    const reverbAnalyser = audioCtx.createAnalyser();
-    reverbAnalyser.fftSize = 512;
-
-    vocalPreFader.connect(vocalPreRevSendGain).connect(convolver);
-    vocalPostFader.connect(vocalPostRevSendGain).connect(convolver);
-    instPreFader.connect(instPreRevSendGain).connect(convolver);
-    instPostFader.connect(instPostRevSendGain).connect(convolver);
-    stereoPassGain.connect(reverbSendGain).connect(convolver);
-    convolver.connect(reverbReturnGain).connect(reverbAnalyser);
-
-    // 5-Band Master EQ
-    const m80 = audioCtx.createBiquadFilter();
-    m80.type = "lowshelf";
-    m80.frequency.value = 80;
-    const m250 = audioCtx.createBiquadFilter();
-    m250.type = "peaking";
-    m250.frequency.value = 250;
-    m250.Q.value = 1.0;
-    const m1k = audioCtx.createBiquadFilter();
-    m1k.type = "peaking";
-    m1k.frequency.value = 1000;
-    m1k.Q.value = 0.9;
-    const m3k5 = audioCtx.createBiquadFilter();
-    m3k5.type = "peaking";
-    m3k5.frequency.value = 3500;
-    m3k5.Q.value = 1.1;
-    const m10k = audioCtx.createBiquadFilter();
-    m10k.type = "highshelf";
-    m10k.frequency.value = 10000;
-
-    const glueComp = audioCtx.createDynamicsCompressor();
-    glueComp.knee.value = 12;
-    glueComp.attack.value = 0.02;
-    glueComp.release.value = 0.25;
-
-    let masterProDspNode = null;
-    try {
-      masterProDspNode = new AudioWorkletNode(audioCtx, "bp-pro-dsp", {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [2]
-      });
-      masterProDspNode.port.onmessage = (ev) => {
-        if (ev.data && ev.data.type === "dsp-meters") {
-          masterDspMeters = ev.data;
-        }
-      };
-    } catch (_) {
-      masterProDspNode = null;
-    }
-
-    const limiter = audioCtx.createDynamicsCompressor();
-    limiter.knee.value = 0;
-    limiter.attack.value = 0.001;
-    limiter.release.value = 0.08;
-
-    const masterOutGain = audioCtx.createGain();
-    const broadcastMuteGain = audioCtx.createGain();
-    const masterAnalyser = audioCtx.createAnalyser();
-    masterAnalyser.fftSize = 1024;
-
-    splitMasterGate.connect(m80);
-    stereoPassGain.connect(m80);
-    reverbAnalyser.connect(m80);
-
-    // Master: 5-band EQ -> dynamics (glue comp + true-peak limiter in the shared strip processor, so the DAW
-    // renders the same). Native glue/limiter only as a fallback when AudioWorklet is unavailable.
-    let masterLimChain = m80.connect(m250).connect(m1k).connect(m3k5).connect(m10k);
-    masterLimChain = masterProDspNode
-      ? masterLimChain.connect(masterProDspNode)
-      : masterLimChain.connect(glueComp).connect(limiter);
-    masterLimChain.connect(masterOutGain);
-    masterOutGain.connect(broadcastMuteGain).connect(masterAnalyser);
-
-    let dryWorkletNode = null;
-    try {
-      dryWorkletNode = new AudioWorkletNode(audioCtx, "bp-dry-capture", {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-        channelCount: 2,
-        channelCountMode: "explicit",
-        channelInterpretation: "discrete"
-      });
-    } catch (_) {
-      dryWorkletNode = null;
-    }
-
-    workletNode = new AudioWorkletNode(audioCtx, "bp-pcm-capture", {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [2]
-    });
-    const silentSink = audioCtx.createGain();
-    silentSink.gain.value = 0;
-    masterAnalyser.connect(workletNode).connect(silentSink).connect(audioCtx.destination);
-
-    let dryFallbackNode = null;
-    const dryPreMerger = audioCtx.createChannelMerger(2);
-    try {
-      dryPreMerger.channelCountMode = "explicit";
-      dryPreMerger.channelInterpretation = "discrete";
-    } catch (_) { }
-    ch1PinGains.forEach((g) => g.connect(dryPreMerger, 0, 0));
-    ch2PinGains.forEach((g) => g.connect(dryPreMerger, 0, 1));
-
-    if (dryWorkletNode) {
-      dryPreMerger.connect(dryWorkletNode).connect(silentSink);
-    } else if (typeof audioCtx.createScriptProcessor === "function") {
-      try {
-        dryFallbackNode = audioCtx.createScriptProcessor(2048, 2, 2);
-        dryPreMerger.connect(dryFallbackNode).connect(silentSink);
-        dryFallbackNode.onaudioprocess = function (ev) {
-          if (window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording()) {
-            const c1 = new Float32Array(ev.inputBuffer.getChannelData(0));
-            const c2 = new Float32Array(
-              ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : c1
-            );
-            window.LiveStudioRecorder.pushDryPcm(c1, c2);
-          }
-        };
-      } catch (_) {
-        dryFallbackNode = null;
-      }
-    }
-
-    // Earphone monitor routing (True Pre-Fader PFL Solo + Post Master Listen & setSinkId)
-    const monitorDest = audioCtx.createMediaStreamDestination();
-    const monMasterGain = audioCtx.createGain();
-    const monInstPflGain = audioCtx.createGain();
-    const monVocalPflGain = audioCtx.createGain();
-    const monStereoMerger = audioCtx.createChannelMerger(2);
-
-    masterOutGain.connect(monMasterGain).connect(monitorDest);
-    instPreFader.connect(monStereoMerger, 0, 0);
-    instPreFader.connect(monStereoMerger, 0, 1);
-    const vocalPflMerger = audioCtx.createChannelMerger(2);
-    vocalPreFader.connect(vocalPflMerger, 0, 0);
-    vocalPreFader.connect(vocalPflMerger, 0, 1);
-
-    monStereoMerger.connect(monInstPflGain).connect(monitorDest);
-    vocalPflMerger.connect(monVocalPflGain).connect(monitorDest);
 
     if (!monitorAudioEl) {
       monitorAudioEl = document.createElement("audio");
@@ -2977,71 +2374,7 @@
       } catch (_) { }
     }
 
-    nodes = {
-      source,
-      splitter,
-      rawPinAnalysers,
-      ch1PinGains,
-      ch2PinGains,
-      ch1FromL,
-      ch1FromR,
-      ch2FromL,
-      ch2FromR,
-      instTrimGain,
-      instGain,
-      instHpf,
-      instHpf2,
-      instLpf,
-      instEqLow,
-      instEqMid,
-      instEqHigh,
-      instProDspNode,
-      instComp,
-      instAnalyser,
-      instMuteGain,
-      instPreRevSendGain,
-      instPostRevSendGain,
-      instPanner,
-      vocalTrimGain,
-      vocalGain,
-      vocalHpf,
-      vocalHpf2,
-      vocalLpf,
-      vocalEqLow,
-      vocalEqMid,
-      vocalProDspNode,
-      vocalDeesser,
-      vocalEqHigh,
-      vocalComp,
-      vocalAnalyser,
-      vocalMuteGain,
-      vocalPreRevSendGain,
-      vocalPostRevSendGain,
-      vocalPanner,
-      splitMasterGate,
-      stereoPassGain,
-      reverbSendGain,
-      convolver,
-      reverbReturnGain,
-      reverbAnalyser,
-      m80,
-      m250,
-      m1k,
-      m3k5,
-      m10k,
-      glueComp,
-      masterProDspNode,
-      limiter,
-      masterOutGain,
-      broadcastMuteGain,
-      masterAnalyser,
-      monitorDest,
-      monMasterGain,
-      monInstPflGain,
-      monVocalPflGain,
-      dryWorkletNode,
-      dryFallbackNode
-    };
+    nodes = built.nodes;
 
     if (window.LiveStreamSoundcheck) {
       soundcheckSession = window.LiveStreamSoundcheck.createSoundcheckSession({
@@ -3078,31 +2411,19 @@
       const msg = ev.data;
       if (!msg) return;
       if (msg.type === "master-telemetry") {
-        masterTelem.peakL = msg.peakL || 0;
-        masterTelem.peakR = msg.peakR || 0;
-        masterTelem.rmsL = msg.rmsL || 0;
-        masterTelem.rmsR = msg.rmsR || 0;
-        masterTelem.truePeak = msg.truePeak || 0;
-        masterTelem.kwRing.push(msg.kwMeanSq || 0);
-        if (masterTelem.kwRing.length > 31) masterTelem.kwRing.shift(); // ~3.0s Short-Term window
-        let kwAvg = 0;
-        for (let k = 0; k < masterTelem.kwRing.length; k++) kwAvg += masterTelem.kwRing[k];
-        kwAvg /= Math.max(1, masterTelem.kwRing.length);
-        masterTelem.shortTermLufs = kwAvg > 1e-12 ? -0.691 + 10 * Math.log10(kwAvg) : -Infinity;
+        masterMeter.ingest(msg);
         return;
       }
       if (msg.type === "pcm") {
         // Recording keeps raw stems only; the processed mix is saved solely as the live stream copy.
-        if (encoderWorker && isLive) {
-          encoderWorker.postMessage(
-            { type: "encode", left: msg.left, right: msg.right },
-            [msg.left.buffer, msg.right.buffer]
-          );
-        }
+        broadcast.pushPcm(msg.left, msg.right);
       }
     };
 
     applyConfigToGraph();
+    studioStore.set({
+      engine: { running: true, mode, deviceName: deviceLabel, channels: hwChannels, sampleRate: audioCtx.sampleRate }
+    });
     if (meterRaf) window.cancelAnimationFrame(meterRaf);
     updateMetersLoop();
     updateHeroStatusUi();
@@ -3126,41 +2447,11 @@
         monitorAudioEl.srcObject = null;
       } catch (_) { }
     }
-    if (nodes && nodes.dryWorkletNode) {
-      try {
-        nodes.dryWorkletNode.port.onmessage = null;
-        nodes.dryWorkletNode.disconnect();
-      } catch (_) { }
-    }
-    if (nodes && nodes.vocalProDspNode) {
-      try {
-        nodes.vocalProDspNode.port.onmessage = null;
-        nodes.vocalProDspNode.disconnect();
-      } catch (_) { }
-    }
-    if (nodes && nodes.instProDspNode) {
-      try {
-        nodes.instProDspNode.port.onmessage = null;
-        nodes.instProDspNode.disconnect();
-      } catch (_) { }
-    }
-    if (nodes && nodes.masterProDspNode) {
-      try {
-        nodes.masterProDspNode.port.onmessage = null;
-        nodes.masterProDspNode.disconnect();
-      } catch (_) { }
-    }
+    Graph.disposeLiveGraph(nodes);
     vocalDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
     instDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
     masterDspMeters = { limiterGrDb: 0 };
-    masterTelem.kwRing = [];
-    masterTelem.shortTermLufs = -Infinity;
-    if (nodes && nodes.dryFallbackNode) {
-      try {
-        nodes.dryFallbackNode.onaudioprocess = null;
-        nodes.dryFallbackNode.disconnect();
-      } catch (_) { }
-    }
+    masterMeter.reset();
     if (workletNode) {
       try {
         workletNode.port.onmessage = null;
@@ -3190,6 +2481,7 @@
       $("lsTestFilePauseBtn").textContent = "Pause File";
     }
     nodes = null;
+    studioStore.set({ engine: { running: false } });
     livePinLevels.peaksDb = [];
     livePinLevels.rmsDb = [];
     livePinLevels.activePins = [];
@@ -3201,69 +2493,32 @@
     }
   }
 
-  function startEncoderWorker(sampleRate, kbps) {
-    if (encoderWorker) {
-      try {
-        encoderWorker.terminate();
-      } catch (_) { }
-    }
-    encoderWorker = new Worker("/js/live-stream-encoder-worker.js?v=1.0");
-    encoderWorker.onmessage = function (ev) {
-      const msg = ev.data;
-      if (!msg) return;
-      if (msg.type === "chunk" && msg.buffer) {
-        const u8 = new Uint8Array(msg.buffer);
-        // Copy the exact stream bytes to the SSD before the socket check, so a network drop
-        // doesn't leave gaps in the operator's review copy.
-        if (window.LiveStudioRecorder && window.LiveStudioRecorder.isStreamCopyActive()) {
-          window.LiveStudioRecorder.pushStreamChunk(u8);
-        }
-        if (ws && ws.readyState === WebSocket.OPEN && isLive) {
-          ws.send(msg.buffer);
-          bytesSentTotal += u8.byteLength;
-        }
-      }
-    };
-    encoderWorker.postMessage({ type: "init", channels: 2, sampleRate, kbps });
-  }
-
-  function openIngestSocket(token) {
-    if (!token || !isLive) return;
-    if (ws) {
-      try {
-        ws.close();
-      } catch (_) { }
-    }
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${window.location.host}/ws/live-stream/ingest?token=${encodeURIComponent(token)}`;
-    ws = new WebSocket(url);
-    ws.binaryType = "arraybuffer";
-
-    ws.onopen = function () {
-      showStudioMessage("Connected to broadcast relay — streaming live audio!", false);
+  // Broadcast state machine (go live, stream, reconnect with backoff, stop) lives in
+  // live-stream-broadcast.js; this file renders its state and collects the form inputs.
+  const broadcast = window.LiveStudioBroadcast.createBroadcastController({
+    headers: apiHeaders,
+    getRecorder: () => window.LiveStudioRecorder || null,
+    ingestUrl: (token) => {
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      return `${proto}//${window.location.host}/ws/live-stream/ingest?token=${encodeURIComponent(token)}`;
+    },
+    onState: (state) => {
+      isLive = state.status === "live" || state.status === "reconnecting";
+      studioStore.set({ broadcast: state });
       updateHeroStatusUi();
-    };
-
-    ws.onmessage = function (ev) {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg && msg.type === "pong" && typeof msg.listeners === "number") {
-          const el = $("lsListenerCount");
-          if (el) el.textContent = String(msg.listeners);
-        }
-      } catch (_) { }
-    };
-
-    ws.onclose = function () {
-      if (isLive && !intentionalStop && ingestToken) {
-        showStudioMessage("Connection interrupted — reconnecting automatically...", true);
-        clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(() => {
-          if (isLive && !intentionalStop) openIngestSocket(ingestToken);
-        }, 1500);
-      }
-    };
-  }
+    },
+    onMessage: (text, isError) => showStudioMessage(text, isError),
+    onListeners: (count) => {
+      const el = $("lsListenerCount");
+      if (el) el.textContent = String(count);
+    },
+    onStats: ({ elapsedMs, bytesSent }) => {
+      const el = $("lsElapsedTime");
+      if (el) el.textContent = formatElapsed(elapsedMs);
+      const sentEl = $("lsBytesSent");
+      if (sentEl) sentEl.textContent = `${(bytesSent / (1024 * 1024)).toFixed(2)} MB sent`;
+    }
+  });
 
   function updateHeroStatusUi() {
     const orb = $("lsStatusOrb");
@@ -3308,28 +2563,9 @@
     return h > 0 ? `${String(h).padStart(2, "0")}:${mm}:${ss}` : `${mm}:${ss}`;
   }
 
-  function startTelemetryLoop() {
-    clearInterval(statsTimer);
-    statsTimer = setInterval(() => {
-      if (isLive && liveStartedMs) {
-        const el = $("lsElapsedTime");
-        if (el) el.textContent = formatElapsed(Date.now() - liveStartedMs);
-        const mb = (bytesSentTotal / (1024 * 1024)).toFixed(2);
-        const sentEl = $("lsBytesSent");
-        if (sentEl) sentEl.textContent = `${mb} MB sent`;
-      }
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify({ type: "ping" }));
-        } catch (_) { }
-      }
-    }, 1000);
-  }
-
   async function goLive() {
     try {
       showStudioMessage("Initializing 320 kbps audio capture & broadcast...", false);
-      intentionalStop = false;
       if (backupDownloadUrl) {
         URL.revokeObjectURL(backupDownloadUrl);
         backupDownloadUrl = null;
@@ -3338,125 +2574,69 @@
       if (backupBox) backupBox.style.display = "none";
 
       await initAudioEngine();
-
-      const kbps = Number($("lsBitrateSelect")?.value || 320);
-      const title = ($("lsStreamTitle")?.value || "Live Bhajan Session").trim();
-      const accessMode = $("lsAccessModeSelect")?.value || "public";
-      const sessionDate = $("lsSessionDateInput")?.value || "";
-      const notifyDevotees = Boolean($("lsNotifyDevoteesCheck")?.checked);
-
-      const res = await fetch("/api/admin/live-stream/start", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: apiHeaders(),
-        body: JSON.stringify({
-          title,
-          session_date: sessionDate,
-          bitrate_kbps: kbps,
-          access_mode: accessMode,
-          notify_devotees: notifyDevotees
-        })
+      await broadcast.start({
+        title: ($("lsStreamTitle")?.value || "Live Bhajan Session").trim(),
+        sessionDate: $("lsSessionDateInput")?.value || "",
+        bitrateKbps: Number($("lsBitrateSelect")?.value || 320),
+        accessMode: $("lsAccessModeSelect")?.value || "public",
+        notifyDevotees: Boolean($("lsNotifyDevoteesCheck")?.checked),
+        sampleRate: (audioCtx && audioCtx.sampleRate) || 48000
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to start broadcast");
-      }
-
-      ingestToken = data.ingestToken;
-      isLive = true;
-      liveStartedMs = Date.now();
-      bytesSentTotal = 0;
-
-      if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.startStreamCopy === "function") {
-        try {
-          await window.LiveStudioRecorder.startStreamCopy({ sessionDate, bitrateKbps: kbps });
-        } catch (copyErr) {
-          showStudioMessage("Live stream copy could not be saved to the SSD: " + copyErr.message, true);
-        }
-      }
-      startEncoderWorker(audioCtx.sampleRate || 48000, kbps);
-      openIngestSocket(ingestToken);
-      startTelemetryLoop();
-      updateHeroStatusUi();
     } catch (err) {
-      isLive = false;
       updateHeroStatusUi();
       showStudioMessage("Go Live failed: " + err.message, true);
     }
   }
 
   async function stopBroadcast() {
-    intentionalStop = true;
-    clearTimeout(reconnectTimer);
-    clearInterval(statsTimer);
-    isLive = false;
-
-    if (encoderWorker) {
-      encoderWorker.postMessage({ type: "flush" });
+    const result = await broadcast.stop();
+    if (result.alreadyStopped) {
+      // A stream left running by a previous page load: the server still lists it as live.
+      if (isLive) {
+        try {
+          await fetch("/api/admin/live-stream/stop", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: apiHeaders(),
+            body: JSON.stringify({})
+          });
+        } catch (_) { }
+        isLive = false;
+        updateHeroStatusUi();
+        showStudioMessage("Live broadcast ended.", false);
+      }
+      return;
     }
 
-    setTimeout(async () => {
-      if (ws) {
-        try {
-          ws.close(1000, "Admin ended stream");
-        } catch (_) { }
-        ws = null;
-      }
-      if (encoderWorker) {
-        try {
-          encoderWorker.terminate();
-        } catch (_) { }
-        encoderWorker = null;
-      }
-      ingestToken = null;
+    // The stream copy is finalized by the controller first, so a recording of the same session links it.
+    if (window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording() && stopRecordingWorkflowImpl) {
+      await stopRecordingWorkflowImpl();
+    }
 
-      try {
-        await fetch("/api/admin/live-stream/stop", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: apiHeaders(),
-          body: JSON.stringify({})
-        });
-      } catch (_) { }
-
-      // Finalize the SSD stream copy first so a recording of the same session can reference it.
-      let streamCopy = null;
-      if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.stopStreamCopy === "function") {
-        try {
-          streamCopy = await window.LiveStudioRecorder.stopStreamCopy();
-        } catch (copyErr) {
-          showStudioMessage("Could not finalize the live stream copy: " + copyErr.message, true);
-        }
+    const streamCopy = result.streamCopy;
+    if (streamCopy && streamCopy.file) {
+      backupDownloadUrl = URL.createObjectURL(streamCopy.file);
+      const dl = $("lsBackupDownloadLink");
+      const box = $("lsBackupBox");
+      const sizeEl = $("lsBackupSizeText");
+      if (dl) {
+        dl.href = backupDownloadUrl;
+        dl.download = `${streamCopy.sessionDate}_Live_Stream_${streamCopy.bitrateKbps}k.mp3`;
       }
-
-      if (window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording()) {
-        await stopRecordingWorkflow();
+      if (sizeEl) {
+        sizeEl.textContent = `${(streamCopy.file.size / (1024 * 1024)).toFixed(2)} MB live stream copy` +
+          (streamCopy.savedToDisk ? " saved on SSD" : " (in browser memory, download it)");
       }
+      if (box) box.style.display = "flex";
+    }
 
-      if (streamCopy && streamCopy.file) {
-        backupDownloadUrl = URL.createObjectURL(streamCopy.file);
-        const dl = $("lsBackupDownloadLink");
-        const box = $("lsBackupBox");
-        const sizeEl = $("lsBackupSizeText");
-        if (dl) {
-          dl.href = backupDownloadUrl;
-          dl.download = `${streamCopy.sessionDate}_Live_Stream_${streamCopy.bitrateKbps}k.mp3`;
-        }
-        if (sizeEl) {
-          sizeEl.textContent = `${(streamCopy.file.size / (1024 * 1024)).toFixed(2)} MB live stream copy` +
-            (streamCopy.savedToDisk ? " saved on SSD" : " (in browser memory, download it)");
-        }
-        if (box) box.style.display = "flex";
-      }
-
-      updateHeroStatusUi();
-      showStudioMessage(
-        streamCopy && streamCopy.savedToDisk
-          ? "Live broadcast ended. The stream copy (live EQ version) is saved on the SSD for review."
-          : "Live broadcast ended cleanly.",
-        false
-      );
-    }, 180);
+    updateHeroStatusUi();
+    showStudioMessage(
+      streamCopy && streamCopy.savedToDisk
+        ? "Live broadcast ended. The stream copy (live EQ version) is saved on the SSD for review."
+        : "Live broadcast ended cleanly.",
+      false
+    );
   }
 
   function renderBhajanPickerList(activeSubmissionId) {
@@ -3834,6 +3014,8 @@
   }
 
   function wireStudioEvents() {
+    stopRecordingWorkflowImpl = stopRecordingWorkflow;
+    syncRotaryVisualsImpl = syncRotaryVisuals;
     renderPresetOptions(presets[0] ? presets[0].id : null);
     syncUiFromConfig();
     renderBhajanPickerList(streamState.nowSinging ? streamState.nowSinging.submissionId : null);
@@ -4571,6 +3753,7 @@
     function updateRecorderUi() {
       const rec = window.LiveStudioRecorder;
       const recording = Boolean(rec && rec.isRecording());
+      if (rec) studioStore.set({ recording: rec.getStats() });
       const pill = $("lsRecStatusPill");
       const statsEl = $("lsRecStatsText");
       if (pill) pill.style.display = recording ? "inline-flex" : "none";
@@ -5044,7 +4227,14 @@
       }
     });
 
+    pageLifecycle.listen(window, "pagehide", () => {
+      broadcast.dispose();
+      pageLifecycle.dispose();
+    });
+
     window.LiveStudioBridge = {
+      // Observable studio state (broadcast, recording, engine, config) for UI components.
+      store: studioStore,
       getTimestamps: () => capturedTimestamps.slice(),
       setTimestamps: (nextList) => {
         capturedTimestamps = Array.isArray(nextList) ? nextList.slice() : [];
@@ -5184,7 +4374,7 @@
       }
     }
 
-    setInterval(updateResourceStrip, 2500);
+    pageLifecycle.setInterval(updateResourceStrip, 2500);
     updateResourceStrip();
 
     if ($("lsDawAutoLoadRecBtn")) {

@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { studioSource, dawSource } = require("./helpers/studioSources");
 const fs = require("node:fs");
 const path = require("node:path");
 const request = require("supertest");
@@ -486,7 +487,7 @@ test("StudioProject CRUD API, Auto end_seconds calculation & CSS/CSP guardrails"
 
 test("Phase 2: Discrete dual-input AudioWorklet, sample-clock sync, hard preflight block, Resource UI & Python bridge", async () => {
   const workletSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-worklet.js"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
+  const studioSrc = studioSource();
   const recorderSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-recorder.js"), "utf8");
   const viewSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
 
@@ -565,6 +566,8 @@ test("Phase 2: Discrete dual-input AudioWorklet, sample-clock sync, hard preflig
     console
   };
   ctx.window.window = ctx.window;
+  // The page loads the upload module before the recorder.
+  ctx.window.LiveStudioR2Upload = require("../public/js/live-stream-r2-upload");
   vm.runInNewContext(recorderSrc, ctx);
   const rec = ctx.window.LiveStudioRecorder;
 
@@ -701,7 +704,7 @@ ${workletSrc}`, wCtx);
 
   // 4. Console EJS/JS/CSS contracts
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
+  const studioSrc = studioSource();
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   ["lsMasterLufsVal", "lsMasterRmsVal", "lsMasterMeterFillR", "lsVocalDeessGrBar", "lsInstGrBar", "lsVocalHpfSlope", "lsInstHpfSlope", "lsVocalRevSend", "lsInstRevSend", "lsReverbCustomIrInput"].forEach((id) => {
     assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Phase 3 Live Console DOM element #${id}`);
@@ -901,7 +904,7 @@ test("Phase 4: All 10 DSP plugins offline parity, Linear-Phase FIR EQ, DAW_CHAIN
   assert.equal(Object.keys(Dsp.FX_CATALOG).length, 12);
   assert.ok(Dsp.FX_CATALOG.console_eq && Dsp.FX_CATALOG.console_dynamics);
 
-  const dawUiSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(__dirname, "../views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(__dirname, "../public/css/live-stream-studio.css"), "utf8");
   assert.ok(dawUiSrc.includes("setWetDry("));
@@ -991,7 +994,7 @@ test("Phase 5: Advanced Multitrack DAW — latency compensation, 7 automation la
   // 7. Static Recorder / UI / EJS / CSS Phase 5 Contracts
   const dspSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-dsp.js"), "utf8");
   const recSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-recorder.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(__dirname, "../views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(__dirname, "../public/css/live-stream-studio.css"), "utf8");
 
@@ -1077,7 +1080,7 @@ test("Phase 6: Mastering Engine & Offline Rendering — 9-stage master chain, 7-
   assert.ok(ditheredInt16 instanceof Int16Array && ditheredInt16.length === res441.left.length);
 
   // 6. Static Mastering Dock UI & CSS Contracts (0 !important)
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   assert.ok(dawUiSrc.includes("renderTimelineInChunksOffline") && dawUiSrc.includes("renderLoudnessReportCard") && dawUiSrc.includes("analyzeMixOffline"));
@@ -1271,9 +1274,11 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   assert.equal(tsCount, 2);
 
   // 4. Client recorder, studio, DAW bridge & EJS contracts
-  const recSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-recorder.js"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  // Recorder (SSD) + its Cloudflare upload module
+  const recSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-recorder.js"), "utf8") +
+    fs.readFileSync(path.join(ROOT, "public/js/live-stream-r2-upload.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const ctrlSrc = fs.readFileSync(path.join(ROOT, "controllers/liveStreamController.js"), "utf8");
 
@@ -1294,8 +1299,8 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
 test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS isolation, zero !important, HiDPI canvases, rotary knobs & contextual workspace switcher", () => {
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
 
   // 1. Strict 0 !important rule
   assert.equal((cssSrc.match(/!important/g) || []).length, 0);
@@ -1812,8 +1817,8 @@ test("Default OPFS SSD Vault recording, interrupted WAV header recovery, and scr
   // 4. Verify Screen-Freezing Refresh Guard & Vault Banner UI/CSS/JS contracts (strict 0 !important)
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
 
   assert.equal(cssSrc.includes("!important"), false, "CSS must maintain zero !important declarations");
   [
@@ -1877,8 +1882,8 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
 
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
 
   assert.equal(cssSrc.includes("!important"), false, "CSS must maintain zero !important declarations");
   assert.ok(ejsSrc.includes('id="lsVocalInputChannelSelect"'));
@@ -1937,9 +1942,17 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
   };
   ctx.window.window = ctx.window;
   ctx.window.document = docMock;
+  // A real window has these too; keep the stubs so no real timer keeps the test process alive.
+  Object.assign(ctx.window, { setInterval: ctx.setInterval, clearInterval: ctx.clearInterval, setTimeout: ctx.setTimeout, clearTimeout: ctx.clearTimeout });
   // The page loads the shared settings schema before the studio script.
   ctx.window.LiveStreamSchema = require("../public/js/live-stream-schema");
-  vm.runInNewContext(studioSrc, ctx);
+  ctx.window.LiveStudioGraph = require("../public/js/live-stream-graph");
+  ctx.window.LiveStudioBroadcast = require("../public/js/live-stream-broadcast");
+  ctx.window.LiveStudioBridgeProtocol = require("../public/js/live-stream-bridge-protocol");
+  ctx.window.LiveStudioStore = require("../public/js/live-stream-store");
+  ctx.window.LiveStudioMeters = require("../public/js/live-stream-meters");
+  ctx.window.LiveStudioUiKit = require("../public/js/live-stream-ui-kit");
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8"), ctx);
   const bridge = ctx.window.LiveStudioBridge;
   assert.ok(bridge && typeof bridge.cleanHardwareDeviceLabel === "function");
   assert.equal(bridge.cleanHardwareDeviceLabel("Microphone (3- USB Audio CODEC ) (08bb:2902)"), "USB Audio CODEC");
@@ -1993,8 +2006,8 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
 test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor, BPMC, and DAW multitrack I/O", () => {
   const { execFileSync } = require("child_process");
   const bridgeSrc = fs.readFileSync(path.join(ROOT, "scripts/local_asio_bridge.py"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
 
@@ -2099,7 +2112,7 @@ test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor
 test("Phase 10: Adobe Audition CC Multitrack Workstation engine, UI, tools & theme parity", () => {
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUiSrc = dawSource();
 
   // 1. Engine: moveClip (coalesced recordUndo: false + cross-track move), splitAllAt + single undo, deleteClipNonRipple vs rippleDeleteClip, updateClipProps recordUndo: false
   const st = Engine.createInitialState();
@@ -2193,8 +2206,8 @@ test("Phase 10: Adobe Audition CC Multitrack Workstation engine, UI, tools & the
 test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets, 2-track Gold/Violet DAW, 5 workspaces & zero regression", () => {
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
 
   // 1. Authentic Swami JPG & Mandir PNG images copied intact
   const swamiPath = path.join(ROOT, "public/images/studio-swami-authentic.jpg");

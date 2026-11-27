@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { studioSource, dawSource } = require("./helpers/studioSources");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -124,13 +125,11 @@ test("Built-in studio presets include deesser and glueComp mastering parameters"
 test("Milestone 3 Studio & DAW markup, styles, and scripts are wired cleanly", () => {
   const ejsPath = path.join(__dirname, "../views/admin-live-stream.ejs");
   const cssPath = path.join(__dirname, "../public/css/live-stream-studio.css");
-  const studioJsPath = path.join(__dirname, "../public/js/live-stream-studio.js");
-  const dawUiPath = path.join(__dirname, "../public/js/live-stream-daw-ui.js");
 
   const ejs = fs.readFileSync(ejsPath, "utf8");
   const css = fs.readFileSync(cssPath, "utf8");
-  const studioJs = fs.readFileSync(studioJsPath, "utf8");
-  const dawUi = fs.readFileSync(dawUiPath, "utf8");
+  const studioJs = studioSource();
+  const dawUi = dawSource();
 
   // Script load order
   const dspIdx = ejs.indexOf("/js/live-stream-dsp.js");
