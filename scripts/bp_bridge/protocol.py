@@ -28,6 +28,7 @@ CAPABILITIES = (
     "capture-stats",
     "record-stems",
     "storage",
+    "vst3",
 )
 
 

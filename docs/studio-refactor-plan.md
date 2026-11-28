@@ -15,7 +15,9 @@ creates the clean state/logic layer the future UI will bind to. No feature remov
 | 6 | Docs (architecture, bridge protocol, README) and dead code | Done |
 | E2E | End-to-end browser test pass on the laptop + fixes for what it found (section 2b) | Done (`154e574`) |
 | 6b | Bit-exact stems recorded by the bridge; default recordings folder on the SSD via the bridge (section 2c) | Done |
-| 7 | FL Studio-style DAW, WASM DSP, audio editor, VST3 host, live loudness target | Not started |
+| 7a-d | Mixer engine (buses, sends, sidechain, automation clips, delay compensation), one DSP core for preview and export, audio editor tools, VST3 host in the bridge, live loudness target | Done (section 5b, Phase 7) |
+| 7e | The FL Studio-style interface for all of the above | Waiting for the UI redesign |
+| Test pass | Phase 7 tested in the real page; default folder moved to E:; live input off the main thread; long sessions (section 5c) | Done, except a real VST3 plugin (needs pedalboard) |
 
 Details for each finished phase are in section 5b. How the system works today: [architecture.md](architecture.md).
 
@@ -156,7 +158,7 @@ exact tones from a clock 62.5 ppm fast. The harness lives outside the repo (scra
   or set Sound Control Panel > Recording > USB Audio CODEC > Advanced to 2 channels, 48000 Hz.
 - "Auto-save copy to Downloads" now only applies when the bridge is not running (browser vault); Chrome then
   blocks all but the first file unless "multiple downloads" is allowed.
-- The live chain has no loudness target: scheduled in Phase 7 (below).
+- The live chain had no loudness target: added in Phase 7 (default -16 LUFS, section 5b).
 - Browser-recorded stems (no bridge) can lose up to the last 30 s in a crash (one open segment); bridge stems
   lose at most about 1 s and survive a browser crash entirely.
 - One of four bridge-stems end-to-end runs stalled in the DAW render with no error; the three re-runs (with
@@ -171,7 +173,7 @@ when none is chosen.
 - **Design**: the bridge (already required for two independent channels, see 2b) records the stems itself from
   the capture callback, after routing and before anything else touches them, into a crash-safe WAV it fsyncs
   every second. The browser no longer resamples the stems; it reads them back for the DAW. The bridge also
-  serves a visible recordings folder (`Music/BhajanPlanner` by default, never OneDrive) to the studio as
+  serves a visible recordings folder (`E:\BhajanPlanner` by default since 2026-11-28, never OneDrive) to the studio as
   File System Access-style handles over a storage channel, so the recorder, vault and DAW code paths are
   unchanged and need no prompt. The folder button opens a native folder dialog on the laptop. Only localhost
   pages, or sites approved once on the laptop, may connect (the bridge can hear the interface and read the
@@ -609,6 +611,155 @@ silent and one whose network dies) and the superseded-window case in `tests/stud
   operation for the redesigned marker editing.
 - Earlier phases already removed: raw-stem / live-ref / manifest uploads and the byte proxy (1), the
   hidden studio FX bus (2), the old ingest ring buffer (4), server byte-upload helpers (5).
+
+**Phase 7a-d: done (2026-11-28). Engine, DSP and tools; the interface (7e) comes with the UI redesign.**
+
+*What you hear is what you render.* Preview, export and freeze now run through one renderer
+(`live-stream-mix-engine.js`) built on one set of effect processors (`live-stream-fx-core.js`). Before,
+preview used Web Audio nodes and export used a mix of an offline graph, pre-rendered tracks and post
+passes, so the two could differ. The Web Audio graph is kept only as a fallback (shuttle speeds other than
+1x, or a project the engine refuses) and can be forced with `localStorage.bpDawClassicEngine = "1"`.
+`LiveStudioDaw.getEngineStatus()` says which one is playing and which rendered last.
+
+- **7a Mixer model** (`live-stream-mixer.js`, project format 4): buses, output routing (bus, master or
+  nowhere), pre/post-fader sends, sidechain into compressors and gates, a post-fader strip (fader dB, pan,
+  stereo separation), ten effect slots per channel, automation clips on any strip, send or effect parameter
+  (linear with tension, hold, smooth), mute/solo including solo on a bus. Routing is checked for loops and
+  bad destinations before it is accepted. Plugin delay compensation lines up every path, including the key
+  signal of a sidechained effect in the middle of a rack. The old per-track automation lanes still work and
+  an automation clip on the same target wins. Format 3 projects open unchanged (migration adds empty
+  `buses` and `automationClips`); undo/redo covers the mixer.
+- **7b DSP core** (`live-stream-fx-core.js`): every effect as a stateful block processor that keeps its
+  state between blocks, takes parameter changes without a reset (automation, live knob moves), reports its
+  latency and, for the compressor and gate, accepts an external key. With constant settings each one is
+  bit-identical to the existing offline function it replaces. New: FFT-partitioned zero-latency convolver
+  (the reverb went from 0.1x to about 15x realtime), a causal look-ahead true-peak limiter, an optional
+  4x-oversampled saturation (`hq`), and the loudness leveler. The mix bus is 64-bit.
+- **Live loudness target**: the leveler sits on the live master between the EQ and the glue
+  compressor / limiter (`bp-loudness-leveler` worklet). Gated BS.1770 follower, 3 s window, at most
+  +1.5 dB/s up and 4 dB/s down, +/-12 dB range, default -16 LUFS, on by default; button and target select
+  (-14 / -16 / -18 / -20) next to the limiter button, showing the gain it is applying. Raw stems are tapped
+  before it and stay bit-exact. Also available in the DAW as the "Loudness Leveler" effect.
+- **7c Audio editor tools** (`live-stream-audio-editor.js`): gain, normalise (peak / loudness), fades
+  (5 shapes), reverse, invert, DC removal, declick, spectral noise reduction (noise print from a selection
+  or automatic), time-stretch (WSOLA) and pitch shift, zero-crossing cut points, silence detection (the
+  gaps between bhajans) and trim, and "apply to selection only". Pure functions: they never modify their
+  input or touch files.
+- **7d VST3 host** (`scripts/bp_bridge/vst3_host.py`, `vst3_worker.py`, `live-stream-vst3.js`): the
+  bridge loads VST3 plugins through `pedalboard`, each in its own worker process, so a plugin that crashes
+  or hangs cannot disturb the bridge or a recording. Only `.vst3` files inside the standard VST3 folders,
+  or folders added on the laptop through a native dialog, can be loaded. A `vst3` rack slot stores the
+  plugin path and its full state. Before a preview or export the DAW renders what reaches each VST3 slot,
+  streams it through the plugin and feeds the result back into the mix at that point; everything after the
+  slot stays live. The plugin's own window opens on the laptop (`vst3-editor`). A slot that cannot be
+  rendered is bypassed and named; an export asks before leaving it out.
+
+Decisions that differ from the plan above, and why:
+- **The DSP core stays in JavaScript instead of Faust / Rust compiled to WASM.** Measured first: every
+  stage already ran 15x to several thousand times faster than realtime in JS; the one slow stage (the
+  convolution reverb) was an algorithm problem, fixed by partitioned FFT convolution. A full two-track mix
+  with typical chains renders at over 3x realtime in the test suite on this laptop (about 10 s for a 67 s
+  session in the browser, mastering included). WASM would add a toolchain (none is installed, and C: has
+  only a few GB free) for no audible gain. The processor interface is small enough that a WASM version can
+  replace individual processors later.
+- **VST3 slots are pre-rendered, not streamed in real time.** A round trip to the bridge per audio block
+  cannot be done from the browser's audio thread. The cost: after changing something upstream of a VST3
+  slot, the next Play re-renders that slot first; and the pre-rendered audio is held in memory, so use
+  VST3 on a bhajan-sized project rather than a whole three-hour session.
+- **Time-stretch is WSOLA**, not Rubber Band (GPL / commercial, WASM build needed). Good on voice and solo
+  instruments; no formant preservation yet.
+
+Verified:
+- 298 Node tests and 44 Python tests pass. New suites: `studioFxCore` (bit-identical ports, block-size
+  independence, convolver, limiter, HQ saturation, sidechain, leveler), `studioMixer` (routing rules,
+  migration, delay compensation, automation, sums, pan laws, fades, freeze, tap/prefix, live edits, speed),
+  `studioAudioEditor`, `studioVst3`, `studioLiveGraph` (leveler position and settings),
+  `tests/python/test_bridge_vst3.py` (discovery, allowed paths, frame protocol, latency flush, crash and
+  timeout isolation, and audio through a real worker process when pedalboard is installed).
+- End to end in Chrome on the laptop (file fixtures): preview plays through the mix engine with no
+  underruns, export uses it (final master -14.0 LUFS, -1.3 dBTP), publish works; live loudness target
+  raised a -27 LUFS programme by 11 dB (stream copy -17.1 LUFS including the ramp-up).
+
+Not verified / open:
+- **No real VST3 plugin was loaded**: none is installed on this laptop and `pedalboard` is not installed in
+  the bridge's Python. The worker was tested end to end with pedalboard's built-in reverb standing in.
+  To use VST3: `pip install pedalboard`, restart the bridge, install a plugin.
+- The DAW has no controls yet for buses, sends, sidechain, the post strip, automation clips, the editor
+  tools or VST3 (7e). They are reachable from code and saved in projects; the existing screens keep working.
+- Preview is rendered on the page's main thread 0.3 s ahead; a knob move is heard after about that long.
+  Moving the renderer to a worker belongs with the UI work.
+- Found on the way: the test suite left a temporary database behind on every run (2.4 GB in the temp
+  folder by now, which filled C:). `tests/setup.js` now closes and removes it and sweeps old ones.
+
+## 5c. Testing pass after Phase 7a-d (2026-11-28)
+
+Asked for: test everything that section 5b listed as not verified, and make the E: drive ("Personal",
+97 GB free; C: had 2.7 GB) the default place for sessions.
+
+**Default folder.** `storage.default_root()` now prefers `E:\BhajanPlanner` when E: is a fixed local disk
+(`PREFERRED_DEFAULT_ROOTS`), else `Music/BhajanPlanner` as before; `--recordings-dir`,
+`BP_RECORDINGS_DIR` and a folder chosen in the studio still win. Verified: a bridge started with no
+folder and a fresh config announced `E:\BhajanPlanner`; the studio showed "E:\BhajanPlanner · 102.3 GB
+free"; bridge recordings landed in `E:\BhajanPlanner\Recordings\<date>\<uid>` bit-exact (each test
+removed its own session afterwards).
+
+**Phase 7 in the real page** (bridge test source, Chrome). `LiveStudioDaw.edit(fn)` was added: the way
+scripts (and later the mixer UI) change the project. Built a project with two buses (reverb, group
+compressor), pre and post sends, a sidechain compressor keyed from the vocals, post-fader pan / stereo
+separation, a master fader, and automation clips on a fader and a reverb's wet level. Preview ran on the
+mix engine with no underruns and picked up an edit while playing. Saved: the disk and DB copies are format
+4 and identical to the live project. Reloaded the page, reopened the session, loaded the project: identical.
+**The export after the reload matched the same project rendered by the mix engine in Node sample for
+sample** (1,078,496 frames, 0 LSB difference), with the streamed export and with the whole-buffer one.
+A VST3 slot with no plugin host: preview says it is bypassed; export asks, Cancel stops it, OK renders
+without it. The editor tools all ran in Chrome on the decoded stems (10 s of audio: 3-145 ms per tool;
+noise reduction took 10.1 dB off the test noise with a 12 dB setting).
+
+Bugs found and fixed:
+- **A reloaded project rendered silence.** Loading a saved project after a page reload decoded the stems
+  under a new source id while the saved clips kept the old one; the export completed without an error but
+  was silent. `bindProjectSources()` now points every source the project uses at the loaded audio of the
+  same kind and length, and says so when audio is missing.
+- **The live input was starved by work on the page.** Bridge audio passed through the page's main thread on
+  its way to the input worklet, so a DAW export or preview during a live session (or a background tab)
+  caused audible gaps: 9-10 underruns during one short export, the buffer growing to 250 ms. The socket now
+  lives in a worker (`live-stream-bridge-socket-worker.js`) that hands audio straight to the worklet. With
+  the page blocked on purpose for 0.4 / 1.5 / 3 s: 0 underruns and the buffer stayed at 64 ms (old path:
+  3 underruns, 216 ms). Through a whole DAW session (preview, two exports): 0 underruns.
+- **Long sessions did not fit in memory.** A bridge-folder file was copied whole into the browser to read
+  its 44-byte header (two gigabytes for a two-hour session, kept in Chrome's blob storage on C:); decoding
+  made two more copies; the export held the mix plus up to five full-length copies (about 9-10 GB at two
+  hours); `analyzeLoudnessFull` used `Math.max(...list)`, which overflows the stack at about three hours.
+  Now: stems are `LazyBridgeFile`s read on demand and decoded in slices straight into the AudioBuffer; the
+  export is `live-stream-master-stream.js`: rendered in 4-second pieces (streaming loudness meter, true-peak
+  limiter and sinc resampler that give the one-shot functions' samples exactly), twice for a loudness target,
+  with pass 1's mix kept in a temporary file in the session folder so pass 2 does not render again; a WAV
+  master is written into the session folder as it is made; the loudness analysis uses a loop.
+  Measured on a 20-minute session: opened in 6 s, previewed at the start and at 18:03 with no underruns,
+  exported to MP3 at -14 LUFS in 146 s; Chrome used 1.4 GB at most, and the export added almost nothing to
+  the decoded stems (23 MB per stereo minute). Two hours therefore needs about 2.8 GB for the stems plus
+  about 1 GB for the page (before: an estimated 9-10 GB). The cache made exports 1.4-1.8x faster (a 67 s
+  session with the live console's effects: 32 s -> 18-22 s).
+- Multipart upload (every master over 8 MB, i.e. any session longer than about six minutes) was tested end to
+  end for the first time: 2 parts, completed by the server (the test server's R2 calls went to a local fake).
+
+Not verified / open:
+- **No real VST3 plugin**: installing `pedalboard` into the bridge's Python was refused by the session's
+  permission check, so it was not installed; that needs the user's go-ahead (`C:\Python313\python.exe -m pip
+  install pedalboard`). Dragonfly Reverb (GPL, free) is a suitable test plugin.
+- **A two-hour session was not run**: with the IDE and other programs open this laptop had only 1-3 GB of
+  free commit memory (15.8 GB RAM, the page file on the full C:), so the 20-minute run is the measurement and
+  two hours is extrapolated. Close other programs for long DAW sessions; a larger page file on E: would help.
+- **Export speed is set by the effects**: the convolution reverb runs at about 7x realtime and the master
+  dynamics at about 30x, so a two-hour session with the live console's effects takes roughly 30 minutes to
+  export (20-minute session with the default master rack: 146 s). A faster stereo convolver is the next step.
+- VST3 slots and frozen tracks are still held as whole-length audio in memory (use them on parts of a long
+  session).
+
+Tests: Node 308 pass (new: `studioMasterStream` - meter, limiter, resampler, streamed vs whole export
+including the trim re-run and the cache, MP3 pacing, slice decoding, lazy bridge files), Python 49 OK
+(1 skipped: real pedalboard). Browser: Phase 7 page test (streamed and whole-buffer export), main workflow
+(record, markers, WAV + MP3 export, publish), busy-page live input test, 8- and 20-minute sessions.
 
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)

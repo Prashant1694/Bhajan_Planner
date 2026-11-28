@@ -235,6 +235,83 @@
   }
 
   /**
+   * resampleFloat32Sinc for a signal that arrives in pieces (a long export): push(input) returns the output
+   * that is ready, finish() the rest. `totalInFrames` is the whole input's length (it fixes the output length,
+   * as in the one-shot version). The arithmetic per output sample is the same, so the result is identical.
+   */
+  function createSincResampler(srcRate, dstRate, totalInFrames) {
+    const sRate = Number(srcRate) || 48000;
+    const dRate = Number(dstRate) || 48000;
+    const inLen = Math.max(0, Math.round(Number(totalInFrames) || 0));
+    const same = Math.abs(sRate - dRate) < 1;
+    const ratio = dRate / sRate;
+    const outLen = inLen === 0 ? 0 : same ? inLen : Math.max(1, Math.round(inLen * ratio));
+    const halfTaps = 16;
+    const cutoff = Math.min(1, ratio) * 0.92;
+    let buf = new Float32Array(1 << 16);
+    let base = 0; // input frame of buf[0]
+    let got = 0;
+    let outPos = 0;
+
+    function produce(final) {
+      if (same) return new Float32Array(0);
+      const out = [];
+      while (outPos < outLen) {
+        const srcPos = outPos / ratio;
+        const center = Math.floor(srcPos);
+        if (!final && center + halfTaps >= got && got < inLen) break;
+        let acc = 0;
+        let wSum = 0;
+        for (let k = -halfTaps + 1; k <= halfTaps; k++) {
+          const idx = center + k;
+          if (idx < 0 || idx >= inLen) continue;
+          const x = srcPos - idx;
+          const normX = (k - (srcPos - center) + halfTaps) / (2 * halfTaps);
+          const win = 0.42 - 0.5 * Math.cos(2 * Math.PI * normX) + 0.08 * Math.cos(4 * Math.PI * normX);
+          const arg = Math.PI * cutoff * x;
+          const sinc = Math.abs(arg) < 1e-6 ? 1 : Math.sin(arg) / arg;
+          const w = win * sinc * cutoff;
+          acc += buf[idx - base] * w;
+          wSum += w;
+        }
+        out.push(wSum > 1e-6 ? acc / wSum : 0);
+        outPos += 1;
+      }
+      // keep the input the next output sample's kernel starts at
+      const need = Math.max(0, Math.floor(outPos / ratio) - halfTaps);
+      const drop = need - base;
+      if (drop > 4096) {
+        buf.copyWithin(0, drop, got - base);
+        base += drop;
+      }
+      return Float32Array.from(out);
+    }
+
+    return {
+      outFrames: outLen,
+      push(input) {
+        const n = input ? input.length : 0;
+        if (same) {
+          got += n;
+          return input ? new Float32Array(input) : new Float32Array(0);
+        }
+        if (got - base + n > buf.length) {
+          const b = new Float32Array(Math.max(buf.length * 2, got - base + n + 4096));
+          b.set(buf.subarray(0, got - base));
+          buf = b;
+        }
+        buf.set(input, got - base);
+        got += n;
+        return produce(false);
+      },
+      finish() {
+        if (got !== inLen) throw new Error(`Resampler: expected ${inLen} frames, got ${got}.`);
+        return produce(true);
+      }
+    };
+  }
+
+  /**
    * Stereo 32-tap Blackman-windowed Sinc sample-rate conversion for offline mastering exports.
    */
   function resampleStereoSinc(left, right, srcRate, dstRate) {
@@ -352,6 +429,7 @@
     floatToInt16Dithered,
     encodeStereoWavBuffer,
     resampleFloat32Sinc,
+    createSincResampler,
     resampleStereoSinc,
     verifyWavHeaderAndSize,
     formatSecondsMMSS,

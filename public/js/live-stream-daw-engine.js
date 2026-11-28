@@ -14,6 +14,7 @@
   "use strict";
 
   const MAX_UNDO = 60;
+  const MAX_FX_SLOTS = 10;
   const TRACK_COLORS = ["#9333ea", "#2563eb", "#16a34a", "#d97706", "#0891b2", "#db2777", "#65a30d"];
   let nextClipCounter = 1;
   let nextMarkerCounter = 1;
@@ -161,6 +162,9 @@
       markers: [],
       tracks: createDefaultTracks(),
       masterTrack: createDefaultMasterTrack(),
+      // Mixer buses (group / effect returns) and automation clips: see live-stream-mixer.js
+      buses: [],
+      automationClips: [],
       selectedTrackId: "track-1",
       clipboard: [],
       loopRegion: { enabled: false, startSec: 0, endSec: 0 },
@@ -190,6 +194,12 @@
     if (!state.masterTrack) {
       state.masterTrack = createDefaultMasterTrack();
     }
+    if (!Array.isArray(state.buses)) state.buses = [];
+    if (!Array.isArray(state.automationClips)) state.automationClips = [];
+    state.buses.forEach((b) => {
+      if (!Array.isArray(b.fxRack)) b.fxRack = [];
+      if (!b.automation) b.automation = createDefaultAutomation();
+    });
     if (state.masterTrack.inputTrimDb === undefined) {
       state.masterTrack.inputTrimDb = 0;
     }
@@ -223,6 +233,8 @@
       markers: cloneData(state.markers),
       tracks: cloneData(state.tracks),
       masterTrack: cloneData(state.masterTrack),
+      buses: cloneData(state.buses || []),
+      automationClips: cloneData(state.automationClips || []),
       selectedTrackId: state.selectedTrackId,
       loopRegion: cloneData(state.loopRegion)
     });
@@ -965,7 +977,7 @@
   function getTrackById(state, trackId) {
     ensureTrackState(state);
     if (trackId === "master") return state.masterTrack;
-    return state.tracks.find((t) => t.id === trackId) || null;
+    return state.tracks.find((t) => t.id === trackId) || (state.buses || []).find((b) => b.id === trackId) || null;
   }
 
   function addTrack(state, { name, color, role = "audio", groupId = null } = {}) {
@@ -1070,6 +1082,8 @@
   function addTrackFx(state, trackId, fxType, overrides) {
     const tr = getTrackById(state, trackId);
     if (!tr) return null;
+    // Ten slots per channel, like a hardware-style mixer insert rack.
+    if (Array.isArray(tr.fxRack) && tr.fxRack.length >= MAX_FX_SLOTS) return null;
     pushUndo(state, `Add FX: ${fxType}`);
     const slot = createFxSlotData(fxType, overrides);
     if (!Array.isArray(tr.fxRack)) tr.fxRack = [];
@@ -1293,6 +1307,8 @@
       markers: cloneData(state.markers),
       tracks: cloneData(state.tracks),
       masterTrack: cloneData(state.masterTrack),
+      buses: cloneData(state.buses || []),
+      automationClips: cloneData(state.automationClips || []),
       selectedTrackId: state.selectedTrackId,
       loopRegion: cloneData(state.loopRegion)
     });
@@ -1300,6 +1316,8 @@
     state.markers = prev.markers;
     if (prev.tracks) state.tracks = prev.tracks;
     if (prev.masterTrack) state.masterTrack = prev.masterTrack;
+    if (prev.buses) state.buses = prev.buses;
+    if (prev.automationClips) state.automationClips = prev.automationClips;
     if (prev.selectedTrackId) state.selectedTrackId = prev.selectedTrackId;
     if (prev.loopRegion) state.loopRegion = prev.loopRegion;
     return true;
@@ -1316,6 +1334,8 @@
       markers: cloneData(state.markers),
       tracks: cloneData(state.tracks),
       masterTrack: cloneData(state.masterTrack),
+      buses: cloneData(state.buses || []),
+      automationClips: cloneData(state.automationClips || []),
       selectedTrackId: state.selectedTrackId,
       loopRegion: cloneData(state.loopRegion)
     });
@@ -1323,6 +1343,8 @@
     state.markers = next.markers;
     if (next.tracks) state.tracks = next.tracks;
     if (next.masterTrack) state.masterTrack = next.masterTrack;
+    if (next.buses) state.buses = next.buses;
+    if (next.automationClips) state.automationClips = next.automationClips;
     if (next.selectedTrackId) state.selectedTrackId = next.selectedTrackId;
     if (next.loopRegion) state.loopRegion = next.loopRegion;
     return true;
@@ -1376,6 +1398,8 @@
       markers: cloneData(state.markers),
       tracks: cloneData(state.tracks),
       masterTrack: cloneData(state.masterTrack),
+      buses: cloneData(state.buses || []),
+      automationClips: cloneData(state.automationClips || []),
       selectedTrackId: state.selectedTrackId,
       loopRegion: cloneData(state.loopRegion),
       snap: cloneData(state.snap),
@@ -1402,6 +1426,8 @@
     state.markers = cloneData(manifest.markers || []);
     state.tracks = cloneData(manifest.tracks && manifest.tracks.length ? manifest.tracks : createDefaultTracks());
     state.masterTrack = cloneData(manifest.masterTrack || createDefaultMasterTrack());
+    state.buses = cloneData(manifest.buses || []);
+    state.automationClips = cloneData(manifest.automationClips || []);
     state.selectedTrackId = manifest.selectedTrackId || state.tracks[0].id;
     state.loopRegion = cloneData(manifest.loopRegion || { enabled: false, startSec: 0, endSec: 0 });
     state.snap = cloneData(manifest.snap || { gridEnabled: false, gridSec: 1.0, markersEnabled: true, toleranceSec: 0.35 });
@@ -1414,6 +1440,9 @@
 
   return {
     AUTOMATION_LANES,
+    MAX_FX_SLOTS,
+    pushUndo,
+    ensureTrackState,
     createInitialState,
     computeTimelineLayout,
     snapTime,

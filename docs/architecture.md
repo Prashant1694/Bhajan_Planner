@@ -56,7 +56,7 @@ and the store instead.
 |---|---|
 | `live-stream-dsp.js` (`LiveStreamDsp`) | All DSP maths: filters, EQ, the shared strip dynamics (gate, de-esser, compressor, true-peak limiter), console EQ/dynamics DAW plugins, offline FX racks, loudness (BS.1770), drift compensator. Also loaded into the AudioWorklet scope. |
 | `live-stream-worklet.js` | AudioWorklet processors: `bp-pro-dsp` (strip dynamics), `bp-dry-capture` (raw tap + sample clock + channel correlation), `bp-pcm-capture` (master to MP3 + loudness telemetry), `bp-asio-ingest` (bridge input). |
-| `live-stream-schema.js` (`LiveStreamSchema`) | Versioned stored formats: console settings (v2) and DAW projects (v3), with migrations and validation. Shared with the server. |
+| `live-stream-schema.js` (`LiveStreamSchema`) | Versioned stored formats: console settings (v2) and DAW projects (v4), with migrations and validation. Shared with the server. |
 | `live-stream-graph.js` (`LiveStudioGraph`) | Builds the live audio graph and applies console settings to it. |
 | `live-stream-broadcast.js` (`LiveStudioBroadcast`) | Broadcast state machine: go live, ingest socket, reconnect, stop. |
 | `live-stream-bridge-protocol.js` | Bridge packet parsing, message routing, commands, version check. |
@@ -67,12 +67,20 @@ and the store instead.
 | `live-stream-soundcheck.js` | Channel-isolation check (mono duplication detection) gating raw recording. |
 | `live-stream-wav-utils.js` | WAV encode/decode, dithering, resampling, marker CSV. |
 | `live-stream-daw-engine.js` | DAW model: clips, tracks, FX racks, automation, markers, undo/redo, project manifest. |
-| `live-stream-daw-media.js`, `live-stream-export.js` | DAW waveform data / WAV decoding; MP3 export through the encoder worker. |
+| `live-stream-fx-core.js` (`LiveStreamFxCore`) | Every effect as a stateful block processor (state kept between blocks, live parameter changes, latency, sidechain), the FFT convolver and the loudness leveler. Used by the mix engine and, in the AudioWorklet, by the live loudness target. |
+| `live-stream-mixer.js` (`LiveStreamMixer`) | Mixer model: buses, routing, sends, sidechain, post-fader strip, automation clips, mute/solo, routing validation, plugin delay compensation. |
+| `live-stream-mix-engine.js` (`LiveStreamMixEngine`) | Renders the project block by block (clips, tracks, buses, master). The one renderer behind preview, export and freeze. |
+| `live-stream-audio-editor.js` (`LiveStreamAudioEditor`) | Editor tools on plain audio: normalise, fades, reverse, declick, noise reduction, time-stretch / pitch, zero-crossing cuts, silence detection. |
+| `live-stream-vst3.js` (`LiveStreamVst3`) | VST3 slots: talks to the bridge's plugin host and pre-renders each slot into the mix. |
+| `live-stream-master-stream.js` (`LiveStreamMasterStream`) | The export rendered in pieces (loudness pass, then the file), so a long session is never held in memory whole; same samples as the whole-buffer path. |
+| `live-stream-daw-media.js`, `live-stream-export.js` | DAW waveform data / WAV decoding (in slices, straight into the AudioBuffer); MP3 export through the encoder worker (whole or streamed). |
 | `live-stream-ui-kit.js` | UI helpers shared by the studio and the DAW. |
 | `live-stream-encoder-worker.js` | LAME MP3 encoder (Web Worker). |
+| `live-stream-bridge-socket-worker.js` | The bridge's live-input socket (Web Worker): audio goes straight to `bp-asio-ingest`, off the page's main thread. |
 
 Load order matters and is set in `views/admin-live-stream.ejs`: `wav-utils`, `soundcheck`, `dsp`,
-`schema`, then the logic modules, `r2-upload`, `recorder`, `daw-engine`, `daw-ui`, `studio`. Each script
+`schema`, then the logic modules, `r2-upload`, `recorder`, `daw-engine`, `fx-core`, `mixer`, `mix-engine`,
+`vst3`, `audio-editor`, `master-stream`, `daw-ui`, `studio`. Each script
 URL carries a `?v=` cache version; bump it whenever the file changes, or browsers keep the old copy (the
 worklet depends on matching `live-stream-dsp.js` code).
 
@@ -87,7 +95,7 @@ Per channel (built by `live-stream-graph.js`):
 input pins ─► pin gains (routing) ─┬─► raw capture (CH1 = input 0, CH2 = input 1 of bp-dry-capture)
                                    └─► Trim ─► HPF ─► HPF (24 dB) ─► LPF ─► low shelf ─► mid ─► high shelf
                                         ─► strip dynamics (bp-pro-dsp) ─► fader ─► mute ─► pan ─► mix
-mix + reverb return ─► master 5-band EQ ─► master dynamics (glue + true-peak limiter) ─► output
+mix + reverb return ─► master 5-band EQ ─► loudness target ─► master dynamics (glue + true-peak limiter) ─► output
     output ─► monitor (earphones, PFL solo) and ─► broadcast mute ─► bp-pcm-capture ─► MP3 encoder
 ```
 
@@ -95,16 +103,26 @@ mix + reverb return ─► master 5-band EQ ─► master dynamics (glue + true-
   `mapLiveMasterToStrip`), so the DAW import gets exactly the live strip.
 - If AudioWorklet is unavailable, native nodes replace the dynamics, connected instead of the worklet,
   never in series with it.
+- **Loudness target** (`bp-loudness-leveler`, the FX core's leveler): rides the master slowly towards the
+  chosen loudness (default -16 LUFS) so the stream is as loud as the archive; gated, so silence and room
+  noise are not turned up; the limiter after it catches peaks. The raw stems are tapped long before it.
+  The audio thread loads `live-stream-dsp.js`, `live-stream-fx-core.js`, then `live-stream-worklet.js`;
+  without the FX core the chain simply has no leveler.
 - **Bridge input** (`bp-asio-ingest`): bridge packets arrive in bursts and on the interface's clock. A
   jitter buffer (64 ms target) plus a resampling ratio that follows the clock offset (a Kalman tracker on
   the buffer's low-water mark, slew-limited, at most +/-1000 ppm) keeps playback continuous without pitch
   flutter; stalls re-prime with a deeper buffer instead of inserting silence repeatedly. See
-  [bridge-protocol.md](bridge-protocol.md#in-the-browser-ingest).
+  [bridge-protocol.md](bridge-protocol.md#in-the-browser-ingest). The socket lives in a worker
+  (`live-stream-bridge-socket-worker.js`) that posts the audio to the worklet through its own MessagePort, so
+  a long task on the page (a DAW render, loading a session, a background tab) cannot starve the live input:
+  measured, a page blocked for 3 s caused 0 underruns (the old on-page path: one per block, and the buffer
+  grew to 216 ms). `localStorage.bpBridgeInputOnPage = "1"` brings the old path back for comparison.
 
 ## Recording (SSD)
 
 With the local audio bridge running (protocol 3), sessions go to a visible folder on the laptop,
-`<home>/Music/BhajanPlanner/Recordings/<date>/<uid>/` by default (never OneDrive), reached through the bridge's
+`E:\BhajanPlanner\Recordings\<date>\<uid>\` by default on the studio laptop (`<home>/Music/BhajanPlanner` on
+a computer without a fixed E: drive; never OneDrive), reached through the bridge's
 storage channel without any prompt, and in bridge capture mode **the bridge records CH1 / CH2 itself,
 bit-exact and crash-safe**, independent of the browser. Details: [bridge-protocol.md](bridge-protocol.md#storage-and-bit-exact-stems-protocol-3).
 Without the bridge, the browser records the stems into a folder picked with the browser's folder dialog or its
@@ -137,11 +155,39 @@ private OPFS vault, as described below.
 2. The operator edits, adds bhajan markers (linked to the plan by `submission_id`), mixes and masters.
    Preview, render and input monitoring load the strip worklet into their audio contexts.
 3. *Render* writes the final file to the SSD and loads it into the preview player. Nothing uploads.
+   Preview, render and freeze all go through the mix engine (below), so the file is the mix that was heard.
+   **Long sessions:** stems in the bridge's folder are read on demand (`LazyBridgeFile`, not copied into the
+   browser) and decoded in slices straight into the AudioBuffer; the export (`live-stream-master-stream.js`)
+   renders the mix in 4-second pieces, twice for a loudness target (measure, then gain -> true-peak limiter
+   -> [44.1 kHz] -> encoder), with pass 1's mix kept in a temporary file in the session folder so pass 2
+   reads it back instead of rendering again. A WAV master is written into the session folder as it is made.
+   The result is sample-identical to the whole-buffer path (tests/studioMasterStream.test.js and the browser
+   test). Memory is then the decoded stems (23 MB per stereo minute: about 2.8 GB for two hours) plus small
+   buffers, instead of the stems plus several full-length copies of the mix.
 4. *Upload* (`live-stream-r2-upload.js`): the browser asks Railway for presigned URLs and PUTs the file
    straight to R2 (multipart above 8 MB), then calls `/r2/publish`. The server
    (`services/r2UploadService.js`) upserts `SessionAudio` for the session date (idempotent on retry),
    replaces the bhajan timestamps, records the revision on the `StudioProject` and optionally notifies
    devotees. Failed or offline uploads are queued (IndexedDB) for *Retry Queued Uploads*.
+
+**Mix engine.** A strip is a track, a bus or the master:
+
+```
+clips ─► polarity ─► volume % / mute / solo ─► pan ─► FX rack (up to 10 slots) ─► stereo separation
+      ─► post pan ─► fader dB ─► output (a bus, the master, or nowhere) and sends
+```
+
+Buses and the master take what is routed into them. `live-stream-mixer.js` validates the routing (no
+loops, audio only into buses or the master), orders the strips and works out the delay each connection
+needs so that paths with different effect latency meet in time (plugin delay compensation, sidechain keys
+included). `live-stream-mix-engine.js` then renders in fixed 256-frame blocks on a 64-bit bus, evaluating
+automation per block; the result does not depend on how the caller splits its requests. Preview renders
+0.3 s ahead and queues the chunks on the audio clock; edits made while playing are picked up without
+resetting the effects. Frozen tracks and VST3 slots enter as pre-rendered audio (`frozen`, `prefix`). The
+old Web Audio graph remains as a fallback for shuttle speeds other than 1x.
+
+**VST3.** The bridge hosts plugins (see [bridge-protocol.md](bridge-protocol.md#vst3-plugins)); the DAW
+renders what reaches a VST3 slot, sends it through the plugin and resumes the chain from there.
 
 R2 keys are `recordings/<date>/<session>/final-master.<ext>`. The server refuses any key outside
 `recordings/`, raw or live-copy file names, non-audio types and non-final roles. The bucket's CORS policy
@@ -166,9 +212,9 @@ must allow PUT from the app origin and expose `ETag` (see the plan, *Required on
 | Format | Where | Version | Defined in |
 |---|---|---|---|
 | Console settings | presets (DB), console state, project manifests | 2 | `live-stream-schema.js` |
-| DAW project | `StudioProject` rows, `daw-project.json` | 3 | `live-stream-schema.js`, `live-stream-daw-engine.js` |
+| DAW project | `StudioProject` rows, `daw-project.json` | 4 | `live-stream-schema.js`, `live-stream-daw-engine.js`, `live-stream-mixer.js` |
 | Recording manifest | `project.json` in the session folder | "2.0" | `live-stream-recorder.js` |
-| Bridge protocol | local WebSocket | 2 | `scripts/bp_bridge/protocol.py`, `live-stream-bridge-protocol.js` |
+| Bridge protocol | local WebSocket | 3 | `scripts/bp_bridge/protocol.py`, `live-stream-bridge-protocol.js` |
 
 Readers always migrate: older files upgrade on load, damaged values are repaired before they reach the
 DSP, and files from a newer app version are refused with a clear message instead of being half-read.
@@ -183,11 +229,14 @@ and are skipped without Python).
 |---|---|
 | DSP: live == DAW render, golden hashes from the original worklet | `studioDspParity`, `studioConsoleStrip` |
 | Live graph wiring (mock AudioContext records every connection) | `studioLiveGraph` |
+| Effect processors: identical to the offline functions, block-size independent, new stages | `studioFxCore` |
+| Mixer rules and the rendered mix (routing, delay compensation, automation, freeze, speed) | `studioMixer` |
+| Editor tools; VST3 slots against a fake bridge | `studioAudioEditor`, `studioVst3` |
 | Bridge ingest jitter buffer / drift | `studioDriftCompensator` |
 | Recording crash safety, stream copy, upload guard | `studioRecorderCrashSafety` |
 | Broadcast state machine, relay health, R2 service | `studioBroadcast`, `studioServerPhase5` |
 | Formats and migrations | `studioSchema` |
-| Bridge protocol (incl. packets packed by Python), Python routing / version / names | `studioBridgeProtocol`, `tests/python/` |
+| Bridge protocol (incl. packets packed by Python), Python routing / version / names, storage, VST3 host | `studioBridgeProtocol`, `tests/python/` |
 | No undefined variables in any studio script (ESLint `no-undef`) | `studioNoUndefinedRefs` |
 
 Worklet processors run in Node through `tests/helpers/workletHarness.js`. Older source-contract tests read

@@ -79,11 +79,12 @@ Featuring an **App-First Shell Architecture**, the application delivers a seamle
 - **Dual Visual Theme System**: Warm saffron/paper daylight palette and low-glare obsidian dark mode with anti-FOUC initialization before first paint.
 
 ### 🎚️ 9. Live Studio: Record, Broadcast, Edit & Publish (`/admin/live-stream`)
-- **Two-Channel Capture**: CH1 Vocals and CH2 Instruments from the USB interface, through the local audio bridge (`python scripts/local_asio_bridge.py`) or the browser, with a soundcheck that blocks mono-summed inputs.
+- **Two-Channel Capture**: CH1 Vocals and CH2 Instruments from the USB interface, through the local audio bridge (`python scripts/local_asio_bridge.py`) or the browser, with a soundcheck that blocks mono-summed inputs. Sessions are saved to `E:\BhajanPlanner` on the studio laptop (raw stems never leave it).
 - **Live Console & Broadcast**: Per-channel EQ and dynamics plus a mastered bus, streamed to listeners as MP3; the exact broadcast audio is also saved on the laptop for review.
 - **Raw, Bit-Exact, Crash-Safe Recording**: With the bridge running, the bridge records CH1/CH2 itself, bit-exact from the interface, into a visible folder on the laptop (`MusicBhajanPlanner` by default, never OneDrive), flushed every second and unaffected by a browser crash. Without the bridge, the browser records raw 24-bit stems in committed segments, recovered after a crash. Raw audio never leaves the laptop.
 - **Bridge options**: `--recordings-dir <folder>`, `--allow-origin <your studio site>` (otherwise the laptop asks once), `--test-source` (exact test signal for testing without hardware).
 - **Post-Session DAW**: Starts from the exact live mix; edit, add bhajan markers, master, render and preview. Only the final master is uploaded to Cloudflare R2, on demand, and linked to that date's plan with its timestamps.
+- **Mixer Engine**: Preview and export run through the same renderer, so the published file is the mix that was heard: buses, sends, sidechain, automation clips, plugin delay compensation, a live loudness target on the stream (default -16 LUFS), and optional VST3 plugins hosted by the bridge (`pip install pedalboard`).
 - **Docs**: [Architecture](docs/architecture.md) · [Bridge protocol](docs/bridge-protocol.md) · [Refactor plan & status](docs/studio-refactor-plan.md)
 
 ---

@@ -319,11 +319,18 @@ class BpAsioIngestProcessor extends AudioWorkletProcessor {
     this.zeros = new Float32Array(2048);
     this.telemFrames = 0;
 
-    this.port.onmessage = (ev) => {
+    const onMessage = (ev) => {
       const msg = ev.data;
       if (!msg) return;
       if (msg.type === "reset") {
         this.comp.reset();
+        return;
+      }
+      if (msg.type === "pcm-port" && msg.port) {
+        // The bridge socket's worker sends the audio here directly, bypassing the page's main thread.
+        if (this.pcmPort) this.pcmPort.close();
+        this.pcmPort = msg.port;
+        this.pcmPort.onmessage = onMessage;
         return;
       }
       if (msg.type === "asio-pcm" && msg.ch1) {
@@ -334,6 +341,8 @@ class BpAsioIngestProcessor extends AudioWorkletProcessor {
         this.comp.push([msg.ch1, hasCh2 ? msg.ch2 : this.zeros], count);
       }
     };
+    this.pcmPort = null;
+    this.port.onmessage = onMessage;
   }
 
   process(_inputs, outputs) {
@@ -408,3 +417,44 @@ class BpProDspProcessor extends AudioWorkletProcessor {
 }
 
 registerProcessor("bp-pro-dsp", BpProDspProcessor);
+
+/**
+ * Live loudness target: rides the master level slowly towards a target loudness (the FX core's loudness
+ * leveler), so the stream is as loud as the published archive. Sits before the master glue compressor and
+ * true-peak limiter. Only the processed master hears it; the raw stems are captured before any of this.
+ * Needs live-stream-fx-core.js in this AudioWorklet scope (added between the DSP and this file).
+ */
+const WorkletFxCore = typeof globalThis !== "undefined" ? globalThis.LiveStreamFxCore : undefined;
+if (WorkletFxCore && typeof WorkletFxCore.createProcessor === "function") {
+  class BpLoudnessLevelerProcessor extends AudioWorkletProcessor {
+    constructor(options) {
+      super();
+      const init = (options && options.processorOptions) || {};
+      this.engine = WorkletFxCore.createProcessor("loudness_leveler", init.params || {}, sampleRate || 48000);
+      this.meterFrames = 0;
+      this.port.onmessage = (ev) => {
+        const msg = ev.data;
+        if (msg && msg.type === "params" && msg.params && typeof msg.params === "object") this.engine.setParams(msg.params);
+      };
+    }
+
+    process(inputs, outputs) {
+      const input = inputs[0];
+      const output = outputs[0];
+      if (!input || !input[0] || !output || !output[0]) return true;
+      const outL = output[0];
+      const outR = output[1] || null;
+      outL.set(input[0]);
+      if (outR) outR.set(input[1] || input[0]);
+      this.engine.process(outL, outR, outL.length);
+      this.meterFrames += outL.length;
+      if (this.meterFrames >= 4800) {
+        this.meterFrames = 0;
+        const m = this.engine.meter;
+        this.port.postMessage({ type: "leveler-meters", lufs: Number.isFinite(m.lufs) ? m.lufs : null, gainDb: m.gainDb });
+      }
+      return true;
+    }
+  }
+  registerProcessor("bp-loudness-leveler", BpLoudnessLevelerProcessor);
+}

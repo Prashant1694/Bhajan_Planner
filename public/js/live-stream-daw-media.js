@@ -12,6 +12,83 @@
 })(typeof globalThis !== "undefined" ? globalThis : self, function () {
   "use strict";
 
+  function fourcc(view, at) {
+    return String.fromCharCode(view.getUint8(at), view.getUint8(at + 1), view.getUint8(at + 2), view.getUint8(at + 3));
+  }
+
+  /**
+   * Decodes a PCM or float WAV slice by slice, straight into an AudioBuffer: the file itself is never held
+   * in memory (a two-hour stem is a gigabyte, and decodeAudioData needs the whole file plus a copy of it).
+   * `file` needs size and slice(a, b).arrayBuffer(): a File, or a bridge file read on demand.
+   * Values are exactly k / 2^(bits-1), as decodeAudioData gives them. Returns null for anything else
+   * (not RIFF/WAVE, compressed, or a sample rate other than the context's), so the caller can fall back.
+   */
+  async function decodeWavProgressive(file, ctx, options) {
+    const o = options || {};
+    if (!file || !(file.size > 44) || typeof file.slice !== "function") return null;
+    const head = new DataView(await file.slice(0, Math.min(file.size, 65536)).arrayBuffer());
+    if (head.byteLength < 44 || fourcc(head, 0) !== "RIFF" || fourcc(head, 8) !== "WAVE") return null;
+    let off = 12;
+    let fmt = null;
+    let dataOffset = -1;
+    let dataSize = 0;
+    while (off + 8 <= head.byteLength) {
+      const id = fourcc(head, off);
+      const size = head.getUint32(off + 4, true);
+      if (id === "fmt " && off + 24 <= head.byteLength) {
+        let format = head.getUint16(off + 8, true);
+        if (format === 0xfffe && size >= 26 && off + 34 <= head.byteLength) format = head.getUint16(off + 32, true);
+        fmt = { format, channels: head.getUint16(off + 10, true), sampleRate: head.getUint32(off + 12, true), bits: head.getUint16(off + 22, true) };
+      } else if (id === "data") {
+        dataOffset = off + 8;
+        // A session cut short by a crash can leave the size at 0 or too large: the file says how much there is.
+        const avail = file.size - dataOffset;
+        dataSize = size > 0 && size <= avail ? size : avail;
+        break;
+      }
+      off += 8 + size + (size % 2);
+    }
+    if (!fmt || dataOffset < 0) return null;
+    const { format, channels, bits } = fmt;
+    const isFloat = format === 3 && bits === 32;
+    if (!(isFloat || (format === 1 && (bits === 16 || bits === 24 || bits === 32))) || channels < 1 || channels > 8) return null;
+    if (ctx.sampleRate && Math.abs(fmt.sampleRate - ctx.sampleRate) > 0.5) return null;
+    const bps = bits / 8;
+    const block = bps * channels;
+    const frames = Math.floor(dataSize / block);
+    if (frames <= 0) return null;
+    const audioBuf = ctx.createBuffer(channels, frames, fmt.sampleRate);
+    const sliceFrames = Math.max(1, Math.floor((Number(o.sliceBytes) || 8 * 1024 * 1024) / block));
+    const tmp = Array.from({ length: channels }, () => new Float32Array(sliceFrames));
+    for (let f0 = 0; f0 < frames; f0 += sliceFrames) {
+      const n = Math.min(sliceFrames, frames - f0);
+      const raw = await file.slice(dataOffset + f0 * block, dataOffset + (f0 + n) * block).arrayBuffer();
+      if (raw.byteLength < n * block) throw new Error(`"${file.name}" ended early while reading (${f0 + Math.floor(raw.byteLength / block)} of ${frames} frames).`);
+      const b = new Uint8Array(raw);
+      const v = new DataView(raw);
+      for (let c = 0; c < channels; c += 1) {
+        const out = tmp[c];
+        let p = c * bps;
+        if (bits === 24) {
+          for (let i = 0; i < n; i += 1, p += block) {
+            let x = b[p] | (b[p + 1] << 8) | (b[p + 2] << 16);
+            if (x & 0x800000) x |= ~0xffffff;
+            out[i] = x / 8388608;
+          }
+        } else if (bits === 16) {
+          for (let i = 0; i < n; i += 1, p += block) out[i] = v.getInt16(p, true) / 32768;
+        } else if (isFloat) {
+          for (let i = 0; i < n; i += 1, p += block) out[i] = v.getFloat32(p, true);
+        } else {
+          for (let i = 0; i < n; i += 1, p += block) out[i] = v.getInt32(p, true) / 2147483648;
+        }
+        audioBuf.copyToChannel(n === sliceFrames ? out : out.subarray(0, n), c, f0);
+      }
+      if (typeof o.onProgress === "function") o.onProgress((f0 + n) / frames);
+    }
+    return audioBuf;
+  }
+
   function decodeWavFallback(arrayBuf, ctx) {
     if (!arrayBuf || arrayBuf.byteLength < 44) return null;
     const view = new DataView(arrayBuf);
@@ -149,6 +226,7 @@
   }
 
   return {
+    decodeWavProgressive,
     decodeWavFallback,
     extractPeaks,
     buildWaveformPyramid,

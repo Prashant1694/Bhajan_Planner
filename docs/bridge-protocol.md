@@ -9,7 +9,7 @@ interface, and keeps every session in a visible folder on the laptop's SSD. Noth
 python scripts/local_asio_bridge.py            # serve ws://127.0.0.1:17940
 python scripts/local_asio_bridge.py --list     # print detected devices as JSON and exit
   --device <name or id>   --allow-onboard   --include-loopback   --port 17940   --rate 48000   --blocksize 512
-  --recordings-dir <folder>   where sessions go (default: <home>/Music/BhajanPlanner; never a OneDrive folder)
+  --recordings-dir <folder>   where sessions go (default: E:\BhajanPlanner, else <home>/Music/BhajanPlanner; never OneDrive)
   --allow-origin <site>       studio site allowed without the laptop prompt (repeatable; also BP_BRIDGE_ALLOWED_ORIGINS)
   --no-origin-prompt          refuse unknown sites instead of asking
   --test-source               add "Bridge Test Source": an exact 2-channel test signal, to test without hardware
@@ -29,7 +29,7 @@ the server stay in `local_asio_bridge.py` (ASIO workers re-launch that file by p
 | 2 | Version + capabilities in the hello, capture stats in `input-levels` and `pong`. |
 | 3 | Bit-exact stem recording in the bridge and the recordings-folder storage channel (`?mode=storage`); `storage` and `recording` in the hello, `recording` in the capture stats; origin check. |
 
-- Additive fields don't change the version. Bump `PROTOCOL_VERSION` (Python) and `BRIDGE_PROTOCOL_VERSION`
+- Additive fields and capabilities don't change the version (`vst3` was added to the capabilities that way). Bump `PROTOCOL_VERSION` (Python) and `BRIDGE_PROTOCOL_VERSION`
   (JS) together when the contract changes in a way the other side must know about; a test fails if they
   differ.
 - The studio warns once per bridge version: an older bridge asks you to update the script (git pull and
@@ -123,8 +123,9 @@ counter and publishes `ingest`, `bridge` and `bridgeStats` on `LiveStudioBridge.
 ## Storage and bit-exact stems (protocol 3)
 
 **The folder.** Every session lives in `<root>/Recordings/<YYYY-MM-DD>/<session-uid>/`, where `<root>` is
-`<home>/Music/BhajanPlanner` unless `--recordings-dir` or the studio's folder button (a native folder dialog on
-the laptop) chose another; the choice is remembered in the bridge config. A folder inside OneDrive is refused:
+`E:\BhajanPlanner` when E: is a fixed local disk (the studio laptop's large "Personal" drive; C: is small), else
+`<home>/Music/BhajanPlanner`, unless `--recordings-dir`, `BP_RECORDINGS_DIR` or the studio's folder button (a
+native folder dialog on the laptop) chose another; the choice is remembered in the bridge config. A folder inside OneDrive is refused:
 raw recordings stay on this laptop. The studio uses this folder by default whenever the bridge runs (no prompt),
 before a folder picked in the browser and before the browser's private OPFS vault.
 
@@ -169,3 +170,37 @@ browser's own file streams.
 **Test source** (`--test-source`): CH1 = 1 kHz triangle at -6 dBFS (48-sample period), CH2 = xorshift32 noise
 (seed 0x2545F491) at about -18 dBFS, exact 16-bit values paced in real time. Tests regenerate it and compare
 every recorded sample.
+
+## VST3 plugins
+
+The bridge can host VST3 plugins for the DAW (capability `vst3`). It needs the `pedalboard` package in the
+bridge's Python (`pip install pedalboard`); without it everything else works and `vst3-status` says why
+plugins are unavailable.
+
+- **One process per plugin.** Each plugin is loaded in a worker process (`bp_bridge/vst3_worker.py`). A
+  plugin that crashes or stops answering (120 s per chunk) only ends its own session; the bridge and any
+  recording carry on. At most 8 sessions; one idle for 5 minutes is closed.
+- **Which files may load.** Only `.vst3` plugins inside the standard folders
+  (`%CommonProgramFiles%\VST3`, `%LOCALAPPDATA%\Programs\Common\VST3`) or a folder added with
+  `vst3-add-folder`, which opens a folder dialog on the laptop and is remembered in the bridge config
+  (`vst3Dirs`). A page cannot name an arbitrary file.
+- **State.** `state` is the plugin's complete saved state, base64; `params` is `{parameter id: 0..1}`
+  applied on top. The DAW stores both in the rack slot, so a project reopens with the plugin as it was.
+
+Requests on the storage channel (`?mode=storage`), same `req` / `res` shape as above; error codes
+`unavailable`, `forbidden`, `busy`, `closed`, `crashed`, `timeout`, `plugin`, `invalid`:
+
+| `op` | Fields | Answer |
+|---|---|---|
+| `vst3-status` | | `vst3 {available, reason, folders, sessions}` (also in the storage hello) |
+| `vst3-scan` | | `plugins [{path, name}]` |
+| `vst3-add-folder` | | folder dialog on the laptop; `changed`, `vst3` |
+| `vst3-describe` | `path`, `state?`, `params?`, `pluginName?` | `plugin {name, manufacturer, version, isEffect, latencySamples, parameters [{id, name, value, text, units}], state}` |
+| `vst3-editor` | same | opens the plugin's own window on the laptop; answers with `plugin` when it is closed |
+| `vst3-open` | same + `sampleRate`, `channels` | `session`, `plugin` |
+| `vst3-close` | `session` | `closed` |
+
+**Audio**: `BPFW` | u32 id | u32 json length | `{"op": "vst3-process", "session", "last"}` | interleaved
+float32 frames (at most 64 MB), answered by `BPFR` | u32 id | interleaved float32. A plugin with latency
+returns fewer frames than it was given until the chunk marked `last`, which flushes the rest: the total
+returned equals the total sent and is aligned with the input (the plugin's latency is already removed).

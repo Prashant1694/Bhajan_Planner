@@ -383,6 +383,13 @@
             <button type="button" class="ls-btn-mini" id="lsMasterBypassBtn">EQ Active</button>
             <button type="button" class="ls-btn-mini is-toggled" id="lsGlueCompBtn">Glue Comp: ON</button>
             <button type="button" class="ls-btn-mini is-toggled" id="lsLimiterBtn">Limiter: ON (-1.0 dBTP)</button>
+            <button type="button" class="ls-btn-mini is-toggled" id="lsLevelerBtn" title="Rides the stream level slowly towards the target loudness. Raw stems are not affected.">Loudness Target: -16 LUFS</button>
+            <select id="lsLevelerTargetSelect" class="ls-btn-mini" aria-label="Live loudness target">
+              <option value="-14">-14 LUFS</option>
+              <option value="-16" selected>-16 LUFS</option>
+              <option value="-18">-18 LUFS</option>
+              <option value="-20">-20 LUFS</option>
+            </select>
           </div>
         </div>
 
@@ -1945,21 +1952,27 @@
     r2Status: <%- studioJsonFn(typeof r2Status !== "undefined" ? r2Status : { configured: false }) %>
   };
 </script>
-<script src="/js/live-stream-wav-utils.js?v=6.1"></script>
+<script src="/js/live-stream-wav-utils.js?v=6.2"></script>
 <script src="/js/live-stream-soundcheck.js?v=6.0"></script>
-<script src="/js/live-stream-dsp.js?v=7.4"></script>
-<script src="/js/live-stream-schema.js?v=1.0"></script>
-<script src="/js/live-stream-graph.js?v=1.0"></script>
+<script src="/js/live-stream-dsp.js?v=7.6"></script>
+<script src="/js/live-stream-schema.js?v=1.1"></script>
+<script src="/js/live-stream-graph.js?v=1.1"></script>
 <script src="/js/live-stream-broadcast.js?v=1.1"></script>
 <script src="/js/live-stream-bridge-protocol.js?v=1.2"></script>
 <script src="/js/live-stream-store.js?v=1.0"></script>
 <script src="/js/live-stream-meters.js?v=1.0"></script>
 <script src="/js/live-stream-ui-kit.js?v=1.0"></script>
-<script src="/js/live-stream-daw-media.js?v=1.0"></script>
-<script src="/js/live-stream-export.js?v=1.0"></script>
+<script src="/js/live-stream-daw-media.js?v=1.1"></script>
+<script src="/js/live-stream-export.js?v=1.1"></script>
 <script src="/js/live-stream-r2-upload.js?v=1.0"></script>
-<script src="/js/live-stream-bridge-storage.js?v=1.0"></script>
-<script src="/js/live-stream-recorder.js?v=6.3"></script>
-<script src="/js/live-stream-daw-engine.js?v=6.1"></script>
-<script src="/js/live-stream-daw-ui.js?v=9.3"></script>
-<script src="/js/live-stream-studio.js?v=9.4"></script>
+<script src="/js/live-stream-bridge-storage.js?v=1.2"></script>
+<script src="/js/live-stream-recorder.js?v=6.4"></script>
+<script src="/js/live-stream-daw-engine.js?v=6.2"></script>
+<script src="/js/live-stream-fx-core.js?v=1.0"></script>
+<script src="/js/live-stream-mixer.js?v=1.0"></script>
+<script src="/js/live-stream-mix-engine.js?v=1.0"></script>
+<script src="/js/live-stream-vst3.js?v=1.0"></script>
+<script src="/js/live-stream-audio-editor.js?v=1.0"></script>
+<script src="/js/live-stream-master-stream.js?v=1.0"></script>
+<script src="/js/live-stream-daw-ui.js?v=9.6"></script>
+<script src="/js/live-stream-studio.js?v=9.7"></script>

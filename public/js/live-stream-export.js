@@ -69,11 +69,94 @@
     return chunks;
   }
 
+  /**
+   * MP3 encoding fed piece by piece (a long export is rendered in pieces and never held whole).
+   * push(left, right) converts and posts the audio, waiting while the encoder is more than ~15 s behind, so
+   * the queue stays small; finish() returns the encoded chunks (Uint8Array[]); abort() drops everything.
+   * opts as encodeMp3.
+   */
+  function createMp3Stream(opts = {}) {
+    const WorkerImpl = opts.WorkerImpl || (typeof Worker === "function" ? Worker : null);
+    if (!WorkerImpl) throw new Error("MP3 export needs Web Worker support.");
+    const toInt16 = typeof opts.toInt16 === "function" ? opts.toInt16 : floatToInt16;
+    const sampleRate = Number(opts.sampleRate) || 48000;
+    const maxInFlight = Math.max(4, Math.ceil((sampleRate * 15) / MP3_BLOCK_FRAMES));
+    const worker = new WorkerImpl(opts.workerUrl || "/js/live-stream-encoder-worker.js?v=1.1");
+    const chunks = [];
+    let posted = 0;
+    let acked = 0;
+    let failed = null;
+    let wake = null;
+    let flushed = null;
+    let done = false;
+    const kick = () => {
+      const w = wake;
+      wake = null;
+      if (w) w();
+    };
+    worker.onerror = (ev) => {
+      failed = new Error((ev && ev.message) || "MP3 encoder failed.");
+      kick();
+      if (flushed) flushed.reject(failed);
+    };
+    worker.onmessage = (ev) => {
+      const msg = ev.data;
+      if (!msg) return;
+      if (msg.type === "chunk" && msg.buffer) chunks.push(new Uint8Array(msg.buffer));
+      else if (msg.type === "encoded") {
+        acked += 1;
+        if (posted - acked <= maxInFlight / 2) kick();
+      } else if (msg.type === "flushed" && flushed) flushed.resolve();
+    };
+    worker.postMessage({ type: "init", channels: 2, sampleRate, kbps: Number(opts.kbps) || 320, ack: true });
+    const stop = () => {
+      if (done) return;
+      done = true;
+      try {
+        worker.terminate();
+      } catch (_) { }
+    };
+    return {
+      async push(left, right) {
+        if (failed) throw failed;
+        const rightCh = right || left;
+        for (let offset = 0; offset < left.length; offset += MP3_BLOCK_FRAMES) {
+          const end = Math.min(left.length, offset + MP3_BLOCK_FRAMES);
+          const l = toInt16(left.subarray(offset, end));
+          const r = toInt16(rightCh.subarray(offset, end));
+          worker.postMessage({ type: "encode", left: l, right: r }, [l.buffer, r.buffer]);
+          posted += 1;
+        }
+        // An encoder that never acknowledges (an old worker, a test double) is simply not paced.
+        while (!failed && acked > 0 && posted - acked > maxInFlight) {
+          await new Promise((resolve) => { wake = resolve; });
+        }
+        if (failed) throw failed;
+      },
+      async finish() {
+        if (failed) throw failed;
+        try {
+          await new Promise((resolve, reject) => {
+            flushed = { resolve, reject };
+            worker.postMessage({ type: "flush" });
+          });
+        } finally {
+          stop();
+        }
+        return chunks;
+      },
+      abort() {
+        stop();
+        chunks.length = 0;
+      }
+    };
+  }
+
   function exportFileName({ sessionDate, format, kbps, bitDepth }) {
     const date = sessionDate || "session";
     if (format === "wav") return `${date}_Master_${bitDepth || 24}bit.wav`;
     return `${date}_Edited_${kbps || 320}k.mp3`;
   }
 
-  return { MP3_BLOCK_FRAMES, floatToInt16, encodeMp3, exportFileName };
+  return { MP3_BLOCK_FRAMES, floatToInt16, encodeMp3, createMp3Stream, exportFileName };
 });

@@ -154,6 +154,60 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(wav_sizes(sdir / storage.STEM_CH1)[1], 300)
 
 
+def missing_drive_root():
+    """A path on a drive letter this computer does not have (no drive letters off Windows)."""
+    if os.name != "nt":
+        return r"Q:\BhajanPlanner"
+    for letter in "ZYXWVUTSRQPONMLKJIHG":
+        if not os.path.isdir(f"{letter}:\\"):
+            return f"{letter}:\\BhajanPlanner"
+    raise unittest.SkipTest("every drive letter is in use")
+
+
+class DefaultFolderTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved_env = {k: os.environ.get(k) for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial", "BP_RECORDINGS_DIR")}
+        for k in self.saved_env:
+            os.environ.pop(k, None)
+
+    def tearDown(self):
+        for k, v in self.saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self.tmp.cleanup()
+
+    def music_default(self):
+        music = Path.home() / "Music"
+        return (music if music.is_dir() else Path.home()) / "BhajanPlanner"
+
+    def test_the_preferred_drive_is_used_when_present(self):
+        want = Path(self.tmp.name) / "BhajanPlanner"
+        self.assertEqual(storage.default_root((str(want),)), want)
+
+    def test_a_missing_drive_falls_back_to_music(self):
+        self.assertEqual(storage.default_root((missing_drive_root(),)), self.music_default())
+
+    def test_a_cloud_synced_preferred_folder_is_skipped(self):
+        os.environ["OneDrive"] = self.tmp.name
+        self.assertEqual(storage.default_root((os.path.join(self.tmp.name, "BhajanPlanner"),)), self.music_default())
+
+    def test_a_chosen_folder_wins_over_the_default(self):
+        chosen = os.path.join(self.tmp.name, "Chosen")
+        self.assertEqual(storage.resolve_root(chosen, {"recordingsDir": "ignored"}), Path(chosen) / "BhajanPlanner")
+        os.environ["BP_RECORDINGS_DIR"] = chosen
+        self.assertEqual(storage.resolve_root(None, {"recordingsDir": "ignored"}), Path(chosen) / "BhajanPlanner")
+        os.environ.pop("BP_RECORDINGS_DIR")
+        self.assertEqual(storage.resolve_root(None, {"recordingsDir": chosen}), Path(chosen) / "BhajanPlanner")
+        self.assertEqual(storage.resolve_root(None, {}), storage.default_root())
+
+    @unittest.skipUnless(storage.is_fixed_local_drive("E:\\"), "only on the studio laptop (fixed E: drive)")
+    def test_studio_laptop_default_is_on_the_e_drive(self):
+        self.assertEqual(storage.default_root(), Path(r"E:\BhajanPlanner"))
+
+
 class StemRecorderTests(unittest.TestCase):
     def test_records_both_buses_exactly_with_equal_length(self):
         with tempfile.TemporaryDirectory() as tmp:

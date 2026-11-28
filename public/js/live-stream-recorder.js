@@ -3,7 +3,7 @@
  * Streams raw pre-FX 24-bit/48kHz discrete WAV stems (crash-safe 30 s segments) and, while live, the
  * exact broadcast MP3 bytes (live stream copy) to, in this order of preference:
  *   1) User-picked SSD Folder: <PickedFolder>/BhajanPlanner/Recordings/YYYY-MM-DD/<session-uid>/
- *   2) The bridge's recordings folder (default, no prompt): <Music>/BhajanPlanner/Recordings/..., reached
+ *   2) The bridge's recordings folder (default, no prompt): E:\BhajanPlanner\Recordings\..., reached
  *      through the local audio bridge (live-stream-bridge-storage.js). In bridge capture mode the bridge
  *      writes the stems itself, bit-exact ("external stems"); the browser writes the rest of the session.
  *   3) Automatic Default SSD Vault (OPFS, zero-prompt fallback when the bridge is not running):
@@ -456,10 +456,45 @@
       if (!dir || typeof dir.getFileHandle !== "function") return null;
       try {
         const fh = await dir.getFileHandle(filename, { create: false });
-        return await fh.getFile();
+        return /^Ch[12]_.*_DRY\.wav$/i.test(filename) ? await openStemFile(fh) : await fh.getFile();
       } catch (_) {
         return null;
       }
+    }
+
+    /**
+     * Writes a session file piece by piece (a long master is too big to build in memory first):
+     * { write(bytes), close() -> the file (read on demand for the bridge's folder), abort() }, or null when
+     * there is no session folder. The file appears only on close().
+     */
+    async function removeArtifactFile(filename) {
+      const dir = activeSessionDirHandle || selectedDirHandle;
+      if (!dir || typeof dir.removeEntry !== "function") return false;
+      try {
+        await dir.removeEntry(filename);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function openArtifactWriter(filename) {
+      const dir = activeSessionDirHandle || selectedDirHandle;
+      if (!dir || typeof dir.getFileHandle !== "function") return null;
+      const fh = await dir.getFileHandle(filename, { create: true });
+      const wr = await fh.createWritable();
+      return {
+        write: (data) => wr.write(data),
+        close: async () => {
+          await wr.close();
+          return typeof fh.getLazyFile === "function" ? fh.getLazyFile() : fh.getFile();
+        },
+        abort: async () => {
+          try {
+            await wr.abort();
+          } catch (_) { }
+        }
+      };
     }
 
     async function saveWaveformCache(cacheKey, cacheObj) {
@@ -1149,13 +1184,20 @@
       return result;
     }
 
+    // Stems in the bridge's folder are opened without copying them into the browser (a two-hour stem is a
+    // gigabyte): the DAW reads them in slices. Raw stems are never uploaded, so nothing needs a real Blob
+    // except a download link, which asks for one (toBlob) when clicked.
+    async function openStemFile(fh) {
+      return typeof fh.getLazyFile === "function" ? fh.getLazyFile() : fh.getFile();
+    }
+
     async function repairWavFileIfNeeded(dirHandle, filename, fallbackSampleRate = 48000, fallbackBitDepth = 24) {
       if (!dirHandle || typeof dirHandle.getFileHandle !== "function") return null;
       let fh;
       let file;
       try {
         fh = await dirHandle.getFileHandle(filename, { create: false });
-        file = await fh.getFile();
+        file = await openStemFile(fh);
       } catch (_) {
         return null;
       }
@@ -1184,7 +1226,7 @@
             const wr = await fh.createWritable({ keepExistingData: true });
             await wr.write({ type: "write", position: 0, data: repairedHeader });
             await wr.close();
-            return await fh.getFile();
+            return await openStemFile(fh);
           }
           const pcmTail = file.slice(44);
           return makeFileBlob([repairedHeader, pcmTail], filename, "audio/wav");
@@ -1225,7 +1267,7 @@
     async function readFileIn(dirHandle, filename) {
       try {
         const fh = await dirHandle.getFileHandle(filename, { create: false });
-        const f = await fh.getFile();
+        const f = /^Ch[12]_.*_DRY\.wav$/i.test(filename) ? await openStemFile(fh) : await fh.getFile();
         return f && f.size > 0 ? f : null;
       } catch (_) {
         return null;
@@ -1479,6 +1521,8 @@
       buildStructuredR2Key: Uploads.buildStructuredR2Key,
       writeFileInSessionDir,
       saveArtifactFile: writeFileInSessionDir,
+      openArtifactWriter,
+      removeArtifactFile,
       readFileFromSessionDir,
       saveWaveformCache,
       loadWaveformCache,

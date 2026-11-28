@@ -1,7 +1,7 @@
 """Local recordings storage for the studio (documented in docs/bridge-protocol.md, "Storage").
 
-- One visible folder on the laptop holds every session: <Music>/BhajanPlanner/Recordings/<date>/<uid>/
-  (or a folder the user chooses). It is never inside OneDrive or another cloud-synced folder: raw
+- One visible folder on the laptop holds every session: E:\BhajanPlanner\Recordings\<date>\<uid>\ on the
+  studio laptop (Music/BhajanPlanner on a computer without a fixed E: drive, or a folder the user chooses). It is never inside OneDrive or another cloud-synced folder: raw
   stems stay on this laptop only.
 - Stems are written here by the bridge itself, straight from the capture callback (after CH1/CH2
   routing), so they are bit-exact copies of what the interface delivered: no browser, no resampling.
@@ -92,7 +92,34 @@ def is_cloud_synced(path):
     return any(real == r or real.startswith(r + os.sep) for r in cloud_sync_roots())
 
 
-def default_root():
+# The studio laptop keeps every session on its E: drive (labelled "Personal"): C: is the small system
+# drive. This is the folder used when none was chosen (--recordings-dir, BP_RECORDINGS_DIR or a folder
+# picked from the studio). A computer without a fixed local E: drive uses Music/BhajanPlanner instead.
+PREFERRED_DEFAULT_ROOTS = (r"E:\BhajanPlanner",)
+
+DRIVE_FIXED = 3  # GetDriveTypeW: a local disk (not removable, network, optical or RAM disk)
+
+
+def is_fixed_local_drive(path):
+    """True when `path` lies on a fixed local disk that is present right now."""
+    anchor = Path(str(path)).anchor
+    if not anchor or not os.path.isdir(anchor):
+        return False
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+
+        return ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(anchor)) == DRIVE_FIXED
+    except Exception:
+        return False
+
+
+def default_root(preferred=PREFERRED_DEFAULT_ROOTS):
+    for raw in preferred:
+        p = Path(raw)
+        if is_fixed_local_drive(p) and not is_cloud_synced(p):
+            return p
     music = Path.home() / "Music"
     base = music if music.is_dir() and not is_cloud_synced(music) else Path.home()
     return base / ROOT_NAME

@@ -89,11 +89,32 @@ test("both channels run Trim -> filters -> EQ -> shared dynamics -> fader -> mut
   for (const k of ["vocalDeesser", "vocalComp", "instComp", "glueComp", "limiter"]) {
     assert.equal(ins(edges, n[k]).length, 0, `${k} must not be connected when the worklet runs`);
   }
-  assertChain(edges, [n.m80, n.m250, n.m1k, n.m3k5, n.m10k, n.masterProDspNode, n.masterOutGain], "master");
+  // Master: EQ -> live loudness target -> glue comp + true-peak limiter -> master gain
+  assertChain(edges, [n.m80, n.m250, n.m1k, n.m3k5, n.m10k, n.masterLevelerNode, n.masterProDspNode, n.masterOutGain], "master");
+  assert.equal(n.masterLevelerNode.processorName, "bp-loudness-leveler");
+});
+
+test("the live loudness target follows the console settings and is skipped when it cannot load", () => {
+  const { nodes: n, ctx } = build();
+  const config = Schema.normalizeStudioConfig({});
+  assert.equal(config.master.loudnessLeveler, true);
+  assert.equal(config.master.loudnessTargetLufs, -16);
+  Graph.applyConfigToGraph(ctx, n, config, {});
+  assert.deepEqual(n.masterLevelerNode.port.sent.pop().params, { enabled: 1, targetLufs: -16 });
+  config.master.loudnessLeveler = false;
+  config.master.loudnessTargetLufs = -99;
+  const off = Schema.normalizeStudioConfig(config);
+  assert.equal(off.master.loudnessTargetLufs, -24, "target is clamped to a sane range");
+  Graph.applyConfigToGraph(ctx, n, off, {});
+  assert.deepEqual(n.masterLevelerNode.port.sent.pop().params, { enabled: 0, targetLufs: -24 });
+
+  const without = build({ failWorklets: ["bp-loudness-leveler"] });
+  assert.equal(without.nodes.masterLevelerNode, null);
+  assertChain(without.edges, [without.nodes.m10k, without.nodes.masterProDspNode, without.nodes.masterOutGain], "master without leveler");
 });
 
 test("without AudioWorklet dynamics the native fallback chain is used (never both)", () => {
-  const { edges, nodes: n } = build({ failWorklets: ["bp-pro-dsp"] });
+  const { edges, nodes: n } = build({ failWorklets: ["bp-pro-dsp", "bp-loudness-leveler"] });
   assert.equal(n.vocalProDspNode, null);
   assertChain(edges, [n.vocalEqHigh, n.vocalDeesser, n.vocalComp, n.vocalGain], "vocal fallback");
   assertChain(edges, [n.instEqHigh, n.instComp, n.instGain], "inst fallback");

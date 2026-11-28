@@ -203,7 +203,7 @@
       type: "saturation",
       name: "Analog Tape / Tube Warmth",
       shortName: "Warmth",
-      defaultParams: { mode: 0, drive: 22, bias: 10, toneHz: 11000, mix: 35, outputDb: 0, autoGain: 1 },
+      defaultParams: { mode: 0, drive: 22, bias: 10, toneHz: 11000, mix: 35, outputDb: 0, autoGain: 1, hq: 0 },
       presets: {
         warm_tape_subtle: { label: "Subtle Tape", params: { mode: 0, drive: 20, bias: 0, toneHz: 11500, mix: 35, outputDb: 0, autoGain: 1 } },
         tube_vocal_harmonic: { label: "Tube Vocal Silk", params: { mode: 1, drive: 30, bias: 16, toneHz: 12000, mix: 30, outputDb: 0, autoGain: 1 } },
@@ -217,7 +217,8 @@
         { key: "toneHz", label: "Warmth Tone", min: 3000, max: 18000, step: 500, unit: " Hz" },
         { key: "mix", label: "Blend Mix", min: 0, max: 100, step: 5, unit: "%" },
         { key: "autoGain", label: "Auto Level-Match", min: 0, max: 1, step: 1, unit: "" },
-        { key: "outputDb", label: "Output Trim", min: -12, max: 6, step: 0.5, unit: " dB" }
+        { key: "outputDb", label: "Output Trim", min: -12, max: 6, step: 0.5, unit: " dB" },
+        { key: "hq", label: "High Quality 4x FIR (0/1)", min: 0, max: 1, step: 1, unit: "" }
       ]
     },
     stereo_width: {
@@ -251,6 +252,37 @@
         { key: "lookaheadMs", label: "Lookahead", min: 0.5, max: 5, step: 0.5, unit: " ms" },
         { key: "releaseMs", label: "Release", min: 20, max: 250, step: 5, unit: " ms" }
       ]
+    },
+    // Rides the level slowly towards a target loudness (gated BS.1770 follower). Used on the live master
+    // (so the stream is as loud as the archive) and available as an insert. Processed by the FX core.
+    loudness_leveler: {
+      type: "loudness_leveler",
+      name: "Loudness Leveler",
+      shortName: "Leveler",
+      defaultParams: { targetLufs: -16, maxBoostDb: 12, maxCutDb: 12, windowSec: 3, gateLufs: -45, riseDbPerSec: 1.5, fallDbPerSec: 4, enabled: 1 },
+      presets: {
+        live_stream: { label: "Live Stream -16 LUFS", params: { targetLufs: -16, maxBoostDb: 12, maxCutDb: 12 } },
+        archive_match: { label: "Match Archive -14 LUFS", params: { targetLufs: -14, maxBoostDb: 14, maxCutDb: 12 } },
+        gentle: { label: "Gentle Ride", params: { targetLufs: -18, maxBoostDb: 6, maxCutDb: 6, riseDbPerSec: 0.8, fallDbPerSec: 2 } }
+      },
+      controls: [
+        { key: "targetLufs", label: "Target Loudness", min: -24, max: -10, step: 0.5, unit: " LUFS" },
+        { key: "maxBoostDb", label: "Max Boost", min: 0, max: 18, step: 1, unit: " dB" },
+        { key: "maxCutDb", label: "Max Cut", min: 0, max: 18, step: 1, unit: " dB" },
+        { key: "gateLufs", label: "Gate (hold below)", min: -60, max: -30, step: 1, unit: " LUFS" },
+        { key: "riseDbPerSec", label: "Rise Speed", min: 0.2, max: 4, step: 0.1, unit: " dB/s" },
+        { key: "fallDbPerSec", label: "Fall Speed", min: 0.5, max: 10, step: 0.5, unit: " dB/s" }
+      ]
+    },
+    // A VST3 plugin hosted by the local audio bridge. The slot keeps the plugin's identity and full state;
+    // audio through it is rendered by the bridge (see docs/bridge-protocol.md, VST3).
+    vst3: {
+      type: "vst3",
+      name: "VST3 Plugin",
+      shortName: "VST3",
+      defaultParams: { latencySamples: 0 },
+      presets: {},
+      controls: []
     }
   };
 
@@ -1527,7 +1559,9 @@
       stLufsList.push(integratedLufs);
     }
 
-    const shortTermMaxLufs = stLufsList.length ? Math.max(...stLufsList) : momentaryMaxLufs;
+    // A loop, not Math.max(...list): a three-hour programme has ~100k values, too many to spread.
+    let shortTermMaxLufs = stLufsList.length ? -Infinity : momentaryMaxLufs;
+    for (let i = 0; i < stLufsList.length; i++) if (stLufsList[i] > shortTermMaxLufs) shortTermMaxLufs = stLufsList[i];
     let loudnessRangeLu = 0;
     if (stLufsList.length >= 2) {
       const sorted = stLufsList.filter((v) => v > integratedLufs - 20).sort((a, b) => a - b);
@@ -1546,6 +1580,342 @@
       samplePeakDb,
       truePeakDb,
       rmsDb
+    };
+  }
+
+  /**
+   * analyzeLoudnessFull for a programme that arrives in pieces (a long export is never held in memory whole):
+   * push(left, right|null) the audio in order, then result(). Same filters, windows and summation order as
+   * analyzeLoudnessFull, so the numbers are identical, for any piece sizes.
+   */
+  function createLoudnessMeter(sampleRate = 48000) {
+    const sr = Number(sampleRate) || 48000;
+    const { stage1, stage2 } = getKWeightingBiquads(sr);
+    const momSamples = Math.max(1, Math.round(sr * 0.4));
+    const stepSamples = Math.max(1, Math.round(sr * 0.1));
+    const stSamples = Math.max(1, Math.round(sr * 3.0));
+    const SUB = 65536;
+    const keep = Math.max(stSamples, momSamples);
+    let kwL = new Float32Array(keep + SUB);
+    let kwR = new Float32Array(keep + SUB);
+    let base = 0; // timeline frame of kwL[0]
+    let have = 0; // frames held from `base`
+    let total = 0;
+    let stereo = null;
+    const fL1 = [0, 0, 0, 0], fL2 = [0, 0, 0, 0], fR1 = [0, 0, 0, 0], fR2 = [0, 0, 0, 0];
+    let maxPeak = 0;
+    let sumSqTotal = 0;
+    let tpMax = 0;
+    const histL = new Float32Array(11 + SUB);
+    const histR = new Float32Array(11 + SUB);
+    let nextMom = 0;
+    let nextSt = 0;
+    const momEnergies = [];
+    const stLufsList = [];
+    const tmp = new Float32Array(SUB);
+
+    function biquad(arr, n, c, s) {
+      const { b0, b1, b2, a1, a2 } = c;
+      let x1 = s[0], x2 = s[1], y1 = s[2], y2 = s[3];
+      for (let i = 0; i < n; i += 1) {
+        const x0 = arr[i];
+        const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1;
+        x1 = x0;
+        y2 = y1;
+        y1 = y0;
+        arr[i] = y0;
+      }
+      s[0] = x1; s[1] = x2; s[2] = y1; s[3] = y2;
+    }
+
+    // measureTruePeakDb's 4x interpolation at sample i needs i-5 .. i+6; `hist` holds the 11 before this piece.
+    function truePeak(hist, src, start, n) {
+      hist.set(src.subarray(start, start + n), 11);
+      for (let q = 0; q < n; q += 1) {
+        const a = Math.abs(src[start + q]);
+        if (a > tpMax) tpMax = a;
+        const j = total + q; // frame now arriving: interpolate around j - 6
+        if (j >= 11) {
+          const c = q + 11 - 6;
+          for (let p = 0; p < 4; p++) {
+            const k = BS1770_PHASES[p];
+            let acc = 0;
+            for (let t = 0; t < 12; t++) acc += hist[c - 5 + t] * k[t];
+            const v = Math.abs(acc);
+            if (v > tpMax) tpMax = v;
+          }
+        }
+      }
+      hist.copyWithin(0, n, n + 11);
+    }
+
+    function windows() {
+      const end = base + have;
+      while (nextMom + momSamples <= end) {
+        let sum = 0;
+        const s = nextMom - base;
+        for (let i = s; i < s + momSamples; i++) sum += kwL[i] * kwL[i] + kwR[i] * kwR[i];
+        momEnergies.push(sum / momSamples);
+        nextMom += stepSamples;
+      }
+      while (nextSt + stSamples <= end) {
+        let sum = 0;
+        const s = nextSt - base;
+        for (let i = s; i < s + stSamples; i++) sum += kwL[i] * kwL[i] + kwR[i] * kwR[i];
+        const lufs = sum > 0 ? -0.691 + 10 * Math.log10(sum / stSamples) : -Infinity;
+        if (lufs > -70) stLufsList.push(lufs);
+        nextSt += stepSamples;
+      }
+      // a short programme keeps everything (result() may need the whole of it)
+      const drop = total < keep ? 0 : Math.min(nextMom, nextSt) - base;
+      if (drop > 0) {
+        kwL.copyWithin(0, drop, have);
+        if (stereo) kwR.copyWithin(0, drop, have);
+        base += drop;
+        have -= drop;
+      }
+    }
+
+    function pushPiece(left, right, start, n) {
+      for (let i = 0; i < n; i += 1) {
+        const sL = left[start + i];
+        const aL = Math.abs(sL);
+        if (aL > maxPeak) maxPeak = aL;
+        sumSqTotal += sL * sL;
+        if (stereo) {
+          const sR = right[start + i];
+          const aR = Math.abs(sR);
+          if (aR > maxPeak) maxPeak = aR;
+          sumSqTotal += sR * sR;
+        }
+      }
+      truePeak(histL, left, start, n);
+      if (stereo) truePeak(histR, right, start, n);
+      if (have + n > kwL.length) {
+        const grow = (a) => { const b = new Float32Array(have + n + SUB); b.set(a.subarray(0, have)); return b; };
+        kwL = grow(kwL);
+        kwR = stereo ? grow(kwR) : kwL;
+      }
+      tmp.set(left.subarray(start, start + n));
+      biquad(tmp, n, stage1, fL1);
+      biquad(tmp, n, stage2, fL2);
+      kwL.set(tmp.subarray(0, n), have);
+      if (stereo) {
+        tmp.set(right.subarray(start, start + n));
+        biquad(tmp, n, stage1, fR1);
+        biquad(tmp, n, stage2, fR2);
+        kwR.set(tmp.subarray(0, n), have);
+      }
+      have += n;
+      total += n;
+      windows();
+    }
+
+    return {
+      push(left, right) {
+        if (!left || !left.length) return;
+        if (stereo === null) {
+          stereo = Boolean(right && right.length === left.length);
+          if (!stereo) kwR = kwL;
+        }
+        for (let s = 0; s < left.length; s += SUB) pushPiece(left, stereo ? right : null, s, Math.min(SUB, left.length - s));
+      },
+      get frames() { return total; },
+      result() {
+        if (!total || maxPeak === 0) {
+          return { integratedLufs: -Infinity, shortTermMaxLufs: -Infinity, momentaryMaxLufs: -Infinity, loudnessRangeLu: 0, samplePeakDb: -Infinity, truePeakDb: -Infinity, rmsDb: -Infinity };
+        }
+        const energies = momEnergies.slice();
+        if (total < momSamples) {
+          let sum = 0;
+          for (let i = 0; i < total; i++) sum += kwL[i] * kwL[i] + kwR[i] * kwR[i];
+          energies.push(sum / total);
+        }
+        let momentaryMaxLufs = -Infinity;
+        const absGateEnergies = [];
+        for (let i = 0; i < energies.length; i++) {
+          const e = energies[i];
+          const lufs = e > 0 ? -0.691 + 10 * Math.log10(e) : -Infinity;
+          if (lufs > momentaryMaxLufs) momentaryMaxLufs = lufs;
+          if (e > 0 && lufs > -70) absGateEnergies.push(e);
+        }
+        let integratedLufs = -Infinity;
+        if (absGateEnergies.length > 0) {
+          let absMean = 0;
+          for (let i = 0; i < absGateEnergies.length; i++) absMean += absGateEnergies[i];
+          absMean /= absGateEnergies.length;
+          const relThreshold = -0.691 + 10 * Math.log10(absMean) - 10;
+          const relGateEnergies = absGateEnergies.filter((e) => -0.691 + 10 * Math.log10(e) > relThreshold);
+          const finalSet = relGateEnergies.length ? relGateEnergies : absGateEnergies;
+          let finalMean = 0;
+          for (let i = 0; i < finalSet.length; i++) finalMean += finalSet[i];
+          integratedLufs = -0.691 + 10 * Math.log10(finalMean / finalSet.length);
+        }
+        const st = total >= stSamples ? stLufsList.slice() : (Number.isFinite(integratedLufs) ? [integratedLufs] : []);
+        let shortTermMaxLufs = st.length ? -Infinity : momentaryMaxLufs;
+        for (let i = 0; i < st.length; i++) if (st[i] > shortTermMaxLufs) shortTermMaxLufs = st[i];
+        let loudnessRangeLu = 0;
+        if (st.length >= 2) {
+          const sorted = st.filter((v) => v > integratedLufs - 20).sort((a, b) => a - b);
+          if (sorted.length >= 2) {
+            loudnessRangeLu = Math.max(0, sorted[Math.floor(0.95 * (sorted.length - 1))] - sorted[Math.floor(0.1 * (sorted.length - 1))]);
+          }
+        }
+        return {
+          integratedLufs,
+          shortTermMaxLufs,
+          momentaryMaxLufs,
+          loudnessRangeLu,
+          samplePeakDb: gainToDb(maxPeak),
+          truePeakDb: gainToDb(tpMax),
+          rmsDb: gainToDb(Math.sqrt(sumSqTotal / (total * (stereo ? 2 : 1))))
+        };
+      }
+    };
+  }
+
+  /**
+   * applyTruePeakLimiterOffline for a programme that arrives in pieces. push(left, right) takes the next
+   * input and returns the output that is ready ({ left, right }; it looks up to a second ahead, so early
+   * calls return less); finish() returns the rest. `totalFrames` is the whole programme's length. The output
+   * is identical to the offline limiter's before its final trim: the backward look-ahead pass converges
+   * within a few thousand samples, far inside the one-second context kept here. The trim is the caller's: it
+   * measures the true peak of the result and, if that is over the ceiling, runs again with opts.trim.
+   */
+  function createTruePeakLimiter(opts = {}) {
+    const ceilingDb = clamp(Number(opts.ceilingDb ?? -1.0), -12, 0);
+    const thresholdDb = Number(opts.thresholdDb ?? ceilingDb);
+    const lookaheadMs = clamp(Number(opts.lookaheadMs ?? 2.5), 0.5, 10);
+    const releaseMs = clamp(Number(opts.releaseMs ?? 80), 10, 500);
+    const sampleRate = Number(opts.sampleRate) || 48000;
+    const N = Math.max(0, Math.round(Number(opts.totalFrames) || 0));
+    const trim = Number.isFinite(Number(opts.trim)) && opts.trim != null ? Number(opts.trim) : 1;
+    const stereo = opts.stereo !== false;
+    const ceilLin = dbToGain(ceilingDb);
+    const driveGain = thresholdDb < ceilingDb ? dbToGain(ceilingDb - thresholdDb) : 1;
+    const lookSamples = Math.max(1, Math.round((sampleRate * lookaheadMs) / 1000));
+    const relCoeff = Math.exp(-1 / Math.max(1, (sampleRate * releaseMs) / 1000));
+    const safeCeil = ceilLin * 0.96;
+    const holdStep = Math.max(2, lookSamples * 0.55);
+    const CONTEXT = Math.max(8192, Math.round(sampleRate));
+
+    // input from frame `base`; env (step 1) and hold (step 2) for frames from `base` too
+    let cap = CONTEXT * 4;
+    let inL = new Float32Array(cap);
+    let inR = new Float32Array(cap);
+    let env = new Float32Array(cap);
+    let hold = new Float32Array(cap);
+    let base = 0;
+    let got = 0; // input frames received (timeline frames 0 .. got)
+    let envEnd = 0; // env known for frames < envEnd
+    let outPos = 0; // next output frame
+    let g = 1;
+    let minGainApplied = 1;
+    let limiterEngaged = false;
+
+    function ensure(frames) {
+      if (frames <= cap) return;
+      cap = Math.max(frames, cap * 2);
+      const grow = (a) => { const b = new Float32Array(cap); b.set(a.subarray(0, got - base)); return b; };
+      inL = grow(inL); inR = grow(inR); env = grow(env); hold = grow(hold);
+    }
+
+    function stepOne(upTo) {
+      for (let i = envEnd; i < upTo; i++) {
+        const li = i - base;
+        let pk = Math.abs(inL[li] * driveGain);
+        if (stereo) {
+          const r = Math.abs(inR[li] * driveGain);
+          if (r > pk) pk = r;
+        }
+        if (i >= 5 && i + 6 < N) {
+          for (let p = 0; p < 4; p++) {
+            const k = BS1770_PHASES[p];
+            let accL = 0;
+            let accR = 0;
+            for (let t = 0; t < 12; t++) {
+              accL += inL[li - 5 + t] * k[t];
+              if (stereo) accR += inR[li - 5 + t] * k[t];
+            }
+            const tpL = Math.abs(accL * driveGain);
+            if (tpL > pk) pk = tpL;
+            if (stereo) {
+              const tpR = Math.abs(accR * driveGain);
+              if (tpR > pk) pk = tpR;
+            }
+          }
+        }
+        env[li] = pk > safeCeil ? safeCeil / pk : 1;
+      }
+      envEnd = upTo;
+    }
+
+    function emit(final) {
+      // step 1 for every frame whose neighbours (up to i + 6) are in
+      const canEnv = got >= N ? N : Math.max(envEnd, got - 6);
+      if (canEnv > envEnd) stepOne(canEnv);
+      const F = envEnd >= N ? N : envEnd - CONTEXT;
+      if (!(F > outPos) && !final) return { left: new Float32Array(0), right: stereo ? new Float32Array(0) : null };
+      const upTo = Math.max(outPos, F);
+      // step 2: backward hold from the end of what is known (exact for frames < F)
+      let holdMin = 1;
+      for (let i = envEnd - 1; i >= outPos; i--) {
+        const li = i - base;
+        if (env[li] < holdMin) holdMin = env[li];
+        else holdMin += (1 - holdMin) / holdStep;
+        hold[li] = Math.min(env[li], holdMin);
+      }
+      // step 3: release smoothing (state carried across calls) and the gain
+      const n = upTo - outPos;
+      const oL = new Float32Array(n);
+      const oR = stereo ? new Float32Array(n) : null;
+      for (let q = 0; q < n; q++) {
+        const li = outPos + q - base;
+        const target = hold[li];
+        g = target < g ? target : relCoeff * g + (1 - relCoeff) * target;
+        if (g < 0.999) limiterEngaged = true;
+        if (g < minGainApplied) minGainApplied = g;
+        oL[q] = inL[li] * driveGain * g;
+        if (oR) oR[q] = inR[li] * driveGain * g;
+      }
+      if (trim !== 1) {
+        for (let q = 0; q < n; q++) {
+          oL[q] *= trim;
+          if (oR) oR[q] *= trim;
+        }
+      }
+      outPos = upTo;
+      // forget what no later step needs (step 1 looks 5 frames back)
+      const drop = Math.max(0, outPos - 5 - base);
+      if (drop > CONTEXT) {
+        const keepN = got - base - drop;
+        inL.copyWithin(0, drop, drop + keepN);
+        if (stereo) inR.copyWithin(0, drop, drop + keepN);
+        env.copyWithin(0, drop, drop + keepN);
+        base += drop;
+      }
+      return { left: oL, right: oR };
+    }
+
+    return {
+      push(left, right) {
+        const n = left ? left.length : 0;
+        if (n) {
+          ensure(got - base + n);
+          inL.set(left, got - base);
+          if (stereo) inR.set(right || left, got - base);
+          got += n;
+        }
+        return emit(false);
+      },
+      finish() {
+        if (got !== N) throw new Error(`True-peak limiter: expected ${N} frames, got ${got}.`);
+        return emit(true);
+      },
+      stats() {
+        return { limiterEngaged: limiterEngaged || trim !== 1, maxGrDb: -gainToDb(minGainApplied * trim), minGainApplied };
+      }
     };
   }
 
@@ -2651,6 +3021,8 @@
     for (let i = 0; i < list.length; i += 1) {
       const slot = list[i];
       if (!slot || !FX_CATALOG[slot.type]) continue;
+      // These exist only in the mix engine (FX core / bridge); the Web Audio fallback graph passes them by.
+      if (slot.type === "loudness_leveler" || slot.type === "vst3") continue;
       if (isOffline && slot.enabled === false) continue;
       const built = createSingleFxSlotNodes(ctx, slot, isOffline);
       cursor.connect(built.input);
@@ -3699,6 +4071,9 @@
     HALL_IR_PRESETS,
     DAW_CHAIN_PRESETS,
     createDefaultFxSlot,
+    buildEqStages,
+    resolveDelayTimesMs,
+    stripLatencySamples,
     computeBiquadCoeffs,
     evalBiquadCoeffDb,
     buildLinearPhaseEqKernel,
@@ -3719,6 +4094,8 @@
     measureTruePeakDb,
     applyTruePeakLimiterOffline,
     analyzeLoudnessFull,
+    createLoudnessMeter,
+    createTruePeakLimiter,
     MASTERING_DELIVERY_PROFILES,
     evaluateNormalizationSafety,
     computeRackTailSeconds,

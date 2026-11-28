@@ -900,8 +900,8 @@ test("Phase 4: All 10 DSP plugins offline parity, Linear-Phase FIR EQ, DAW_CHAIN
   for (const id of expectedChainIds) {
     assert.ok(Dsp.DAW_CHAIN_PRESETS[id] && Array.isArray(Dsp.DAW_CHAIN_PRESETS[id].slots) && Dsp.DAW_CHAIN_PRESETS[id].slots.length > 0);
   }
-  // 10 studio plugins + the 2 console-strip plugins (exact live EQ / dynamics, Phase 2b)
-  assert.equal(Object.keys(Dsp.FX_CATALOG).length, 12);
+  // 10 studio plugins + the 2 console-strip plugins (Phase 2b) + loudness leveler and VST3 host slot (Phase 7)
+  assert.equal(Object.keys(Dsp.FX_CATALOG).length, 14);
   assert.ok(Dsp.FX_CATALOG.console_eq && Dsp.FX_CATALOG.console_dynamics);
 
   const dawUiSrc = dawSource();

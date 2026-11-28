@@ -1,7 +1,7 @@
 /**
  * The laptop's recordings folder, reached through the local audio bridge (docs/bridge-protocol.md, Storage).
  *
- * The bridge keeps every session in a visible folder on this laptop (Music/BhajanPlanner by default, never
+ * The bridge keeps every session in a visible folder on this laptop (E:\BhajanPlanner by default, never
  * OneDrive) and records the CH1 / CH2 stems there itself, bit-exact. This module talks to it over
  * ws://127.0.0.1:17940/?mode=storage and exposes that folder as File System Access-style handles, so the
  * recorder, the session vault and the DAW use it exactly like a folder picked with showDirectoryPicker,
@@ -184,9 +184,12 @@
       return enqueue(id, op, () => ws.send(JSON.stringify(Object.assign({}, fields, { type: "req", id, op }))), ms);
     }
 
-    function writeBytes(path, offset, bytes) {
+    // A request that carries bytes: "BPFW" | u32 id | u32 header length | JSON header | bytes.
+    // File writes use it ({ path, offset }); so does audio for a hosted VST3 ({ op: "vst3-process", ... }),
+    // whose reply is the processed audio.
+    function sendBinary(fields, bytes, op, ms) {
       const id = nextId++;
-      const header = textEncoder.encode(JSON.stringify({ path, offset }));
+      const header = textEncoder.encode(JSON.stringify(fields));
       const frame = new Uint8Array(12 + header.byteLength + bytes.byteLength);
       frame.set([66, 80, 70, 87], 0); // "BPFW"
       const view = new DataView(frame.buffer);
@@ -194,7 +197,15 @@
       view.setUint32(8, header.byteLength, true);
       frame.set(header, 12);
       frame.set(bytes, 12 + header.byteLength);
-      return enqueue(id, "write", () => ws.send(frame.buffer));
+      return enqueue(id, op, () => ws.send(frame.buffer), ms);
+    }
+
+    function writeBytes(path, offset, bytes) {
+      return sendBinary({ path, offset }, bytes, "write");
+    }
+
+    function binaryRequest(fields, bytes, ms) {
+      return sendBinary(fields, bytes, String((fields && fields.op) || "binary"), ms);
     }
 
     function close() {
@@ -207,6 +218,7 @@
       connect,
       request,
       writeBytes,
+      binaryRequest,
       close,
       onClose: (fn) => {
         closeListeners.add(fn);
@@ -272,6 +284,79 @@
     }
   }
 
+  /**
+   * A file in the recordings folder that is read only when needed: slice() / arrayBuffer() / text() /
+   * stream() fetch just the bytes asked for. getFile() copies the whole file into the browser first, which
+   * for a two-hour stem (a gigabyte) means that much memory or Chrome blob storage on C:. toBlob() makes a
+   * real Blob when one is needed (a download link). `lazy` tells the two apart.
+   */
+  class LazyBridgeFile {
+    constructor(client, path, name, lastModified, start, end, type) {
+      this._c = client;
+      this._path = path;
+      this._start = start;
+      this._end = end;
+      this.name = name;
+      this.lastModified = lastModified;
+      this.type = type || "";
+      this.size = Math.max(0, end - start);
+      this.lazy = true;
+    }
+
+    slice(start, end, type) {
+      const n = this.size;
+      const at = (v, d) => {
+        let x = v == null ? d : Math.trunc(Number(v)) || 0;
+        if (x < 0) x = Math.max(0, n + x);
+        return Math.min(n, x);
+      };
+      const a = at(start, 0);
+      const b = Math.max(a, at(end, n));
+      return new LazyBridgeFile(this._c, this._path, this.name, this.lastModified, this._start + a, this._start + b, type || "");
+    }
+
+    async arrayBuffer() {
+      const out = new Uint8Array(this.size);
+      let got = 0;
+      for (let off = this._start; off < this._end; off += READ_CHUNK) {
+        const part = await this._c.request("read", { path: this._path, offset: off, length: Math.min(READ_CHUNK, this._end - off) });
+        const bytes = part instanceof Uint8Array ? part : new Uint8Array(part);
+        out.set(bytes.subarray(0, Math.min(bytes.length, this.size - got)), got);
+        got += bytes.length;
+        if (bytes.length < Math.min(READ_CHUNK, this._end - off)) break; // the file is shorter than it was
+      }
+      return got >= this.size ? out.buffer : out.buffer.slice(0, got);
+    }
+
+    async text() {
+      return new TextDecoder().decode(await this.arrayBuffer());
+    }
+
+    stream() {
+      let off = this._start;
+      return new ReadableStream({
+        pull: async (controller) => {
+          if (off >= this._end) {
+            controller.close();
+            return;
+          }
+          const len = Math.min(READ_CHUNK, this._end - off);
+          const part = await this._c.request("read", { path: this._path, offset: off, length: len });
+          off += len;
+          controller.enqueue(part instanceof Uint8Array ? part : new Uint8Array(part));
+        }
+      });
+    }
+
+    async toBlob() {
+      const parts = [];
+      for (let off = this._start; off < this._end; off += READ_CHUNK) {
+        parts.push(await this._c.request("read", { path: this._path, offset: off, length: Math.min(READ_CHUNK, this._end - off) }));
+      }
+      return new File(parts, this.name, { type: this.type, lastModified: this.lastModified });
+    }
+  }
+
   class BridgeFileHandle {
     constructor(client, path, name) {
       this.kind = "file";
@@ -298,6 +383,12 @@
         parts.push(await this._c.request("read", { path: this._path, offset: off, length: Math.min(READ_CHUNK, st.size - off) }));
       }
       return new File(parts, this.name, { type: mimeFor(this.name), lastModified: st.mtime || Date.now() });
+    }
+
+    // Not part of the File System Access API: the file without copying it into the browser (LazyBridgeFile).
+    async getLazyFile() {
+      const st = await this._stat();
+      return new LazyBridgeFile(this._c, this._path, this.name, st.mtime || Date.now(), 0, st.size, mimeFor(this.name));
     }
 
     async createWritable(options = {}) {
@@ -402,7 +493,8 @@
     const notConnected = () => Promise.reject(namedError("NotAllowedError", "The audio bridge is not connected.", "offline"));
     const transport = {
       request: (op, fields, ms) => (client ? client.request(op, fields, ms) : notConnected()),
-      writeBytes: (path, offset, bytes) => (client ? client.writeBytes(path, offset, bytes) : notConnected())
+      writeBytes: (path, offset, bytes) => (client ? client.writeBytes(path, offset, bytes) : notConnected()),
+      binaryRequest: (fields, bytes, ms) => (client ? client.binaryRequest(fields, bytes, ms) : notConnected())
     };
     const root = new BridgeDirectoryHandle(transport, [], ROOT_NAME);
     return {
@@ -432,6 +524,7 @@
       },
       rootHandle: () => root,
       request: transport.request,
+      binaryRequest: transport.binaryRequest,
       recordStart: (sessionDate, sessionUid) => transport.request("record-start", { sessionDate, sessionUid }, 15000),
       recordStop: () => transport.request("record-stop", {}, 60000),
       recordStatus: () => transport.request("record-status"),
@@ -445,6 +538,7 @@
     ROOT_NAME,
     createBridgeStorage,
     BridgeDirectoryHandle,
-    BridgeFileHandle
+    BridgeFileHandle,
+    LazyBridgeFile
   };
 });

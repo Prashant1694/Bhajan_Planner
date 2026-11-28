@@ -94,7 +94,9 @@
     b1k: [0, -24, 24],
     b3k5: [1.5, -24, 24],
     b10k: [1.0, -24, 24],
-    gain: [100, 0, 400]
+    gain: [100, 0, 400],
+    // Live loudness target (the leveler on the master bus)
+    loudnessTargetLufs: [-16, -24, -10]
   };
 
   function normalizeChannel(src, isVocal) {
@@ -151,6 +153,7 @@
     });
     master.glueComp = flagDefaultOn(mst.glueComp);
     master.limiter = flagDefaultOn(mst.limiter);
+    master.loudnessLeveler = flagDefaultOn(mst.loudnessLeveler);
     master.bypass = flag(mst.bypass);
 
     return {
@@ -206,7 +209,7 @@
   /* -------------------------------------------------------- DAW project files */
 
   // v1 = unversioned, v2 = schemaVersion "2.0", v3 = validated FX racks + embedded console config.
-  const DAW_PROJECT_VERSION = 3;
+  const DAW_PROJECT_VERSION = 4;
 
   // Repairs one FX slot. Unknown plugin types are dropped (and reported) because they cannot be
   // processed; known params with bad values fall back to the plugin default. Extra fields are kept.
@@ -241,15 +244,43 @@
     if (Array.isArray(track.fxRack)) {
       out.fxRack = track.fxRack.map((s) => sanitizeFxSlot(s, dropped)).filter(Boolean);
     }
-    return out;
+    return sanitizeStrip(out);
   }
 
   const DAW_PROJECT_MIGRATIONS = {
     // 1 -> 2: unversioned manifests had the same layout; only the version marker is added.
     1: (m) => Object.assign({}, m),
     // 2 -> 3: FX racks are validated below; console settings embedded by the recorder are versioned.
-    2: (m) => Object.assign({}, m)
+    2: (m) => Object.assign({}, m),
+    // 3 -> 4: mixer routing (buses, sends, output routing, post-fader strip) and automation clips. A v3
+    // project has none of these; every track keeps playing straight into the master, as before.
+    3: (m) => Object.assign({}, m, {
+      buses: Array.isArray(m.buses) ? m.buses : [],
+      automationClips: Array.isArray(m.automationClips) ? m.automationClips : []
+    })
   };
+
+  function sanitizeStrip(out) {
+    if (!isBlank(out.faderDb)) out.faderDb = num(out.faderDb, 0, -96, 12);
+    if (!isBlank(out.postPan)) out.postPan = num(out.postPan, 0, -100, 100);
+    if (!isBlank(out.stereoSeparation)) out.stereoSeparation = num(out.stereoSeparation, 0, -100, 100);
+    if (Array.isArray(out.sends)) {
+      out.sends = out.sends
+        .filter((s) => isPlainObject(s) && typeof s.to === "string" && s.to)
+        .map((s) => Object.assign({}, s, { levelDb: num(s.levelDb, -6, -96, 12), enabled: s.enabled !== false }));
+    }
+    return out;
+  }
+
+  function sanitizeAutomationClip(clip) {
+    if (!isPlainObject(clip) || !isPlainObject(clip.target)) return null;
+    if (typeof clip.target.ownerId !== "string" || typeof clip.target.param !== "string") return null;
+    const points = (Array.isArray(clip.points) ? clip.points : [])
+      .filter((p) => isPlainObject(p) && Number.isFinite(Number(p.t)) && Number.isFinite(Number(p.v)))
+      .map((p) => Object.assign({}, p, { t: Math.max(0, Number(p.t)), v: Number(p.v) }))
+      .sort((a, b) => a.t - b.t);
+    return Object.assign({}, clip, { enabled: clip.enabled !== false, points });
+  }
 
   function dawVersionOf(manifest) {
     if (!isPlainObject(manifest) || isBlank(manifest.schemaVersion)) return 1;
@@ -273,6 +304,8 @@
     const out = Object.assign({}, cur, { schemaVersion: DAW_PROJECT_VERSION });
     if (Array.isArray(cur.tracks)) out.tracks = cur.tracks.map((t) => sanitizeTrack(t, dropped)).filter(Boolean);
     if (isPlainObject(cur.masterTrack)) out.masterTrack = sanitizeTrack(cur.masterTrack, dropped);
+    out.buses = (Array.isArray(cur.buses) ? cur.buses : []).map((b) => sanitizeTrack(b, dropped)).filter(Boolean);
+    out.automationClips = (Array.isArray(cur.automationClips) ? cur.automationClips : []).map(sanitizeAutomationClip).filter(Boolean);
     if (isPlainObject(cur.activeFxConfig)) out.activeFxConfig = normalizeStudioConfig(cur.activeFxConfig);
     if (fromVersion < DAW_PROJECT_VERSION) out.migratedFromVersion = fromVersion;
     return {

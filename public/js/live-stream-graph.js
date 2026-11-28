@@ -343,6 +343,22 @@
       masterProDspNode = null;
     }
 
+    // Live loudness target (absent when the FX core is not loaded in the worklet: the chain just skips it).
+    let masterLevelerNode = null;
+    try {
+      masterLevelerNode = new AWN(ctx, "bp-loudness-leveler", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        processorOptions: { params: { enabled: 0 } }
+      });
+      masterLevelerNode.port.onmessage = (ev) => {
+        if (ev.data && ev.data.type === "leveler-meters") onDspMeters("leveler", ev.data);
+      };
+    } catch (_) {
+      masterLevelerNode = null;
+    }
+
     const limiter = ctx.createDynamicsCompressor();
     limiter.knee.value = 0;
     limiter.attack.value = 0.001;
@@ -360,6 +376,7 @@
     // Master: 5-band EQ -> dynamics (glue comp + true-peak limiter in the shared strip processor, so the DAW
     // renders the same). Native glue/limiter only as a fallback when AudioWorklet is unavailable.
     let masterLimChain = m80.connect(m250).connect(m1k).connect(m3k5).connect(m10k);
+    if (masterLevelerNode) masterLimChain = masterLimChain.connect(masterLevelerNode);
     masterLimChain = masterProDspNode
       ? masterLimChain.connect(masterProDspNode)
       : masterLimChain.connect(glueComp).connect(limiter);
@@ -488,6 +505,7 @@
       m10k,
       glueComp,
       masterProDspNode,
+      masterLevelerNode,
       limiter,
       masterOutGain,
       broadcastMuteGain,
@@ -664,6 +682,17 @@
       }
     }
 
+    // Live loudness target
+    if (nodes.masterLevelerNode && nodes.masterLevelerNode.port) {
+      nodes.masterLevelerNode.port.postMessage({
+        type: "params",
+        params: {
+          enabled: c.master.loudnessLeveler !== false ? 1 : 0,
+          targetLufs: Number.isFinite(Number(c.master.loudnessTargetLufs)) ? Number(c.master.loudnessTargetLufs) : -16
+        }
+      });
+    }
+
     // Master Lookahead True-Peak Limiter (-1.0 dBTP default)
     const limOn = c.master.limiter !== false;
     if (nodes.masterProDspNode && nodes.masterProDspNode.port) {
@@ -710,7 +739,7 @@
   // releases everything else.
   function disposeLiveGraph(nodes) {
     if (!nodes) return;
-    ["dryWorkletNode", "vocalProDspNode", "instProDspNode", "masterProDspNode", "workletNode"].forEach((key) => {
+    ["dryWorkletNode", "vocalProDspNode", "instProDspNode", "masterProDspNode", "masterLevelerNode", "workletNode"].forEach((key) => {
       const node = nodes[key];
       if (!node) return;
       try {

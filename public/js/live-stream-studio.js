@@ -40,14 +40,20 @@
   let historyGuardArmed = false;
   let frozenInertElements = [];
 
+  // A stem in the bridge's recordings folder is a lazy file (live-stream-bridge-storage.js): it is copied
+  // into a real Blob only when a download is asked for.
+  async function realBlob(blob) {
+    return blob && blob.lazy && typeof blob.toBlob === "function" ? blob.toBlob() : blob;
+  }
+
   function triggerStemDownloads(items) {
     if (!Array.isArray(items) || items.length === 0) return false;
     const valid = items.filter((item) => item && item.blob);
     if (valid.length === 0) return false;
     valid.forEach((item, idx) => {
-      setTimeout(() => {
+      setTimeout(async () => {
         try {
-          const url = URL.createObjectURL(item.blob);
+          const url = URL.createObjectURL(await realBlob(item.blob));
           const a = document.createElement("a");
           a.href = url;
           a.download = item.filename || `bhajan-stem-${idx + 1}`;
@@ -94,6 +100,7 @@
   let soundcheckSession = null;
   let activeHardwareCaptureFormat = null;
   let asioSocket = null;
+  let bridgeInputOffThread = false;
   let bridgeMonitorSocket = null;
   // The laptop's recordings folder through the bridge's storage channel (live-stream-bridge-storage.js).
   let bridgeStorage = null;
@@ -137,6 +144,7 @@
   let vocalDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
   let instDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
   let masterDspMeters = { limiterGrDb: 0 };
+  let levelerMeters = { lufs: null, gainDb: 0 };
   // Peaks / true peak / short-term LUFS from the capture worklet (maths in live-stream-meters.js).
   const masterMeter = window.LiveStudioMeters.createMasterMeter();
   const masterTelem = masterMeter.state;
@@ -805,6 +813,84 @@
     }
   }
 
+  // The DAW reaches the bridge through this (VST3 hosting): the open storage connection, or null.
+  window.LiveStudioBridgeLink = {
+    storage: () => (bridgeStorage && bridgeStorage.isOpen() ? bridgeStorage : null),
+    // True while the live input's audio bypasses this page's main thread (see openBridgeInputSocket).
+    inputOffThread: () => bridgeInputOffThread
+  };
+
+  /**
+   * The bridge's live-input socket. It runs in a worker (live-stream-bridge-socket-worker.js), which hands
+   * the audio straight to the input worklet, so a long task on this page (a DAW render, loading a session,
+   * a background tab) cannot starve the live stream or the monitor. The object returned behaves like a
+   * WebSocket for the rest of this file, plus attachPcmPort(node, channels). Without workers it is a plain
+   * WebSocket, and the page forwards the audio itself as before.
+   */
+  function openBridgeInputSocket(url) {
+    let worker = null;
+    if (typeof Worker === "function" && typeof MessageChannel === "function" && window.localStorage.getItem("bpBridgeInputOnPage") !== "1") {
+      try {
+        worker = new Worker("/js/live-stream-bridge-socket-worker.js?v=1.0");
+      } catch (_) {
+        worker = null;
+      }
+    }
+    if (!worker) {
+      const ws = new WebSocket(url);
+      ws.binaryType = "arraybuffer";
+      return ws;
+    }
+    const sock = {
+      readyState: 0,
+      binaryType: "arraybuffer",
+      offThread: true,
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      send(data) {
+        if (sock.readyState === 1) worker.postMessage({ type: "send", data });
+      },
+      close() {
+        if (sock.readyState >= 2) return;
+        sock.readyState = 2;
+        worker.postMessage({ type: "close" });
+      },
+      attachPcmPort(node, channels) {
+        const ch = new MessageChannel();
+        node.port.postMessage({ type: "pcm-port", port: ch.port1 }, [ch.port1]);
+        worker.postMessage({ type: "pcm-port", port: ch.port2, channels }, [ch.port2]);
+        return true;
+      }
+    };
+    const finish = (code, reason) => {
+      if (sock.readyState === 3) return;
+      sock.readyState = 3;
+      worker.terminate();
+      if (sock.onclose) sock.onclose({ code, reason });
+    };
+    worker.onmessage = (ev) => {
+      const m = ev.data || {};
+      if (m.type === "open") {
+        sock.readyState = 1;
+        if (sock.onopen) sock.onopen({});
+      } else if (m.type === "message") {
+        if (sock.onmessage) sock.onmessage({ data: m.data });
+      } else if (m.type === "error") {
+        if (sock.onerror) sock.onerror({});
+      } else if (m.type === "close") {
+        finish(m.code, m.reason);
+      }
+    };
+    worker.onerror = () => {
+      if (sock.readyState < 2 && sock.onerror) sock.onerror({});
+      finish(1006, "worker failed");
+    };
+    worker.postMessage({ type: "open", url });
+    return sock;
+  }
+
   function bridgeStemsAvailable() {
     const caps = ((studioStore.get().bridge || {}).capabilities) || [];
     return Boolean(bridgeStorage && bridgeStorage.isOpen() && caps.includes("record-stems"));
@@ -942,6 +1028,27 @@
     }
   }
 
+  // Live loudness target: button state, chosen target and what the leveler is doing right now.
+  function syncLevelerReadout() {
+    const btn = $("lsLevelerBtn");
+    if (!btn || !activeConfig || !activeConfig.master) return;
+    const on = activeConfig.master.loudnessLeveler !== false;
+    const target = Number(activeConfig.master.loudnessTargetLufs ?? -16);
+    const sel = $("lsLevelerTargetSelect");
+    if (sel && Number(sel.value) !== target) sel.value = String(target);
+    btn.classList.toggle("is-toggled", on);
+    if (!on) {
+      btn.textContent = "Loudness Target: OFF";
+      return;
+    }
+    const g = Number(levelerMeters.gainDb) || 0;
+    const riding = isLive || audioCtx ? ` · ${g >= 0 ? "+" : ""}${g.toFixed(1)} dB` : "";
+    btn.textContent = `Loudness Target: ${target} LUFS${riding}`;
+    btn.title = levelerMeters.lufs == null
+      ? "Rides the stream level slowly towards the target loudness. Raw stems are not affected."
+      : `Programme is at ${Number(levelerMeters.lufs).toFixed(1)} LUFS before levelling; the stream is being brought to ${target} LUFS. Raw stems are not affected.`;
+  }
+
   function syncUiFromConfig() {
     activeConfig = normalizeStudioConfig(activeConfig);
     const c = activeConfig;
@@ -996,6 +1103,8 @@
       limBtn.classList.toggle("is-toggled", limOn);
       limBtn.textContent = limOn ? "Limiter: ON (-1.0 dBTP)" : "Limiter: OFF";
     }
+
+    syncLevelerReadout();
 
     const instMuteBtn = $("lsInstMuteBtn");
     if (instMuteBtn) instMuteBtn.classList.toggle("is-muted-active", Boolean(c.inst.mute));
@@ -2156,8 +2265,7 @@
       const wsInfo = await new Promise((resolve, reject) => {
         let settled = false;
         let helloWaitTimer = null;
-        const sock = new WebSocket(BridgeProto.bridgeUrl());
-        sock.binaryType = "arraybuffer";
+        const sock = openBridgeInputSocket(BridgeProto.bridgeUrl());
         const connTimer = setTimeout(() => {
           if (!settled) {
             settled = true;
@@ -2326,8 +2434,14 @@
     }
 
     // Shared DSP first: the worklet processors use LiveStreamDsp from the same AudioWorkletGlobalScope.
-    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.4");
-    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.2");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.6");
+    // The FX core brings the live loudness target; the console still works if it fails to load.
+    try {
+      await audioCtx.audioWorklet.addModule("/js/live-stream-fx-core.js?v=1.0");
+    } catch (err) {
+      console.warn("[Studio] FX core did not load in the audio thread; live loudness target unavailable.", err);
+    }
+    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.4");
 
     let source;
     if (mode === "file") {
@@ -2339,6 +2453,9 @@
         outputChannelCount: [2]
       });
       ingestTelemetry = null;
+      // Audio goes from the bridge socket's worker straight into this node; the handler below only sees
+      // audio packets when workers are unavailable.
+      bridgeInputOffThread = typeof asioSocket.attachPcmPort === "function" && asioSocket.attachPcmPort(asioNode, hwChannels);
       asioNode.port.onmessage = (ev) => {
         const t = ev.data;
         if (!t || t.type !== "asio-telemetry") return;
@@ -2417,6 +2534,7 @@
       onDspMeters: (role, meters) => {
         if (role === "vocal") vocalDspMeters = meters;
         else if (role === "inst") instDspMeters = meters;
+        else if (role === "leveler") { levelerMeters = meters; syncLevelerReadout(); }
         else masterDspMeters = meters;
       },
       onDryPcmFallback: (c1, c2) => {
@@ -2513,6 +2631,7 @@
         asioSocket.close();
       } catch (_) { }
       asioSocket = null;
+      bridgeInputOffThread = false;
     }
     if (monitorAudioEl) {
       try {
@@ -3670,6 +3789,19 @@
       };
     }
 
+    if ($("lsLevelerBtn")) {
+      $("lsLevelerBtn").onclick = function () {
+        activeConfig.master.loudnessLeveler = activeConfig.master.loudnessLeveler === false;
+        syncUiFromConfig();
+      };
+    }
+    if ($("lsLevelerTargetSelect")) {
+      $("lsLevelerTargetSelect").onchange = function () {
+        activeConfig.master.loudnessTargetLufs = Number(this.value) || -16;
+        syncUiFromConfig();
+      };
+    }
+
     if ($("lsLimiterBtn")) {
       $("lsLimiterBtn").onclick = function () {
         activeConfig.master.limiter = activeConfig.master.limiter === false;
@@ -4078,13 +4210,38 @@
             res.fallbackDownloads.forEach((item) => {
               const a = document.createElement("a");
               a.className = "ls-btn ls-btn-mini";
-              a.href = URL.createObjectURL(item.blob);
               a.download = item.filename;
               a.style.textDecoration = "none";
               a.textContent = `Download ${item.label}`;
-              a.onclick = () => {
-                unexportedRecordingGuard = false;
-              };
+              if (item.blob && item.blob.lazy) {
+                // Already on this laptop's SSD: copied out only if this button is pressed.
+                a.href = "#";
+                a.title = "This file is already saved in the recordings folder on this laptop.";
+                a.onclick = async (ev) => {
+                  ev.preventDefault();
+                  unexportedRecordingGuard = false;
+                  a.textContent = `Preparing ${item.label}...`;
+                  try {
+                    const url = URL.createObjectURL(await realBlob(item.blob));
+                    const tmp = document.createElement("a");
+                    tmp.href = url;
+                    tmp.download = item.filename;
+                    document.body.appendChild(tmp);
+                    tmp.click();
+                    tmp.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 15000);
+                  } catch (err) {
+                    showStudioMessage(`Could not copy ${item.label}: ${err.message}`, true);
+                  } finally {
+                    a.textContent = `Download ${item.label}`;
+                  }
+                };
+              } else {
+                a.href = URL.createObjectURL(item.blob);
+                a.onclick = () => {
+                  unexportedRecordingGuard = false;
+                };
+              }
               dlList.appendChild(a);
             });
           }

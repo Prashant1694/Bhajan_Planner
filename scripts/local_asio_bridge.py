@@ -67,6 +67,7 @@ from bp_bridge.storage import (  # noqa: E402
     save_config,
 )
 from bp_bridge.origin import OriginPolicy, tk_allow_prompt, tk_choose_folder  # noqa: E402
+from bp_bridge.vst3_host import Vst3Error, Vst3Host  # noqa: E402
 from urllib.parse import parse_qs, urlsplit  # noqa: E402
 
 DEFAULT_HOST = "127.0.0.1"
@@ -2055,6 +2056,11 @@ async def run_bridge(
     cfg = load_config()
     store = RecordingsStore(resolve_root(recordings_dir, cfg))
     recorder = StemRecorder()
+    # VST3 plugins for the DAW run in worker processes of their own (bp_bridge/vst3_host.py).
+    vst3 = Vst3Host(
+        extra_dirs=[d for d in (cfg.get("vst3Dirs") or []) if isinstance(d, str)],
+        allow_builtin=os.environ.get("BP_VST3_ALLOW_BUILTIN") == "1",
+    )
     _STEM_SINK = recorder.feed
     policy = OriginPolicy(allowed_origins, config=cfg, save=save_config, prompt=tk_allow_prompt if origin_prompt else None)
     storage_clients = set()
@@ -2201,7 +2207,9 @@ async def run_bridge(
 
     # ---- storage channel (?mode=storage): recordings-folder file operations + stem recording ------------
     def storage_hello():
-        return json.dumps({"type": "storage-info", "storage": storage_summary(), "recording": recorder.status(), **version_fields()})
+        return json.dumps(
+            {"type": "storage-info", "storage": storage_summary(), "recording": recorder.status(), "vst3": vst3.status(), **version_fields()}
+        )
 
     async def storage_reply(client, rid, ok=True, **fields):
         msg = {"type": "res", "id": rid, "ok": ok}
@@ -2277,6 +2285,34 @@ async def run_bridge(
         print(f"[BhajanPlanner Audio Bridge] Recordings folder: {store.root}")
         return {"changed": True, "storage": storage_summary()}
 
+    async def choose_vst3_folder():
+        chosen = await asyncio.to_thread(tk_choose_folder, str(vst3.dirs()[0]) if vst3.dirs() else "")
+        if not chosen:
+            return {"changed": False, "vst3": vst3.status()}
+        cfg["vst3Dirs"] = await asyncio.to_thread(vst3.add_dir, chosen)
+        save_config(cfg)
+        return {"changed": True, "vst3": vst3.status()}
+
+    async def vst3_op(op, req):
+        plugin_args = (req.get("path"), req.get("state"), req.get("params"))
+        if op == "vst3-status":
+            return {"vst3": vst3.status()}
+        if op == "vst3-scan":
+            return {"plugins": await asyncio.to_thread(vst3.scan), "vst3": vst3.status()}
+        if op == "vst3-add-folder":
+            return await choose_vst3_folder()
+        if op == "vst3-describe":
+            return {"plugin": await asyncio.to_thread(vst3.describe, *plugin_args, req.get("pluginName"))}
+        if op == "vst3-editor":
+            return {"plugin": await asyncio.to_thread(vst3.editor, *plugin_args, req.get("pluginName"))}
+        if op == "vst3-open":
+            return await asyncio.to_thread(
+                vst3.open, *plugin_args, req.get("sampleRate", 48000), req.get("channels", 2), req.get("pluginName")
+            )
+        if op == "vst3-close":
+            return await asyncio.to_thread(vst3.close, req.get("session"))
+        raise Vst3Error(f"Unknown VST3 operation: {op[:40]}", "invalid")
+
     async def handle_storage_text(client, raw_text):
         try:
             req = json.loads(raw_text)
@@ -2301,10 +2337,12 @@ async def run_bridge(
                 result = {"recording": recorder.status()}
             elif op == "choose-folder":
                 result = await choose_recordings_folder()
+            elif op.startswith("vst3-"):
+                result = await vst3_op(op, req)
             else:
                 result = await asyncio.to_thread(_fs_op, op, req)
             await storage_reply(client, rid, True, **result)
-        except StorageError as err:
+        except (StorageError, Vst3Error) as err:
             await storage_reply(client, rid, False, error=str(err), code=err.code)
         except Exception as err:
             await storage_reply(client, rid, False, error=str(err), code="io")
@@ -2315,6 +2353,16 @@ async def run_bridge(
             return
         header, data = parsed
         rid = header.get("id")
+        if header.get("op") == "vst3-process":
+            # Audio for a hosted plugin: interleaved float32 in, the processed audio back the same way.
+            try:
+                out = await asyncio.to_thread(vst3.process, header.get("session"), data, bool(header.get("last")))
+                await send_binary_to_client(client, pack_file_read_reply(rid or 0, out))
+            except Vst3Error as err:
+                await storage_reply(client, rid, False, error=str(err), code=err.code)
+            except Exception as err:
+                await storage_reply(client, rid, False, error=str(err), code="vst3")
+            return
         try:
             result = await asyncio.to_thread(store.write, header.get("path") or [], header.get("offset", 0), data)
             await storage_reply(client, rid, True, **result)
@@ -2640,6 +2688,7 @@ async def run_bridge(
         if recorder.state == "recording":
             recorder.stop()
         _STEM_SINK = None
+        vst3.close_all()
         stop_event.set()
         bcast_task.cancel()
         telemetry_task.cancel()
@@ -2662,7 +2711,8 @@ def main():
     parser.add_argument(
         "--recordings-dir",
         default="",
-        help="Folder for session recordings (default: Music/BhajanPlanner). Must be on this laptop, not OneDrive.",
+        help="Folder for session recordings (default: E:\\BhajanPlanner when E: is a local disk, else "
+        "Music/BhajanPlanner). Must be on this laptop, not OneDrive.",
     )
     parser.add_argument(
         "--allow-origin",
