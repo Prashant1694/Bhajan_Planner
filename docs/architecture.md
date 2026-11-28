@@ -72,15 +72,15 @@ and the store instead.
 | `live-stream-flac.js` (`LiveStreamFlac`), `live-stream-flac-worker.js` | FLAC encoder and decoder (own implementation, no WASM): every frame decoded again while encoding; cross-checked against libFLAC 1.4.2. |
 | `live-stream-containers.js` (`LiveStreamContainers`) | Ogg Opus and M4A writers for WebCodecs packets, incremental SHA-256, MP3 frame splitter. |
 | `live-stream-soundcheck.js` | Channel-isolation check (mono duplication detection) gating raw recording. |
-| `live-stream-wav-utils.js` | WAV encode/decode, dithering, resampling, marker CSV. |
+| `live-stream-wav-utils.js` | WAV encode/decode, dithering, resampling (32-tap windowed sinc; for the usual rate pairs such as 48 -> 44.1 kHz the weights are computed once per pair, 147 phases there; other ratios, such as the editor's pitch shift, compute them per sample), marker CSV. |
 | `live-stream-daw-engine.js` | DAW model: clips, tracks, FX racks, automation, markers, undo/redo, project manifest. |
-| `live-stream-fx-core.js` (`LiveStreamFxCore`) | Every effect as a stateful block processor (state kept between blocks, live parameter changes, latency, sidechain), the FFT convolver and the loudness leveler. Used by the mix engine and, in the AudioWorklet, by the live loudness target. |
+| `live-stream-fx-core.js` (`LiveStreamFxCore`) | Every effect as a stateful block processor (state kept between blocks, live parameter changes, latency, sidechain), the FFT convolver and the loudness leveler. Used by the mix engine and, in the AudioWorklet, by the live loudness target. The convolver (reverb, linear-phase EQ) has no latency: a 64-tap direct head, then FFT partitions of 64 to 16384 samples; both channels share one complex FFT, and the spectra stay in bit-reversed order (no permutation passes). |
 | `live-stream-mixer.js` (`LiveStreamMixer`) | Mixer model: buses, routing, sends, sidechain, post-fader strip, automation clips, mute/solo, routing validation, plugin delay compensation. |
 | `live-stream-mix-engine.js` (`LiveStreamMixEngine`) | Renders the project block by block (clips, tracks, buses, master). The one renderer behind preview, export and freeze. |
 | `live-stream-audio-editor.js` (`LiveStreamAudioEditor`) | Editor tools on plain audio: normalise, fades, reverse, declick, noise reduction, time-stretch / pitch, zero-crossing cuts, silence detection. |
 | `live-stream-vst3.js` (`LiveStreamVst3`) | VST3 slots: talks to the bridge's plugin host and pre-renders each slot into the mix. |
 | `live-stream-master-stream.js` (`LiveStreamMasterStream`) | The export rendered in pieces (loudness pass, then the file), so a long session is never held in memory whole; same samples as the whole-buffer path. |
-| `live-stream-daw-media.js`, `live-stream-export.js` | DAW waveform data / WAV decoding (in slices, straight into the AudioBuffer); MP3 export through the encoder worker (whole or streamed). |
+| `live-stream-daw-media.js`, `live-stream-export.js` | DAW waveform data / WAV decoding (in slices). A mono stem whose samples all lie on the 16-bit grid is held as 16-bit integers (`CompactPcm`, half the memory of float32, the same samples); any other stem is float32. MP3 export through the encoder worker (whole or streamed). |
 | `live-stream-ui-kit.js` | UI helpers shared by the studio and the DAW. |
 | `live-stream-encoder-worker.js` | LAME MP3 encoder (Web Worker). |
 | `live-stream-bridge-socket-worker.js` | The bridge's live-input socket (Web Worker): audio goes straight to `bp-asio-ingest`, off the page's main thread. |
@@ -204,8 +204,11 @@ carries on:
    reads it back instead of rendering again. The master, in any format, is written into the session folder
    as it is made.
    The result is sample-identical to the whole-buffer path (tests/studioMasterStream.test.js and the browser
-   test). Memory is then the decoded stems (23 MB per stereo minute: about 2.8 GB for two hours) plus small
-   buffers, instead of the stems plus several full-length copies of the mix.
+   test). Memory is then the decoded stems plus small buffers, instead of the stems plus several full-length
+   copies of the mix. Stems recorded by a 16-bit interface (this laptop's USB codec; the bridge stores its
+   samples bit-exact in 24-bit files) are held as 16-bit integers: 11.5 MB per minute for both stems, about
+   1.4 GB for two hours, against 23 MB and 2.8 GB as float32. The mix engine reads them as `k / 32768`, which
+   is exact, so the mix is bit-identical (`localStorage.bpDawFloatStems = "1"` forces float32 for comparison).
 4. *Upload* (`live-stream-r2-upload.js`): the browser asks Railway for presigned URLs and PUTs the file
    straight to R2 (multipart above 8 MB), then calls `/r2/publish`. The server
    (`services/r2UploadService.js`) upserts `SessionAudio` for the session date (idempotent on retry),
@@ -273,7 +276,9 @@ and are skipped without Python).
 |---|---|
 | DSP: live == DAW render, golden hashes from the original worklet | `studioDspParity`, `studioConsoleStrip` |
 | Live graph wiring (mock AudioContext records every connection) | `studioLiveGraph` |
-| Effect processors: identical to the offline functions, block-size independent, new stages | `studioFxCore` |
+| Effect processors: identical to the offline functions, block-size independent, new stages; the stereo convolver against direct convolution | `studioFxCore` |
+| Stems as 16-bit integers: the decoder's samples, the switch to float32, bit-identical mix / waveforms / markers / alignment | `studioCompactStems` |
+| Export speed: the table-driven resampler gives the former samples; speed floors for it and the reverb convolver | `studioPerformance` |
 | Mixer rules and the rendered mix (routing, delay compensation, automation, freeze, speed) | `studioMixer` |
 | Editor tools; VST3 slots against a fake bridge | `studioAudioEditor`, `studioVst3` |
 | Bridge ingest jitter buffer / drift | `studioDriftCompensator` |

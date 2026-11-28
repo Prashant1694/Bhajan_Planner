@@ -72,6 +72,8 @@
   // ---------------------------------------------------------------------------------------------
   // FFT (complex radix-2, in place) and the zero-latency partitioned convolver
   // ---------------------------------------------------------------------------------------------
+  // Per-stage twiddle tables (contiguous for each butterfly span) and no branch in the inner loop: the
+  // forward and inverse transforms are separate loops. The inverse is not scaled (callers fold 1/n in).
   const fftCache = new Map();
   function getFft(n) {
     let f = fftCache.get(n);
@@ -83,13 +85,18 @@
       for (let b = 0; b < bits; b += 1) r |= ((i >>> b) & 1) << (bits - 1 - b);
       rev[i] = r;
     }
-    const cos = new Float64Array(n / 2);
-    const sin = new Float64Array(n / 2);
-    for (let i = 0; i < n / 2; i += 1) {
-      cos[i] = Math.cos((2 * Math.PI * i) / n);
-      sin[i] = Math.sin((2 * Math.PI * i) / n);
+    const twRe = new Float64Array(Math.max(1, n));
+    const twImF = new Float64Array(Math.max(1, n)); // forward: e^-i
+    const twImI = new Float64Array(Math.max(1, n)); // inverse: e^+i
+    for (let half = 1, off = 0; half < n; half <<= 1) {
+      for (let k = 0; k < half; k += 1) {
+        twRe[off + k] = Math.cos((Math.PI * k) / half);
+        twImF[off + k] = -Math.sin((Math.PI * k) / half);
+        twImI[off + k] = Math.sin((Math.PI * k) / half);
+      }
+      off += half;
     }
-    function transform(re, im, inverse) {
+    function permute(re, im) {
       for (let i = 0; i < n; i += 1) {
         const j = rev[i];
         if (j > i) {
@@ -97,160 +104,425 @@
           t = im[i]; im[i] = im[j]; im[j] = t;
         }
       }
-      for (let size = 2; size <= n; size <<= 1) {
-        const half = size >> 1;
-        const step = n / size;
-        for (let start = 0; start < n; start += size) {
-          for (let k = 0, t = 0; k < half; k += 1, t += step) {
-            const wr = cos[t];
-            const wi = inverse ? sin[t] : -sin[t];
-            const a = start + k;
-            const b = a + half;
-            const xr = re[b] * wr - im[b] * wi;
-            const xi = re[b] * wi + im[b] * wr;
-            re[b] = re[a] - xr;
-            im[b] = im[a] - xi;
-            re[a] += xr;
-            im[a] += xi;
+    }
+    // ti: the twiddles' imaginary parts for the direction (forward or inverse). Short spans loop over the
+    // twiddle first (each reused across the array); long spans walk the array in order (a 65536-point
+    // transform was 8x slower per butterfly the other way round: cache misses).
+    // top: the longest span to run (all of them by default).
+    function stages(re, im, ti, top = n >> 1) {
+      // span 2: twiddle 1
+      for (let a = 0; a < n; a += 2) {
+        const b = a + 1;
+        const xr = re[b];
+        const xi = im[b];
+        re[b] = re[a] - xr;
+        im[b] = im[a] - xi;
+        re[a] += xr;
+        im[a] += xi;
+      }
+      for (let half = 2, off = 1; half <= top; half <<= 1) {
+        const size = half << 1;
+        if (half < 32) {
+          for (let k = 0; k < half; k += 1) {
+            const wr = twRe[off + k];
+            const wi = ti[off + k];
+            for (let a = k; a < n; a += size) {
+              const b = a + half;
+              const br = re[b];
+              const bi = im[b];
+              const xr = br * wr - bi * wi;
+              const xi = br * wi + bi * wr;
+              re[b] = re[a] - xr;
+              im[b] = im[a] - xi;
+              re[a] += xr;
+              im[a] += xi;
+            }
+          }
+        } else {
+          for (let start = 0; start < n; start += size) {
+            for (let k = 0; k < half; k += 1) {
+              const a = start + k;
+              const b = a + half;
+              const wr = twRe[off + k];
+              const wi = ti[off + k];
+              const br = re[b];
+              const bi = im[b];
+              const xr = br * wr - bi * wi;
+              const xi = br * wi + bi * wr;
+              re[b] = re[a] - xr;
+              im[b] = im[a] - xi;
+              re[a] += xr;
+              im[a] += xi;
+            }
+          }
+        }
+        off += half;
+      }
+    }
+    // Decimation in frequency: natural order in, bins out in bit-reversed order (bin k at rev[k]), with no
+    // permutation pass. Same loop orders as `stages`, run from the longest span down.
+    function stagesDif(re, im, ti, top = n >> 1) {
+      for (let half = top; half >= 2; half >>= 1) {
+        const off = half - 1;
+        const size = half << 1;
+        if (half < 32) {
+          for (let k = 0; k < half; k += 1) {
+            const wr = twRe[off + k];
+            const wi = ti[off + k];
+            for (let a = k; a < n; a += size) {
+              const b = a + half;
+              const ar = re[a];
+              const ai = im[a];
+              const dr = ar - re[b];
+              const di = ai - im[b];
+              re[a] = ar + re[b];
+              im[a] = ai + im[b];
+              re[b] = dr * wr - di * wi;
+              im[b] = dr * wi + di * wr;
+            }
+          }
+        } else {
+          for (let start = 0; start < n; start += size) {
+            for (let k = 0; k < half; k += 1) {
+              const a = start + k;
+              const b = a + half;
+              const wr = twRe[off + k];
+              const wi = ti[off + k];
+              const ar = re[a];
+              const ai = im[a];
+              const dr = ar - re[b];
+              const di = ai - im[b];
+              re[a] = ar + re[b];
+              im[a] = ai + im[b];
+              re[b] = dr * wr - di * wi;
+              im[b] = dr * wi + di * wr;
+            }
           }
         }
       }
-      if (inverse) {
+      // span 1: twiddle 1
+      for (let a = 0; a < n; a += 2) {
+        const b = a + 1;
+        const xr = re[b];
+        const xi = im[b];
+        re[b] = re[a] - xr;
+        im[b] = im[a] - xi;
+        re[a] += xr;
+        im[a] += xi;
+      }
+    }
+    f = {
+      rev,
+      forward: (re, im) => { permute(re, im); stages(re, im, twImF); },
+      // unscaled inverse
+      inverseRaw: (re, im) => { permute(re, im); stages(re, im, twImI); },
+      // for convolution, where spectra are only multiplied bin by bin: the forward transform leaves bin k
+      // at rev[k], and the (unscaled) inverse takes them in that order; no permutation pass either way
+      forwardBr: (re, im) => stagesDif(re, im, twImF),
+      inverseBrRaw: (re, im) => stages(re, im, twImI),
+      // forwardBr of [a | b] (two halves of n / 2 each), the first stage done while copying them in
+      forwardBrHalves(aRe, aIm, bRe, bIm, re, im) {
+        const h = n >> 1;
+        const off = h - 1;
+        for (let k = 0; k < h; k += 1) {
+          const ar = aRe[k];
+          const ai = aIm[k];
+          const br = bRe[k];
+          const bi = bIm[k];
+          re[k] = ar + br;
+          im[k] = ai + bi;
+          const dr = ar - br;
+          const di = ai - bi;
+          const wr = twRe[off + k];
+          const wi = twImF[off + k];
+          re[k + h] = dr * wr - di * wi;
+          im[k + h] = dr * wi + di * wr;
+        }
+        if (h >= 2) stagesDif(re, im, twImF, h >> 1);
+      },
+      // inverseBrRaw, but only the second half of the output (n / 2 .. n - 1) is made: the last stage skips
+      // the first half (overlap-save keeps only the second)
+      inverseBrRawSecondHalf(re, im) {
+        if (n < 4) {
+          stages(re, im, twImI);
+          return;
+        }
+        stages(re, im, twImI, n >> 2);
+        const h = n >> 1;
+        const off = h - 1;
+        for (let k = 0; k < h; k += 1) {
+          const b = k + h;
+          const wr = twRe[off + k];
+          const wi = twImI[off + k];
+          const br = re[b];
+          const bi = im[b];
+          re[b] = re[k] - (br * wr - bi * wi);
+          im[b] = im[k] - (br * wi + bi * wr);
+        }
+      },
+      inverse: (re, im) => {
+        permute(re, im);
+        stages(re, im, twImI);
         const inv = 1 / n;
         for (let i = 0; i < n; i += 1) { re[i] *= inv; im[i] *= inv; }
       }
-    }
-    f = { forward: (re, im) => transform(re, im, false), inverse: (re, im) => transform(re, im, true) };
+    };
     fftCache.set(n, f);
     return f;
   }
 
-  const CONV_HEAD = 256;
-  const CONV_LEVELS = [256, 2048, 16384];
+  const CONV_HEAD = 64;
+  const CONV_LEVELS = [64, 256, 1024, 4096, 16384];
 
   /**
-   * y[n] = sum_k ir[k] x[n-k], exactly, with no added latency: the first 256 taps run as a direct FIR, the
-   * rest in FFT partitions of 256 / 2048 / 16384 samples (each level starts at an offset >= its own size,
-   * so its result is ready before it is needed).
+   * Two channels, each y[n] = sum_k ir[k] x[n-k], exactly, with no added latency. The first 64 taps run as
+   * a direct FIR; the rest in FFT partitions of 64 / 256 / 1024 / 4096 / 16384 samples (each level starts at an
+   * offset >= its own size, so its result is ready before it is needed). Both channels share one complex
+   * FFT per block (left in the real part, right in the imaginary part: both are real), and the products
+   * run over half the spectrum. About three times the speed of two separate convolvers.
    */
-  function createConvolver(ir) {
-    const irLen = ir.length;
-    const headLen = Math.min(CONV_HEAD, irLen);
-    const head = new Float64Array(headLen);
-    for (let i = 0; i < headLen; i += 1) head[i] = ir[i];
-    const hist = new Float64Array(CONV_HEAD);
+  function createStereoConvolver(irL, irR) {
+    const lenL = irL.length;
+    const lenR = irR.length;
+    const irLen = Math.max(lenL, lenR);
+    const H = CONV_HEAD;
+    const headL = new Float64Array(H);
+    const headR = new Float64Array(H);
+    for (let i = 0; i < Math.min(H, lenL); i += 1) headL[i] = irL[i];
+    for (let i = 0; i < Math.min(H, lenR); i += 1) headR[i] = irR[i];
+    const headLen = Math.min(H, irLen);
+    // History as a doubled ring: the last H samples are contiguous, newest at hpos + H.
+    const histL = new Float64Array(2 * H);
+    const histR = new Float64Array(2 * H);
     let hpos = 0;
     const levels = [];
-    let pos = CONV_HEAD;
+    let pos = H;
     let maxAhead = 2;
     for (let li = 0; li < CONV_LEVELS.length && pos < irLen; li += 1) {
       const S = CONV_LEVELS[li];
       const end = li === CONV_LEVELS.length - 1 ? irLen : Math.min(irLen, CONV_LEVELS[li + 1]);
       const P = Math.ceil((end - pos) / S);
-      const fft = getFft(2 * S);
-      const Hre = [];
-      const Him = [];
+      const N = 2 * S;
+      const M = S + 1; // bins 0..N/2
+      const fft = getFft(N);
+      const scale = 0.5 / N; // the input unpacking's 1/2 and the unscaled inverse, folded into H
+      // The spectra stay in forwardBr's bit-reversed order. Bins k and N-k form a pair; the half spectra
+      // (input, impulse, sums) hold one value per pair, in pair order: positions 0 and 1 (bins 0 and N/2)
+      // pair with themselves, and in each block [b, 2b) position j pairs with 3b - 1 - j. Every loop below
+      // then walks memory in order (indexing by rev[k] jumped across the arrays: cache misses).
+      const atK = new Uint32Array(M);
+      const atNK = new Uint32Array(M);
+      atK[1] = 1;
+      atNK[1] = 1;
+      for (let blk = 2, t = 2; blk < N; blk <<= 1) {
+        for (let j = blk; j < blk + (blk >> 1); j += 1, t += 1) {
+          atK[t] = j;
+          atNK[t] = 3 * blk - 1 - j;
+        }
+      }
+      const HLre = [], HLim = [], HRre = [], HRim = [];
+      const zr = new Float64Array(N);
+      const zi = new Float64Array(N);
       for (let p = 0; p < P; p += 1) {
-        const re = new Float64Array(2 * S);
-        const im = new Float64Array(2 * S);
+        zr.fill(0);
+        zi.fill(0);
         for (let j = 0; j < S; j += 1) {
           const idx = pos + p * S + j;
-          re[j] = idx < end ? ir[idx] : 0;
+          if (idx < end) {
+            zr[j] = idx < lenL ? irL[idx] : 0;
+            zi[j] = idx < lenR ? irR[idx] : 0;
+          }
         }
-        fft.forward(re, im);
-        Hre.push(re);
-        Him.push(im);
+        fft.forwardBr(zr, zi);
+        const a = new Float64Array(M), b = new Float64Array(M), c = new Float64Array(M), d = new Float64Array(M);
+        for (let t = 0; t < M; t += 1) {
+          const pk = atK[t], pn = atNK[t];
+          // HL = (Z[k] + conj Z[N-k]) / 2, HR = (Z[k] - conj Z[N-k]) / 2i, each times `scale`
+          a[t] = 0.5 * (zr[pk] + zr[pn]) * scale;
+          b[t] = 0.5 * (zi[pk] - zi[pn]) * scale;
+          c[t] = 0.5 * (zi[pk] + zi[pn]) * scale;
+          d[t] = 0.5 * (zr[pn] - zr[pk]) * scale;
+        }
+        HLre.push(a); HLim.push(b); HRre.push(c); HRim.push(d);
       }
+      const slot = () => Array.from({ length: P }, () => new Float64Array(M));
       levels.push({
-        S, P, segStart: pos, fft, Hre, Him,
-        fdlRe: Array.from({ length: P }, () => new Float64Array(2 * S)),
-        fdlIm: Array.from({ length: P }, () => new Float64Array(2 * S)),
+        S, P, N, M, segStart: pos, fft, HLre, HLim, HRre, HRim, atK, atNK,
+        XLre: slot(), XLim: slot(), XRre: slot(), XRim: slot(),
         fdlIdx: 0,
-        prev: new Float64Array(S),
-        cur: new Float64Array(S),
+        prevL: new Float64Array(S), prevR: new Float64Array(S),
+        curL: new Float64Array(S), curR: new Float64Array(S),
         fill: 0,
-        accRe: new Float64Array(2 * S),
-        accIm: new Float64Array(2 * S)
+        zr: new Float64Array(N), zi: new Float64Array(N),
+        aLr: new Float64Array(M), aLi: new Float64Array(M), aRr: new Float64Array(M), aRi: new Float64Array(M)
       });
-      maxAhead = Math.max(maxAhead, pos + 2);
+      maxAhead = Math.max(maxAhead, pos + S + 2);
       pos = end;
     }
     let ringLen = 2;
     while (ringLen < maxAhead + 2) ringLen <<= 1;
-    const ring = new Float64Array(ringLen);
+    const ringL = new Float64Array(ringLen);
+    const ringR = new Float64Array(ringLen);
     const rmask = ringLen - 1;
-    const hmask = CONV_HEAD - 1;
     let n = 0;
 
     function runLevel(lv, blockStart) {
-      const S = lv.S;
-      const N = 2 * S;
-      const xr = lv.fdlRe[lv.fdlIdx];
-      const xi = lv.fdlIm[lv.fdlIdx];
-      xr.set(lv.prev, 0);
-      xr.set(lv.cur, S);
-      xi.fill(0);
-      lv.fft.forward(xr, xi);
-      const ar = lv.accRe;
-      const ai = lv.accIm;
-      ar.fill(0);
-      ai.fill(0);
-      for (let p = 0; p < lv.P; p += 1) {
-        const fr = lv.fdlRe[(lv.fdlIdx - p + lv.P) % lv.P];
-        const fi = lv.fdlIm[(lv.fdlIdx - p + lv.P) % lv.P];
-        const hr = lv.Hre[p];
-        const hi = lv.Him[p];
-        for (let k = 0; k < N; k += 1) {
-          ar[k] += fr[k] * hr[k] - fi[k] * hi[k];
-          ai[k] += fr[k] * hi[k] + fi[k] * hr[k];
+      const { S, M, P } = lv;
+      const zr = lv.zr;
+      const zi = lv.zi;
+      // the block [previous | current], left in zr and right in zi, straight into the transform
+      lv.fft.forwardBrHalves(lv.prevL, lv.prevR, lv.curL, lv.curR, zr, zi);
+      // unpack this block's spectra (times 2; H carries the 1/2) into the delay line
+      const atK = lv.atK, atNK = lv.atNK;
+      const xLr = lv.XLre[lv.fdlIdx], xLi = lv.XLim[lv.fdlIdx], xRr = lv.XRre[lv.fdlIdx], xRi = lv.XRim[lv.fdlIdx];
+      for (let k = 0; k < M; k += 1) {
+        const pk = atK[k], pn = atNK[k];
+        const r1 = zr[pk], i1 = zi[pk], r2 = zr[pn], i2 = zi[pn];
+        xLr[k] = r1 + r2;
+        xLi[k] = i1 - i2;
+        xRr[k] = i1 + i2;
+        xRi[k] = r2 - r1;
+      }
+      // the products: the newest block with the first partition sets the sums (no clearing pass), the
+      // older blocks with the later partitions add to them
+      const aLr = lv.aLr, aLi = lv.aLi, aRr = lv.aRr, aRi = lv.aRi;
+      {
+        const hLr = lv.HLre[0], hLi = lv.HLim[0], hRr = lv.HRre[0], hRi = lv.HRim[0];
+        for (let k = 0; k < M; k += 1) {
+          const lr = xLr[k], li = xLi[k], rr = xRr[k], ri = xRi[k];
+          const gr = hLr[k], gi = hLi[k], er = hRr[k], ei = hRi[k];
+          aLr[k] = lr * gr - li * gi;
+          aLi[k] = lr * gi + li * gr;
+          aRr[k] = rr * er - ri * ei;
+          aRi[k] = rr * ei + ri * er;
         }
       }
-      lv.fft.inverse(ar, ai);
+      for (let p = 1; p < P; p += 1) {
+        const q = (lv.fdlIdx - p + P) % P;
+        const Lr = lv.XLre[q], Li = lv.XLim[q], Rr = lv.XRre[q], Ri = lv.XRim[q];
+        const hLr = lv.HLre[p], hLi = lv.HLim[p], hRr = lv.HRre[p], hRi = lv.HRim[p];
+        for (let k = 0; k < M; k += 1) {
+          const lr = Lr[k], li = Li[k], rr = Rr[k], ri = Ri[k];
+          const gr = hLr[k], gi = hLi[k], er = hRr[k], ei = hRi[k];
+          aLr[k] += lr * gr - li * gi;
+          aLi[k] += lr * gi + li * gr;
+          aRr[k] += rr * er - ri * ei;
+          aRi[k] += rr * ei + ri * er;
+        }
+      }
+      // W = YL + i YR, back in bit-reversed order: bin k of each pair directly, its partner N - k from
+      // conjugate symmetry (pairs 0 and 1 are their own partners)
+      for (let t = 0; t < M; t += 1) {
+        const pk = atK[t];
+        zr[pk] = aLr[t] - aRi[t];
+        zi[pk] = aLi[t] + aRr[t];
+      }
+      for (let t = 2; t < M; t += 1) {
+        const pn = atNK[t];
+        zr[pn] = aLr[t] + aRi[t];
+        zi[pn] = aRr[t] - aLi[t];
+      }
+      lv.fft.inverseBrRawSecondHalf(zr, zi);
       const base = blockStart + lv.segStart;
-      for (let j = 0; j < S; j += 1) ring[(base + j) & rmask] += ar[S + j];
-      lv.fdlIdx = (lv.fdlIdx + 1) % lv.P;
-      const t = lv.prev;
-      lv.prev = lv.cur;
-      lv.cur = t;
+      for (let j = 0; j < S; j += 1) {
+        const at = (base + j) & rmask;
+        ringL[at] += zr[S + j];
+        ringR[at] += zi[S + j];
+      }
+      lv.fdlIdx = (lv.fdlIdx + 1) % P;
+      let t = lv.prevL; lv.prevL = lv.curL; lv.curL = t;
+      t = lv.prevR; lv.prevR = lv.curR; lv.curR = t;
       lv.fill = 0;
     }
 
+    const first = levels[0] || null;
     return {
       length: irLen,
-      process(inp, out, count) {
-        for (let i = 0; i < count; i += 1) {
-          const x = inp[i];
-          hist[hpos] = x;
-          let acc = 0;
-          for (let k = 0; k < headLen; k += 1) acc += head[k] * hist[(hpos - k) & hmask];
-          hpos = (hpos + 1) & hmask;
-          const ri = n & rmask;
-          const y = acc + ring[ri];
-          ring[ri] = 0;
+      /** inL / inR -> outL / outR, `count` samples; outputs may be the inputs (in place). */
+      process(inL, inR, outL, outR, count) {
+        let i = 0;
+        while (i < count) {
+          // a run never crosses the smallest level's block end, so no level runs in the middle of it
+          const run = first ? Math.min(count - i, first.S - first.fill) : count - i;
+          // the run's input goes to the FFT levels first: the outputs may overwrite it (a level only adds
+          // to samples after this run, so the order does not change the result)
           for (let l = 0; l < levels.length; l += 1) {
             const lv = levels[l];
-            lv.cur[lv.fill] = x;
-            lv.fill += 1;
-            if (lv.fill === lv.S) runLevel(lv, n + 1 - lv.S);
+            for (let j = 0; j < run; j += 1) {
+              lv.curL[lv.fill + j] = inL[i + j];
+              lv.curR[lv.fill + j] = inR[i + j];
+            }
+            lv.fill += run;
           }
-          out[i] = y;
-          n += 1;
+          for (let j = 0; j < run; j += 1) {
+            const xl = inL[i + j];
+            const xr = inR[i + j];
+            histL[hpos] = xl; histL[hpos + H] = xl;
+            histR[hpos] = xr; histR[hpos + H] = xr;
+            const top = hpos + H;
+            // two sums per channel (even and odd taps), so the additions do not wait on each other
+            let accL = 0;
+            let accR = 0;
+            let accL1 = 0;
+            let accR1 = 0;
+            let k = 0;
+            for (; k + 1 < headLen; k += 2) {
+              accL += headL[k] * histL[top - k];
+              accR += headR[k] * histR[top - k];
+              accL1 += headL[k + 1] * histL[top - k - 1];
+              accR1 += headR[k + 1] * histR[top - k - 1];
+            }
+            if (k < headLen) {
+              accL += headL[k] * histL[top - k];
+              accR += headR[k] * histR[top - k];
+            }
+            hpos = hpos + 1 === H ? 0 : hpos + 1;
+            const ri = (n + j) & rmask;
+            outL[i + j] = accL + accL1 + ringL[ri];
+            outR[i + j] = accR + accR1 + ringR[ri];
+            ringL[ri] = 0;
+            ringR[ri] = 0;
+          }
+          n += run;
+          i += run;
+          for (let l = 0; l < levels.length; l += 1) {
+            const lv = levels[l];
+            if (lv.fill === lv.S) runLevel(lv, n - lv.S);
+          }
         }
       },
       reset() {
-        hist.fill(0);
-        ring.fill(0);
+        histL.fill(0);
+        histR.fill(0);
+        ringL.fill(0);
+        ringR.fill(0);
         hpos = 0;
         n = 0;
         levels.forEach((lv) => {
-          lv.fdlRe.forEach((a) => a.fill(0));
-          lv.fdlIm.forEach((a) => a.fill(0));
-          lv.prev.fill(0);
-          lv.cur.fill(0);
+          [lv.XLre, lv.XLim, lv.XRre, lv.XRim].forEach((s) => s.forEach((a) => a.fill(0)));
+          lv.prevL.fill(0); lv.prevR.fill(0); lv.curL.fill(0); lv.curR.fill(0);
           lv.fill = 0;
           lv.fdlIdx = 0;
         });
       }
+    };
+  }
+
+  /** One channel (the stereo convolver with a silent second channel): process(inp, out, count). */
+  function createConvolver(ir) {
+    const sc = createStereoConvolver(ir, new Float32Array(0));
+    let zeros = new Float64Array(0);
+    let junk = new Float64Array(0);
+    return {
+      length: ir.length,
+      process(inp, out, count) {
+        if (zeros.length < count) {
+          zeros = new Float64Array(count);
+          junk = new Float64Array(count);
+        }
+        sc.process(inp, zeros, out, junk, count);
+      },
+      reset: () => sc.reset()
     };
   }
 
@@ -262,15 +534,14 @@
     let linear = false;
     let p = params || {};
     const iir = cascade((q, fs) => Dsp.buildEqStages(q, fs));
-    let convL = null;
-    let convR = null;
-    let tmp = null;
+    let conv = null;
+    let zeros = null;
+    let junk = null;
     function build() {
       linear = Number(p.linearPhase) === 1 && !p.bypass;
       if (linear) {
         const kernel = Dsp.buildLinearPhaseEqKernel(p, sr, 513);
-        convL = createConvolver(kernel);
-        convR = createConvolver(kernel);
+        conv = createStereoConvolver(kernel, kernel);
       } else {
         iir.set(p, sr);
       }
@@ -281,13 +552,15 @@
       process(L, R, n) {
         if (p.bypass) return;
         if (!linear) { iir.run(L, R, n); return; }
-        if (!tmp || tmp.length < n) tmp = new Float64Array(n);
-        tmp.set(L.subarray(0, n));
-        convL.process(tmp, L, n);
         if (R) {
-          tmp.set(R.subarray(0, n));
-          convR.process(tmp, R, n);
+          conv.process(L, R, L, R, n); // in place
+          return;
         }
+        if (!zeros || zeros.length < n) {
+          zeros = new Float64Array(n);
+          junk = new Float64Array(n);
+        }
+        conv.process(L, zeros, L, junk, n);
       },
       setParams(next) {
         const wasLinear = linear;
@@ -675,7 +948,7 @@
 
   function reverbProcessor(params, sr) {
     let p = Object.assign({}, params || {});
-    let wetGain, dryGain, convL, convR, irSeconds;
+    let wetGain, dryGain, conv, irSeconds;
     let wetL = null, wetR = null, inR = null;
     function gains() {
       const wetPct = clamp(Number(p.wet ?? 16), 0, 100);
@@ -685,8 +958,7 @@
     function build() {
       const ir = buildReverbIr(p, sr);
       const irLen = Math.min(ir.l.length, sr * 3);
-      convL = createConvolver(ir.l.subarray(0, irLen));
-      convR = createConvolver(ir.r.subarray(0, irLen));
+      conv = createStereoConvolver(ir.l.subarray(0, irLen), ir.r.subarray(0, irLen));
       irSeconds = irLen / sr;
     }
     gains();
@@ -709,14 +981,13 @@
         // mono input feeds both halves of the stereo response, as the offline version does
         if (R) inR.set(R.subarray(0, n));
         else inR.set(L.subarray(0, n));
-        convL.process(L, wetL, n);
-        convR.process(inR, wetR, n);
+        conv.process(L, inR, wetL, wetR, n);
         for (let i = 0; i < n; i += 1) {
           L[i] = L[i] * dryGain + wetL[i] * wetGain;
           if (R) R[i] = R[i] * dryGain + wetR[i] * wetGain;
         }
       },
-      reset() { convL.reset(); convR.reset(); }
+      reset() { conv.reset(); }
     };
   }
 
@@ -1201,6 +1472,7 @@
     EXTERNAL_TYPES,
     getFft,
     createConvolver,
+    createStereoConvolver,
     createProcessor,
     createSlotProcessor,
     processSlotOffline,

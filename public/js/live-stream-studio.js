@@ -2440,10 +2440,10 @@
     }
 
     // Shared DSP first: the worklet processors use LiveStreamDsp from the same AudioWorkletGlobalScope.
-    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.6");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.7");
     // The FX core brings the live loudness target; the console still works if it fails to load.
     try {
-      await audioCtx.audioWorklet.addModule("/js/live-stream-fx-core.js?v=1.0");
+      await audioCtx.audioWorklet.addModule("/js/live-stream-fx-core.js?v=1.2");
     } catch (err) {
       console.warn("[Studio] FX core did not load in the audio thread; live loudness target unavailable.", err);
     }

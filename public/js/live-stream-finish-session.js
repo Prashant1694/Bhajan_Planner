@@ -181,9 +181,19 @@
   }
 
   // ---- the live stream copy against the stems ----------------------------------------------------
-  /** Loudness-like envelope for alignment: mean square per hop, in dB, of one or more channels mixed. */
-  function alignmentEnvelope(channels, sampleRate, hopSec = 0.01) {
-    const list = (channels || []).filter(Boolean);
+  /**
+   * Loudness-like envelope for alignment: mean square per hop, in dB, of one or more channels mixed. scales:
+   * per channel (1 / 32768 for 16-bit stem data), 1 when left out.
+   */
+  function alignmentEnvelope(channels, sampleRate, hopSec = 0.01, scales) {
+    const all = channels || [];
+    const k = [];
+    const list = [];
+    all.forEach((c, i) => {
+      if (!c) return;
+      list.push(c);
+      k.push(scales && scales[i] != null ? Number(scales[i]) || 1 : 1);
+    });
     const n = list.length ? Math.min(...list.map((c) => c.length)) : 0;
     const hop = Math.max(1, Math.round((Number(sampleRate) || 48000) * hopSec));
     const out = new Float32Array(Math.floor(n / hop));
@@ -191,7 +201,7 @@
       let sum = 0;
       for (let i = w * hop; i < (w + 1) * hop; i += 1) {
         let v = 0;
-        for (let c = 0; c < list.length; c += 1) v += list[c][i];
+        for (let c = 0; c < list.length; c += 1) v += list[c][i] * k[c];
         sum += v * v;
       }
       out[w] = 10 * Math.log10(sum / hop + 1e-10);

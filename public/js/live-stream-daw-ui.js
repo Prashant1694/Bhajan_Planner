@@ -634,6 +634,42 @@
     return DawMedia.decodeWavFallback(...args);
   }
 
+  // ---- Stems at half the memory (Phase 9) ----
+  // A stem on the 16-bit grid (this laptop's interface) is held as 16-bit integers (DawMedia.CompactPcm):
+  // half the memory of float32, and the mix is bit-identical. localStorage.bpDawFloatStems = "1" decodes
+  // stems to float32 AudioBuffers as before.
+  async function decodeStemFile(file, onProgress) {
+    if (DawMedia && typeof DawMedia.decodeWavCompact === "function" && window.localStorage.getItem("bpDawFloatStems") !== "1") {
+      const compact = await DawMedia.decodeWavCompact(file, { sampleRate: getDecodeContext().sampleRate, onProgress });
+      if (compact) return compact;
+    }
+    return decodeAudioFile(file, onProgress);
+  }
+
+  // A source channel's samples and their scale, for code that reads them in place.
+  const stemData = (buf) => (!buf ? new Float32Array(0) : buf.compact ? buf.data : buf.getChannelData(0));
+  const stemScale = (buf) => (buf && buf.compact ? buf.scale : 1);
+
+  // A Web Audio buffer for the old fallback graph (a CompactPcm makes one on first use).
+  function webAudioBuffer(buf) {
+    if (!buf || !buf.compact) return buf;
+    return buf.asAudioBuffer((channels, length, sampleRate) => new AudioBuffer({ numberOfChannels: channels, length, sampleRate }));
+  }
+
+  // True peak of [s0, s1) of a source's first channel, in pieces for a compact stem (no whole float copy).
+  function truePeakDbInRange(buf, s0, s1) {
+    if (!Dsp || typeof Dsp.measureTruePeakDb !== "function") return -6;
+    if (!buf.compact) return Dsp.measureTruePeakDb(buf.getChannelData(0).subarray(s0, s1));
+    let peak = -Infinity;
+    const step = 1 << 20;
+    for (let a = s0; a < s1; a += step) {
+      // a little overlap so the oversampled peak at a piece boundary is not missed
+      const piece = buf.toFloat32(Math.max(s0, a - 64), Math.min(s1, a + step));
+      peak = Math.max(peak, Dsp.measureTruePeakDb(piece));
+    }
+    return peak;
+  }
+
   async function decodeAudioFile(file, onProgress) {
     const ctx = getDecodeContext();
     if (!file || !(file.size > 44)) {
@@ -678,7 +714,7 @@
     } catch (_) { }
   }
 
-  async function getOrBuildPyramid(floatArray, cacheKey) {
+  async function getOrBuildPyramid(floatArray, cacheKey, scale = 1) {
     if (cacheKey && waveformMemoryCache.has(cacheKey)) {
       return waveformMemoryCache.get(cacheKey);
     }
@@ -689,14 +725,14 @@
           const pyr = {
             coarse: { min: Float32Array.from(cached.coarse.min), max: Float32Array.from(cached.coarse.max) },
             medium: { min: Float32Array.from(cached.medium.min), max: Float32Array.from(cached.medium.max) },
-            fine: floatArray && floatArray.length ? extractPeaks(floatArray, 24000) : { min: Float32Array.from(cached.medium.min), max: Float32Array.from(cached.medium.max) }
+            fine: floatArray && floatArray.length ? extractPeaks(floatArray, 24000, scale) : { min: Float32Array.from(cached.medium.min), max: Float32Array.from(cached.medium.max) }
           };
           waveformMemoryCache.set(cacheKey, pyr);
           return pyr;
         }
       } catch (_) { }
     }
-    const pyr = buildWaveformPyramid(floatArray);
+    const pyr = buildWaveformPyramid(floatArray, scale);
     if (cacheKey) {
       waveformMemoryCache.set(cacheKey, pyr);
       persistWaveformPyramid(cacheKey, pyr);
@@ -750,8 +786,8 @@
         }
       };
       const [buf1, buf2] = await Promise.all([
-        ch1File ? decodeAudioFile(ch1File, progress(0)) : Promise.resolve(null),
-        ch2File ? decodeAudioFile(ch2File, progress(1)) : Promise.resolve(null)
+        ch1File ? decodeStemFile(ch1File, progress(0)) : Promise.resolve(null),
+        ch2File ? decodeStemFile(ch2File, progress(1)) : Promise.resolve(null)
       ]);
 
       const primary = buf1 || buf2;
@@ -766,8 +802,8 @@
       const ck1 = ch1File ? `${ch1File.name}_${ch1File.size}_${ch1File.lastModified || 0}_ch1` : `${srcId}_ch1`;
       const ck2 = ch2File ? `${ch2File.name}_${ch2File.size}_${ch2File.lastModified || 0}_ch2` : `${srcId}_ch2`;
       const [pyr1, pyr2] = await Promise.all([
-        getOrBuildPyramid(buf1 ? buf1.getChannelData(0) : new Float32Array(0), ck1),
-        getOrBuildPyramid(buf2 ? buf2.getChannelData(0) : new Float32Array(0), ck2)
+        getOrBuildPyramid(stemData(buf1), ck1, stemScale(buf1)),
+        getOrBuildPyramid(stemData(buf2), ck2, stemScale(buf2))
       ]);
 
       sourceBuffers[srcId] = {
@@ -1620,7 +1656,7 @@
       if (!buf) continue;
 
       const s = offline.createBufferSource();
-      s.buffer = buf;
+      s.buffer = webAudioBuffer(buf);
       const clipGainLin = Math.pow(10, (Number(c.gainDb) || 0) / 20);
       const envGain = offline.createGain();
       const prevIt = i > 0 && !c.trackId ? layout.items[i - 1] : null;
@@ -2035,7 +2071,7 @@
       const buf = srcBufObj.stereo || srcBufObj.ch1 || srcBufObj.ch2;
       if (!buf) return created;
       const s = ctx.createBufferSource();
-      s.buffer = buf;
+      s.buffer = webAudioBuffer(buf);
       if (s.playbackRate) s.playbackRate.value = rate;
       const env = createEnvelopeGain(targetBus.inNode);
       s.connect(env);
@@ -2047,7 +2083,7 @@
     if (srcBufObj.hasTwoTracks) {
       if (srcBufObj.ch1 && graph.ch1Bus && !graph.ch1Bus.preRendered) {
         const s1 = ctx.createBufferSource();
-        s1.buffer = srcBufObj.ch1;
+        s1.buffer = webAudioBuffer(srcBufObj.ch1);
         if (s1.playbackRate) s1.playbackRate.value = rate;
         const merger1 = ctx.createChannelMerger(2);
         const env1 = createEnvelopeGain(graph.ch1Bus.inNode);
@@ -2059,7 +2095,7 @@
       }
       if (srcBufObj.ch2 && graph.ch2Bus && !graph.ch2Bus.preRendered) {
         const s2 = ctx.createBufferSource();
-        s2.buffer = srcBufObj.ch2;
+        s2.buffer = webAudioBuffer(srcBufObj.ch2);
         if (s2.playbackRate) s2.playbackRate.value = rate;
         const merger2 = ctx.createChannelMerger(2);
         const env2 = createEnvelopeGain(graph.ch2Bus.inNode);
@@ -2091,7 +2127,7 @@
       stripDspLoads.set(
         ctx,
         ctx.audioWorklet
-          .addModule("/js/live-stream-dsp.js?v=7.6")
+          .addModule("/js/live-stream-dsp.js?v=7.7")
           .then(() => ctx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.4"))
           .then(() => {
             ctx.__bpStripDspReady = true;
@@ -4810,13 +4846,15 @@
   function suggestSessionMarkers(srcId) {
     const src = sourceBuffers[srcId];
     if (!src || !Markers) return 0;
-    const inst = src.ch2 ? src.ch2.getChannelData(0) : null;
-    const voc = src.ch1 ? src.ch1.getChannelData(0) : (src.stereo ? src.stereo.getChannelData(0) : null);
+    const inst = src.ch2 ? stemData(src.ch2) : null;
+    const voc = src.ch1 ? stemData(src.ch1) : (src.stereo ? src.stereo.getChannelData(0) : null);
+    const instScale = stemScale(src.ch2);
+    const vocScale = src.ch1 ? stemScale(src.ch1) : 1;
     const plan = window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionBhajans === "function" ? window.LiveStudioBridge.getSessionBhajans() : [];
     // A bhajan lasts minutes; a shorter burst of music (tuning up) joins its neighbour. Short sessions (a test,
     // a rehearsal) scale that down so their pieces are not all merged.
     const minBhajanSec = Math.min(60, Math.max(10, src.duration / Math.max(1, plan.length) / 3));
-    const res = Markers.suggestMarkers({ instruments: inst, vocals: voc, sampleRate: src.sampleRate, durationSec: src.duration, plan, minBhajanSec });
+    const res = Markers.suggestMarkers({ instruments: inst, instrumentsScale: instScale, vocals: voc, vocalsScale: vocScale, sampleRate: src.sampleRate, durationSec: src.duration, plan, minBhajanSec });
     const items = Engine.computeTimelineLayout(state.clips).items;
     const placed = [];
     res.markers.forEach((m) => {
@@ -4851,12 +4889,14 @@
     });
     const buf = await getDecodeContext().decodeAudioData(joined.buffer);
     const refCh = [buf.getChannelData(0), buf.numberOfChannels > 1 ? buf.getChannelData(1) : null];
-    const s1 = src.ch1.getChannelData(0);
-    const s2 = src.ch2 ? src.ch2.getChannelData(0) : null;
+    const s1 = stemData(src.ch1);
+    const s2 = src.ch2 ? stemData(src.ch2) : null;
+    const k1 = stemScale(src.ch1);
+    const k2 = src.ch2 ? stemScale(src.ch2) : 1;
     const span = Math.min(s1.length, Math.round((buf.duration + 20 * 60) * src.sampleRate));
     // Coarse: 0.1 s hops over +/- 20 minutes.
     const coarse = FinishSession.alignEnvelopes(
-      FinishSession.alignmentEnvelope([s1.subarray(0, span), s2 ? s2.subarray(0, span) : null], src.sampleRate, 0.1),
+      FinishSession.alignmentEnvelope([s1.subarray(0, span), s2 ? s2.subarray(0, span) : null], src.sampleRate, 0.1, [k1, k2]),
       FinishSession.alignmentEnvelope(refCh, buf.sampleRate, 0.1),
       { hopSec: 0.1, maxLagSec: 20 * 60 }
     );
@@ -4868,7 +4908,7 @@
     const to = Math.min(s1.length, from + Math.round((buf.duration + 2) * src.sampleRate));
     const rFrom = Math.round(refFromSec * buf.sampleRate);
     const fine = FinishSession.alignEnvelopes(
-      FinishSession.alignmentEnvelope([s1.subarray(from, to), s2 ? s2.subarray(from, to) : null], src.sampleRate, 0.01),
+      FinishSession.alignmentEnvelope([s1.subarray(from, to), s2 ? s2.subarray(from, to) : null], src.sampleRate, 0.01, [k1, k2]),
       FinishSession.alignmentEnvelope(refCh.map((c) => (c ? c.subarray(rFrom) : null)), buf.sampleRate, 0.01),
       { hopSec: 0.01, maxLagSec: 1.5 }
     );
@@ -6423,13 +6463,12 @@
           const src = sourceBuffers[it.clip.sourceId];
           const buf = src && (src.stereo || src.ch1 || src.ch2);
           if (!buf) return;
-          const data = buf.getChannelData(0);
           const clipRel0 = Math.max(0, a - it.timelineStart);
           const clipRel1 = Math.min(it.duration, b - it.timelineStart);
           const s0 = Math.max(0, Math.floor((it.clip.sourceStart + clipRel0) * buf.sampleRate));
-          const s1 = Math.min(data.length, Math.ceil((it.clip.sourceStart + clipRel1) * buf.sampleRate));
+          const s1 = Math.min(buf.length, Math.ceil((it.clip.sourceStart + clipRel1) * buf.sampleRate));
           if (s1 <= s0) return;
-          const pkDb = Dsp && typeof Dsp.measureTruePeakDb === "function" ? Dsp.measureTruePeakDb(data.subarray(s0, s1)) : -6;
+          const pkDb = truePeakDbInRange(buf, s0, s1);
           const effDb = pkDb + (Number(it.clip.gainDb) || 0);
           if (effDb > maxPeakDb) maxPeakDb = effDb;
         });
@@ -6503,13 +6542,9 @@
         if (!clip || !src) return;
         const buf = src.stereo || src.ch1 || src.ch2;
         if (!buf) return;
-        const data = buf.getChannelData(0);
         const s0 = Math.max(0, Math.floor(clip.sourceStart * buf.sampleRate));
-        const s1 = Math.min(data.length, Math.ceil(clip.sourceEnd * buf.sampleRate));
-        const slice = data.subarray(s0, s1);
-        const peakDb = Dsp && typeof Dsp.measureTruePeakDb === "function"
-          ? Dsp.measureTruePeakDb(slice)
-          : -6;
+        const s1 = Math.min(buf.length, Math.ceil(clip.sourceEnd * buf.sampleRate));
+        const peakDb = truePeakDbInRange(buf, s0, s1);
         if (Engine.normalizeClip(state, clip.id, -1.0, peakDb)) {
           updateAllDawUi();
           setStatusNotice(`Normalized "${clip.label}" to -1.0 dBTP (${clip.gainDb > 0 ? "+" : ""}${clip.gainDb.toFixed(1)} dB).`, false);

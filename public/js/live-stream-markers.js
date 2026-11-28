@@ -19,8 +19,11 @@
 
   const SILENT_DB = -120;
 
-  /** Level per window in dBFS (RMS), e.g. 0.5 s windows: 14,400 numbers for a two-hour stem. */
-  function levelEnvelope(samples, sampleRate, windowSec = 0.5) {
+  /**
+   * Level per window in dBFS (RMS), e.g. 0.5 s windows: 14,400 numbers for a two-hour stem. scale: for 16-bit
+   * stem data (1 / 32768); 1 for float samples.
+   */
+  function levelEnvelope(samples, sampleRate, windowSec = 0.5, scale = 1) {
     const sr = Number(sampleRate) || 48000;
     const win = Math.max(1, Math.round(sr * windowSec));
     const n = samples ? samples.length : 0;
@@ -29,7 +32,7 @@
       const end = Math.min(n, start + win);
       let sum = 0;
       for (let i = start; i < end; i += 1) sum += samples[i] * samples[i];
-      const ms = sum / (end - start);
+      const ms = (sum * scale * scale) / (end - start);
       out[w] = ms > 1e-12 ? 10 * Math.log10(ms) : SILENT_DB;
     }
     return out;
@@ -81,14 +84,16 @@
   function suggestMarkers(options = {}) {
     const sr = Number(options.sampleRate) || 48000;
     const windowSec = Number(options.windowSec) || 0.5;
-    const source = options.instruments && options.instruments.length ? options.instruments : options.vocals;
+    const useInstruments = Boolean(options.instruments && options.instruments.length);
+    const source = useInstruments ? options.instruments : options.vocals;
+    const scale = Number(useInstruments ? options.instrumentsScale : options.vocalsScale) || 1;
     const durationSec = Number(options.durationSec) || (source ? source.length / sr : 0);
     const plan = Array.isArray(options.plan) ? options.plan : [];
     const minBhajanSec = options.minBhajanSec == null ? 60 : Number(options.minBhajanSec);
     const preRoll = options.preRollSec == null ? 0.5 : Number(options.preRollSec);
     if (!source || !source.length) return { markers: [], segments: [], gaps: [], unassignedPlan: plan.slice(), mergedSegments: 0 };
 
-    const env = options.envelope || levelEnvelope(source, sr, windowSec);
+    const env = options.envelope || levelEnvelope(source, sr, windowSec, scale);
     const { gaps } = findGaps(env, { windowSec, minGapSec: options.minGapSec, dropDb: options.dropDb });
 
     // Music between the gaps.

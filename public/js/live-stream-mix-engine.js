@@ -43,12 +43,20 @@
 
   function channelsOf(audio) {
     if (!audio) return null;
+    if (audio.compact && audio.data) return [audio.data, null]; // a CompactPcm stem: read with scalesOf()
     if (Array.isArray(audio)) return audio[0] ? [audio[0], audio[1] || null] : null;
     if (typeof audio.getChannelData === "function") {
       return [audio.getChannelData(0), audio.numberOfChannels > 1 ? audio.getChannelData(1) : null];
     }
     return null;
   }
+  // A CompactPcm holds 16-bit integers: k * (1 / 32768) is exactly the float the stem decodes to, so the
+  // mix is bit-identical to reading float samples (and for float sources the scale is 1).
+  function scalesOf(audio) {
+    const s = audio && audio.compact ? Number(audio.scale) || 1 : 1;
+    return [s, s];
+  }
+
   function rateOf(audio, fallback) {
     return audio && !Array.isArray(audio) && Number(audio.sampleRate) ? Number(audio.sampleRate) : fallback;
   }
@@ -230,7 +238,7 @@
         const add = (strip, audio, forceStereo, lane) => {
           const chans = channelsOf(audio);
           if (!strip || strip.source || !chans) return;
-          strip.items.push(Object.assign({ chans, forceStereo, clipGainAt: lane }, base));
+          strip.items.push(Object.assign({ chans, scales: scalesOf(audio), forceStereo, clipGainAt: lane }, base));
         };
         if (c.trackId) {
           const own = strips.get(c.trackId);
@@ -278,6 +286,8 @@
         const i1 = Math.min(n, it.endFrame - start);
         const cL = it.chans[0];
         const cR = it.chans[1] || cL;
+        const sL = it.scales[0];
+        const sR = it.chans[1] ? it.scales[1] : sL;
         mode = Math.max(mode, it.chans[1] || it.forceStereo ? 2 : 1);
         let a0 = 1;
         let a1 = 1;
@@ -292,8 +302,8 @@
           if (it.fiFrames > 0 && f - it.startFrame < it.fiFrames) g = 0.0001 + (it.gain - 0.0001) * ((f - it.startFrame) / it.fiFrames);
           else if (it.foStart >= 0 && f >= it.foStart) g = it.gain + (0.0001 - it.gain) * ((f - it.foStart) / fadeOutLen);
           if (it.clipGainAt) g *= a0 + (a1 - a0) * (i / n);
-          s.inL[i] += cL[sf] * g;
-          s.inR[i] += cR[sf] * g;
+          s.inL[i] += cL[sf] * sL * g;
+          s.inR[i] += cR[sf] * sR * g;
         }
       }
       return mode;

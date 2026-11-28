@@ -192,9 +192,117 @@
     return out;
   }
 
+  // ---- Sample-rate conversion: 32-tap Blackman-windowed sinc -----------------------------------
+  // Sample rates are whole numbers, so dstRate / srcRate = p / q in lowest terms and output i sits at input
+  // position i * q / p: its fractional part repeats every p outputs (147 phases for 48 -> 44.1 kHz). The 32
+  // weights of each phase are computed once, from that exact fraction, instead of two cosines, a sine and a
+  // division per tap per output (17x realtime before, per channel). One kernel serves the one-shot and the
+  // streaming converter, so they give identical samples.
+  const SINC_HALF_TAPS = 16;
+  const SINC_TAPS = 32;
+  const sincKernels = new Map();
+  function gcdInt(a, b) {
+    while (b) {
+      const t = a % b;
+      a = b;
+      b = t;
+    }
+    return a;
+  }
+  function sincKernel(srcRate, dstRate) {
+    const key = `${srcRate}:${dstRate}`;
+    if (sincKernels.has(key)) return sincKernels.get(key);
+    const cutoff = Math.min(1, dstRate / srcRate) * 0.92;
+    const whole = (v) => Math.abs(v - Math.round(v)) < 1e-9;
+    if (!whole(srcRate) || !whole(dstRate)) {
+      // A rate that is not a whole number (the editor's pitch shift): positions in floating point, per output.
+      const kern = { fractional: true, ratio: dstRate / srcRate, weights: null, weightAt: null };
+      kern.weightAt = makeWeightAt(cutoff);
+      sincKernels.set(key, kern);
+      return kern;
+    }
+    const s = Math.round(srcRate);
+    const d = Math.round(dstRate);
+    const g = gcdInt(s, d);
+    const p = d / g;
+    const q = s / g;
+    // An odd pair of rates could need very many phases: those are computed per output instead.
+    const tabled = p <= 16384;
+    const weights = tabled ? new Float64Array(p * SINC_TAPS) : null;
+    const weightAt = makeWeightAt(cutoff);
+    if (tabled) {
+      for (let ph = 0; ph < p; ph += 1) {
+        const frac = ((ph * q) % p) / p;
+        for (let t = 0; t < SINC_TAPS; t += 1) weights[ph * SINC_TAPS + t] = weightAt(frac, t);
+      }
+    }
+    const kern = { fractional: false, p, q, weights, weightAt };
+    sincKernels.set(key, kern);
+    return kern;
+  }
+
+  // The weight of tap t (k = t - 15 .. 16 around the centre) for an output `frac` past the centre sample.
+  function makeWeightAt(cutoff) {
+    return (frac, t) => {
+      const k = t - SINC_HALF_TAPS + 1;
+      const x = frac - k;
+      const normX = (k - frac + SINC_HALF_TAPS) / (2 * SINC_HALF_TAPS);
+      const win = 0.42 - 0.5 * Math.cos(2 * Math.PI * normX) + 0.08 * Math.cos(4 * Math.PI * normX);
+      const arg = Math.PI * cutoff * x;
+      const sinc = Math.abs(arg) < 1e-6 ? 1 : Math.sin(arg) / arg;
+      return win * sinc * cutoff;
+    };
+  }
+
+  // The input sample at or before output i's position.
+  function sincCenter(kern, i) {
+    if (kern.fractional) return Math.floor(i / kern.ratio);
+    const iq = i * kern.q;
+    return (iq - (iq % kern.p)) / kern.p;
+  }
+
   /**
-   * High-quality 32-tap Blackman-windowed Sinc sample-rate converter for Float32 mono buffers.
+   * One output sample: i (output index); input sample j is read as src[j - base] for 0 <= j < inLen.
+   * Taps outside the input are left out and the weights renormalised (the ends of the file).
    */
+  function sincSampleAt(kern, i, src, base, inLen) {
+    const center = sincCenter(kern, i);
+    const first = center - SINC_HALF_TAPS + 1;
+    let acc = 0;
+    let wSum = 0;
+    if (kern.weights) {
+      const ph = i % kern.p;
+      const w = kern.weights;
+      const off = ph * SINC_TAPS;
+      if (first >= 0 && first + SINC_TAPS <= inLen) {
+        const at = first - base;
+        for (let t = 0; t < SINC_TAPS; t += 1) {
+          const wt = w[off + t];
+          acc += src[at + t] * wt;
+          wSum += wt;
+        }
+      } else {
+        for (let t = 0; t < SINC_TAPS; t += 1) {
+          const idx = first + t;
+          if (idx < 0 || idx >= inLen) continue;
+          const wt = w[off + t];
+          acc += src[idx - base] * wt;
+          wSum += wt;
+        }
+      }
+    } else {
+      const frac = kern.fractional ? i / kern.ratio - center : ((i * kern.q) % kern.p) / kern.p;
+      for (let t = 0; t < SINC_TAPS; t += 1) {
+        const idx = first + t;
+        if (idx < 0 || idx >= inLen) continue;
+        const wt = kern.weightAt(frac, t);
+        acc += src[idx - base] * wt;
+        wSum += wt;
+      }
+    }
+    return wSum > 1e-6 ? acc / wSum : 0;
+  }
+
   function resampleFloat32Sinc(input, srcRate, dstRate) {
     if (!input || input.length === 0) return new Float32Array(0);
     const sRate = Number(srcRate) || 48000;
@@ -204,40 +312,18 @@
       copy.set(input);
       return copy;
     }
-
-    const ratio = dRate / sRate;
-    const outLen = Math.max(1, Math.round(input.length * ratio));
-    const out = new Float32Array(outLen);
-    const halfTaps = 16; // 32-tap kernel
-    const cutoff = Math.min(1, ratio) * 0.92;
+    const kern = sincKernel(sRate, dRate);
     const inLen = input.length;
-
-    for (let i = 0; i < outLen; i++) {
-      const srcPos = i / ratio;
-      const center = Math.floor(srcPos);
-      let acc = 0;
-      let wSum = 0;
-      for (let k = -halfTaps + 1; k <= halfTaps; k++) {
-        const idx = center + k;
-        if (idx < 0 || idx >= inLen) continue;
-        const x = srcPos - idx;
-        const normX = (k - (srcPos - center) + halfTaps) / (2 * halfTaps);
-        const win = 0.42 - 0.5 * Math.cos(2 * Math.PI * normX) + 0.08 * Math.cos(4 * Math.PI * normX);
-        const arg = Math.PI * cutoff * x;
-        const sinc = Math.abs(arg) < 1e-6 ? 1 : Math.sin(arg) / arg;
-        const w = win * sinc * cutoff;
-        acc += input[idx] * w;
-        wSum += w;
-      }
-      out[i] = wSum > 1e-6 ? acc / wSum : 0;
-    }
+    const outLen = Math.max(1, Math.round(inLen * (dRate / sRate)));
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) out[i] = sincSampleAt(kern, i, input, 0, inLen);
     return out;
   }
 
   /**
    * resampleFloat32Sinc for a signal that arrives in pieces (a long export): push(input) returns the output
    * that is ready, finish() the rest. `totalInFrames` is the whole input's length (it fixes the output length,
-   * as in the one-shot version). The arithmetic per output sample is the same, so the result is identical.
+   * as in the one-shot version). The same kernel and arithmetic per output sample, so the result is identical.
    */
   function createSincResampler(srcRate, dstRate, totalInFrames) {
     const sRate = Number(srcRate) || 48000;
@@ -246,45 +332,42 @@
     const same = Math.abs(sRate - dRate) < 1;
     const ratio = dRate / sRate;
     const outLen = inLen === 0 ? 0 : same ? inLen : Math.max(1, Math.round(inLen * ratio));
-    const halfTaps = 16;
-    const cutoff = Math.min(1, ratio) * 0.92;
+    const kern = same ? null : sincKernel(sRate, dRate);
     let buf = new Float32Array(1 << 16);
     let base = 0; // input frame of buf[0]
     let got = 0;
     let outPos = 0;
 
+    // The last input frame output i reads.
+    const lastNeeded = (i) => sincCenter(kern, i) + SINC_HALF_TAPS;
+
     function produce(final) {
       if (same) return new Float32Array(0);
-      const out = [];
-      while (outPos < outLen) {
-        const srcPos = outPos / ratio;
-        const center = Math.floor(srcPos);
-        if (!final && center + halfTaps >= got && got < inLen) break;
-        let acc = 0;
-        let wSum = 0;
-        for (let k = -halfTaps + 1; k <= halfTaps; k++) {
-          const idx = center + k;
-          if (idx < 0 || idx >= inLen) continue;
-          const x = srcPos - idx;
-          const normX = (k - (srcPos - center) + halfTaps) / (2 * halfTaps);
-          const win = 0.42 - 0.5 * Math.cos(2 * Math.PI * normX) + 0.08 * Math.cos(4 * Math.PI * normX);
-          const arg = Math.PI * cutoff * x;
-          const sinc = Math.abs(arg) < 1e-6 ? 1 : Math.sin(arg) / arg;
-          const w = win * sinc * cutoff;
-          acc += buf[idx - base] * w;
-          wSum += w;
+      // outputs whose kernel lies inside the input received so far (all of them at the end)
+      let end = outPos;
+      if (final || got >= inLen) {
+        end = outLen;
+      } else {
+        // the first output that would read past `got`, found from the (monotonic) kernel position
+        let lo = outPos;
+        let hi = outLen;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (lastNeeded(mid) >= got) hi = mid;
+          else lo = mid + 1;
         }
-        out.push(wSum > 1e-6 ? acc / wSum : 0);
-        outPos += 1;
+        end = lo;
       }
+      const out = new Float32Array(Math.max(0, end - outPos));
+      for (let j = 0; outPos < end; j += 1, outPos += 1) out[j] = sincSampleAt(kern, outPos, buf, base, inLen);
       // keep the input the next output sample's kernel starts at
-      const need = Math.max(0, Math.floor(outPos / ratio) - halfTaps);
+      const need = Math.max(0, lastNeeded(outPos) - SINC_TAPS);
       const drop = need - base;
       if (drop > 4096) {
         buf.copyWithin(0, drop, got - base);
         base += drop;
       }
-      return Float32Array.from(out);
+      return out;
     }
 
     return {

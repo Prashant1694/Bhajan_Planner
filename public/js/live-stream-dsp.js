@@ -3225,8 +3225,11 @@
     let limEnv = 0;
     let limHoldCtr = 0;
     let limGain = 1;
-    const limTpRingL = new Float32Array(12);
-    const limTpRingR = new Float32Array(12);
+    // The last 12 samples for the 4x true-peak check, as a doubled ring: every sample is stored twice, 12
+    // apart, so the 12 newest are always contiguous (no % in the loop; the same float32 values in the same
+    // order as a plain ring, so the result is bit-identical).
+    const limTpRingL = new Float32Array(24);
+    const limTpRingR = new Float32Array(24);
     let limTpIdx = 0;
 
     function setParams(incoming) {
@@ -3362,16 +3365,19 @@
 
         // 4. Stereo-linked lookahead ITU-R BS.1770-4 4x true-peak limiter
         if (p.limEnabled) {
-          const readIdx = (limWriteIdx - limLookSamples + limMaxDelay) % limMaxDelay;
+          let readIdx = limWriteIdx - limLookSamples;
+          if (readIdx < 0) readIdx += limMaxDelay;
           const delL = limDelayL[readIdx];
           const delR = limDelayR[readIdx];
           limDelayL[limWriteIdx] = l;
           limDelayR[limWriteIdx] = r;
-          limWriteIdx = (limWriteIdx + 1) % limMaxDelay;
+          limWriteIdx = limWriteIdx + 1 === limMaxDelay ? 0 : limWriteIdx + 1;
 
           limTpRingL[limTpIdx] = l;
           limTpRingR[limTpIdx] = r;
-          limTpIdx = (limTpIdx + 1) % 12;
+          limTpRingL[limTpIdx + 12] = l;
+          limTpRingR[limTpIdx + 12] = r;
+          limTpIdx = limTpIdx === 11 ? 0 : limTpIdx + 1;
 
           const curDelMax = Math.max(Math.abs(delL), Math.abs(delR));
           let lookPeak = Math.max(Math.abs(l), Math.abs(r), curDelMax);
@@ -3380,7 +3386,7 @@
             let accL = 0;
             let accR = 0;
             for (let t = 0; t < 12; t++) {
-              const rIdx = (limTpIdx + t) % 12;
+              const rIdx = limTpIdx + t; // oldest .. newest
               accL += limTpRingL[rIdx] * k[t];
               accR += limTpRingR[rIdx] * k[t];
             }

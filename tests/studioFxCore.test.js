@@ -97,6 +97,56 @@ test("partitioned convolver equals direct convolution across all partition level
   }
 });
 
+test("stereo convolver: each channel equals its own direct convolution; block size and in-place do not matter", () => {
+  const direct = (ir, x, n) => {
+    let s = 0;
+    for (let k = 0; k <= Math.min(n, ir.length - 1); k += 1) s += ir[k] * x[n - k];
+    return s;
+  };
+  const run = (irL, irR, xL, xR, block, inPlace) => {
+    const c = Fx.createStereoConvolver(irL, irR);
+    const yL = Float64Array.from(xL);
+    const yR = Float64Array.from(xR);
+    const oL = inPlace ? yL : new Float64Array(xL.length);
+    const oR = inPlace ? yR : new Float64Array(xR.length);
+    for (let off = 0; off < xL.length; off += block) {
+      const len = Math.min(block, xL.length - off);
+      c.process(yL.subarray(off, off + len), yR.subarray(off, off + len), oL.subarray(off, off + len), oR.subarray(off, off + len), len);
+    }
+    return [oL, oR, c];
+  };
+  // impulse responses spanning the direct head and every FFT level (64 / 512 / 4096 / 32768)
+  const irL = noise(40000, 21, 0.05);
+  const irR = noise(35000, 22, 0.04);
+  const xL = noise(52000, 23, 0.5);
+  const xR = noise(52000, 24, 0.4);
+  const [a, b] = run(irL, irR, xL, xR, 777, false);
+  for (const n of [0, 1, 63, 64, 65, 511, 512, 513, 4095, 4096, 4097, 32767, 32768, 32769, 40000, 51999]) {
+    assert.ok(Math.abs(a[n] - direct(irL, xL, n)) < 1e-9, `left ${n}`);
+    assert.ok(Math.abs(b[n] - direct(irR, xR, n)) < 1e-9, `right ${n}`);
+  }
+  for (const block of [1, 63, 64, 65, 4096, 52000]) {
+    const [c, d] = run(irL, irR, xL, xR, block, block === 65);
+    assert.deepEqual([maxDiff(c, a), maxDiff(d, b)], [0, 0], `block ${block}${block === 65 ? " (in place)" : ""} gives the same samples`);
+  }
+  // short impulses: only the direct head, the head plus a few FFT taps
+  for (const len of [1, 30, 64, 65, 600]) {
+    const hL = noise(len, 30 + len, 0.3);
+    const hR = noise(Math.max(1, len - 1), 40 + len, 0.3);
+    const [c, d] = run(hL, hR, xL.subarray(0, 3000), xR.subarray(0, 3000), 100, false);
+    for (const n of [0, len - 1, len, 700, 2999]) {
+      assert.ok(Math.abs(c[n] - direct(hL, xL, n)) < 1e-9 && Math.abs(d[n] - direct(hR, xR, n)) < 1e-9, `length ${len}, sample ${n}`);
+    }
+  }
+  // reset: the same output as a new convolver
+  const [, , conv] = run(irL, irR, xL, xR, 512, false);
+  conv.reset();
+  const again = new Float64Array(5000);
+  const againR = new Float64Array(5000);
+  conv.process(xL.subarray(0, 5000), xR.subarray(0, 5000), again, againR, 5000);
+  assert.equal(maxDiff(again, a.subarray(0, 5000)), 0);
+});
+
 test("reverb: same sound as the offline convolution, far faster, block-size independent", () => {
   const n = 12000;
   const L = programme(n, 7);

@@ -15,10 +15,11 @@ creates the clean state/logic layer the future UI will bind to. No feature remov
 | 6 | Docs (architecture, bridge protocol, README) and dead code | Done |
 | E2E | End-to-end browser test pass on the laptop + fixes for what it found (section 2b) | Done (`154e574`) |
 | 6b | Bit-exact stems recorded by the bridge; default recordings folder on the SSD via the bridge (section 2c) | Done |
-| 7a-d | Mixer engine (buses, sends, sidechain, automation clips, delay compensation), one DSP core for preview and export, audio editor tools, VST3 host in the bridge, live loudness target | Done (section 5b, Phase 7) |
+| 7a-d | Mixer engine (buses, sends, sidechain, automation clips, delay compensation), one DSP core for preview and export, audio editor tools, VST3 host in the bridge, live loudness target | Done (`6719ba9`; section 5b, Phase 7) |
 | 7e | The FL Studio-style interface for all of the above | Waiting for the UI redesign |
-| Test pass | Phase 7 tested in the real page; default folder moved to E:; live input off the main thread; long sessions (section 5c) | Done, except a real VST3 plugin (needs pedalboard) |
-| 8 | Finish Session: verified stems, the DAW opens ready to edit, FLAC / AAC / Opus export, quality gate, resumable upload, publish (Phase 3b, never built until now; section 5d) | Done |
+| Test pass | Phase 7 tested in the real page; default folder moved to E:; live input off the main thread; long sessions (section 5c) | Done (`6719ba9`), except a real VST3 plugin (needs pedalboard) |
+| 8 | Finish Session: verified stems, the DAW opens ready to edit, FLAC / AAC / Opus export, quality gate, resumable upload, publish (Phase 3b, never built until now; section 5d) | Done (`31aa3df`) |
+| 9 | Long sessions: exports 27% faster (reverb 2.2x, 44.1 kHz conversion 31x), stems at half the memory, the same sound (section 5e) | Done |
 
 Details for each finished phase are in section 5b. How the system works today: [architecture.md](architecture.md).
 
@@ -432,6 +433,40 @@ tested modules, with small hooks in today's screens.
    each format, gate, upload interrupted and resumed, published and linked to the plan).
 
 Not in Phase 8: the new UI (7e), a real VST3 plugin (waits for pedalboard), a faster reverb.
+
+### Phase 9 — Long sessions: faster exports, half the memory
+Started 2026-11-28, after Phase 8 was committed. Bhajan sessions run two to three hours. The bottlenecks were
+measured on this laptop first (Node, 60 s of audio, realtime factors):
+
+| Stage | Realtime | Note |
+|---|---|---|
+| Live-import mix chain (console strips + reverb + master strip) | 9.5x | 2 h: about 12.6 min |
+| Reverb (2 convolvers) | 14.9x | about 55% of the chain; the convolver's 256-tap direct head is about 70% of a convolver |
+| Console dynamics, vocal / master | 74x / 58x | true-peak detection indexes its ring with `%` 96 times a sample |
+| 44.1 kHz conversion, per channel | 17x | a 44.1 kHz export of 2 h adds about 14 min |
+| Limiter + loudness meter (export pass 2) | 76x | |
+| MP3 (LAME, in its worker) | 32x | runs alongside the render |
+
+Memory is the other limit: two hours of stems decode to 2.8 GB of float32, and this laptop has 1-3 GB free
+while other programs are open.
+
+1. **Reverb**: a stereo convolver (both channels in one complex FFT), half-spectrum products, a shorter
+   direct head with one more FFT level; the same result to rounding, still with no latency. Target 45x or
+   better. *Result: 15x -> 34x. The target was not reached: what is left is mostly FFT butterflies (about
+   3 ns each in JavaScript), so more speed has to come from more cores (section 5e, Open).*
+2. **Console dynamics**: the true-peak detector's ring read without `%`, and other changes that keep
+   every result bit-identical (the golden hashes in `studioDspParity` must not change). *Result: master
+   strip 57x -> 62x, vocal strip unchanged (75x); golden hashes unchanged.*
+3. **44.1 kHz conversion**: a precomputed polyphase kernel that gives exactly the same samples. *Result:
+   17x -> 530x per channel; the samples equal the former formula's to rounding (within 2e-6), because each
+   phase's fraction is now exact.*
+4. **Stems at half the memory**: stems on the 16-bit grid (this laptop's USB codec is 16-bit; the bridge
+   stores its samples bit-exact in 24-bit files) are held as 16-bit integers. Renders stay bit-identical
+   (k / 32768 is exact). Other stems stay float32. *Result: 110 MB instead of 220 MB per 20-minute stem; the
+   browser export is bit-identical to the same session with float32 stems.*
+5. **Measured in the browser** before and after: export time and memory for a 20-minute session; the
+   export compared sample by sample with the same session exported by the Phase 8 code (run from a
+   temporary git worktree of `31aa3df`). *Result: section 5e.*
 
 ### Phase 4 — Bridge cleanup (P1 #9)
 - Split `local_asio_bridge.py` into a package: `protocol.py` (packets, hello, commands, `PROTOCOL_VERSION`),
@@ -907,6 +942,85 @@ been built was 3b, "Finish Session", so Phase 8 is that (section 4, *Phase 8*). 
 - The stream copy is lined up using its first 2-3 minutes. A broadcast started much earlier than the
   recording is not lined up, and A/B then says the alignment is uncertain.
 - The new UI (7e) and a real VST3 plugin (pedalboard) are still open.
+
+## 5e. Phase 9: long sessions (2026-11-28)
+
+Asked for: "commit it all and start the next phase". Phase 9 is section 4, *Phase 9*: the export stages
+that dominate a two-to-three-hour session, and the memory its stems take. How it works:
+[architecture.md](architecture.md) (`fx-core`, `wav-utils`, `daw-media`, "DAW and publishing").
+
+**What changed for the user**
+- **Exports are 27% faster.** A 20-minute session (two 24-bit stems, the session's own console chain with
+  reverb, FLAC 24-bit) exports in 128 s instead of 174 s, so two hours take about 13 minutes instead of
+  17½. A 44.1 kHz export no longer adds about 14 minutes per two hours: the conversion runs at 530x
+  realtime instead of 17x, about half a minute.
+- **Stems take half the memory.** Stems from a 16-bit interface (this laptop's USB codec) are held as 16-bit
+  integers, so two hours of both stems need 1.4 GB instead of 2.8 GB. Stems with 24-bit content stay float32.
+- **The sound is the same.** The Phase 9 master of that session differs from the Phase 8 master in 17 of
+  115.4 million samples, each by 1 LSB of 24 bits (-207 dBFS): rounding in the reverb. With the stems
+  forced to float32 the Phase 9 master is bit-identical.
+
+**Measured in Chrome.** The same 20-minute session, made the same way for every run, through the real
+bridge. Each run reopened it from the vault banner, previewed at the start and at 18:03, exported to
+FLAC 24 and published to a fake R2. The Phase 8 code ran from a temporary git worktree of `31aa3df`.
+
+| | Phase 8 | Phase 9 | Phase 9, stems forced to float32 |
+|---|---|---|---|
+| Stems in the DAW | float32, 220 MB each | int16, 110 MB each | float32, 220 MB each |
+| Open: stems decoded / session ready | 3.7 s / 4.3 s | 3.2 s / 3.8 s | 3.3 s / 3.9 s |
+| Export, total | 174 s (178 s in a first run) | 128 s | 128 s |
+| of which pass 1 (mix + loudness) | 135 s | 93 s | 90 s |
+| Chrome's private memory, peak at open / while exporting | 1.41 / 1.62 GB | 1.09 / 0.96 GB | 1.43 / 1.56 GB |
+| Master | identical in both Phase 8 runs | 17 samples 1 LSB from Phase 8 | bit-identical to Phase 9 |
+
+The preview had no underruns at the start or near the end in any run. The two Phase 8 runs gave
+identical masters, which shows the comparison is deterministic.
+
+**Measured in Node.** 30 s of audio, realtime factors, the best of two alternating runs; the laptop's other
+programs move these by about 5%.
+
+| Stage | Phase 8 | Phase 9 |
+|---|---|---|
+| Reverb, live default (stereo) | 15.2x | 33.7x |
+| Console dynamics, vocal / master | 75x / 57x | 75x / 62x |
+| The live-import chain in the mix engine (both tracks and the master) | 9.7x | 15.3x |
+| 44.1 kHz conversion, per channel | 17x | 532x |
+| Limiter + loudness meter (export pass 2) | 67x | 68x |
+
+**How** (details in section 4, *Phase 9*)
+- **The reverb's convolver.**
+  - Both channels go through one complex FFT, and the products cover half the spectrum.
+  - It has a 64-tap direct head (was 256), then FFT levels of 64 to 16384 samples.
+  - The spectra stay in bit-reversed order, so no transform needs a permutation pass, and the bins are
+    visited in memory order.
+  - The FFT's loops were reordered for the cache: a 65536-point transform took 11.3 ms and now takes
+    2.3 ms.
+- **The console limiter.** Its true-peak ring is doubled, so it is read without `%` (bit-identical).
+- **The 44.1 kHz converter.** It computes each phase's 32 weights once (147 phases for 48 -> 44.1 kHz).
+  The one-shot and streaming converters share them; other ratios (the pitch shift) keep the per-sample
+  path.
+- **`CompactPcm`.** It holds a stem on the 16-bit grid as integers.
+  - The decoder switches a stem to float32 at its first sample off the grid, converting what it had
+    already read.
+  - The mix engine, waveforms, markers, alignment and normalize read the integers with their scale.
+
+**Verified**
+- **Node: 387 tests pass** with the stylesheet as committed. New: `studioCompactStems`,
+  `studioPerformance`, and the stereo convolver checked against direct convolution in `studioFxCore`. The
+  golden hashes in `studioDspParity` are unchanged.
+- The browser runs above.
+
+**Open / limits**
+- **More speed needs more cores.** An export uses about two of this laptop's 16 threads (the mix and the
+  encoder). The next step is to render pass 1's tracks in parallel workers. The reverb (about 34x) and the
+  console dynamics (60-75x) now set the pace.
+- Stems with 24-bit content (from a 24-bit interface) stay float32.
+- **Two hours were not run.** From the 20-minute run, about 1.4 GB for the stems plus about 0.8 GB for the
+  page. During these runs the laptop had 3-5 GB of free commit memory with the IDE open.
+- **One marker difference.** In one of the five runs, the 5-second recording's suggested marker was not
+  there after the reload, so the reopened session suggested one from the stems (the designed fallback).
+  The harness rewrites the stems seconds after Stop, which a real session never does. Markers do not
+  change the audio.
 
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)
