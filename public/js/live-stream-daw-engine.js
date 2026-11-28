@@ -551,16 +551,25 @@
       const newItem = newLayout.items[target.index];
       const totalDelta = newItem.duration - target.duration;
 
+      const newEnd = oldStart + newItem.duration;
+      const mapTrim = (t, isEnd) => {
+        if (t < oldStart) return t;
+        if (t < oldEnd || (isEnd && t <= oldEnd)) {
+          const shifted = Math.max(oldStart, t - dFront);
+          return isEnd ? Math.min(newEnd, shifted) : shifted;
+        }
+        return Math.max(0, t + totalDelta);
+      };
       state.markers = state.markers
         .map((m) => {
           const s = Number(m.start_seconds || 0);
-          if (s < oldStart) return m;
-          if (s < oldEnd) {
-            const shifted = Math.max(oldStart, s - dFront);
-            return { ...m, start_seconds: Math.round(shifted * 100) / 100 };
+          const next = { ...m, start_seconds: Math.round(mapTrim(s, false) * 100) / 100 };
+          if (m.end_seconds != null) {
+            const e = Math.round(mapTrim(Number(m.end_seconds), true) * 100) / 100;
+            if (e > next.start_seconds) next.end_seconds = e;
+            else delete next.end_seconds;
           }
-          const shiftedDown = Math.max(0, s + totalDelta);
-          return { ...m, start_seconds: Math.round(shiftedDown * 100) / 100 };
+          return next;
         })
         .sort((a, b) => a.start_seconds - b.start_seconds);
     }
@@ -823,22 +832,7 @@
         idx < afterLayout.items.length ? afterLayout.items[idx].timelineStart : delStart;
       const downstreamShift = newNextStart - oldNextStart;
 
-      state.markers = state.markers
-        .filter((m) => {
-          const s = Number(m.start_seconds || 0);
-          return s < delStart || s >= delEnd;
-        })
-        .map((m) => {
-          const s = Number(m.start_seconds || 0);
-          if (s >= delEnd) {
-            return {
-              ...m,
-              start_seconds: Math.max(0, Math.round((s + downstreamShift) * 100) / 100)
-            };
-          }
-          return m;
-        })
-        .sort((a, b) => a.start_seconds - b.start_seconds);
+      state.markers = rippleMarkers(state.markers, delStart, delEnd, downstreamShift);
     } else {
       const targetTrackId = target.clip.trackId;
       const gapDur = Math.max(0, delEnd - delStart);
@@ -935,22 +929,7 @@
         : rStart;
     const downstreamShift = newAfterStart - oldFirstAfterSpineStart;
 
-    state.markers = state.markers
-      .filter((m) => {
-        const s = Number(m.start_seconds || 0);
-        return s < rStart || s >= rEnd;
-      })
-      .map((m) => {
-        const s = Number(m.start_seconds || 0);
-        if (s >= rEnd) {
-          return {
-            ...m,
-            start_seconds: Math.max(0, Math.round((s + downstreamShift) * 100) / 100)
-          };
-        }
-        return m;
-      })
-      .sort((a, b) => a.start_seconds - b.start_seconds);
+    state.markers = rippleMarkers(state.markers, rStart, rEnd, downstreamShift);
 
     return true;
   }
@@ -1247,33 +1226,88 @@
 
   /* ==================== Markers, Undo & Project Persistence ==================== */
 
+  // A marker: where a bhajan starts (and optionally ends) and which plan entry it is. "suggested" marks one
+  // found from the gaps in the recording (LiveStreamMarkers.suggestMarkers) until the user confirms it.
+  function normalizeMarker(m) {
+    const start = Math.max(0, Math.round((Number(m.start_seconds) || 0) * 100) / 100);
+    const out = {
+      id: m.id || genMarkerId(),
+      submission_id: m.submission_id || null,
+      bhajan_title: String(m.bhajan_title || "Untitled Bhajan"),
+      singer_name: String(m.singer_name || "Samiti Singer"),
+      deity: String(m.deity || ""),
+      start_seconds: start
+    };
+    const end = Number(m.end_seconds);
+    if (m.end_seconds != null && Number.isFinite(end) && end > start) out.end_seconds = Math.round(end * 100) / 100;
+    if (m.suggested) out.suggested = true;
+    return out;
+  }
+
   function setMarkers(state, markersList) {
     state.markers = (Array.isArray(markersList) ? markersList : [])
-      .map((m) => ({
-        id: m.id || genMarkerId(),
-        submission_id: m.submission_id || null,
-        bhajan_title: String(m.bhajan_title || "Untitled Bhajan"),
-        singer_name: String(m.singer_name || "Samiti Singer"),
-        deity: String(m.deity || ""),
-        start_seconds: Math.max(0, Math.round((Number(m.start_seconds) || 0) * 100) / 100)
-      }))
+      .map(normalizeMarker)
       .sort((a, b) => a.start_seconds - b.start_seconds);
     return state.markers;
   }
 
-  function addMarker(state, { submission_id = null, bhajan_title, singer_name = "Samiti Singer", deity = "", start_seconds = 0 }) {
+  function addMarker(state, { submission_id = null, bhajan_title, singer_name = "Samiti Singer", deity = "", start_seconds = 0, end_seconds = null, suggested = false }) {
     pushUndo(state, "Add Marker");
-    const marker = {
-      id: genMarkerId(),
-      submission_id,
-      bhajan_title: String(bhajan_title || "Untitled Bhajan"),
-      singer_name: String(singer_name || "Samiti Singer"),
-      deity: String(deity || ""),
-      start_seconds: Math.max(0, Math.round((Number(start_seconds) || 0) * 100) / 100)
-    };
+    const marker = normalizeMarker({ submission_id, bhajan_title, singer_name, deity, start_seconds, end_seconds, suggested });
     state.markers.push(marker);
     state.markers.sort((a, b) => a.start_seconds - b.start_seconds);
     return marker;
+  }
+
+  // Rename, relink to another plan entry, move, set or clear the end (end_seconds: null), confirm.
+  function updateMarker(state, markerId, patch = {}) {
+    const idx = state.markers.findIndex((m) => m.id === markerId);
+    if (idx === -1) return false;
+    pushUndo(state, "Edit Marker");
+    const merged = Object.assign({}, state.markers[idx]);
+    ["submission_id", "bhajan_title", "singer_name", "deity", "start_seconds", "end_seconds", "suggested"].forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(patch, k)) merged[k] = patch[k];
+    });
+    if (patch.end_seconds === null) delete merged.end_seconds;
+    state.markers[idx] = normalizeMarker(merged);
+    state.markers.sort((a, b) => a.start_seconds - b.start_seconds);
+    return true;
+  }
+
+  // Accepts suggested markers (all of them, or the ids given) as the user's own.
+  function confirmMarkers(state, markerIds = null) {
+    const ids = markerIds ? new Set(markerIds) : null;
+    const targets = state.markers.filter((m) => m.suggested && (!ids || ids.has(m.id)));
+    if (!targets.length) return 0;
+    pushUndo(state, "Confirm Markers");
+    targets.forEach((m) => { delete m.suggested; });
+    return targets.length;
+  }
+
+  /**
+   * Markers after a ripple cut of [cutStart, cutEnd) on the main timeline. A marker after the cut moves by
+   * `shift`; one inside the cut moves to the cut point, since the rest of its bhajan follows there, unless
+   * the whole bhajan was inside the cut (its end, or the next marker, falls in the cut too). End times
+   * follow the audio the same way.
+   */
+  function rippleMarkers(markers, cutStart, cutEnd, shift) {
+    const sorted = markers.slice().sort((a, b) => a.start_seconds - b.start_seconds);
+    const mapTime = (t) => (t < cutStart ? t : t >= cutEnd ? t + shift : cutStart);
+    const out = [];
+    sorted.forEach((m, i) => {
+      const s = Number(m.start_seconds || 0);
+      const nextStart = i + 1 < sorted.length ? Number(sorted[i + 1].start_seconds || 0) : Infinity;
+      const implicitEnd = m.end_seconds != null ? Number(m.end_seconds) : nextStart;
+      if (s >= cutStart && s < cutEnd && implicitEnd <= cutEnd) return;
+      const next = Object.assign({}, m, { start_seconds: Math.max(0, Math.round(mapTime(s) * 100) / 100) });
+      if (m.end_seconds != null) {
+        const e = Math.max(0, Math.round(mapTime(Number(m.end_seconds)) * 100) / 100);
+        if (e > next.start_seconds) next.end_seconds = e;
+        else delete next.end_seconds;
+      }
+      out.push(next);
+    });
+    return out.sort((a, b) => a.start_seconds - b.start_seconds);
   }
 
   function nudgeMarker(state, markerId, deltaSec) {
@@ -1488,6 +1522,9 @@
     setLoopRegion,
     setMarkers,
     addMarker,
+    updateMarker,
+    confirmMarkers,
+    rippleMarkers,
     nudgeMarker,
     removeMarker,
     undo,

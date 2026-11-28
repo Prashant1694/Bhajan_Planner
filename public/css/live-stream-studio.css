@@ -3008,6 +3008,32 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   color: var(--studio-gold);
 }
 
+/* Phase 8: the quality checks before upload (styled properly with the UI redesign) */
+.ls-quality-gate {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--studio-text-secondary);
+}
+
+.ls-quality-gate-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.ls-quality-gate ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.ls-quality-check.is-warn strong {
+  color: var(--studio-gold);
+}
+
+.ls-quality-check.is-fail strong,
+.ls-quality-gate.is-fail .ls-quality-gate-title {
+  color: var(--studio-danger, #dc4148);
+}
+
 .ls-daw-history-wrap {
   position: relative;
 }

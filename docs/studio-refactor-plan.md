@@ -18,6 +18,7 @@ creates the clean state/logic layer the future UI will bind to. No feature remov
 | 7a-d | Mixer engine (buses, sends, sidechain, automation clips, delay compensation), one DSP core for preview and export, audio editor tools, VST3 host in the bridge, live loudness target | Done (section 5b, Phase 7) |
 | 7e | The FL Studio-style interface for all of the above | Waiting for the UI redesign |
 | Test pass | Phase 7 tested in the real page; default folder moved to E:; live input off the main thread; long sessions (section 5c) | Done, except a real VST3 plugin (needs pedalboard) |
+| 8 | Finish Session: verified stems, the DAW opens ready to edit, FLAC / AAC / Opus export, quality gate, resumable upload, publish (Phase 3b, never built until now; section 5d) | Done |
 
 Details for each finished phase are in section 5b. How the system works today: [architecture.md](architecture.md).
 
@@ -386,6 +387,51 @@ Delivery order: 7a engine model (mixer inserts, sends, PDC, automation clips, ma
 - Free, high-quality VST3s to start with (no cost): TDR Nova (dynamic EQ), Valhalla Supermassive (reverb),
   LSP Plugins (open source: EQ, compressors, limiter, gate), Airwindows (MIT: console, saturation,
   mastering tools), Voxengo SPAN (spectrum analyser).
+
+### Phase 8 — Finish Session: from Stop to Published in one flow (Phase 3b, R7-R12)
+Started 2026-11-28. Phase 3b above was never built as one piece. Parts of it came with other phases: the
+render ends at a preview, upload only happens on the button, an edit publishes under the recording's own
+date, markers link to the plan. Phase 8 finishes it without waiting for the UI redesign: the logic goes into
+tested modules, with small hooks in today's screens.
+
+1. **Session journal** (`session-journal.json` in the session folder): what has happened to the session. That
+   covers the stems verified, the console settings used, the project saved, the render (format, size, SHA-256,
+   loudness, quality result), an upload in progress (upload id, finished parts) and the publish (audio id,
+   timestamps). The recordings list shows each session's state, and reopening a session carries on from it.
+2. **Verified stems on Stop**: both stems hashed (SHA-256; the bridge hashes its own files), the same number
+   of frames (sample-aligned), format and bit-exact flag recorded, and checked again when the session is
+   opened later, so a stem changed or damaged since recording is reported. The session's live console
+   settings are saved with it, so the DAW starts from the mix that was broadcast, even days later.
+3. **The DAW opens ready to edit**: the stems; the saved DAW project if there is one, otherwise the session's
+   console strips. Markers come from the project, else the live "Now singing" times, else suggestions: bhajan
+   starts found from the gaps in the instruments channel and given that date's plan in order, each with an
+   end time, marked "suggested" until confirmed. The live stream copy is lined up with the stems
+   automatically, so the edit can be compared with what listeners heard at the same point (A/B).
+4. **More export formats**, written into the session folder while they render: FLAC 16/24-bit (lossless,
+   about half the size of WAV; its own encoder, every frame decoded again and compared, MD5 in the file), and
+   AAC-LC in .m4a (128-192 kbps) and Opus (96-192 kbps) through the browser's built-in encoders (WebCodecs),
+   next to WAV and MP3. On this laptop Chrome offers Opus and AAC-LC up to 192 kbps, but no FLAC encoder.
+5. **Quality gate before upload, measured on what listeners will hear** (lossy files are decoded again while
+   they are encoded):
+   - loudness within 1 LU of the target, and the decoded true peak under the ceiling (lossy encoders add
+     overshoot);
+   - no clipped samples, no dropouts (digital silence inside the programme), and the length matches the
+     timeline;
+   - stems verified, and markers complete (each plan bhajan once, in order, inside the audio).
+
+   A failing check asks before uploading and suggests the fix (for example, a lower ceiling for a lossy
+   format).
+6. **An upload that survives a dropped connection**: the checksum is computed in pieces (no whole-file copy in
+   memory) and four parts upload at once. Progress is kept in the journal, so a network drop or a page reload
+   continues with the parts already sent. Nothing large is copied into the browser's storage on C:, since the
+   file is already in the session folder.
+7. **Publish** through the existing server path, including the markers' end times; then the journal and the
+   DAW project are updated. Publishing again replaces the earlier version.
+8. **Tests**: unit tests per module; a pipeline test with fake stems, a fake R2 and the real server routes,
+   asserting the DB rows after one run; and a browser end-to-end run on the laptop (record, stop, DAW, render
+   each format, gate, upload interrupted and resumed, published and linked to the plan).
+
+Not in Phase 8: the new UI (7e), a real VST3 plugin (waits for pedalboard), a faster reverb.
 
 ### Phase 4 — Bridge cleanup (P1 #9)
 - Split `local_asio_bridge.py` into a package: `protocol.py` (packets, hello, commands, `PROTOCOL_VERSION`),
@@ -760,6 +806,107 @@ Tests: Node 308 pass (new: `studioMasterStream` - meter, limiter, resampler, str
 including the trim re-run and the cache, MP3 pacing, slice decoding, lazy bridge files), Python 49 OK
 (1 skipped: real pedalboard). Browser: Phase 7 page test (streamed and whole-buffer export), main workflow
 (record, markers, WAV + MP3 export, publish), busy-page live input test, 8- and 20-minute sessions.
+
+## 5d. Phase 8: Finish Session (2026-11-28)
+
+Asked for: "start the next phase". The plan had no Phase 8; the only phase without UI work that had never
+been built was 3b, "Finish Session", so Phase 8 is that (section 4, *Phase 8*). How it works:
+[architecture.md](architecture.md), "DAW and publishing".
+
+**What changed for the user**
+- **Stop**: both stems are checked: the format, the same number of frames, and a SHA-256 of their PCM. In
+  bridge mode they are compared with the fingerprint the bridge took while writing; a new `hash` operation
+  (capability `hash`, protocol still 3) hashes the files where they lie. The session's console settings and
+  `session-journal.json` are saved in the session folder.
+- **Opening a session in the DAW**:
+  - The stems are checked again against the journal.
+  - The saved project is restored, or the mix starts from the session's own console settings.
+  - With no markers, bhajan markers are suggested from the gaps in the instruments channel and given that
+    date's plan in order, with end times. They stay "suggested" until **Confirm Mrk** (new, next to
+    + Mrk).
+  - The live stream copy is lined up with the stems, and **B** plays it in place of the edit (A/B).
+  - A render already in the folder is offered to Upload again, which is how an upload continues after a
+    reload.
+- **New export formats**: FLAC 16/24 (own codec, every frame decoded again while encoding, and the file
+  read back from the SSD and its MD5 checked), AAC 128-192 kbps (.m4a) and Opus 96-192 kbps (WebCodecs).
+  Every format is written into the session folder as it renders, and choosing one shows the expected size.
+- **Quality checks before upload**, judged on the decoded file. A failed check makes Upload ask first and
+  names the fix.
+- **Upload**:
+  - The checksum is computed in pieces, by the bridge for files in its folder.
+  - Four parts go up at a time, and every finished part is recorded, so an upload continues after a dropped
+    connection or a reload with the parts already sent. One that R2 no longer has starts once more, and one
+    already uploaded whose publish failed is only published.
+  - The retry queue reopens the file from the session folder instead of copying it into the browser on C:.
+  - Markers are published with end times.
+  - The recordings banner shows each session's state.
+
+**Bugs found by the tests and fixed**
+- *A stereo test file recorded a silent CH2* when the laptop's default input is a mono device (the USB codec
+  in Windows shared mode). The page's device probe finished after the test-file engine had started and
+  replaced its channel list and routing. This bug was there before Phase 8.
+- *A marker inside a ripple cut was deleted*, losing that bhajan's timestamp and plan link when the talk
+  before it was cut. It now moves to the cut point unless the whole bhajan was inside the cut (the
+  Milestone 2 test is updated with the reason).
+- *MP3 export would have failed*: the new sinks looked up the export module under the wrong global name.
+  A new static test caught it before any browser run. A failed AAC encoder-delay probe was also cached
+  for the page's lifetime; it is now retried.
+- *AAC was slow*: a 77 s session took 67 s to export, because 3,610 frames of ~500 bytes were each a
+  separate write through the bridge. Writes are now gathered into 1 MB blocks, and every format renders
+  that session in 12-15 s.
+- *Upload progress could be lost on a reload*: it was written on a 1 s timer. Each finished part is now
+  written as soon as the previous write is done.
+- *Reopening a session*:
+  - the notice offering the earlier render was overwritten;
+  - the offer copied the render whole into the browser (it is now read on demand);
+  - the stream copy was not found when the broadcast ended after the recording stopped.
+
+**Verified**
+- **Node: 382 tests pass** (the new suites are in architecture.md, "Tests"), plus **Python: 50 OK**
+  (1 skipped: pedalboard).
+- **FLAC codec, checked against libFLAC 1.4.2** (Audacity's `FLAC.dll`, driven from scratch scripts;
+  nothing installed):
+  - Our files decode bit-exact in libFLAC (38 configurations plus 80 fuzz files), and libFLAC's files
+    (levels 0, 5 and 8, 32 LPC orders, 8 channels) decode exactly in ours.
+  - Size equals `flac -5` (0.9999 on the tanpura WAVs).
+  - Speed: encoding at about 150x realtime (67-109x with every frame verified), decoding at 150-235x.
+- **Ogg / M4A writers and SHA-256**: 21 tests. SHA-256 runs at about 200 MB/s. In Chrome, Ogg Opus and M4A
+  give the exact length at zero offset; Chrome honours the M4A edit list, and its AAC encoder adds no delay
+  on this laptop.
+- **Pipeline test** (`studioFinishSessionPipeline`, real server code, a test DB, a fake bucket): stems,
+  render, gate, an upload cut off and then continued, and the publish. R2 holds exactly the file, and
+  SessionAudio and the timestamps (with end times) link to the plan.
+- **Browser run B** (voice + harmonium with gaps between three "bhajans", the studio's file source,
+  Record + Live):
+  - 3 markers suggested and linked to the plan in order, spaced 29 s like the fixture (the first at 0, as
+    the recording began 2.5 s before it).
+  - The stream copy lined up at -0.22 s with confidence 1.0.
+  - The Opus and FLAC renders pass the gate (the FLAC read back: all 4,339,680 samples match).
+- **Browser run A** (the real bridge with its test source, Record + Live, 75 s):
+  - The bridge's fingerprints equal SHA-256 of the files on disk (computed separately in Node); the journal
+    shows the stems ok, aligned and bit-exact. The console strips were imported.
+  - A/B: the stream copy plays at the right moment while the preview is muted, and switching back works.
+  - Every format decoded by Chrome on its own: FLAC 24 is identical to the WAV 24 render (0 of 3.7 million
+    frames differ); FLAC 16 differs only by its dither (-79.7 dB); AAC and Opus have the exact length at
+    zero offset; MP3 is 1105 samples late, which is LAME's delay (MP3 has no gapless header here). All six
+    gates pass.
+  - Upload of the FLAC master (3 parts) to a fake R2 on this machine, which received the real bytes:
+    - part 2's first attempt was cut off and retried; the page was reloaded after parts 1 and 3;
+    - the banner then said "Upload stopped at 2 of 3 parts", and the reopened session offered the render;
+    - Upload sent only part 2 on the same upload (no second upload-init);
+    - the three parts R2 received assemble to exactly the file on the SSD;
+    - the publish wrote SessionAudio for the FLAC key with the timestamp linked to the plan.
+
+**Open / limits**
+- After a reload the upload continues when Upload is pressed again. Nothing uploads by itself (the rule).
+- Opus and AAC need WebCodecs (Chrome has both). AAC tops out at 192 kbps on this laptop, and some Apple
+  devices do not play Opus.
+- Markers are found from the gaps in the instruments. A bhajan that starts with voice alone gets its marker
+  where the instruments come in. Markers are titled and moved with the existing prompts until the UI
+  redesign.
+- The stream copy is lined up using its first 2-3 minutes. A broadcast started much earlier than the
+  recording is not lined up, and A/B then says the alignment is uncertain.
+- The new UI (7e) and a real VST3 plugin (pedalboard) are still open.
 
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)

@@ -26,7 +26,15 @@ const EXTRA = [
   "live-stream-soundcheck.js",
   "live-stream-wav-utils.js",
   "live-stream-encoder-worker.js",
-  "live-stream-bridge-socket-worker.js"
+  "live-stream-bridge-socket-worker.js",
+  "live-stream-session-journal.js",
+  "live-stream-markers.js",
+  "live-stream-quality-gate.js",
+  "live-stream-finish-session.js",
+  "live-stream-export-sinks.js",
+  "live-stream-flac.js",
+  "live-stream-flac-worker.js",
+  "live-stream-containers.js"
 ];
 
 test("studio browser scripts reference no undefined variables", async () => {

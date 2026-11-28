@@ -79,6 +79,8 @@
     const WorkerImpl = opts.WorkerImpl || (typeof Worker === "function" ? Worker : null);
     if (!WorkerImpl) throw new Error("MP3 export needs Web Worker support.");
     const toInt16 = typeof opts.toInt16 === "function" ? opts.toInt16 : floatToInt16;
+    // With onChunk the encoded bytes are handed over as they come (to be written to disk) instead of kept.
+    const onChunk = typeof opts.onChunk === "function" ? opts.onChunk : null;
     const sampleRate = Number(opts.sampleRate) || 48000;
     const maxInFlight = Math.max(4, Math.ceil((sampleRate * 15) / MP3_BLOCK_FRAMES));
     const worker = new WorkerImpl(opts.workerUrl || "/js/live-stream-encoder-worker.js?v=1.1");
@@ -102,8 +104,11 @@
     worker.onmessage = (ev) => {
       const msg = ev.data;
       if (!msg) return;
-      if (msg.type === "chunk" && msg.buffer) chunks.push(new Uint8Array(msg.buffer));
-      else if (msg.type === "encoded") {
+      if (msg.type === "chunk" && msg.buffer) {
+        const bytes = new Uint8Array(msg.buffer);
+        if (onChunk) onChunk(bytes);
+        else chunks.push(bytes);
+      } else if (msg.type === "encoded") {
         acked += 1;
         if (posted - acked <= maxInFlight / 2) kick();
       } else if (msg.type === "flushed" && flushed) flushed.resolve();

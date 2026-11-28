@@ -63,7 +63,14 @@ and the store instead.
 | `live-stream-store.js` (`LiveStudioStore`) | Observable studio state + lifecycle (`dispose()`). |
 | `live-stream-meters.js` | Meter maths (peak/RMS, gain reduction, short-term LUFS). |
 | `live-stream-recorder.js` (`LiveStudioRecorder`) | SSD recording (raw stems, stream copy), crash recovery, session vault. |
-| `live-stream-r2-upload.js` | Final-master publishing: direct-to-R2 upload, offline queue, publish call. |
+| `live-stream-r2-upload.js` | Final-master publishing: direct-to-R2 upload (parts four at a time; with the session journal an interrupted upload continues where it stopped), checksum computed in pieces, offline queue, publish call. |
+| `live-stream-session-journal.js` (`LiveStreamSessionJournal`) | The session journal (`session-journal.json` in the session folder): stems checked, console settings, project saved, the render (format, checksum, quality checks), an upload in progress, the publish. Written one change at a time. |
+| `live-stream-finish-session.js` (`LiveStreamFinishSession`) | Export formats, stem verification (format, sample alignment, fingerprints), lining up the live stream copy with the stems. |
+| `live-stream-markers.js` (`LiveStreamMarkers`) | Bhajan markers suggested from the gaps in the instruments channel and the plan; checks before publishing; end times. |
+| `live-stream-quality-gate.js` (`LiveStreamQualityGate`) | The checks before upload, judged on what listeners will hear (lossy files decoded again). |
+| `live-stream-export-sinks.js` (`LiveStreamExportSinks`) | One sink per export format (WAV, FLAC, MP3, AAC in .m4a, Opus), written into the session folder while the master renders; lossy sinks decode their own output for the gate. |
+| `live-stream-flac.js` (`LiveStreamFlac`), `live-stream-flac-worker.js` | FLAC encoder and decoder (own implementation, no WASM): every frame decoded again while encoding; cross-checked against libFLAC 1.4.2. |
+| `live-stream-containers.js` (`LiveStreamContainers`) | Ogg Opus and M4A writers for WebCodecs packets, incremental SHA-256, MP3 frame splitter. |
 | `live-stream-soundcheck.js` | Channel-isolation check (mono duplication detection) gating raw recording. |
 | `live-stream-wav-utils.js` | WAV encode/decode, dithering, resampling, marker CSV. |
 | `live-stream-daw-engine.js` | DAW model: clips, tracks, FX racks, automation, markers, undo/redo, project manifest. |
@@ -79,8 +86,9 @@ and the store instead.
 | `live-stream-bridge-socket-worker.js` | The bridge's live-input socket (Web Worker): audio goes straight to `bp-asio-ingest`, off the page's main thread. |
 
 Load order matters and is set in `views/admin-live-stream.ejs`: `wav-utils`, `soundcheck`, `dsp`,
-`schema`, then the logic modules, `r2-upload`, `recorder`, `daw-engine`, `fx-core`, `mixer`, `mix-engine`,
-`vst3`, `audio-editor`, `master-stream`, `daw-ui`, `studio`. Each script
+`schema`, then the logic modules, `containers`, `r2-upload`, `bridge-storage`, `session-journal`, `recorder`,
+`daw-engine`, `fx-core`, `mixer`, `mix-engine`, `vst3`, `audio-editor`, `master-stream`, `flac`, `markers`,
+`quality-gate`, `finish-session`, `export-sinks`, `daw-ui`, `studio`. Each script
 URL carries a `?v=` cache version; bump it whenever the file changes, or browsers keep the old copy (the
 worklet depends on matching `live-stream-dsp.js` code).
 
@@ -135,8 +143,10 @@ private OPFS vault, as described below.
   Live_Reference.mp3, live-stream.json           live stream copy (exact broadcast bytes) + its info
   project.json                                   recording manifest (raw flag, frames, verification, timestamps)
   project.checkpoint.json                        rewritten every 15 s while recording
+  bridge-recording.json                          the bridge's stems: device, frames, bitExact, pcmSha256
+  session-journal.json                           where the session stands (see "Finish Session" below)
   daw-project.json                               DAW project (edits, FX, markers)
-  final-master.wav / .mp3 (+ exported name)      rendered final mix
+  final-master.wav / .flac / .mp3 / .m4a / .opus rendered final mix (one per format, written while rendering)
   waveform-cache/, <date>_Audition_Markers.csv
 ```
 
@@ -150,6 +160,37 @@ private OPFS vault, as described below.
 
 ## DAW and publishing
 
+**Finish Session (Phase 8).** From Stop to published, every step is recorded in the session's journal
+(`session-journal.json`, `live-stream-session-journal.js`), so the recordings list can show where a session
+stands ("Stems verified", "Rendered", "Upload stopped at 37 of 120 parts", "Published") and reopening it
+carries on:
+
+- **Stop**: both stems are checked: WAV format, the same number of frames (sample-aligned) and a SHA-256
+  of their PCM. In bridge mode the bridge fingerprints the stems while writing them and hashes the files on
+  disk, so "identical to what was recorded" is proven without the browser reading the files. The console
+  settings of the session are saved with it.
+- **Open in the DAW**: the stems are checked again against the journal (a stem changed or damaged since is
+  reported). Then the saved project is restored, or the mix starts from the session's own console settings.
+  If there are no markers, bhajan starts are suggested from the gaps in the instruments channel (the
+  harmonium and tabla stop between bhajans even while someone speaks) and given that date's plan in order,
+  with end times, marked "suggested" until confirmed. The live stream copy is lined up with the stems
+  (level envelopes cross-correlated, coarse then to 10 ms); key B plays it at the same moment instead of
+  the edit (A/B). A render already in the folder is offered to the Upload button again.
+- **Render**: WAV 16/24, FLAC 16/24, MP3, AAC (.m4a) or Opus, written into the session folder while the
+  master renders (`live-stream-export-sinks.js`). FLAC is encoded in a worker by the studio's own codec,
+  every frame decoded and compared as it is made, and the finished file read back from the SSD and its
+  MD5 checked. AAC and Opus come from the browser's encoders (WebCodecs), packed into M4A (with an edit
+  list for the encoder delay) and Ogg; options this browser cannot make are disabled.
+- **Quality gate** (`live-stream-quality-gate.js`), on what listeners will hear: the lossy formats are
+  decoded again while they encode and that audio is measured. The checks are loudness within 1 LU of the
+  target, the decoded true peak under the ceiling, no clipped samples, no digital silence inside the
+  programme, the length, the stems' check, and the markers (every planned bhajan once, in order, inside the
+  audio). A failed check makes Upload ask first and names the fix (e.g. a lower ceiling for a lossy file).
+- **Upload**: the checksum is computed in pieces (by the bridge for files in its folder), four parts go up at
+  a time, and every finished part is recorded. A dropped connection is waited out, and a reload or a stop
+  continues with the parts already on R2. A file already uploaded whose publish failed is only published.
+  The queue keeps a reference to the session folder, not a copy of the file in the browser (on C:).
+
 1. *Edit in DAW* loads both raw stems as tracks. *Import live mixer* adds `console_eq` and
    `console_dynamics` slots reproducing the live strips exactly, plus faders, pan, polarity and trim.
 2. The operator edits, adds bhajan markers (linked to the plan by `submission_id`), mixes and masters.
@@ -160,7 +201,8 @@ private OPFS vault, as described below.
    browser) and decoded in slices straight into the AudioBuffer; the export (`live-stream-master-stream.js`)
    renders the mix in 4-second pieces, twice for a loudness target (measure, then gain -> true-peak limiter
    -> [44.1 kHz] -> encoder), with pass 1's mix kept in a temporary file in the session folder so pass 2
-   reads it back instead of rendering again. A WAV master is written into the session folder as it is made.
+   reads it back instead of rendering again. The master, in any format, is written into the session folder
+   as it is made.
    The result is sample-identical to the whole-buffer path (tests/studioMasterStream.test.js and the browser
    test). Memory is then the decoded stems (23 MB per stereo minute: about 2.8 GB for two hours) plus small
    buffers, instead of the stems plus several full-length copies of the mix.
@@ -168,7 +210,8 @@ private OPFS vault, as described below.
    straight to R2 (multipart above 8 MB), then calls `/r2/publish`. The server
    (`services/r2UploadService.js`) upserts `SessionAudio` for the session date (idempotent on retry),
    replaces the bhajan timestamps, records the revision on the `StudioProject` and optionally notifies
-   devotees. Failed or offline uploads are queued (IndexedDB) for *Retry Queued Uploads*.
+   devotees. Failed or offline uploads are queued for *Retry Queued Uploads*: a file in the session folder
+   is reopened from there, and only a small file with no other home is kept in IndexedDB.
 
 **Mix engine.** A strip is a track, a bus or the master:
 
@@ -214,6 +257,7 @@ must allow PUT from the app origin and expose `ETag` (see the plan, *Required on
 | Console settings | presets (DB), console state, project manifests | 2 | `live-stream-schema.js` |
 | DAW project | `StudioProject` rows, `daw-project.json` | 4 | `live-stream-schema.js`, `live-stream-daw-engine.js`, `live-stream-mixer.js` |
 | Recording manifest | `project.json` in the session folder | "2.0" | `live-stream-recorder.js` |
+| Session journal | `session-journal.json` in the session folder | 1 | `live-stream-session-journal.js` |
 | Bridge protocol | local WebSocket | 3 | `scripts/bp_bridge/protocol.py`, `live-stream-bridge-protocol.js` |
 
 Readers always migrate: older files upgrade on load, damaged values are repaired before they reach the
@@ -238,6 +282,9 @@ and are skipped without Python).
 | Formats and migrations | `studioSchema` |
 | Bridge protocol (incl. packets packed by Python), Python routing / version / names, storage, VST3 host | `studioBridgeProtocol`, `tests/python/` |
 | No undefined variables in any studio script (ESLint `no-undef`) | `studioNoUndefinedRefs` |
+| Finish Session: journal, stem checks, alignment, markers, quality gate, resumable upload | `studioSessionJournal`, `studioFinishSession`, `studioMarkers`, `studioQualityGate`, `studioUploadResume` |
+| Export formats: FLAC codec, Ogg / M4A writers and SHA-256, the sinks with fake WebCodecs | `studioFlac`, `studioContainers`, `studioExportSinks` |
+| Stems -> render -> gate -> upload cut off and continued -> published (real server code, test DB, fake bucket) | `studioFinishSessionPipeline` |
 
 Worklet processors run in Node through `tests/helpers/workletHarness.js`. Older source-contract tests read
 each UI file together with its extracted modules (`tests/helpers/studioSources.js`).

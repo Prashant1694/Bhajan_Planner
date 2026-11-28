@@ -2226,6 +2226,8 @@ async def run_bridge(
             return store.mkdir(path)
         if op == "truncate":
             return store.truncate(path, req.get("size", 0))
+        if op == "hash":
+            return store.hash(path)
         if op == "copy":
             return store.copy(path, req.get("to") or [])
         if op == "move":

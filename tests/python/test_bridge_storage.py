@@ -1,4 +1,5 @@
 """Recordings storage in the bridge: bit-exact 24-bit stems, crash-safe WAV headers, safe paths."""
+import hashlib
 import json
 import os
 import struct
@@ -133,6 +134,24 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(StorageError):
             self.store.write(["Recordings", "missing", "x.json"], 0, b"x")
 
+    def test_hash_reads_large_files_in_pieces_and_finds_the_wav_data(self):
+        d = ["Recordings", "2026-11-28", "h1"]
+        self.store.mkdir(d)
+        blob = os.urandom(9 << 20) + b"tail"
+        (self.store.resolve(d) / "final-master.mp3").write_bytes(blob)
+        h = self.store.hash(d + ["final-master.mp3"])
+        self.assertEqual(h, {"size": len(blob), "sha256": hashlib.sha256(blob).hexdigest()})
+        # A WAV with an extra chunk before "data": only the PCM is fingerprinted.
+        pcm = os.urandom((5 << 20) + 3)
+        fmt = struct.pack("<4sI4s4sIHHIIHH", b"RIFF", 0, b"WAVE", b"fmt ", 16, 1, 1, 48000, 144000, 3, 24)
+        wav = fmt + b"LIST" + struct.pack("<I", 5) + b"abcde\x00" + b"data" + struct.pack("<I", len(pcm)) + pcm
+        (self.store.resolve(d) / "x.wav").write_bytes(wav)
+        h = self.store.hash(d + ["x.wav"])
+        self.assertEqual(h["pcmSha256"], hashlib.sha256(pcm).hexdigest())
+        self.assertEqual(h["pcmBytes"], len(pcm))
+        with self.assertRaises(StorageError):
+            self.store.hash(d + ["missing.wav"])
+
     def test_onedrive_folders_are_refused(self):
         saved = os.environ.get("OneDrive")
         os.environ["OneDrive"] = self.tmp.name
@@ -233,6 +252,21 @@ class StemRecorderTests(unittest.TestCase):
             self.assertTrue(manifest["final"])
             self.assertTrue(manifest["bitExact"])
             self.assertEqual(manifest["frames"], 50 * 512)
+            # The fingerprint taken while writing equals the PCM actually on disk (Phase 8 stem check).
+            self.assertEqual(manifest["pcmSha256"]["ch1"], hashlib.sha256(d1[44:]).hexdigest())
+            self.assertEqual(manifest["pcmSha256"]["ch2"], hashlib.sha256(d2[44:]).hexdigest())
+            self.assertEqual([f["pcmSha256"] for f in summary["files"]], [manifest["pcmSha256"]["ch1"], manifest["pcmSha256"]["ch2"]])
+            store = RecordingsStore(tmp)
+            sess = store.session_dir("2026-11-28", "s3", create=True)
+            (sess / storage.STEM_CH1).write_bytes(d1)
+            h = store.hash(["Recordings", "2026-11-28", "s3", storage.STEM_CH1])
+            self.assertEqual(h["pcmSha256"], manifest["pcmSha256"]["ch1"])
+            self.assertEqual(h["sha256"], hashlib.sha256(d1).hexdigest())
+            self.assertEqual((h["size"], h["pcmBytes"]), (len(d1), len(d1) - 44))
+            damaged = bytearray(d1)
+            damaged[5000] ^= 1
+            (sess / storage.STEM_CH1).write_bytes(bytes(damaged))
+            self.assertNotEqual(store.hash(["Recordings", "2026-11-28", "s3", storage.STEM_CH1])["pcmSha256"], manifest["pcmSha256"]["ch1"])
 
     def test_second_start_while_recording_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

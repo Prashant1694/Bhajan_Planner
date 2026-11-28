@@ -167,6 +167,7 @@
   let lastRecordedResult = null;
   let customPublishFile = null;
   let publishDurationSec = 0;
+  let customPublishMeta = {}; // from the DAW render: quality gate, checksum, whether the file is in the session folder
   let recStatsTimer = null;
   // Declared inside wireStudioEvents but needed by top-level code: ending a broadcast stops the
   // recording, and loading settings refreshes the knobs. Calling them by name from there threw.
@@ -727,7 +728,8 @@
     livePinLevels.duplicatedMono = Boolean(msg.duplicatedMono);
     livePinLevels.standby = Boolean(msg.standby);
     livePinLevels.updatedAt = Date.now();
-    if (nCh > 0 && activeDetectedChannelCount !== nCh && msg.cleanName) {
+    // (Bridge levels describe the interface; while a test file feeds the engine, its channels stand.)
+    if (nCh > 0 && activeDetectedChannelCount !== nCh && msg.cleanName && !(audioCtx && activeSourceMode === "file")) {
       activeDetectedChannelCount = nCh;
       activeDetectedDeviceName = cleanHardwareDeviceLabel(msg.cleanName);
       activeDetectedDriverName = msg.hostApi || activeDetectedDriverName;
@@ -1321,6 +1323,10 @@
       const chCount = Math.max(1, Number(settings.channelCount) || 1);
       const realLabel = (trk && trk.label) || labelHint || "Audio Input";
       stream.getTracks().forEach((t) => t.stop());
+      // The probe can finish after the engine was started from a test file or the bridge: their channels
+      // stand. (It used to overwrite them, so a stereo test file recorded a silent CH2 when the laptop's
+      // default input is a mono device.)
+      if (audioCtx && activeSourceMode !== "device") return chCount;
 
       const clean = cleanHardwareDeviceLabel(realLabel);
       activeDetectedChannelCount = chCount;
@@ -4153,6 +4159,63 @@
       } catch (_) { }
     }
 
+    // SHA-256 of a stem's PCM: the bridge hashes files in its folder itself; others are read in 8 MB slices.
+    async function hashStemPcm(file, header) {
+      if (typeof file.sha256 === "function") {
+        const res = await file.sha256();
+        if (res && res.pcmSha256) return res.pcmSha256;
+      }
+      const C = window.LiveStreamContainers;
+      if (!C || typeof C.createSha256 !== "function") return null;
+      const h = C.createSha256();
+      const end = header.dataOffset + header.dataBytes;
+      for (let off = header.dataOffset; off < end; off += 8 * 1024 * 1024) {
+        h.update(new Uint8Array(await file.slice(off, Math.min(end, off + 8 * 1024 * 1024)).arrayBuffer()));
+      }
+      return h.digestHex();
+    }
+
+    /**
+     * After Stop: both stems' format, length (sample-aligned) and fingerprint, compared with the one the
+     * bridge took while recording; the result and the console settings of the session go into its journal.
+     */
+    async function checkStemsAndStartJournal(res, bridgeStop) {
+      const FS = window.LiveStreamFinishSession;
+      const J = window.LiveStreamSessionJournal;
+      if (!FS || !J || !window.LiveStudioRecorder || typeof window.LiveStudioRecorder.sessionJournal !== "function") return null;
+      try {
+        showStudioMessage("Checking the stems (length, alignment, fingerprints)...", false);
+        const recorded = {};
+        ((bridgeStop && bridgeStop.files) || []).forEach((f) => {
+          if (/^Ch1_/i.test(f.name || "")) recorded.ch1 = f.pcmSha256 || null;
+          if (/^Ch2_/i.test(f.name || "")) recorded.ch2 = f.pcmSha256 || null;
+        });
+        const verification = await FS.verifyStems(
+          [{ role: "ch1", file: res.dryCh1File }, { role: "ch2", file: res.dryCh2File }],
+          { hashPcm: hashStemPcm, recorded, bitExact: res.stemsBitExact, source: res.stemsRecordedBy || null }
+        );
+        const store = await window.LiveStudioRecorder.sessionJournal({ sessionDate: res.sessionDate, sessionUid: res.sessionUid });
+        if (store) {
+          await store.update((j, c) => J.recordStems(j, verification, c));
+          await store.update((j, c) => J.recordConsole(j, JSON.parse(JSON.stringify(activeConfig)), c));
+        }
+        res.stemVerification = verification;
+        const frames = verification.stems[0] && verification.stems[0].frames;
+        const matched = verification.stems.filter((s) => s.recordedPcmSha256 && s.pcmSha256 === s.recordedPcmSha256).length;
+        showStudioMessage(
+          verification.ok
+            ? `Stems checked: ${verification.bitExact ? "bit-exact, " : ""}sample-aligned (${Number(frames || 0).toLocaleString("en-US")} frames each)` +
+              (matched ? `, ${matched === 2 ? "both" : "one"} identical to what the bridge recorded.` : ".") + " Ready for the DAW."
+            : `Stem check: ${verification.problems.join(" ")}`,
+          !verification.ok
+        );
+        return verification;
+      } catch (err) {
+        showStudioMessage(`The stems could not be checked: ${err.message}`, true);
+        return null;
+      }
+    }
+
     async function stopRecordingWorkflow() {
       if (!window.LiveStudioRecorder || !window.LiveStudioRecorder.isRecording()) return;
       try {
@@ -4163,9 +4226,11 @@
           } catch (_) { }
           await new Promise((r) => setTimeout(r, 60));
         }
+        let bridgeStop = null;
         if (window.LiveStudioRecorder.getState().externalStems) {
           try {
             const stopped = await bridgeStorage.recordStop();
+            bridgeStop = (stopped && stopped.recording) || null;
             window.LiveStudioRecorder.updateExternalStemProgress((stopped && stopped.recording) || {});
           } catch (bridgeErr) {
             showStudioMessage(`The audio bridge did not confirm the stop (${bridgeErr.message}). The stems written so far are kept.`, true);
@@ -4277,6 +4342,11 @@
           );
         }
 
+        // Finish Session, step 1: check the stems and start the session's journal (before the DAW opens them).
+        if (res.dryCh1File || res.dryCh2File) {
+          await checkStemsAndStartJournal(res, bridgeStop);
+        }
+
         if ($("lsAutoOpenDawCheck")?.checked && window.LiveStudioDaw && (res.dryCh1File || res.dryCh2File || res.masterFile)) {
           window.LiveStudioDaw.openFromRecording(res);
         }
@@ -4355,6 +4425,7 @@
         }
         customPublishFile = file;
         publishDurationSec = 0;
+        customPublishMeta = {};
         if (file) {
           const extMatch = file.name.toLowerCase().match(/\.(mp3|wav|flac|m4a|aac|opus|ogg)$/);
           const artifactName = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
@@ -4424,6 +4495,20 @@
           return;
         }
 
+        // The quality gate (from the render) and the markers as they are now: ask before uploading a problem.
+        const gate = customPublishMeta && customPublishMeta.gate;
+        // A render offered again from the journal carries its checks, not the failures list.
+        const failed = gate ? (Array.isArray(gate.failures) ? gate.failures : (gate.checks || []).filter((c) => c.status === "fail")) : [];
+        const problems = failed.map((c) => `- ${c.label}: ${c.detail}${c.fix ? ` (${c.fix})` : ""}`);
+        if (window.LiveStreamMarkers) {
+          const mc = window.LiveStreamMarkers.checkMarkers(capturedTimestamps, { plan: bhajansList, durationSec: publishDurationSec || 0 });
+          mc.issues.filter((x) => x.type === "outside").forEach((x) => problems.push(`- Bhajan markers: ${x.message}`));
+        }
+        if (problems.length && !window.confirm(`The quality checks found problems:\n${problems.join("\n")}\n\nUpload anyway?`)) {
+          showStudioMessage("Upload cancelled. Fix the issues listed and render again.", true);
+          return;
+        }
+
         const btn = this;
         btn.disabled = true;
         const progressWrap = $("lsR2ProgressWrap");
@@ -4433,7 +4518,8 @@
         if (progressFill) progressFill.style.width = "2%";
 
         let durationSec = publishDurationSec || 0;
-        if (!durationSec) {
+        // (A file read on demand from the bridge's folder is not a Blob; the DAW always passes its length.)
+        if (!durationSec && typeof Blob !== "undefined" && fileToUpload instanceof Blob) {
           durationSec = await new Promise((resolve) => {
             const tempAudio = document.createElement("audio");
             const objUrl = URL.createObjectURL(fileToUpload);
@@ -4455,11 +4541,29 @@
           ? window.LiveStudioRecorder.getState()
           : {};
         const sUid = (lastRecordedResult && lastRecordedResult.projectUid) || recState.projectUid || null;
+        const pubDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
+        const J = window.LiveStreamSessionJournal;
+        const journalStore = J && typeof window.LiveStudioRecorder.sessionJournal === "function"
+          ? await window.LiveStudioRecorder.sessionJournal({ sessionDate: pubDate, sessionUid: sUid }).catch(() => null)
+          : null;
+        // Unfinished uploads a newer render made obsolete: cancel them on R2 first.
+        if (journalStore && typeof window.LiveStudioR2Upload?.abortMultipartUpload === "function") {
+          for (const old of journalStore.current().abandonedUploads || []) {
+            try {
+              await window.LiveStudioR2Upload.abortMultipartUpload({ key: old.key, uploadId: old.uploadId, csrfToken });
+              await journalStore.update((j, c) => J.clearAbandoned(j, old.uploadId, c));
+            } catch (_) { }
+          }
+        }
+        const inSessionFolder = Boolean(fileToUpload.lazy || customPublishMeta.savedOnDisk);
 
         try {
           const pubResult = await window.LiveStudioRecorder.uploadFileToR2AndPublish({
+            journal: journalStore ? J.uploadAdapter(journalStore) : null,
+            checksumSha256: customPublishMeta.sha256 || null,
+            fileRef: inSessionFolder ? { sessionDate: pubDate, sessionUid: sUid, name: fileToUpload.name } : null,
             file: fileToUpload,
-            sessionDate: ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim(),
+            sessionDate: pubDate,
             sessionUid: sUid,
             title: ($("lsR2TitleInput")?.value || "Bhajan Session").trim(),
             storageKey: ($("lsR2KeyInput")?.value || "").trim(),
@@ -4487,10 +4591,24 @@
             false
           );
           unexportedRecordingGuard = false;
+          if (journalStore) {
+            await journalStore.update((j, c) => J.recordPublish(j, {
+              key: pubResult.storageKey,
+              url: pubResult.audioUrl,
+              audioId: pubResult.audio && pubResult.audio.id,
+              title: pubResult.audio && pubResult.audio.title,
+              timestampCount: pubResult.timestampCount,
+              linkedCount: pubResult.linkedTimestampCount,
+              sha256: pubResult.checksumSha256,
+              file: fileToUpload.name
+            }, c));
+            await journalStore.flush();
+          }
           if (window.LiveStudioDaw && typeof window.LiveStudioDaw.markExportedClean === "function") {
             window.LiveStudioDaw.markExportedClean();
           }
         } catch (err) {
+          if (journalStore) await journalStore.flush().catch(() => { });
           if (statusText) statusText.textContent = err.message;
           showStudioMessage("Cloudflare R2 Publish failed: " + err.message, true);
         } finally {
@@ -4506,7 +4624,18 @@
         const btn = this;
         btn.disabled = true;
         try {
+          const J = window.LiveStreamSessionJournal;
+          const activeUid = (lastRecordedResult && lastRecordedResult.projectUid) || window.LiveStudioRecorder.getState().projectUid || null;
           const results = await window.LiveStudioRecorder.retryPendingUploads({
+            // A file in the session folder that is open now is read from the SSD (no copy was kept).
+            resolveFile: async (item) => (item.fileRef && item.fileRef.sessionUid === activeUid
+              ? window.LiveStudioRecorder.readFileFromSessionDir(item.fileRef.name)
+              : null),
+            journalFor: async (item) => {
+              if (!J || !item.fileRef || item.fileRef.sessionUid !== activeUid) return null;
+              const store = await window.LiveStudioRecorder.sessionJournal({ sessionDate: item.sessionDate, sessionUid: item.sessionUid });
+              return store ? J.uploadAdapter(store) : null;
+            },
             csrfToken,
             onProgress: (info) => {
               if ($("lsR2ProgressWrap")) $("lsR2ProgressWrap").style.display = "block";
@@ -4554,12 +4683,15 @@
       setReadyPublishFile: (file, durationSec, meta = {}) => {
         customPublishFile = file;
         publishDurationSec = Number(durationSec) || 0;
+        customPublishMeta = Object.assign({}, meta || {});
         if (file) {
           const extMatch = file.name.toLowerCase().match(/\.(mp3|wav|flac|m4a|aac|opus|ogg)$/);
           const artifactName = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
           if ($("lsR2SourceLabel")) {
+            const gate = customPublishMeta.gate;
             $("lsR2SourceLabel").textContent =
-              `Final mix ready: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB). Preview it, then press Upload.`;
+              `Final mix ready: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB). ` +
+              (gate ? `Quality checks: ${gate.summary} ` : "") + "Preview it, then press Upload.";
           }
           if ($("lsR2KeyInput")) {
             $("lsR2KeyInput").value = resolveStructuredR2Key(artifactName);
@@ -5114,7 +5246,9 @@
         if (latest.hasCh2) parts.push("Ch2 WAV");
         if (latest.hasMaster) parts.push("MP3");
         if (txtEl) {
-          txtEl.textContent = `${latest.sessionDate} · ${formatTsMmSs(latest.durationSeconds)} · ${mb} MB (${parts.join(" + ")})`;
+          txtEl.textContent = `${latest.sessionDate} · ${formatTsMmSs(latest.durationSeconds)} · ${mb} MB (${parts.join(" + ")})` +
+            (latest.journalStatus ? ` · ${latest.journalStatus.label}` : "");
+          txtEl.title = latest.journalStatus && latest.journalStatus.next ? latest.journalStatus.next : "";
         }
         banner.classList.remove("ls-is-hidden");
 

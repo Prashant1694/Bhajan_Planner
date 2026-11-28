@@ -9,7 +9,6 @@
   const Dsp = window.LiveStreamDsp;
   const UiKit = window.LiveStudioUiKit;
   const DawMedia = window.LiveStudioDawMedia;
-  const DawExport = window.LiveStudioExport;
 
   const state = Engine ? Engine.createInitialState() : null;
   // The DAW project file. project.json in the same folder is the recorder's raw-recording manifest.
@@ -27,6 +26,14 @@
   const Mixer = window.LiveStreamMixer || null;
   const Vst3 = window.LiveStreamVst3 || null;
   const MasterStream = window.LiveStreamMasterStream || null;
+  // Phase 8, Finish Session: the session journal, export formats and sinks, the quality gate, markers.
+  const Journal = window.LiveStreamSessionJournal || null;
+  const FinishSession = window.LiveStreamFinishSession || null;
+  const Markers = window.LiveStreamMarkers || null;
+  const QualityGate = window.LiveStreamQualityGate || null;
+  const ExportSinks = window.LiveStreamExportSinks || null;
+  let hydrateManifestImpl = null; // hydrateAndApplyManifest, set when the DAW wires its controls
+  let referenceTrack = null; // the live stream copy lined up with the stems (A/B)
   let vst3PrefixCache = { key: "", prefix: {} };
   let vst3Rendering = false;
   let enginePreview = null;
@@ -707,13 +714,15 @@
   function pushMarkersToStudioBridge() {
     if (!state || !window.LiveStudioBridge) return;
     window.LiveStudioBridge.setTimestamps(
-      state.markers.map((m) => ({
+      // Whole seconds (as the server stores them): a start rounded down and an end rounded up keep the
+      // whole bhajan inside its timestamp.
+      state.markers.map((m) => Object.assign({
         submission_id: m.submission_id || null,
         bhajan_title: m.bhajan_title,
         singer_name: m.singer_name || "Samiti Singer",
         deity: m.deity || "",
-        start_seconds: Math.round(Number(m.start_seconds) || 0)
-      }))
+        start_seconds: Math.floor(Number(m.start_seconds) || 0)
+      }, m.end_seconds != null ? { end_seconds: Math.ceil(Number(m.end_seconds)) } : {}, m.suggested ? { suggested: true } : {}))
     );
   }
 
@@ -786,8 +795,10 @@
         `Loaded 2-track session (${formatTimecode(dur)}). Drag to select dead air, S to split, Delete to ripple-cut.`,
         false
       );
+      return srcId;
     } catch (err) {
       setStatusNotice("Could not decode WAV/audio stems: " + err.message, true);
+      return null;
     }
   }
 
@@ -933,6 +944,7 @@
     const HORIZON_SEC = 0.3;
     const endFrame = Math.ceil(layout.totalDuration * sr);
     const out = ctx.createGain();
+    if (referenceTrack && referenceTrack.active) out.gain.value = 0; // A/B: the stream copy is playing instead
     out.connect(ctx.destination);
     const masterAnalyser = ctx.createAnalyser();
     masterAnalyser.fftSize = 256;
@@ -1550,6 +1562,7 @@
     });
     activePreviewNodes = [];
     activePreviewGraph = null;
+    if (referenceTrack && referenceTrack.audioEl) referenceTrack.audioEl.pause();
     if (enginePreview) {
       enginePreview.stopped = true;
       window.clearInterval(enginePreview.timer);
@@ -4379,6 +4392,13 @@
   function updateAllDawUi() {
     if (!state || !Engine) return;
     refreshEnginePreview();
+    // Suggested markers (found from the gaps) wait for the user's confirmation.
+    const confirmBtn = $("lsDawConfirmMarkersBtn");
+    if (confirmBtn) {
+      const n = (state.markers || []).filter((m) => m.suggested).length;
+      confirmBtn.style.display = n > 0 ? "" : "none";
+      confirmBtn.title = `Accept the ${n} suggested bhajan marker${n === 1 ? "" : "s"} (found from the gaps between bhajans) after checking where they start`;
+    }
     const layout = Engine.computeTimelineLayout(state.clips);
     playheadSec = Math.min(playheadSec, layout.totalDuration || 0);
     updateTransportReadout(layout.totalDuration);
@@ -4547,50 +4567,6 @@
     return meter.result();
   }
 
-  function openMp3Sink(kbps, sampleRate) {
-    const wavUtils = window.LiveStreamWavUtils;
-    const enc = DawExport.createMp3Stream({
-      sampleRate,
-      kbps,
-      toInt16: wavUtils && typeof wavUtils.floatToInt16Dithered === "function"
-        ? (x) => wavUtils.floatToInt16Dithered(x, { dither: true })
-        : null
-    });
-    return { write: (L, R) => enc.push(L, R), close: () => enc.finish(), abort: () => enc.abort() };
-  }
-
-  // A WAV written into the session folder as it is rendered (no copy of it in memory); without a session
-  // folder the pieces are collected in memory instead.
-  async function openWavSink(fileName, frames, sampleRate, bitDepth) {
-    const W = window.LiveStreamWavUtils;
-    const header = W.buildWavHeader({ sampleRate, numChannels: 2, bitDepth, dataByteLength: frames * 2 * (bitDepth / 8) });
-    const rec = window.LiveStudioRecorder;
-    const writer = rec && typeof rec.openArtifactWriter === "function" ? await rec.openArtifactWriter(fileName).catch(() => null) : null;
-    const parts = writer ? null : [header];
-    if (writer) await writer.write(header);
-    let inter = new Float32Array(0);
-    return {
-      async write(L, R) {
-        const n = L.length;
-        if (inter.length < 2 * n) inter = new Float32Array(2 * n);
-        for (let i = 0; i < n; i += 1) {
-          inter[2 * i] = L[i];
-          inter[2 * i + 1] = R[i];
-        }
-        const bytes = W.floatToPcmBytes(inter.subarray(0, 2 * n), bitDepth, { dither: bitDepth === 16 });
-        if (writer) await writer.write(bytes);
-        else parts.push(bytes);
-      },
-      async close() {
-        if (writer) return { file: await writer.close(), onDisk: true };
-        return { file: new File(parts, fileName, { type: "audio/wav" }), onDisk: false };
-      },
-      async abort() {
-        if (writer) await writer.abort();
-      }
-    };
-  }
-
   // Pass 1 of an export keeps the mix in a temporary file in the session folder (on the SSD: 23 MB per
   // stereo minute), so pass 2 reads it back instead of rendering every effect again. Deleted afterwards.
   const RENDER_CACHE_NAME = "bp-render-cache.f32";
@@ -4636,6 +4612,364 @@
     };
   }
 
+  // ==================== Finish Session (Phase 8) ====================
+  // The session journal (LiveStudioRecorder.sessionJournal), export formats and their sinks, the quality
+  // gate, suggested markers and the live stream copy as a reference. Logic lives in the modules named at
+  // the top of this file; this is the glue to the DAW's state and screens.
+
+  async function sessionJournalStore(meta) {
+    const rec = window.LiveStudioRecorder;
+    if (!Journal || !rec || typeof rec.sessionJournal !== "function") return null;
+    try {
+      return await rec.sessionJournal(meta || {});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // AAC and Opus come from the browser's encoders: options this browser cannot make are disabled.
+  async function probeExportFormats() {
+    const sel = $("lsDawExportFormatSelect");
+    if (!sel || !ExportSinks || !FinishSession) return null;
+    const probe = await ExportSinks.probeEncoders().catch(() => ({ aac: false, opus: false }));
+    const avail = FinishSession.availableFormats(probe);
+    Array.from(sel.options).forEach((opt) => {
+      const f = avail.find((x) => x.id === opt.value);
+      if (f && !f.available) {
+        opt.disabled = true;
+        opt.title = `This browser has no ${f.needs === "aac" ? "AAC" : "Opus"} encoder.`;
+      }
+    });
+    return probe;
+  }
+
+  function masterDownloadName(format, sDate) {
+    if (format.container === "wav") return `${sDate}_Master_${format.bitDepth}bit.wav`;
+    if (format.container === "flac") return `${sDate}_Master_${format.bitDepth}bit.flac`;
+    if (format.container === "mp3") return `${sDate}_Edited_${format.kbps}k.mp3`;
+    if (format.container === "m4a") return `${sDate}_Master_AAC_${format.kbps}k.m4a`;
+    return `${sDate}_Master_Opus_${format.kbps}k.opus`;
+  }
+
+  // The format's sink, written into the session folder when there is one, plus a dropout detector on
+  // exactly what is written.
+  async function openExportSink(format, sampleRate, frames, sDate) {
+    const rec = window.LiveStudioRecorder;
+    const name = `final-master.${format.ext}`;
+    const writer = rec && typeof rec.openArtifactWriter === "function" ? await rec.openArtifactWriter(name).catch(() => null) : null;
+    const meta = window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionMeta === "function" ? window.LiveStudioBridge.getSessionMeta() : {};
+    const tags = { TITLE: meta.title || `Bhajan session ${sDate}`, DATE: sDate, COMMENT: "Bhajan Planner live studio" };
+    const sink = await ExportSinks.openSink({
+      format,
+      sampleRate,
+      frames,
+      writer,
+      fileName: name,
+      tags,
+      onVerifyProgress: (f) => setStatusNotice(`Checking the FLAC file: decoding it again from the SSD... ${Math.round(f * 100)}%`, false)
+    });
+    const drops = QualityGate.createDropoutDetector(sampleRate);
+    return {
+      async write(L, R) {
+        drops.push(L, R);
+        await sink.write(L, R);
+      },
+      async close() {
+        return Object.assign(await sink.close(), { dropouts: drops.result() });
+      },
+      abort: () => sink.abort()
+    };
+  }
+
+  function escapeText(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // The quality checks under the loudness report: what passed, what to look at, what failed and the fix.
+  function renderQualityGateCard(gate) {
+    const card = $("lsDawLoudnessReportCard");
+    if (!card || !gate) return;
+    const word = { pass: "Pass", warn: "Check", fail: "Fail" };
+    const rows = gate.checks.map((c) => (
+      `<li class="ls-quality-check is-${c.status}"><strong>${word[c.status]}</strong> ${escapeText(c.label)}: ${escapeText(c.detail)}` +
+      `${c.fix ? ` <em>${escapeText(c.fix)}</em>` : ""}</li>`
+    )).join("");
+    const old = card.querySelector(".ls-quality-gate");
+    if (old) old.remove();
+    const box = document.createElement("div");
+    box.className = `ls-quality-gate${gate.pass ? "" : " is-fail"}`;
+    box.innerHTML = `<div class="ls-quality-gate-title">Quality checks before upload: ${escapeText(gate.summary)}</div><ul>${rows}</ul>`;
+    card.appendChild(box);
+    card.style.display = "block";
+  }
+
+  /**
+   * Opening a session in the DAW (after its stems are decoded): check the stems again when the journal has an
+   * earlier check, restore the saved project (else start from the session's own console settings), suggest
+   * markers when there are none, line up the live stream copy, and offer a render that was already made
+   * (e.g. an upload interrupted by a reload).
+   */
+  async function prepareSessionInDaw(recResult, srcId) {
+    const notes = [];
+    const store = await sessionJournalStore({ sessionDate: recResult && recResult.sessionDate, sessionUid: recResult && recResult.sessionUid });
+    let j = store ? store.current() : null;
+
+    // 1. Stems: a just-finished recording was checked at Stop; one opened later is compared with that check.
+    if (store && FinishSession && recResult && !recResult.stemVerification && (recResult.dryCh1File || recResult.dryCh2File)) {
+      try {
+        const verification = await FinishSession.verifyStems(
+          [{ role: "ch1", file: recResult.dryCh1File }, { role: "ch2", file: recResult.dryCh2File }],
+          {
+            hashPcm: hashStemFilePcm,
+            expected: j && j.stems ? j.stems.stems : null,
+            expectedAt: j && j.stems ? j.stems.checkedAt : null,
+            bitExact: j && j.stems ? j.stems.bitExact : recResult.stemsBitExact,
+            source: recResult.stemsRecordedBy || null
+          }
+        );
+        await store.update((jj, c) => Journal.recordStems(jj, verification, c));
+        j = store.current();
+        notes.push(verification.ok ? "stems verified" : `stem check: ${verification.problems.join(" ")}`);
+      } catch (err) {
+        notes.push(`stems not checked (${err.message})`);
+      }
+    }
+
+    // 2. The saved project, else the console settings the session was recorded with.
+    let restored = false;
+    const rec = window.LiveStudioRecorder;
+    if (rec && typeof rec.readFileFromSessionDir === "function" && hydrateManifestImpl) {
+      try {
+        const dawFile = await rec.readFileFromSessionDir(DAW_PROJECT_FILENAME);
+        if (dawFile) {
+          const manifest = JSON.parse(await dawFile.text());
+          restored = await hydrateManifestImpl(manifest, (recResult && recResult.sessionDate) || "", "Local SSD");
+          if (restored) notes.push("saved project restored");
+        }
+      } catch (err) {
+        notes.push(`saved project not loaded (${err.message})`);
+      }
+    }
+    if (!restored && j && j.console && j.console.settings) {
+      const Schema = window.LiveStreamSchema;
+      const cfg = Schema && typeof Schema.normalizeStudioConfig === "function" ? Schema.normalizeStudioConfig(j.console.settings) : j.console.settings;
+      importLiveMixerSettingsIntoTracks(cfg, { quiet: true });
+      notes.push("mix started from this session's live console settings");
+    }
+
+    // 3. Markers: the project's, else the live "now singing" times, else suggestions from the recording.
+    if (!state.markers.length && Markers && srcId && sourceBuffers[srcId]) {
+      const n = suggestSessionMarkers(srcId);
+      if (n > 0) notes.push(`${n} bhajan markers suggested from the gaps between bhajans: check them`);
+    }
+    // The studio publishes its own copy of the markers: make it the session's (also after a reload).
+    pushMarkersToStudioBridge();
+
+    // 4. The live stream copy, lined up with the stems (in the background). A broadcast that ended after the
+    // recording stopped is not in the recording's result yet: it is read from the session folder.
+    let streamCopy = recResult && recResult.masterFile;
+    if (!streamCopy && rec && typeof rec.readFileFromSessionDir === "function") {
+      streamCopy = await rec.readFileFromSessionDir("Live_Reference.mp3", { lazy: true }).catch(() => null);
+    }
+    if (streamCopy && streamCopy.size > 0 && srcId) {
+      alignReference(streamCopy, srcId, store).catch((err) => console.warn("[DAW] Stream copy not aligned:", err));
+    }
+
+    // 5. A render already in the session folder (and maybe an upload to continue).
+    let uploadState = "";
+    if (j && j.render) {
+      const offer = await offerExistingRender(j).catch(() => null);
+      if (offer) {
+        notes.push(offer.note);
+        uploadState = offer.status;
+      }
+    }
+
+    if (notes.length) {
+      setStatusNotice(`Session ready: ${notes.join("; ")}.${uploadState ? ` ${uploadState}` : ""}`, /stem check|not loaded|not checked/.test(notes.join(" ")));
+    }
+    return { notes, journal: store ? store.current() : null };
+  }
+
+  async function hashStemFilePcm(file, header) {
+    if (typeof file.sha256 === "function") {
+      const res = await file.sha256();
+      if (res && res.pcmSha256) return res.pcmSha256;
+    }
+    const C = window.LiveStreamContainers;
+    if (!C || typeof C.createSha256 !== "function") return null;
+    const h = C.createSha256();
+    const end = header.dataOffset + header.dataBytes;
+    for (let off = header.dataOffset; off < end; off += 8 * 1024 * 1024) {
+      h.update(new Uint8Array(await file.slice(off, Math.min(end, off + 8 * 1024 * 1024)).arrayBuffer()));
+    }
+    return h.digestHex();
+  }
+
+  // Suggested markers from the instruments channel's gaps, given the session plan in order.
+  function suggestSessionMarkers(srcId) {
+    const src = sourceBuffers[srcId];
+    if (!src || !Markers) return 0;
+    const inst = src.ch2 ? src.ch2.getChannelData(0) : null;
+    const voc = src.ch1 ? src.ch1.getChannelData(0) : (src.stereo ? src.stereo.getChannelData(0) : null);
+    const plan = window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionBhajans === "function" ? window.LiveStudioBridge.getSessionBhajans() : [];
+    // A bhajan lasts minutes; a shorter burst of music (tuning up) joins its neighbour. Short sessions (a test,
+    // a rehearsal) scale that down so their pieces are not all merged.
+    const minBhajanSec = Math.min(60, Math.max(10, src.duration / Math.max(1, plan.length) / 3));
+    const res = Markers.suggestMarkers({ instruments: inst, vocals: voc, sampleRate: src.sampleRate, durationSec: src.duration, plan, minBhajanSec });
+    const items = Engine.computeTimelineLayout(state.clips).items;
+    const placed = [];
+    res.markers.forEach((m) => {
+      const start = FinishSession ? FinishSession.sourceToTimeline(items, m.start_seconds, srcId) : m.start_seconds;
+      if (start == null) return;
+      const end = FinishSession && m.end_seconds != null ? FinishSession.sourceToTimeline(items, Math.max(m.start_seconds, m.end_seconds - 0.01), srcId) : m.end_seconds;
+      placed.push(Object.assign({}, m, { start_seconds: start, end_seconds: end == null ? null : end }));
+    });
+    Engine.setMarkers(state, placed);
+    pushMarkersToStudioBridge();
+    updateAllDawUi();
+    return placed.length;
+  }
+
+  /**
+   * The stream copy against the stems: its first minutes decoded and their level envelope matched to the
+   * stems' (coarse over +/- 20 minutes, then to 10 ms). The offset is kept in the journal.
+   */
+  async function alignReference(file, srcId, store) {
+    const C = window.LiveStreamContainers;
+    const src = sourceBuffers[srcId];
+    if (!C || !FinishSession || !src || !src.ch1) return null;
+    const head = new Uint8Array(await file.slice(0, Math.min(file.size, 6 * 1024 * 1024)).arrayBuffer());
+    const splitter = C.createMp3FrameSplitter();
+    const frames = splitter.push(head);
+    if (!frames.length) return null;
+    const joined = new Uint8Array(frames.reduce((a, f) => a + f.bytes.length, 0));
+    let o = 0;
+    frames.forEach((f) => {
+      joined.set(f.bytes, o);
+      o += f.bytes.length;
+    });
+    const buf = await getDecodeContext().decodeAudioData(joined.buffer);
+    const refCh = [buf.getChannelData(0), buf.numberOfChannels > 1 ? buf.getChannelData(1) : null];
+    const s1 = src.ch1.getChannelData(0);
+    const s2 = src.ch2 ? src.ch2.getChannelData(0) : null;
+    const span = Math.min(s1.length, Math.round((buf.duration + 20 * 60) * src.sampleRate));
+    // Coarse: 0.1 s hops over +/- 20 minutes.
+    const coarse = FinishSession.alignEnvelopes(
+      FinishSession.alignmentEnvelope([s1.subarray(0, span), s2 ? s2.subarray(0, span) : null], src.sampleRate, 0.1),
+      FinishSession.alignmentEnvelope(refCh, buf.sampleRate, 0.1),
+      { hopSec: 0.1, maxLagSec: 20 * 60 }
+    );
+    // Fine: 10 ms hops within 1.5 s of it. Both signals are cut so that the coarse offset becomes about
+    // zero (refTime = stemTime + offset, so the later-starting one is trimmed).
+    const stemFromSec = Math.max(0, -coarse.offsetSec - 1);
+    const refFromSec = Math.max(0, coarse.offsetSec - 1);
+    const from = Math.round(stemFromSec * src.sampleRate);
+    const to = Math.min(s1.length, from + Math.round((buf.duration + 2) * src.sampleRate));
+    const rFrom = Math.round(refFromSec * buf.sampleRate);
+    const fine = FinishSession.alignEnvelopes(
+      FinishSession.alignmentEnvelope([s1.subarray(from, to), s2 ? s2.subarray(from, to) : null], src.sampleRate, 0.01),
+      FinishSession.alignmentEnvelope(refCh.map((c) => (c ? c.subarray(rFrom) : null)), buf.sampleRate, 0.01),
+      { hopSec: 0.01, maxLagSec: 1.5 }
+    );
+    const offsetSec = Math.round((fine.offsetSec + refFromSec - stemFromSec) * 1000) / 1000;
+    referenceTrack = Object.assign(referenceTrack && referenceTrack.srcId === srcId ? referenceTrack : {}, {
+      file,
+      srcId,
+      offsetSec,
+      confidence: Math.min(coarse.confidence, fine.confidence) || coarse.confidence,
+      active: referenceTrack && referenceTrack.srcId === srcId ? referenceTrack.active : false
+    });
+    if (store) await store.update((jj, c) => Journal.recordReference(jj, { file: file.name, offsetSec, confidence: referenceTrack.confidence, method: "envelope" }, c));
+    return { offsetSec, confidence: referenceTrack.confidence };
+  }
+
+  // A/B against what listeners heard: the DAW's preview is muted and the stream copy plays at the same
+  // moment of the recording (followed through the edits). Key B.
+  async function toggleReferenceAB(force) {
+    if (!referenceTrack || !referenceTrack.file) {
+      // Not lined up yet (the broadcast ended after the DAW opened): find the stream copy now.
+      const srcId = Object.keys(sourceBuffers).find((k) => sourceBuffers[k] && sourceBuffers[k].hasTwoTracks);
+      const rec = window.LiveStudioRecorder;
+      const copy = srcId && rec && typeof rec.readFileFromSessionDir === "function"
+        ? await rec.readFileFromSessionDir("Live_Reference.mp3", { lazy: true }).catch(() => null)
+        : null;
+      if (copy && copy.size > 0) {
+        setStatusNotice("Lining up the live stream copy with the stems...", false);
+        await alignReference(copy, srcId, await sessionJournalStore()).catch(() => null);
+      }
+    }
+    if (!referenceTrack || !referenceTrack.file) {
+      setStatusNotice("This session has no live stream copy to compare with.", true);
+      return false;
+    }
+    const on = force == null ? !referenceTrack.active : Boolean(force);
+    if (on && !referenceTrack.audioEl) {
+      const blob = referenceTrack.file.lazy && typeof referenceTrack.file.toBlob === "function" ? await referenceTrack.file.toBlob() : referenceTrack.file;
+      referenceTrack.url = URL.createObjectURL(blob);
+      referenceTrack.audioEl = new Audio(referenceTrack.url);
+      referenceTrack.audioEl.preload = "auto";
+    }
+    referenceTrack.active = on;
+    if (enginePreview && enginePreview.out) enginePreview.out.gain.value = on ? 0 : 1;
+    if (on) {
+      syncReference(true);
+      if (!referenceTrack.timer) referenceTrack.timer = window.setInterval(() => syncReference(false), 400);
+    } else {
+      if (referenceTrack.timer) window.clearInterval(referenceTrack.timer);
+      referenceTrack.timer = 0;
+      if (referenceTrack.audioEl) referenceTrack.audioEl.pause();
+    }
+    setStatusNotice(on
+      ? `A/B: playing the live stream copy (what listeners heard)${referenceTrack.confidence < 0.3 ? "; the alignment is uncertain" : ""}. Press B to go back to the edit.`
+      : "A/B: playing the edit.", false);
+    return on;
+  }
+
+  function syncReference(force) {
+    const r = referenceTrack;
+    if (!r || !r.active || !r.audioEl) return;
+    if (!isPlaying) {
+      if (!r.audioEl.paused) r.audioEl.pause();
+      return;
+    }
+    const items = Engine.computeTimelineLayout(state.clips).items;
+    const at = FinishSession ? FinishSession.referenceTimeAt(items, playheadSec, r.offsetSec, r.srcId) : null;
+    if (at == null || at < 0 || (r.audioEl.duration && at >= r.audioEl.duration)) {
+      if (!r.audioEl.paused) r.audioEl.pause();
+      return;
+    }
+    if (force || Math.abs(r.audioEl.currentTime - at) > 0.15) r.audioEl.currentTime = at;
+    if (r.audioEl.paused) r.audioEl.play().catch(() => { });
+  }
+
+  /**
+   * A render already in the session folder: hand it to the Upload button again (after a reload the upload
+   * continues with the parts already sent) unless the project changed since.
+   */
+  async function offerExistingRender(j) {
+    const rec = window.LiveStudioRecorder;
+    if (!j || !j.render || !rec || typeof rec.readFileFromSessionDir !== "function") return false;
+    // read on demand: a two-hour master is not copied into the browser just to offer it again
+    const file = await rec.readFileFromSessionDir(j.render.file, { lazy: true }).catch(() => null);
+    if (!file || file.size !== j.render.bytes) return false;
+    lastRenderedFile = file;
+    if (window.LiveStudioBridge) {
+      window.LiveStudioBridge.setReadyPublishFile(file, Math.round(Number(j.render.durationSec) || 0), {
+        artifactRole: "final_master",
+        gate: j.render.gate || null,
+        sha256: j.render.sha256 || null,
+        savedOnDisk: true
+      });
+    }
+    const st = Journal.status(j);
+    // Where the upload stands (stopped at part N, uploaded, published), for the session's notice.
+    return {
+      note: `the last render (${(j.render.format && j.render.format.label) || j.render.file}) is ready to upload`,
+      status: ["uploading", "uploaded", "published", "changed"].includes(st.stage) ? `${st.label}. ${st.next}`.trim() : ""
+    };
+  }
+
   async function renderMasterStreamed(o) {
     const sr = o.internalSr;
     const totalFrames = Math.ceil(o.totalRenderDur * sr);
@@ -4652,29 +4986,26 @@
       ceilingDb: o.ceilingDb,
       protectDynamics: o.protectDynamics,
       outSampleRate: outRate,
-      openSink: o.isWav ? () => openWavSink("final-master.wav", outFrames, outRate, o.bitDepth) : () => openMp3Sink(o.kbps, outRate),
+      openSink: () => openExportSink(o.format, outRate, outFrames, o.sDate),
       openCache: openRenderCache,
       onProgress: (phase, f) => {
         if (phase !== phaseShown) {
           phaseShown = phase;
           setStatusNotice(phase === "measure"
             ? "Measuring the mix's loudness (pass 1 of 2)..."
-            : `Rendering and encoding the master (${measure ? "pass 2 of 2" : "one pass"}; ${o.isWav ? `${o.bitDepth}-bit WAV` : `${o.kbps} kbps MP3`})...`, false);
+            : `Rendering and encoding the master (${measure ? "pass 2 of 2" : "one pass"}; ${o.format.label})...`, false);
         }
         if (o.progFill) o.progFill.style.width = `${Math.round(measure ? (phase === "measure" ? 5 + f * 40 : 45 + f * 53) : 5 + f * 93)}%`;
       }
     });
-    const datedWav = `${o.sDate}_Master_${o.bitDepth}bit.wav`;
-    let outFile;
-    let savedOnDisk = false;
-    if (o.isWav) {
-      outFile = res.sinkResult.file;
-      savedOnDisk = res.sinkResult.onDisk;
-      if (!savedOnDisk) outFile = new File([outFile], datedWav, { type: "audio/wav" });
-    } else {
-      outFile = new File(res.sinkResult, `${o.sDate}_Edited_${o.kbps}k.mp3`, { type: "audio/mpeg" });
-    }
-    return { appliedGainDb: res.gainDb, normMeta: res.normMeta, finalMetrics: res.finalMetrics, outSampleRate: res.outSampleRate, outFile, savedOnDisk, datedWav };
+    return {
+      appliedGainDb: res.gainDb,
+      normMeta: res.normMeta,
+      finalMetrics: res.finalMetrics,
+      outSampleRate: res.outSampleRate,
+      outFrames: res.outFrames,
+      sinkResult: res.sinkResult
+    };
   }
 
   async function renderTimelineInChunksOffline(layout, totalRenderDur, sampleRate, onProgress) {
@@ -4851,6 +5182,10 @@
     if (!state || state.clips.length === 0 || isRendering) return;
     const layout = Engine.computeTimelineLayout(state.clips);
     if (layout.totalDuration <= 0.1) return;
+    if (!ExportSinks || !FinishSession || !QualityGate) {
+      setStatusNotice("The export modules did not load. Reload the page.", true);
+      return;
+    }
 
     isRendering = true;
     updateAllDawUi();
@@ -4861,14 +5196,11 @@
     if (progWrap) progWrap.style.display = "block";
     if (progFill) progFill.style.width = "5%";
 
-    const formatVal = $("lsDawExportFormatSelect")?.value || "";
-    const kbps = (formatVal.startsWith("mp3_") || formatVal.startsWith("mp3-"))
-      ? Number(formatVal.replace("mp3_", "").replace("mp3-", "")) || 192
-      : Number($("lsPublishBitrateSelect")?.value || 192);
-    const isWav24 = formatVal === "wav_24" || formatVal === "wav-24";
-    const isWav16 = formatVal === "wav_16" || formatVal === "wav-16-dither";
-    const exportSr = Number($("lsDawExportSampleRateSelect")?.value) || 48000;
-    setStatusNotice("Rendering multitrack timeline, automation & mastering rack offline...", false);
+    const formatVal = $("lsDawExportFormatSelect")?.value || "mp3_192";
+    const format = FinishSession.formatById(formatVal) || FinishSession.formatById("mp3_192");
+    // Opus always runs at 48 kHz; the other formats follow the sample-rate choice.
+    const exportSr = format.rate || Number($("lsDawExportSampleRateSelect")?.value) || 48000;
+    setStatusNotice(`Rendering the timeline, automation and mastering rack (${format.label})...`, false);
 
     try {
       const internalSr = 48000;
@@ -4880,27 +5212,23 @@
       let normMeta = { gainCapped: false, excessiveLimitingWarning: false, safetyAdvisory: "" };
       let finalMetrics = null;
       let outSampleRate = internalSr;
-      let outFile;
-      let savedOnDisk = false; // a streamed WAV is written into the session folder while it renders
-      let downloadName = null;
+      let outFrames = 0;
+      let sinkResult = null;
       const sDate =
         (window.LiveStudioBridge && window.LiveStudioBridge.getSessionDate()) ||
         new Date().toISOString().slice(0, 10);
 
       if (canStreamMaster(internalSr)) {
         const res = await renderMasterStreamed({
-          layout, totalRenderDur, internalSr, exportSr, targetLufs, ceilingDb, protectDynamics,
-          isWav: isWav24 || isWav16, bitDepth: isWav24 ? 24 : 16, kbps, sDate, progFill
+          layout, totalRenderDur, internalSr, exportSr, targetLufs, ceilingDb, protectDynamics, format, sDate, progFill
         });
         appliedGainDb = res.appliedGainDb || 0;
         normMeta = res.normMeta;
         if (targetLufs == null) normMeta.safetyAdvisory = `Preserved original mix dynamics (True-Peak capped at ${ceilingDb.toFixed(1)} dBTP).`;
         finalMetrics = res.finalMetrics;
         outSampleRate = res.outSampleRate;
-        outFile = res.outFile;
-        savedOnDisk = res.savedOnDisk;
-        if (isWav24 || isWav16) downloadName = res.datedWav;
-        if (progFill) progFill.style.width = "100%";
+        outFrames = res.outFrames;
+        sinkResult = res.sinkResult;
       } else {
         let { left: chL, right: chR } = await renderTimelineInChunksOffline(
           layout,
@@ -4950,41 +5278,27 @@
         if (Dsp && typeof Dsp.analyzeLoudnessFull === "function") {
           finalMetrics = Dsp.analyzeLoudnessFull(chL, chR, outSampleRate);
         }
-
-        if ((isWav24 || isWav16) && window.LiveStreamWavUtils && typeof window.LiveStreamWavUtils.encodeStereoWavBuffer === "function") {
-          const bitDepth = isWav24 ? 24 : 16;
-          setStatusNotice(`Encoding ${bitDepth}-bit / ${outSampleRate / 1000} kHz${isWav16 ? " TPDF Dithered" : ""} Mastering WAV...`, false);
-          const wavAb = window.LiveStreamWavUtils.encodeStereoWavBuffer({
-            left: chL,
-            right: chR,
-            sampleRate: outSampleRate,
-            bitDepth,
-            dither: isWav16
-          });
-          if (typeof window.LiveStreamWavUtils.verifyWavHeaderAndSize === "function") {
-            const wavChk = window.LiveStreamWavUtils.verifyWavHeaderAndSize(wavAb);
-            if (!wavChk.valid) throw new Error(wavChk.error || "WAV verification failed");
+        outFrames = chL.length;
+        setStatusNotice(`Encoding the master (${format.label}, ${outSampleRate / 1000} kHz)...`, false);
+        const sink = await openExportSink(format, outSampleRate, outFrames, sDate);
+        try {
+          const step = outSampleRate * 4;
+          for (let off = 0; off < outFrames; off += step) {
+            const end = Math.min(outFrames, off + step);
+            await sink.write(chL.subarray(off, end), chR.subarray(off, end));
+            if (progFill) progFill.style.width = `${42 + Math.round((end / outFrames) * 53)}%`;
           }
-          outFile = new File([wavAb], `${sDate}_Master_${bitDepth}bit.wav`, { type: "audio/wav" });
-          if (progFill) progFill.style.width = "100%";
-        } else {
-          setStatusNotice(`Encoding ${kbps} kbps / ${outSampleRate / 1000} kHz stereo MP3 (${formatTimecode(layout.totalDuration)})...`, false);
-          const wavUtils = window.LiveStreamWavUtils;
-          const mp3Chunks = await DawExport.encodeMp3(chL, chR, {
-            sampleRate: outSampleRate,
-            kbps,
-            // TPDF-dithered 16-bit input to LAME when available
-            toInt16: wavUtils && typeof wavUtils.floatToInt16Dithered === "function"
-              ? (x) => wavUtils.floatToInt16Dithered(x, { dither: true })
-              : null,
-            onProgress: (frac) => {
-              if (progFill) progFill.style.width = `${42 + Math.round(frac * 53)}%`;
-            }
-          });
-          if (progFill) progFill.style.width = "100%";
-          outFile = new File(mp3Chunks, `${sDate}_Edited_${kbps}k.mp3`, { type: "audio/mpeg" });
+          sinkResult = await sink.close();
+        } catch (err) {
+          await sink.abort().catch(() => { });
+          throw err;
         }
       }
+      if (progFill) progFill.style.width = "100%";
+
+      const outFile = sinkResult.file;
+      const savedOnDisk = Boolean(sinkResult.onDisk);
+      const downloadName = masterDownloadName(format, sDate);
 
       if (finalMetrics) {
         renderLoudnessReportCard(finalMetrics, {
@@ -4997,16 +5311,44 @@
         });
       }
 
+      // The file's fingerprint (the bridge hashes a file in its folder where it lies), then the quality gate
+      // on what listeners will hear.
+      setStatusNotice("Checking the rendered file...", false);
+      const Up = window.LiveStudioR2Upload;
+      const sha256 = Up && typeof Up.computeFileSha256 === "function" ? await Up.computeFileSha256(outFile).catch(() => null) : null;
+      const store = await sessionJournalStore();
+      const journalNow = store ? store.current() : null;
+      const plan = window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionBhajans === "function"
+        ? window.LiveStudioBridge.getSessionBhajans()
+        : [];
+      const gate = QualityGate.evaluate({
+        format,
+        targetLufs,
+        ceilingDb,
+        gainCapped: Boolean(normMeta.gainCapped),
+        master: finalMetrics
+          ? { integratedLufs: finalMetrics.integratedLufs, truePeakDb: finalMetrics.truePeakDb, samplePeakDb: finalMetrics.samplePeakDb, durationSec: outFrames / outSampleRate }
+          : { durationSec: outFrames / outSampleRate },
+        decoded: sinkResult.decoded || null,
+        lossless: sinkResult.lossless || null,
+        expectedDurationSec: Math.ceil(totalRenderDur * internalSr) / internalSr,
+        dropouts: sinkResult.dropouts || [],
+        // No journal (no session folder): skip the stem check rather than report it as missing.
+        stems: journalNow ? (journalNow.stems ? { ok: journalNow.stems.ok, bitExact: journalNow.stems.bitExact, problems: journalNow.stems.problems } : null) : undefined,
+        markerCheck: Markers ? Markers.checkMarkers(state.markers, { plan, durationSec: layout.totalDuration }) : null
+      });
+      renderQualityGateCard(gate);
+
       lastRenderedFile = outFile;
       dawExportedClean = true;
       lastCleanUndoLen = Array.isArray(state.undoStack) ? state.undoStack.length : 0;
       if (lastRenderedMp3Url) URL.revokeObjectURL(lastRenderedMp3Url);
       lastRenderedMp3Url = null;
-      // A WAV in the bridge's folder is read on demand; the player gets a copy unless it is very large.
+      // A file in the bridge's folder is read on demand; the player gets a copy unless it is very large.
       let playable = lastRenderedFile;
       if (playable && playable.lazy) {
         playable = playable.size <= 512 * 1024 * 1024
-          ? new File([await playable.toBlob()], downloadName || playable.name, { type: playable.type || "audio/wav" })
+          ? new File([await playable.toBlob()], downloadName, { type: format.mime })
           : null;
       }
       if (playable) lastRenderedMp3Url = URL.createObjectURL(playable);
@@ -5014,7 +5356,7 @@
       if (dlEl) {
         if (lastRenderedMp3Url) {
           dlEl.href = lastRenderedMp3Url;
-          dlEl.download = downloadName || lastRenderedFile.name;
+          dlEl.download = downloadName;
           dlEl.style.display = "inline-flex";
         } else {
           dlEl.style.display = "none";
@@ -5031,24 +5373,46 @@
         }
       }
 
-      // Persist canonical final master + exportSettings metadata to SSD directory if selected
-      const canonicalName = (isWav24 || isWav16) ? "final-master.wav" : "final-master.mp3";
+      // The DAW project beside the master (and a copy of the master when it could not be streamed there).
+      const canonicalName = `final-master.${format.ext}`;
       let exportManifest = null;
       if (typeof Engine.exportProjectManifest === "function") {
         exportManifest = Engine.exportProjectManifest(state, {
           sessionDate: sDate,
-          localFiles: { finalMaster: canonicalName, exportedFile: savedOnDisk ? canonicalName : lastRenderedFile.name },
-          exportSettings: { format: formatVal, sampleRate: outSampleRate, targetLufs, ceilingDb, protectDynamics, loudnessReport: finalMetrics }
+          localFiles: { finalMaster: canonicalName, exportedFile: canonicalName },
+          exportSettings: {
+            format: format.id,
+            sampleRate: outSampleRate,
+            targetLufs,
+            ceilingDb,
+            protectDynamics,
+            loudnessReport: finalMetrics,
+            qualityGate: { pass: gate.pass, summary: gate.summary },
+            sha256
+          }
         });
       }
+      let projectSaved = false;
       if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.saveArtifactFile === "function") {
         if (!savedOnDisk) {
-          await window.LiveStudioRecorder.saveArtifactFile(lastRenderedFile.name, lastRenderedFile).catch(() => { });
           await window.LiveStudioRecorder.saveArtifactFile(canonicalName, lastRenderedFile).catch(() => { });
         }
         if (exportManifest) {
-          await window.LiveStudioRecorder.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(exportManifest, null, 2)).catch(() => { });
+          projectSaved = await window.LiveStudioRecorder.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(exportManifest, null, 2)).catch(() => false);
         }
+      }
+      if (store) {
+        if (projectSaved) await store.update((j, c) => Journal.recordProject(j, { file: DAW_PROJECT_FILENAME, markerCount: state.markers.length }, c));
+        await store.update((j, c) => Journal.recordRender(j, {
+          file: lastRenderedFile.name,
+          format: { id: format.id, label: format.label, ext: format.ext, container: format.container, lossy: format.lossy, kbps: format.kbps || null, bitDepth: format.bitDepth || null, sampleRate: outSampleRate },
+          bytes: lastRenderedFile.size,
+          sha256,
+          durationSec: outFrames / outSampleRate,
+          loudness: finalMetrics,
+          gate: { pass: gate.pass, summary: gate.summary, checks: gate.checks },
+          markers: state.markers
+        }, c));
       }
 
       pushMarkersToStudioBridge();
@@ -5056,14 +5420,21 @@
         window.LiveStudioBridge.setReadyPublishFile(
           lastRenderedFile,
           Math.round(layout.totalDuration),
-          { artifactRole: "final_master", projectManifest: exportManifest }
+          {
+            artifactRole: "final_master",
+            projectManifest: exportManifest,
+            gate: { pass: gate.pass, summary: gate.summary, failures: gate.failures, warnings: gate.warnings },
+            sha256,
+            savedOnDisk
+          }
         );
       }
 
       setStatusNotice(
-        `Rendered "${downloadName || lastRenderedFile.name}" (${(lastRenderedFile.size / (1024 * 1024)).toFixed(2)} MB) and saved it on the SSD. ` +
+        `Rendered "${downloadName}" (${(lastRenderedFile.size / (1024 * 1024)).toFixed(2)} MB)${savedOnDisk ? " into the session folder" : ""}. ` +
+        `Quality checks: ${gate.summary} ` +
         (lastRenderedMp3Url ? "Preview it, then press Upload to Cloudflare." : "It is too large to load into the page player: play it from the session folder, then press Upload to Cloudflare."),
-        false
+        !gate.pass
       );
     } catch (err) {
       setStatusNotice("Render failed: " + err.message, true);
@@ -5075,14 +5446,15 @@
 
   // Starts the DAW mix from exactly what was broadcast: each channel gets the live console's EQ and
   // dynamics (shared mapping + identical processing), plus its fader, pan and polarity.
-  function importLiveMixerSettingsIntoTracks() {
-    if (
-      !state || !Engine || !Dsp || typeof Dsp.mapLiveChannelToStrip !== "function" ||
-      !window.LiveStudioBridge || typeof window.LiveStudioBridge.getActiveFxConfig !== "function"
-    ) {
-      return;
-    }
-    const cfg = window.LiveStudioBridge.getActiveFxConfig();
+  // cfgOverride: console settings saved with a session (its journal); otherwise the console's current ones.
+  // (As a button handler the first argument is the click event, which is ignored.)
+  function importLiveMixerSettingsIntoTracks(cfgOverride, opts = {}) {
+    if (!state || !Engine || !Dsp || typeof Dsp.mapLiveChannelToStrip !== "function") return;
+    const isConfig = cfgOverride && typeof cfgOverride === "object" && (cfgOverride.vocal || cfgOverride.inst || cfgOverride.master);
+    const live = window.LiveStudioBridge && typeof window.LiveStudioBridge.getActiveFxConfig === "function"
+      ? window.LiveStudioBridge.getActiveFxConfig()
+      : null;
+    const cfg = isConfig ? cfgOverride : live;
     if (!cfg) return;
 
     const applyStrip = (track, role, chCfg, extraSlots) => {
@@ -5124,7 +5496,7 @@
     selectedFxSlotId = null;
     updateAllDawUi();
     if (isPlaying) startPreviewPlayback();
-    setStatusNotice("Imported the exact live console strips (EQ, dynamics, faders, pan) into CH1, CH2 and the master bus.", false);
+    if (!opts.quiet) setStatusNotice("Imported the exact live console strips (EQ, dynamics, faders, pan) into CH1, CH2 and the master bus.", false);
   }
 
   function wireDawEvents() {
@@ -6224,6 +6596,10 @@
         if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.saveArtifactFile === "function") {
           savedLocal = await window.LiveStudioRecorder.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(manifest, null, 2)).catch(() => false);
         }
+        if (savedLocal && Journal) {
+          const store = await sessionJournalStore({ sessionDate: sDate, sessionUid: meta.projectUid || null });
+          if (store) await store.update((j, c) => Journal.recordProject(j, { file: DAW_PROJECT_FILENAME, markerCount: state.markers.length }, c)).catch(() => { });
+        }
         if (typeof navigator !== "undefined" && navigator.onLine === false) {
           setStatusNotice(`Saved Studio Project locally (${savedLocal ? "SSD + browser cache" : "browser cache"}; offline mode).`, false);
           return;
@@ -6307,6 +6683,19 @@
         setStatusNotice(`Loaded Studio Project (${originLabel}) for ${sDate}.`, false);
       }
       return true;
+    }
+
+    hydrateManifestImpl = hydrateAndApplyManifest;
+    probeExportFormats().catch(() => { });
+    // Choosing a format says how big the file will be for this session.
+    if ($("lsDawExportFormatSelect") && FinishSession) {
+      $("lsDawExportFormatSelect").addEventListener("change", () => {
+        const f = FinishSession.formatById($("lsDawExportFormatSelect").value);
+        const dur = Engine.computeTimelineLayout(state.clips).totalDuration;
+        if (!f || !(dur > 0)) return;
+        const mb = FinishSession.estimateBytes(f.id, dur, f.rate || Number($("lsDawExportSampleRateSelect")?.value) || 48000) / (1024 * 1024);
+        setStatusNotice(`${f.label}: about ${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB for ${formatTimecode(dur)}${f.container === "flac" ? " (FLAC depends on the music)" : ""}.`, false);
+      });
     }
 
     if ($("lsDawLoadProjectBtn")) {
@@ -6453,6 +6842,14 @@
         });
         pushMarkersToStudioBridge();
         updateAllDawUi();
+      };
+    }
+    if ($("lsDawConfirmMarkersBtn")) {
+      $("lsDawConfirmMarkersBtn").onclick = () => {
+        const n = Engine.confirmMarkers(state);
+        pushMarkersToStudioBridge();
+        updateAllDawUi();
+        if (n) setStatusNotice(`Confirmed ${n} bhajan marker${n === 1 ? "" : "s"}.`, false);
       };
     }
     if ($("lsDawUndoBtn")) {
@@ -6620,15 +7017,48 @@
         state.clips = [];
         dawExportedClean = false;
         lastCleanUndoLen = 0;
+        if (referenceTrack && referenceTrack.active) await toggleReferenceAB(false);
+        referenceTrack = null;
         if (recResult && (recResult.dryCh1File || recResult.dryCh2File)) {
-          await loadDualStemFiles(
+          const srcId = await loadDualStemFiles(
             recResult.dryCh1File,
             recResult.dryCh2File,
             `${recResult.sessionDate} Recording`
           );
+          // Finish Session: check, restore or start the mix, markers, the stream copy, a render to upload.
+          if (srcId) await prepareSessionInDaw(recResult, srcId);
         } else if (recResult && recResult.masterFile) {
           await loadSingleAudioFile(recResult.masterFile, false, null);
         }
+      },
+      // Finish Session pieces for scripts and the coming UI.
+      reference: {
+        toggle: (on) => toggleReferenceAB(on),
+        status: () => (referenceTrack
+          ? {
+            file: referenceTrack.file && referenceTrack.file.name,
+            offsetSec: referenceTrack.offsetSec,
+            confidence: referenceTrack.confidence,
+            active: Boolean(referenceTrack.active),
+            playing: Boolean(referenceTrack.audioEl && !referenceTrack.audioEl.paused),
+            referenceTime: referenceTrack.audioEl ? referenceTrack.audioEl.currentTime : null,
+            previewMuted: Boolean(enginePreview && enginePreview.out && enginePreview.out.gain.value === 0)
+          }
+          : null)
+      },
+      suggestMarkers: () => {
+        const srcId = Object.keys(sourceBuffers).find((k) => sourceBuffers[k] && sourceBuffers[k].hasTwoTracks);
+        return srcId ? suggestSessionMarkers(srcId) : 0;
+      },
+      confirmMarkers: (ids) => {
+        const n = Engine.confirmMarkers(state, ids || null);
+        pushMarkersToStudioBridge();
+        updateAllDawUi();
+        return n;
+      },
+      sessionJournal: async () => {
+        const store = await sessionJournalStore();
+        return store ? store.current() : null;
       },
       syncMarkersFromBridge: function () {
         pullMarkersFromStudioBridge();
@@ -6801,6 +7231,10 @@
         selectionStart = null;
         selectionEnd = null;
         updateAllDawUi();
+      } else if (key === "b") {
+        // A/B: the edit against the live stream copy (what listeners heard)
+        ev.preventDefault();
+        toggleReferenceAB();
       } else if (key === "=" || key === "+") {
         ev.preventDefault();
         $("lsDawZoomInBtn")?.click();

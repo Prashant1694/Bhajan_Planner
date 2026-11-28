@@ -29,6 +29,7 @@ CAPABILITIES = (
     "record-stems",
     "storage",
     "vst3",
+    "hash",
 )
 
 

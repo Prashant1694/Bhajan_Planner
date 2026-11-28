@@ -22,6 +22,7 @@
   const STORAGE_URL = "ws://127.0.0.1:17940/?mode=storage";
   const ROOT_NAME = "BhajanPlanner";
   const READ_CHUNK = 4 * 1024 * 1024;
+  const HASH_TIMEOUT_MS = 10 * 60 * 1000; // a 2 GB master is hashed in a few seconds; slow disks get room
   const WRITE_CHUNK = 4 * 1024 * 1024;
   const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,127}$/;
   const textEncoder = typeof TextEncoder === "function" ? new TextEncoder() : null;
@@ -355,6 +356,13 @@
       }
       return new File(parts, this.name, { type: this.type, lastModified: this.lastModified });
     }
+
+    // The bridge hashes the file where it lies (no bytes cross the socket): { size, sha256, pcmSha256?,
+    // pcmBytes? }. Only for the whole file; null for a slice. Rejects on a bridge without the "hash" op.
+    async sha256() {
+      if (this._start !== 0) return null;
+      return this._c.request("hash", { path: this._path }, HASH_TIMEOUT_MS);
+    }
   }
 
   class BridgeFileHandle {
@@ -383,6 +391,11 @@
         parts.push(await this._c.request("read", { path: this._path, offset: off, length: Math.min(READ_CHUNK, st.size - off) }));
       }
       return new File(parts, this.name, { type: mimeFor(this.name), lastModified: st.mtime || Date.now() });
+    }
+
+    // Not part of the File System Access API: SHA-256 computed by the bridge (see LazyBridgeFile.sha256).
+    async sha256() {
+      return this._c.request("hash", { path: this._path }, HASH_TIMEOUT_MS);
     }
 
     // Not part of the File System Access API: the file without copying it into the browser (LazyBridgeFile).

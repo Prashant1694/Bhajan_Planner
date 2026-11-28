@@ -19,6 +19,7 @@ const DAW_FILES = [
   "live-stream-daw-ui.js",
   "live-stream-daw-media.js",
   "live-stream-export.js",
+  "live-stream-export-sinks.js",
   "live-stream-ui-kit.js"
 ];
 

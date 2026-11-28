@@ -451,12 +451,13 @@
       }
     }
 
-    async function readFileFromSessionDir(filename) {
+    // opts.lazy: read on demand when the folder allows it (the bridge's), as the stems always are.
+    async function readFileFromSessionDir(filename, opts = {}) {
       const dir = activeSessionDirHandle || selectedDirHandle;
       if (!dir || typeof dir.getFileHandle !== "function") return null;
       try {
         const fh = await dir.getFileHandle(filename, { create: false });
-        return /^Ch[12]_.*_DRY\.wav$/i.test(filename) ? await openStemFile(fh) : await fh.getFile();
+        return /^Ch[12]_.*_DRY\.wav$/i.test(filename) || opts.lazy ? await openStemFile(fh) : await fh.getFile();
       } catch (_) {
         return null;
       }
@@ -485,6 +486,12 @@
       const wr = await fh.createWritable();
       return {
         write: (data) => wr.write(data),
+        // Overwrites bytes written earlier (a header whose sizes are known only at the end), then carries on
+        // at endPosition.
+        writeAt: async (position, data, endPosition) => {
+          await wr.write({ type: "write", position, data });
+          await wr.seek(endPosition);
+        },
         close: async () => {
           await wr.close();
           return typeof fh.getLazyFile === "function" ? fh.getLazyFile() : fh.getFile();
@@ -1242,6 +1249,60 @@
       return Array.isArray(manifest.markers) ? manifest.markers : [];
     }
 
+    // ---- Session journal (Phase 8): one store per session folder, shared by the studio and the DAW ----
+    let journalCache = null; // { dir, store, problems, existed }
+    function journalIo(dir) {
+      const J = window.LiveStreamSessionJournal;
+      return {
+        read: async () => {
+          try {
+            const fh = await dir.getFileHandle(J.FILENAME, { create: false });
+            return await (await fh.getFile()).text();
+          } catch (_) {
+            return null;
+          }
+        },
+        write: async (text) => {
+          const fh = await dir.getFileHandle(J.FILENAME, { create: true });
+          const wr = await fh.createWritable();
+          await wr.write(text);
+          await wr.close();
+          return true;
+        }
+      };
+    }
+
+    /**
+     * The journal of the session whose folder is open (a recording just made, or one opened from the
+     * recordings list): a LiveStreamSessionJournal store, or null without a session folder. meta gives the
+     * date and id when the journal is new.
+     */
+    async function sessionJournal(meta = {}) {
+      const J = window.LiveStreamSessionJournal;
+      const dir = activeSessionDirHandle;
+      if (!J || !dir || typeof dir.getFileHandle !== "function") return null;
+      if (journalCache && journalCache.dir === dir) return journalCache.store;
+      const store = J.createStore(journalIo(dir), {
+        onError: (err) => console.warn("[LiveRecorder] Session journal not saved:", err.message)
+      });
+      let loaded;
+      try {
+        loaded = await store.load({
+          sessionDate: meta.sessionDate || (recordingState && recordingState.sessionDate) || null,
+          sessionUid: meta.sessionUid || (recordingState && recordingState.sessionUid) || lastSessionUid
+        });
+      } catch (err) {
+        console.warn("[LiveRecorder] Session journal unreadable:", err.message);
+        return null;
+      }
+      journalCache = { dir, store, problems: loaded.problems, existed: loaded.existed };
+      return store;
+    }
+
+    function sessionJournalProblems() {
+      return journalCache ? journalCache.problems.slice() : [];
+    }
+
     async function readVaultJsonSafe(dirHandle, filename) {
       try {
         const fh = await dirHandle.getFileHandle(filename, { create: false });
@@ -1349,6 +1410,16 @@
           const masterSize = await getVaultFileSize(sessHandle, "Live_Reference.mp3");
           const totalBytes = ch1Size + ch2Size + masterSize;
           if (totalBytes <= 44) continue;
+          let journalStatus = null;
+          const J = window.LiveStreamSessionJournal;
+          const journalDoc = J ? await readVaultJsonSafe(sessHandle, J.FILENAME) : null;
+          if (journalDoc) {
+            try {
+              journalStatus = J.status(J.parse(journalDoc).journal);
+            } catch (_) {
+              journalStatus = null;
+            }
+          }
 
           const sr = Number(manifest.sampleRate) || 48000;
           const bits = Number(manifest.bitDepth) || 24;
@@ -1374,6 +1445,7 @@
             bitDepth: bits,
             timestamps: manifestTimestamps(manifest),
             savedAt: manifest.savedAt || null,
+            journalStatus,
             storage
           });
         }
@@ -1405,6 +1477,7 @@
       try {
         await recoverSessionFiles(sessDir, sessionUid);
       } catch (_) { }
+      const sessionStorage = sessDir.isBridgeStorage ? "bridge_folder" : (selectedDirHandle ? "user_folder" : "opfs_vault");
 
       const manifest =
         (await readVaultJsonSafe(sessDir, "project.json")) ||
@@ -1419,8 +1492,9 @@
 
       let masterFile = null;
       try {
+        // Read on demand in the bridge's folder: a two-hour stream copy is hundreds of MB.
         const mfh = await sessDir.getFileHandle("Live_Reference.mp3", { create: false });
-        const mf = await mfh.getFile();
+        const mf = typeof mfh.getLazyFile === "function" ? await mfh.getLazyFile() : await mfh.getFile();
         if (mf && mf.size > 0) masterFile = mf;
       } catch (_) { }
 
@@ -1468,8 +1542,10 @@
         dryCh2File,
         masterFile,
         timestamps: manifestTimestamps(manifest),
-        storageBackend: "opfs_vault",
-        savedToDefaultVault: true,
+        storageBackend: sessionStorage,
+        stemsRecordedBy: manifest.stemsRecordedBy || null,
+        stemsBitExact: manifest.stemsBitExact == null ? null : Boolean(manifest.stemsBitExact),
+        savedToDefaultVault: true, // already stored on this laptop (read by the page-leave guard)
         recoveredFromVault: true,
         vaultPath: `BhajanPlanner/Recordings/${sessionDate}/${sessionUid}`,
         verified: Boolean(dryCh1File || dryCh2File || masterFile),
@@ -1521,6 +1597,8 @@
       buildStructuredR2Key: Uploads.buildStructuredR2Key,
       writeFileInSessionDir,
       saveArtifactFile: writeFileInSessionDir,
+      sessionJournal,
+      sessionJournalProblems,
       openArtifactWriter,
       removeArtifactFile,
       readFileFromSessionDir,

@@ -50,11 +50,10 @@ test("DAW Engine: splitAt, trimClip, rippleDeleteRange & rippleDeleteClip shift 
   assert.strictEqual(st.clips.length, 2);
   assert.strictEqual(st.clips[1].crossfadePrevSec, 0.25);
 
-  // Mid Intermission (45s) fell inside cut [40, 60) -> removed
-  assert.strictEqual(
-    st.markers.find((m) => m.bhajan_title === "Mid Intermission"),
-    undefined
-  );
+  // Mid Intermission (45s) fell inside cut [40, 60): what is left of it (60..70) now starts at the cut point.
+  // (Phase 8: a marker inside a cut moves to the cut point instead of being deleted, unless its whole span
+  // was cut; deleting lost a bhajan's timestamp whenever the talk before it was cut.)
+  assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Mid Intermission").start_seconds, 40);
   // Bhajan One (15s) unaffected
   assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Bhajan One").start_seconds, 15);
   // Bhajan Two (was 70s, after cut ends at 60s; joined with 0.25s crossfade -> shifted by -20.25s = 49.75s)
@@ -65,17 +64,19 @@ test("DAW Engine: splitAt, trimClip, rippleDeleteRange & rippleDeleteClip shift 
   assert.strictEqual(st.clips.length, 3);
   assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Bhajan Two").start_seconds, 49.75);
 
-  // 4. Delete first clip [0, 20]: Bhajan One (15s) removed, Bhajan Two shifts by -20s -> 29.75s
+  // 4. Delete first clip [0, 20]: the Silence Marker (0..15) was wholly inside it -> removed; Bhajan One
+  // (15s) continues after the cut -> moved to 0; Bhajan Two shifts by -20s -> 29.75s
   const delClipOk = dawEngine.rippleDeleteClip(st, st.clips[0].id, { joinCrossfadeSec: 0 });
   assert.strictEqual(delClipOk, true);
-  assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Bhajan One"), undefined);
+  assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Silence Marker"), undefined);
+  assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Bhajan One").start_seconds, 0);
   assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Bhajan Two").start_seconds, 29.75);
 
-  // 5. Undo twice restores split & Bhajan One marker cleanly
+  // 5. Undo restores the clip and Bhajan One's marker cleanly; redo applies the cut again
   assert.strictEqual(dawEngine.undo(st), true);
   assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Bhajan One").start_seconds, 15);
   assert.strictEqual(dawEngine.redo(st), true);
-  assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Bhajan One"), undefined);
+  assert.strictEqual(st.markers.find((m) => m.bhajan_title === "Bhajan One").start_seconds, 0);
 });
 
 test("Milestone 2 static guarantees: DAW tab, canvas, preview player, offline renderer & zero !important", () => {

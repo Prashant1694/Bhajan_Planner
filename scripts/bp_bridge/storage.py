@@ -10,6 +10,7 @@
 - The browser studio reads and writes the rest of the session (project files, live stream copy, final
   master) through the bridge with the file operations below. No path can leave the root folder.
 """
+import hashlib
 import json
 import math
 import os
@@ -221,6 +222,10 @@ class Wav24Writer:
         self.sync_seconds = float(sync_seconds)
         self._clock = clock
         self.data_bytes = 0
+        # SHA-256 of the PCM bytes as they are written: compared later with the file on disk, it proves the
+        # stem holds exactly what was captured.
+        self._pcm_hash = hashlib.sha256()
+        self.pcm_sha256 = None
         self._f = open(self.path, "w+b")
         self._f.write(wav_header(self.sample_rate, 1, 24, 0))
         self._sync()
@@ -234,6 +239,7 @@ class Wav24Writer:
         if not data:
             return
         self._f.write(data)
+        self._pcm_hash.update(data)
         self.data_bytes += len(data)
         if self._clock() - self._last_sync >= self.sync_seconds:
             self._sync()
@@ -256,6 +262,7 @@ class Wav24Writer:
             self._sync()
             self._f.close()
             self._f = None
+            self.pcm_sha256 = self._pcm_hash.hexdigest()
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -355,8 +362,8 @@ class StemRecorder:
         summary = self.status()
         summary["state"] = "stopped"
         summary["files"] = [
-            {"name": STEM_CH1, "bytes": 44 + self._w1.data_bytes, "frames": self._w1.frames},
-            {"name": STEM_CH2, "bytes": 44 + self._w2.data_bytes, "frames": self._w2.frames},
+            {"name": STEM_CH1, "bytes": 44 + self._w1.data_bytes, "frames": self._w1.frames, "pcmSha256": self._w1.pcm_sha256},
+            {"name": STEM_CH2, "bytes": 44 + self._w2.data_bytes, "frames": self._w2.frames, "pcmSha256": self._w2.pcm_sha256},
         ]
         with self._lock:
             self.state = "idle"
@@ -403,6 +410,8 @@ class StemRecorder:
             "writeErrors": self.write_errors,
             "final": bool(final),
         }
+        if final and self._w1 is not None and self._w2 is not None:
+            doc["pcmSha256"] = {"ch1": self._w1.pcm_sha256, "ch2": self._w2.pcm_sha256}
         try:
             target = Path(sess.get("dir")) / RECORDING_MANIFEST
             tmp = target.with_name(target.name + ".tmp")
@@ -517,6 +526,49 @@ class RecordingsStore:
             f.seek(0, os.SEEK_END)
             size = f.tell()
         return {"size": size}
+
+    def hash(self, parts):
+        """SHA-256 of a whole file, and for a WAV also of its PCM data alone (what the stem writer
+        fingerprinted while recording). Read in 4 MB pieces, so a 2 GB master costs no memory."""
+        p = self.resolve(parts)
+        if not p.is_file():
+            raise StorageError("File not found.", "not_found")
+        whole = hashlib.sha256()
+        pcm = None
+        data_start = data_end = None
+        size = p.stat().st_size
+        with open(p, "rb") as f:
+            head = f.read(min(size, 1 << 16))
+            if len(head) >= 12 and head[0:4] == b"RIFF" and head[8:12] == b"WAVE":
+                pos = 12
+                while pos + 8 <= len(head):
+                    cid = head[pos:pos + 4]
+                    clen = struct.unpack("<I", head[pos + 4:pos + 8])[0]
+                    if cid == b"data":
+                        data_start = pos + 8
+                        data_end = min(size, data_start + clen) if clen else size
+                        break
+                    pos += 8 + clen + (clen & 1)
+            if data_start is not None:
+                pcm = hashlib.sha256()
+            f.seek(0)
+            offset = 0
+            while True:
+                chunk = f.read(4 << 20)
+                if not chunk:
+                    break
+                whole.update(chunk)
+                if pcm is not None:
+                    lo = max(offset, data_start)
+                    hi = min(offset + len(chunk), data_end)
+                    if hi > lo:
+                        pcm.update(chunk[lo - offset:hi - offset])
+                offset += len(chunk)
+        out = {"size": size, "sha256": whole.hexdigest()}
+        if pcm is not None:
+            out["pcmSha256"] = pcm.hexdigest()
+            out["pcmBytes"] = data_end - data_start
+        return out
 
     def truncate(self, parts, size):
         p = self.resolve(parts)

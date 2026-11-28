@@ -142,6 +142,9 @@ CH2 blocks of the capture callback (the same samples that go into the BPAS packe
   it in the storage hello, takes it over, and Stop Recording finishes it (tested: no samples lost).
 - `bridge-recording.json` next to the stems records the device, routing, frames, drops and `bitExact`
   (true for WASAPI exclusive, ASIO and the test source; shared-mode capture goes through the Windows mixer).
+- **Fingerprinted**: the writer keeps a SHA-256 of each stem's PCM as it writes it (`pcmSha256` in
+  `bridge-recording.json` and in the `record-stop` answer's `files`). At Stop the studio asks the bridge to
+  hash the files on disk (`hash`) and compares: equal means the stems hold exactly what was captured.
 - The browser writes everything else of the session into the same folder: `project.json`, the live stream
   copy `Live_Reference.mp3`, waveform caches, the DAW project and the rendered final master.
 
@@ -158,6 +161,7 @@ relative to the root (letters, digits, `space _ . ( ) -`; nothing can leave the 
 | `mkdir` / `truncate` / `remove` | `path` (+ `size` / `recursive`) | |
 | `copy` / `move` | `path`, `to` | `move` fsyncs, then replaces atomically |
 | `read` | `path`, `offset`, `length` (max 8 MB) | binary `BPFR` frame |
+| `hash` | `path` | `size`, `sha256` (whole file); for a WAV also `pcmSha256`, `pcmBytes` (its data chunk only). Capability `hash`; read in 4 MB pieces, no bytes cross the socket |
 | `record-start` | `sessionDate`, `sessionUid` | `recording {state, frames, bitExact, freeBytes, lowSpace, path}` (refused below 512 MB free) |
 | `record-stop` / `record-status` | | `recording {state, frames, seconds, droppedFrames, writeErrors, files}` |
 | `choose-folder` | | opens the folder dialog on the laptop; `changed`, `storage` |

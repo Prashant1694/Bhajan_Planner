@@ -1398,6 +1398,7 @@
               <span>Rec</span>
             </button>
             <button type="button" class="ls-btn-mini" id="lsDawAddMarkerBtn" title="Add Cue Marker at Playhead (M / *)">+ Mrk</button>
+            <button type="button" class="ls-btn-mini" id="lsDawConfirmMarkersBtn" style="display:none;" title="Accept the suggested bhajan markers after checking where they start">Confirm Mrk</button>
             <span class="ls-au-shuttle-pill" id="lsDawShuttleBadge" title="Current Shuttle Speed">1.0×</span>
           </div>
 
@@ -1803,6 +1804,14 @@
                 <option value="mp3_112">MP3 112 kbps (~50MB/hr)</option>
                 <option value="wav_24">WAV 24-bit / 48 kHz</option>
                 <option value="wav_16">WAV 16-bit (TPDF Dither)</option>
+                <option value="flac_24">FLAC 24-bit (lossless)</option>
+                <option value="flac_16">FLAC 16-bit (lossless, TPDF Dither)</option>
+                <option value="aac_192">AAC 192 kbps (.m4a)</option>
+                <option value="aac_160">AAC 160 kbps (.m4a)</option>
+                <option value="aac_128">AAC 128 kbps (.m4a)</option>
+                <option value="opus_192">Opus 192 kbps</option>
+                <option value="opus_128">Opus 128 kbps</option>
+                <option value="opus_96">Opus 96 kbps</option>
               </select>
             </div>
           </div>
@@ -1963,16 +1972,23 @@
 <script src="/js/live-stream-meters.js?v=1.0"></script>
 <script src="/js/live-stream-ui-kit.js?v=1.0"></script>
 <script src="/js/live-stream-daw-media.js?v=1.1"></script>
-<script src="/js/live-stream-export.js?v=1.1"></script>
-<script src="/js/live-stream-r2-upload.js?v=1.0"></script>
-<script src="/js/live-stream-bridge-storage.js?v=1.2"></script>
-<script src="/js/live-stream-recorder.js?v=6.4"></script>
-<script src="/js/live-stream-daw-engine.js?v=6.2"></script>
+<script src="/js/live-stream-export.js?v=1.2"></script>
+<script src="/js/live-stream-containers.js?v=1.0"></script>
+<script src="/js/live-stream-r2-upload.js?v=1.1"></script>
+<script src="/js/live-stream-bridge-storage.js?v=1.3"></script>
+<script src="/js/live-stream-session-journal.js?v=1.0"></script>
+<script src="/js/live-stream-recorder.js?v=6.5"></script>
+<script src="/js/live-stream-daw-engine.js?v=6.3"></script>
 <script src="/js/live-stream-fx-core.js?v=1.0"></script>
 <script src="/js/live-stream-mixer.js?v=1.0"></script>
 <script src="/js/live-stream-mix-engine.js?v=1.0"></script>
 <script src="/js/live-stream-vst3.js?v=1.0"></script>
 <script src="/js/live-stream-audio-editor.js?v=1.0"></script>
 <script src="/js/live-stream-master-stream.js?v=1.0"></script>
-<script src="/js/live-stream-daw-ui.js?v=9.6"></script>
-<script src="/js/live-stream-studio.js?v=9.7"></script>
+<script src="/js/live-stream-flac.js?v=1.0"></script>
+<script src="/js/live-stream-markers.js?v=1.0"></script>
+<script src="/js/live-stream-quality-gate.js?v=1.0"></script>
+<script src="/js/live-stream-finish-session.js?v=1.0"></script>
+<script src="/js/live-stream-export-sinks.js?v=1.0"></script>
+<script src="/js/live-stream-daw-ui.js?v=9.7"></script>
+<script src="/js/live-stream-studio.js?v=9.8"></script>
