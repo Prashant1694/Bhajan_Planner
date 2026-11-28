@@ -15,7 +15,7 @@ import struct
 #   2 = protocolVersion + capabilities in the hello, capture stats in input-levels / pong
 #   3 = bit-exact stem recording in the bridge + the recordings-folder storage channel (?mode=storage)
 PROTOCOL_VERSION = 3
-BRIDGE_VERSION = "2026.11.28"
+BRIDGE_VERSION = "2026.11.28.2"
 LEGACY_PROTOCOL_NAME = "BPAS-v1"
 CAPABILITIES = (
     "bpas",
@@ -30,6 +30,8 @@ CAPABILITIES = (
     "storage",
     "vst3",
     "hash",
+    "capture-on-demand",  # the interface opens while a studio is connected or a recording runs
+    "shutdown",           # the launcher may ask the bridge to stop (local programs only, never while recording)
 )
 
 

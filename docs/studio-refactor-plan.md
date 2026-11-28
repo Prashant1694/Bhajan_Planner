@@ -19,7 +19,8 @@ creates the clean state/logic layer the future UI will bind to. No feature remov
 | 7e | The FL Studio-style interface for all of the above | Waiting for the UI redesign |
 | Test pass | Phase 7 tested in the real page; default folder moved to E:; live input off the main thread; long sessions (section 5c) | Done (`6719ba9`), except a real VST3 plugin (needs pedalboard) |
 | 8 | Finish Session: verified stems, the DAW opens ready to edit, FLAC / AAC / Opus export, quality gate, resumable upload, publish (Phase 3b, never built until now; section 5d) | Done (`31aa3df`) |
-| 9 | Long sessions: exports 27% faster (reverb 2.2x, 44.1 kHz conversion 31x), stems at half the memory, the same sound (section 5e) | Done |
+| 9 | Long sessions: exports 27% faster (reverb 2.2x, 44.1 kHz conversion 31x), stems at half the memory, the same sound (section 5e) | Done (`e6e7f0e`) |
+| 10 | Final engine phase before the UI redesign: the bridge starts with one click (or at sign-in) and holds the interface only while used; exports on several cores (20 min: 128 s -> 80 s, the same master); VST3 streamed on whole sessions; two hours end to end (section 5f) | Done |
 
 Details for each finished phase are in section 5b. How the system works today: [architecture.md](architecture.md).
 
@@ -467,6 +468,31 @@ while other programs are open.
 5. **Measured in the browser** before and after: export time and memory for a 20-minute session; the
    export compared sample by sample with the same session exported by the Phase 8 code (run from a
    temporary git worktree of `31aa3df`). *Result: section 5e.*
+
+### Phase 10 — The bridge on its own, the export on several cores, VST3 on whole sessions
+Asked for (2026-11-28): finish everything left in this plan, VST3 included, before the UI redesign; and the
+bridge should not need starting by hand: "one button start asio bridge".
+
+1. **The bridge starts itself.** A web page cannot start a program, so the bridge stays a program on the
+   laptop (it needs the USB interface and the SSD; never Railway, by the compute rule). A one-time setup per
+   Windows user, with no administrator rights (`scripts/setup-bridge-launcher.cmd`):
+   - registers the link `bhajan-bridge://start`. The studio's **Start bridge** button opens it, Chrome asks
+     once, and the launcher starts the bridge hidden;
+   - adds Start-menu entries (start, stop, restart, log folder) and, if chosen, starts the bridge at sign-in.
+   - The launcher (`scripts/bridge_launcher.pyw`, logic in `bp_bridge/launcher.py`) starts one bridge only,
+     logs to `%LOCALAPPDATA%\BhajanPlanner\logs`, and stops it by asking it. The bridge refuses while it
+     records, and only local programs may ask.
+   - The bridge opens the audio interface only while the studio is connected or a recording runs, and
+     releases it 20 s after the studio leaves. A bridge running all day does not take the interface (WASAPI
+     exclusive mode) from other programs.
+2. **The export on several cores.** A track's chain (clips, volume / pan, its effect rack) runs in a worker,
+   block for block on the same clock as the mix, and the mix takes those blocks in place of computing them.
+   The master is therefore bit-identical to the serial render. A long rack can be split across two workers
+   (a pipeline). Workers read the stems from the SSD themselves, so no stem is copied in memory.
+3. **VST3 on whole sessions.** The export streams each VST3 slot through the bridge in pieces, in step with
+   the mix, instead of holding the slot's full-length input and output in memory. `pedalboard` is installed
+   (2026-11-28).
+4. **A two-hour session** end to end: open, preview, export, memory.
 
 ### Phase 4 — Bridge cleanup (P1 #9)
 - Split `local_asio_bridge.py` into a package: `protocol.py` (packets, hello, commands, `PROTOCOL_VERSION`),
@@ -1021,6 +1047,120 @@ programs move these by about 5%.
   there after the reload, so the reopened session suggested one from the stems (the designed fallback).
   The harness rewrites the stems seconds after Stop, which a real session never does. Markers do not
   change the audio.
+
+## 5f. Phase 10: the bridge on its own, the export on several cores, VST3 on whole sessions (2026-11-28)
+
+Asked for: "commit it all" (Phase 9 is `e6e7f0e`), then "complete whatever is left including vst3", and
+"automation for the asio bridge ... one button start asio bridge ... is it possible? if yes how? where should
+be the script and where is the bridge supposed to run?". Phase 10 is section 4, *Phase 10*. How it works:
+[architecture.md](architecture.md) ("Operating notes", "DAW and publishing").
+
+**The bridge: where it runs and how it starts**
+- **Where it runs.** On the studio laptop, as before. It needs the USB interface and the recordings drive, and
+  the compute rule keeps audio processing off Railway and Cloudflare. A web page cannot start a program, so
+  the studio opens a link that Windows hands to a small launcher.
+- **Where the scripts are.** In the project:
+  - `scripts/setup-bridge-launcher.cmd`: the one-time setup (double-click);
+  - `scripts/bridge_launcher.pyw`: the launcher, which runs without a window;
+  - `scripts/bp_bridge/launcher.py`: its logic.
+- **What the setup touches.** Only the current Windows user, with no administrator rights:
+  - the `bhajan-bridge:` link, in `HKEY_CURRENT_USER\Software\Classes`;
+  - Start menu > Bhajan Planner (start, stop, restart, status, logs);
+  - if chosen, a start at sign-in (`HKCU\...\CurrentVersion\Run`).
+  `setup-bridge-launcher.cmd uninstall` removes all of it.
+- **Start bridge.** A new button next to Refresh, shown while no bridge answers:
+  1. It opens `bhajan-bridge://start`.
+  2. Chrome asks once whether to open the Bhajan Planner audio bridge ("Always allow" remembers it).
+  3. The launcher starts the bridge hidden, unless one already runs.
+  4. The studio finds it within seconds.
+- **Safety.**
+  - A link can only start the bridge. Any site can open such a link, so links never stop or configure
+    anything, and nothing from the link reaches a command line.
+  - Stop asks the bridge to stop. The bridge accepts that only from a program on the laptop (no Origin
+    header), and refuses while it records or renders a plugin.
+- **The interface opens on demand.** The bridge opens it while the studio is connected or a recording runs,
+  and releases it 20 s after the studio leaves. Before, it took the interface in exclusive mode as soon as it
+  started. A bridge started at sign-in now sits idle, and wakes 10 times a second instead of 250.
+- **Logs** go to `%LOCALAPPDATA%\BhajanPlanner\logs` (the last ten runs).
+
+**The export on several cores**
+- **How.** Each track whose stems are files goes to a Web Worker. The worker renders the track's clips,
+  volume / pan and rack block by block on the mix's own clock, and reads the stems page by page from the SSD
+  (no copy in memory). A heavy rack is split in two, so the reverb gets a worker of its own, and the page
+  keeps the buses, the master, the meter and the cache.
+- **Speed.** On the 20-minute session of section 5e:
+
+  | | Phase 8 | Phase 9 | Phase 10 (4 cores) |
+  |---|---|---|---|
+  | Export | 174 s | 128 s | **80.5 s** |
+  | Pass 1 (mix + loudness) | 135 s | 93 s | 41 s |
+
+- **Same master.** The master is bit-identical to Phase 9's one-core master (0 of 115.4 million samples
+  differ).
+- **Memory.** Chrome's peak while exporting was 1.32 GB, against 0.96 GB on one core: that's the workers'
+  own heaps. The stems are not copied.
+- **Fallback.** A worker that fails makes the export start again on one core.
+
+**VST3 on whole sessions**
+- **Export.** The export streams each VST3 slot through the bridge a second at a time, in step with the mix.
+  It uses the same chunks, flush and wet / dry mix as the pre-render, so the file is the same sample for
+  sample. Every plugin is loaded once before the export, and one that does not load is left out only if the
+  user agrees.
+- **Preview.** The preview renders a long session in 10-minute windows from where Play was pressed, and
+  stops at the window's end; Play goes on from there.
+- **In the browser.** Tested with the real bridge's plugin host and pedalboard's Reverb standing in for a
+  plugin, on a 12-minute session:
+  - The preview sounded after 33 s at the start (a 10-minute window through the plugin) and after 4 s near
+    the end.
+  - The streamed export (82 s, instruments in a worker) and the whole-buffer export with the plugin
+    pre-rendered (88 s) are identical: 0 of 34.6 million samples differ.
+- **Found on the way.** A test that gives the bridge its own APPDATA must point `PYTHONUSERBASE` at the real
+  one. pedalboard lives in Python's per-user folder, which Python finds through APPDATA. The launcher does not
+  change APPDATA.
+
+**Two hours end to end** (the same harness as the 20-minute runs, 2 × 0.99 GB of 24-bit stems through the
+real bridge):
+- **Open.** The session opened in 24 s (stems decoded in 21 s) and holds them as 16-bit integers
+  (2 × 659 MB).
+- **Preview.** It played at the start and at 1:47:58 with no underruns.
+- **Export.** FLAC 24 in **7 min 37 s** on 4 cores: pass 1 took 4 min 16 s, pass 2 and the check of the
+  file 3 min 20 s. That is about 12.8 minutes at Phase 9's one-core rate and about 17.5 at Phase 8's. The
+  file is 1.44 GB and the quality checks passed.
+- **Memory.** Chrome peaked at 2.26 GB when opening and 2.34 GB while exporting (the page's own process
+  1.75 GB). Free commit memory stayed at 2.4 GB or more.
+- **Publish not completed.** The test's own guard stopped the run during the publish to the test's fake R2:
+  free commit memory fell to 1.09 GB (the guard stops at 1.2 GB). The test intercepts every upload request
+  to check it. Chrome as a whole grew by 1.46 GB in that step, but the page's own process by 0.22 GB, so the
+  test's interception is the likely cause, not the app. A real upload streams its parts from the SSD (byte
+  for byte in Phase 8). The two-hour upload was not run to the end here.
+
+**Verified**
+- **Node: 396 tests**, new: `studioParallelMix` (7) and `studioVst3` (+2: the streamed export equals the
+  pre-render). All pass with the stylesheet as committed.
+- **Python: 55 OK**, new: `test_bridge_launcher`. It covers links, the setup against a fake registry, and a
+  real bridge started and stopped through the launcher: the interface opened only while used, a web page
+  refused, Stop refused while recording. The pedalboard test now runs instead of being skipped.
+- Browser runs:
+  - Start bridge: the button is shown with no bridge, opens the link, and the studio found the bridge 5.2 s
+    after it started.
+  - The 20-minute export on several cores.
+  - The VST3 run.
+  - Two hours.
+
+**Not done / needs you**
+- **A real third-party VST3 plugin.** pedalboard is installed (Python's per-user folder). Dragonfly Reverb
+  (GPL) was downloaded from its GitHub release, but this session's permission check refused loading a
+  downloaded plugin binary, so the host was tested with pedalboard's own Reverb. To use real plugins, install
+  ones you trust into `%LOCALAPPDATA%\Programs\Common\VST3` (no admin) or `C:\Program Files\Common Files\VST3`;
+  the DAW lists them.
+- **The one-time setup was not run on this account.** It changes your registry, Start menu and the bridge's
+  config, so it is yours to run: double-click `scripts\setup-bridge-launcher.cmd`.
+- **Chrome's "Open Bhajan Planner Audio Bridge?" prompt** cannot be answered by the automated browser. The
+  button's link, the launcher with a real bridge, and the registration (against a fake registry) were tested
+  separately.
+- **Frozen tracks are still held whole in memory.** Freezing is no longer needed for export speed, so freeze
+  bhajan-length parts only.
+- **The UI redesign (7e) is next.** The preview still renders on the page's main thread, 0.3 s ahead.
 
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)

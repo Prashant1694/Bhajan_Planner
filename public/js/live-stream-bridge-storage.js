@@ -74,7 +74,7 @@
 
   async function toBytes(data) {
     if (data == null) return new Uint8Array(0);
-    if (typeof data === "string") return textEncoder ? textEncoder.encode(data) : Uint8Array.from(Buffer.from(data, "utf8"));
+    if (typeof data === "string") return textEncoder ? textEncoder.encode(data) : Uint8Array.from(globalThis.Buffer.from(data, "utf8"));
     if (data instanceof Uint8Array) return data;
     if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     if (data instanceof ArrayBuffer) return new Uint8Array(data);
@@ -302,6 +302,11 @@
       this.type = type || "";
       this.size = Math.max(0, end - start);
       this.lazy = true;
+    }
+
+    /** Where the bytes are: enough for a worker to open the same file over its own bridge connection. */
+    get bridgeRef() {
+      return { path: this._path.slice(), start: this._start, end: this._end, name: this.name, lastModified: this.lastModified };
     }
 
     slice(start, end, type) {

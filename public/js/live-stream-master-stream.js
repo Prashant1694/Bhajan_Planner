@@ -24,7 +24,9 @@
 
   /**
    * options:
-   *   makeRenderer()    a fresh mix renderer (LiveStreamMixEngine.createMixRenderer); it is seek(0)-ed here
+   *   makeRenderer()    a fresh mix renderer (LiveStreamMixEngine.createMixRenderer); it is seek(0)-ed here.
+   *                     One with prepare(frames) (the parallel mix) is awaited before each piece, and
+   *                     dispose() is called when its pass is over.
    *   totalFrames       frames to render at sampleRate (the timeline plus effect tails)
    *   sampleRate        the mix rate (48000)
    *   targetLufs        a number, or null for "ceiling only" (no loudness gain)
@@ -62,19 +64,24 @@
     if (targetLufs != null) {
       const r = o.makeRenderer();
       renders += 1;
-      r.seek(0);
-      cache = typeof o.openCache === "function" ? await o.openCache() : null;
-      const meter = Dsp.createLoudnessMeter(sr);
-      for (let done = 0; done < N; done += CH) {
-        const n = Math.min(CH, N - done);
-        r.renderInto(bufL, bufR, 0, n);
-        meter.push(bufL.subarray(0, n), bufR.subarray(0, n));
-        if (cache) await cache.write(bufL.subarray(0, n), bufR.subarray(0, n));
-        progress("measure", (done + n) / N);
-        await yieldFn();
+      try {
+        r.seek(0);
+        cache = typeof o.openCache === "function" ? await o.openCache() : null;
+        const meter = Dsp.createLoudnessMeter(sr);
+        for (let done = 0; done < N; done += CH) {
+          const n = Math.min(CH, N - done);
+          if (r.prepare) await r.prepare(n);
+          r.renderInto(bufL, bufR, 0, n);
+          meter.push(bufL.subarray(0, n), bufR.subarray(0, n));
+          if (cache) await cache.write(bufL.subarray(0, n), bufR.subarray(0, n));
+          progress("measure", (done + n) / N);
+          await yieldFn();
+        }
+        preStats = meter.result();
+        if (cache) replay = await cache.finish();
+      } finally {
+        if (r.dispose) r.dispose();
       }
-      preStats = meter.result();
-      if (cache) replay = await cache.finish();
     }
 
     // ---- the gain (normalizeToTargetLufs's rules; a silent mix is left alone, and not limited)
@@ -130,6 +137,7 @@
         for (let done = 0; done < N; done += CH) {
           const n = Math.min(CH, N - done);
           if (r) {
+            if (r.prepare) await r.prepare(n);
             r.renderInto(bufL, bufR, 0, n);
           } else {
             const piece = await replay.read(done, n);
@@ -166,6 +174,8 @@
       } catch (err) {
         if (sink.abort) await sink.abort();
         throw err;
+      } finally {
+        if (r && r.dispose) r.dispose();
       }
 
       const p1 = post1.result();

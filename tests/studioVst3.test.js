@@ -207,3 +207,92 @@ test("the fingerprint changes when anything that affects the render changes", ()
   assert.equal(Vst3.projectFingerprint(p.state, p.n), b);
   assert.notEqual(Vst3.projectFingerprint(p.state, p.n + 1), b);
 });
+
+// A stateful "plugin" (a one-pole low-pass carried across chunks, then a gain), with the bridge's latency
+// contract: aligned output, `latency` frames held back until the last chunk flushes them.
+function statefulBridge({ latency = 0 } = {}) {
+  const sessions = new Map();
+  let next = 1;
+  return {
+    sessions,
+    request(op, fields) {
+      if (op === "vst3-open") {
+        const id = `s${next++}`;
+        const a = 0.2 + (fields.path.length % 7) / 10;
+        sessions.set(id, { a, yl: 0, yr: 0, held: [] });
+        return Promise.resolve({ ok: true, session: id, plugin: { name: fields.path, latencySamples: latency } });
+      }
+      if (op === "vst3-close") { sessions.delete(fields.session); return Promise.resolve({ ok: true }); }
+      if (op === "vst3-describe") return Promise.resolve({ ok: true, plugin: { name: "Fake", state: "" } });
+      return Promise.reject(new Error("unknown op " + op));
+    },
+    binaryRequest(header, bytes) {
+      const s = sessions.get(header.session);
+      const x = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      for (let i = 0; i < x.length; i += 2) {
+        s.yl = s.a * s.yl + (1 - s.a) * x[i];
+        s.yr = s.a * s.yr + (1 - s.a) * x[i + 1];
+        s.held.push(Math.fround(s.yl * 1.3), Math.fround(s.yr * 0.9));
+      }
+      const keep = header.last ? 0 : latency * 2;
+      const out = Float32Array.from(s.held.splice(0, Math.max(0, s.held.length - keep)));
+      return Promise.resolve(new Uint8Array(out.buffer));
+    }
+  };
+}
+
+test("the export's streamed VST3 slots equal the pre-rendered ones, sample for sample", async () => {
+  const seconds = 3.3; // three 1-second plugin chunks and a part
+  const p = project(seconds);
+  const vst = (name, wetDry) => Object.assign(Vst3.createVst3Slot({ path: `C:/VST3/${name}.vst3`, name }), { wetDry });
+  p.state.tracks[0].fxRack = [fx("eq"), vst("Alpha", 100), fx("compressor"), vst("Beta", 60), fx("limiter")];
+  p.state.masterTrack.fxRack = [fx("eq"), vst("Master", 100)];
+  const frames = Math.round(seconds * SR) + SR;
+
+  const pre = await Vst3.renderExternalFx({ state: p.state, sources: p.sources, sampleRate: SR, frames, client: Vst3.createVst3Client(statefulBridge({ latency: 300 })) });
+  assert.equal(pre.failed.length, 0);
+  const ra = Mix.createMixRenderer({ state: p.state, sources: p.sources, sampleRate: SR, prefix: pre.prefix });
+  ra.seek(0);
+
+  const bridge = statefulBridge({ latency: 300 });
+  const streamed = Vst3.createStreamedExternalFx({ state: p.state, sources: p.sources, sampleRate: SR, frames, client: Vst3.createVst3Client(bridge) });
+  assert.deepEqual(Object.keys(streamed.prefix).sort(), ["master", "track-1"]);
+  const rb = Mix.createMixRenderer({ state: p.state, sources: p.sources, sampleRate: SR, prefix: streamed.prefix });
+  rb.seek(0);
+
+  const total = frames + 4000;
+  const a = { L: new Float32Array(total), R: new Float32Array(total) };
+  const b = { L: new Float32Array(total), R: new Float32Array(total) };
+  for (let done = 0; done < total; done += 70001) {
+    const n = Math.min(70001, total - done);
+    ra.renderInto(a.L, a.R, done, n);
+    await streamed.prepare(rb, n);
+    rb.renderInto(b.L, b.R, done, n);
+  }
+  let first = -1;
+  for (let i = 0; i < total && first < 0; i += 1) if (a.L[i] !== b.L[i] || a.R[i] !== b.R[i]) first = i;
+  assert.equal(first, -1, `first difference at ${first}`);
+  assert.ok(maxDiff(a.L, new Float32Array(total)) > 0.01, "not silence");
+  assert.equal(bridge.sessions.size, 3, "one plugin session per slot while streaming");
+  await streamed.close();
+  assert.equal(bridge.sessions.size, 0, "closed afterwards");
+});
+
+test("a streamed VST3 slot that is bypassed passes its input through, like the pre-render's fallback", async () => {
+  const p = project(1.2);
+  const slot = Object.assign(Vst3.createVst3Slot({ path: "C:/VST3/Gone.vst3", name: "Gone" }), { wetDry: 100 });
+  p.state.tracks[1].fxRack = [fx("eq"), slot];
+  const frames = Math.round(1.2 * SR) + SR;
+  const pre = await Vst3.renderExternalFx({ state: p.state, sources: p.sources, sampleRate: SR, frames, client: null });
+  assert.equal(pre.failed.length, 1);
+  const ra = Mix.createMixRenderer({ state: p.state, sources: p.sources, sampleRate: SR, prefix: pre.prefix });
+  ra.seek(0);
+  const streamed = Vst3.createStreamedExternalFx({ state: p.state, sources: p.sources, sampleRate: SR, frames, client: null, bypass: new Set([slot.id]) });
+  const rb = Mix.createMixRenderer({ state: p.state, sources: p.sources, sampleRate: SR, prefix: streamed.prefix });
+  rb.seek(0);
+  await streamed.prepare(rb, frames);
+  const x = ra.render(frames);
+  const y = rb.render(frames);
+  assert.equal(maxDiff(x.left, y.left), 0);
+  assert.equal(maxDiff(x.right, y.right), 0);
+});

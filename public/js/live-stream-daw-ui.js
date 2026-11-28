@@ -26,6 +26,8 @@
   const Mixer = window.LiveStreamMixer || null;
   const Vst3 = window.LiveStreamVst3 || null;
   const MasterStream = window.LiveStreamMasterStream || null;
+  // Phase 10: the export's tracks rendered by workers on other cores, bit for bit the same mix.
+  const ParallelMix = window.LiveStreamParallelMix || null;
   // Phase 8, Finish Session: the session journal, export formats and sinks, the quality gate, markers.
   const Journal = window.LiveStreamSessionJournal || null;
   const FinishSession = window.LiveStreamFinishSession || null;
@@ -35,6 +37,7 @@
   let hydrateManifestImpl = null; // hydrateAndApplyManifest, set when the DAW wires its controls
   let referenceTrack = null; // the live stream copy lined up with the stems (A/B)
   let vst3PrefixCache = { key: "", prefix: {} };
+  let lastExportCores = 1; // how many cores the last export's mix used (Phase 10, the parallel mix)
   let vst3Rendering = false;
   let enginePreview = null;
   let lastRenderUsedMixEngine = false;
@@ -670,6 +673,9 @@
     return peak;
   }
 
+  // Buffers decoded from WAV files by the DAW's own decoder (not the browser's, which may resample).
+  const directWavBuffers = new WeakSet();
+
   async function decodeAudioFile(file, onProgress) {
     const ctx = getDecodeContext();
     if (!file || !(file.size > 44)) {
@@ -678,7 +684,10 @@
     // WAV stems are read in slices straight into the AudioBuffer, so a long session is never held in
     // memory as a file (plus a copy) on top of its decoded audio.
     const direct = await DawMedia.decodeWavProgressive(file, ctx, { onProgress });
-    if (direct) return direct;
+    if (direct) {
+      directWavBuffers.add(direct); // an export worker can read these same samples from the file
+      return direct;
+    }
     const buf = await file.arrayBuffer();
     try {
       const cloned = buf.slice(0);
@@ -816,7 +825,9 @@
         peaks1: pyr1.medium,
         peaks2: pyr2.medium,
         pyramid1: pyr1,
-        pyramid2: pyr2
+        pyramid2: pyr2,
+        // where the stems came from: export workers read them from there themselves (no copy in memory)
+        files: { ch1: buf1 ? ch1File : null, ch2: buf2 ? ch2File : null }
       };
 
       const clip = Engine.appendClip(state, {
@@ -871,7 +882,9 @@
         peaks1: pyr1.medium,
         peaks2: pyr2.medium,
         pyramid1: pyr1,
-        pyramid2: pyr2
+        pyramid2: pyr2,
+        // a WAV can be read again by an export worker; other formats were decoded by the browser only
+        files: /\.wav$/i.test(file.name || "") ? { stereo: file } : null
       };
 
       const clip = Engine.appendClip(state, {
@@ -925,14 +938,41 @@
    * result is kept until the project changes. For an export a slot that cannot be rendered stops the
    * export unless the user agrees to bypass it; a preview just says so.
    */
+  // A long session's preview renders its VST3 slots for a window from where Play was pressed (the export
+  // streams the whole session through them instead, see masterRendererFactory).
+  const PREVIEW_VST3_WINDOW_SEC = 600;
+  const PREVIEW_VST3_PREROLL_SEC = 10;
+  let vst3PreviewWindow = null; // { start, end } frames, when the preview's VST3 audio covers only a window
+
   async function resolveVst3Prefix(sampleRate, frames, options) {
     const o = options || {};
     const frozen = frozenForEngine();
+    vst3PreviewWindow = null;
     if (!Vst3 || Vst3.listExternalSlots(state, frozen).length === 0) return {};
-    const key = `${Vst3.projectFingerprint(state, frames)}:${sampleRate}`;
-    if (vst3PrefixCache.key === key) return vst3PrefixCache.prefix;
+    let startFrame = 0;
+    let span = frames;
+    if (!o.forExport && frames > PREVIEW_VST3_WINDOW_SEC * sampleRate) {
+      const at = Math.round((Number(o.fromSec) || 0) * sampleRate);
+      const cached = vst3PrefixCache.window;
+      const fp = `${Vst3.projectFingerprint(state, frames)}:${sampleRate}`;
+      // still inside the window rendered last time, with half a minute to go: keep it
+      if (cached && vst3PrefixCache.key.startsWith(fp) && at >= cached.start && at < cached.end - 30 * sampleRate) {
+        vst3PreviewWindow = cached;
+        return vst3PrefixCache.prefix;
+      }
+      startFrame = Math.max(0, at - PREVIEW_VST3_PREROLL_SEC * sampleRate);
+      span = Math.min(frames - startFrame, PREVIEW_VST3_WINDOW_SEC * sampleRate);
+    }
+    const key = `${Vst3.projectFingerprint(state, frames)}:${sampleRate}:${startFrame}:${span}`;
+    if (vst3PrefixCache.key === key) {
+      vst3PreviewWindow = vst3PrefixCache.window;
+      return vst3PrefixCache.prefix;
+    }
     const link = window.LiveStudioBridgeLink ? window.LiveStudioBridgeLink.storage() : null;
-    setStatusNotice("Rendering VST3 effects through the audio bridge...", false);
+    const minutes = Math.max(1, Math.round(span / sampleRate / 60));
+    setStatusNotice(span < frames
+      ? `Rendering VST3 effects through the audio bridge for the next ${minutes} minute${minutes === 1 ? "" : "s"} of preview...`
+      : "Rendering VST3 effects through the audio bridge...", false);
     vst3Rendering = true;
     let res;
     try {
@@ -940,13 +980,21 @@
         state,
         sources: sourceBuffers,
         sampleRate,
-        frames,
+        startFrame,
+        frames: span,
         frozen,
         client: link ? Vst3.createVst3Client(link) : null,
         onProgress: o.onProgress
       });
     } finally {
       vst3Rendering = false;
+    }
+    const windowInfo = startFrame > 0 || span < frames ? { start: startFrame, end: startFrame + span } : null;
+    vst3PreviewWindow = windowInfo;
+    if (!o.forExport && res.failed.length === 0) {
+      setStatusNotice(windowInfo
+        ? `VST3 effects ready for ${formatTimecode(windowInfo.start / sampleRate)} to ${formatTimecode(windowInfo.end / sampleRate)} (the preview renders a long session in ${PREVIEW_VST3_WINDOW_SEC / 60}-minute windows; the export streams all of it).`
+        : "VST3 effects ready.", false);
     }
     if (res.failed.length > 0) {
       const list = res.failed.map((f) => `${f.name}: ${f.error}`).join("; ");
@@ -956,7 +1004,7 @@
       setStatusNotice(`VST3 bypassed (${list})`, true);
       return res.prefix;
     }
-    vst3PrefixCache = { key, prefix: res.prefix };
+    vst3PrefixCache = { key, prefix: res.prefix, window: windowInfo };
     return res.prefix;
   }
 
@@ -978,7 +1026,10 @@
     }
     const CHUNK = 4096;
     const HORIZON_SEC = 0.3;
-    const endFrame = Math.ceil(layout.totalDuration * sr);
+    const timelineEnd = Math.ceil(layout.totalDuration * sr);
+    // a long session's VST3 audio covers a window: the preview stops at its end (Play renders the next one)
+    const windowEnd = vst3PreviewWindow && vst3PreviewWindow.end < timelineEnd ? vst3PreviewWindow.end : 0;
+    const endFrame = windowEnd || timelineEnd;
     const out = ctx.createGain();
     if (referenceTrack && referenceTrack.active) out.gain.value = 0; // A/B: the stream copy is playing instead
     out.connect(ctx.destination);
@@ -1010,6 +1061,15 @@
         };
         activePreviewNodes.push(node);
         session.nextTime += CHUNK / sr;
+      }
+      if (windowEnd && renderer.position >= windowEnd && !session.windowStop) {
+        session.windowStop = window.setTimeout(() => {
+          if (enginePreview !== session) return;
+          stopPreviewPlayback(true);
+          playheadSec = windowEnd / sr;
+          drawCanvas();
+          setStatusNotice(`The VST3 preview covers ${PREVIEW_VST3_WINDOW_SEC / 60} minutes at a time: press Play to go on from ${formatTimecode(playheadSec)}.`, false);
+        }, Math.max(0, (session.nextTime - ctx.currentTime) * 1000));
       }
       const peaks = renderer.readMeters();
       Object.keys(peaks).forEach((id) => {
@@ -2180,7 +2240,7 @@
       if (vst3Rendering) return;
       let vstPrefix = {};
       try {
-        vstPrefix = await resolveVst3Prefix(previewCtx.sampleRate, projectRenderFrames(layout, previewCtx.sampleRate));
+        vstPrefix = await resolveVst3Prefix(previewCtx.sampleRate, projectRenderFrames(layout, previewCtx.sampleRate), { fromSec: playheadSec });
       } catch (err) {
         setStatusNotice("VST3 effects could not be rendered: " + err.message, true);
       }
@@ -4563,10 +4623,146 @@
       window.localStorage.getItem("bpDawWholeBufferExport") !== "1");
   }
 
+  // ---- The export on several cores (Phase 10) --------------------------------------------------------
+  // Tracks whose stems a worker can read from their files go to workers (LiveStreamParallelMix); the mix is
+  // bit for bit the same. localStorage.bpDawSerialExport = "1" keeps the export on one core.
+  const MIX_WORKER_VERSION = "1.0";
+
+  // A source channel as a worker can open it: the file it was decoded from, if the DAW's own decoder made it.
+  function workerSourceFile(audio, file) {
+    if (!audio || !file) return null;
+    if (!(audio.compact || directWavBuffers.has(audio))) return null;
+    const expectFrames = audio.length;
+    if (file.lazy && file.bridgeRef) {
+      const ref = file.bridgeRef;
+      return { kind: "bridge", path: ref.path, start: ref.start, end: ref.end, name: ref.name, lastModified: ref.lastModified, expectFrames };
+    }
+    if (typeof Blob !== "undefined" && file instanceof Blob) return { kind: "file", file, name: file.name, expectFrames };
+    return null;
+  }
+
+  function workerSourceFiles(srcId) {
+    const s = sourceBuffers[srcId];
+    if (!s || !s.files) return null;
+    const out = { hasTwoTracks: Boolean(s.hasTwoTracks), ch1: null, ch2: null, stereo: null };
+    for (const k of ["ch1", "ch2", "stereo"]) {
+      if (!s[k]) continue;
+      const d = workerSourceFile(s[k], s.files[k]);
+      if (!d) return null;
+      out[k] = d;
+    }
+    return out;
+  }
+
+  // The page's own engine scripts, so a worker runs exactly the code the page runs.
+  function mixWorkerScripts() {
+    const names = [
+      "live-stream-dsp.js", "live-stream-schema.js", "live-stream-daw-engine.js", "live-stream-fx-core.js",
+      "live-stream-mixer.js", "live-stream-mix-engine.js", "live-stream-daw-media.js", "live-stream-paged-pcm.js",
+      "live-stream-parallel-mix.js", "live-stream-bridge-storage.js"
+    ];
+    const tags = Array.from(document.querySelectorAll("script[src]"));
+    return names.map((n) => {
+      const tag = tags.find((t) => t.src.split("?")[0].endsWith(`/${n}`));
+      if (!tag) throw new Error(`The page does not load ${n}.`);
+      return tag.src;
+    });
+  }
+
+  async function startMixWorker(initMsg) {
+    const worker = new Worker(`/js/live-stream-mix-worker.js?v=${MIX_WORKER_VERSION}`);
+    const pending = new Map();
+    let nextId = 1;
+    let broken = null;
+    const workerError = (message) => {
+      const err = new Error(message);
+      err.code = "export_worker";
+      return err;
+    };
+    const failAll = (err) => {
+      broken = broken || err;
+      pending.forEach((p) => p.reject(broken));
+      pending.clear();
+    };
+    worker.onmessage = (ev) => {
+      const d = ev.data || {};
+      const p = pending.get(d.id);
+      if (!p) return;
+      pending.delete(d.id);
+      if (d.ok) p.resolve(d.reply);
+      else p.reject(workerError(d.error || "An export worker failed."));
+    };
+    worker.onerror = (ev) => {
+      if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+      failAll(workerError(`An export worker stopped: ${(ev && ev.message) || "error"}`));
+    };
+    const call = (msg, transfer) => (broken ? Promise.reject(broken) : new Promise((resolve, reject) => {
+      const id = nextId;
+      nextId += 1;
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ id, msg }, transfer || []);
+    }));
+    try {
+      await call(Object.assign({ scripts: mixWorkerScripts() }, initMsg));
+    } catch (err) {
+      worker.terminate();
+      throw err;
+    }
+    return {
+      call,
+      terminate() {
+        failAll(workerError("The export worker was stopped."));
+        worker.terminate();
+      }
+    };
+  }
+
+  // How this export would use the laptop's cores (null: one core).
+  function parallelPlanFor(snap, sampleRate, frozen, prefix) {
+    if (!ParallelMix || typeof Worker !== "function") return null;
+    try {
+      if (window.localStorage.getItem("bpDawSerialExport") === "1") return null;
+    } catch (_) { }
+    const cores = Number(navigator.hardwareConcurrency) || 4;
+    const maxWorkers = Math.max(0, Math.min(6, cores - 2));
+    try {
+      return ParallelMix.planParallel(snap, { sampleRate, frozen, prefix, sources: sourceBuffers, fileOf: workerSourceFiles, maxWorkers });
+    } catch (err) {
+      console.warn("[DAW] Export stays on one core:", err);
+      return null;
+    }
+  }
+
+  // Before an export with VST3 slots: every plugin is loaded once in the bridge. One that cannot be loaded is
+  // left out only if the user agrees (as before), never silently.
+  async function preflightVst3(slots) {
+    const link = window.LiveStudioBridgeLink ? window.LiveStudioBridgeLink.storage() : null;
+    const client = link ? Vst3.createVst3Client(link) : null;
+    const failed = [];
+    for (const { slot } of slots) {
+      try {
+        if (!client) throw new Error("The audio bridge is not connected.");
+        if (!slot.plugin || !slot.plugin.path) throw new Error("No plugin chosen for this slot.");
+        await client.describe(slot.plugin);
+      } catch (err) {
+        failed.push({ slotId: slot.id, name: (slot.plugin && slot.plugin.name) || slot.name || "VST3", error: err && err.message ? err.message : String(err) });
+      }
+    }
+    if (failed.length) {
+      const list = failed.map((f) => `${f.name}: ${f.error}`).join("; ");
+      if (!window.confirm(`These VST3 effects could not be loaded and would be left out of the file:\n\n${list}\n\nExport without them?`)) {
+        throw new Error("Export cancelled: VST3 effects were not available.");
+      }
+      setStatusNotice(`VST3 bypassed (${list})`, true);
+    }
+    return { client, bypass: new Set(failed.map((f) => f.slotId)) };
+  }
+
   // A fresh renderer per pass over a copy of the project taken now, so an edit made during a long export
-  // cannot make the second pass differ from the first.
-  async function masterRendererFactory(layout, sampleRate) {
-    const vstPrefix = await resolveVst3Prefix(sampleRate, projectRenderFrames(layout, sampleRate), { forExport: true });
+  // cannot make the second pass differ from the first. VST3 slots stream through the bridge in step with the
+  // mix (LiveStreamVst3.createStreamedExternalFx), and tracks a worker can render go to other cores.
+  async function masterRendererFactory(layout, sampleRate, options) {
+    const frames = projectRenderFrames(layout, sampleRate);
     let snap = state;
     try {
       snap = structuredClone(Object.assign({}, state, { undoStack: [], redoStack: [] }));
@@ -4574,12 +4770,45 @@
       snap = state;
     }
     const frozen = frozenForEngine();
-    const make = () => MixEngine.createMixRenderer({ state: snap, sources: sourceBuffers, sampleRate, frozen, prefix: vstPrefix });
-    const unrendered = make().unrendered;
-    if (unrendered.length > 0) {
-      setStatusNotice(`${unrendered.length} VST3 effect(s) were not rendered (bridge not connected); they were bypassed.`, true);
-    }
+    const vstSlots = Vst3 ? Vst3.listExternalSlots(snap, frozen) : [];
+    const vst = vstSlots.length ? await preflightVst3(vstSlots) : null;
+    // where each VST3 strip's rack resumes, for planning (the streamed audio itself is made per pass)
+    const vstShape = {};
+    vstSlots.forEach(({ stripId, slotIndex }) => { vstShape[stripId] = { audio: null, slots: slotIndex + 1 }; });
     lastRenderUsedMixEngine = true;
+    const plan = options && options.serial ? null : parallelPlanFor(snap, sampleRate, frozen, vstShape);
+    lastExportCores = plan ? plan.workers + 1 : 1;
+    const make = () => {
+      const streamed = vst
+        ? Vst3.createStreamedExternalFx({ state: snap, sources: sourceBuffers, sampleRate, frozen, frames, client: vst.client, bypass: vst.bypass })
+        : null;
+      const prefix = streamed ? streamed.prefix : {};
+      const base = plan
+        ? ParallelMix.createParallelRenderer({ state: snap, sources: sourceBuffers, sampleRate, frozen, prefix, plan, startStage: startMixWorker })
+        : MixEngine.createMixRenderer({ state: snap, sources: sourceBuffers, sampleRate, frozen, prefix });
+      if (!streamed) return base;
+      return {
+        sampleRate: base.sampleRate,
+        blockSize: base.blockSize,
+        seek: (f) => base.seek(f),
+        async prepare(n) {
+          await streamed.prepare(base, n);
+          if (base.prepare) await base.prepare(n);
+        },
+        renderInto: (dl, dr, off, n) => base.renderInto(dl, dr, off, n),
+        engineEndFor: (n) => base.engineEndFor(n),
+        stripLag: (id) => base.stripLag(id),
+        get enginePosition() { return base.enginePosition; },
+        get latency() { return base.latency; },
+        get totalFrames() { return base.totalFrames; },
+        get unrendered() { return base.unrendered; },
+        dispose() {
+          streamed.close().catch(() => { });
+          if (base.dispose) base.dispose();
+        }
+      };
+    };
+    make.parallel = plan || null;
     return make;
   }
 
@@ -4587,20 +4816,25 @@
   async function measureMixLoudnessStreamed(layout, totalRenderDur, sampleRate, onProgress) {
     const make = await masterRendererFactory(layout, sampleRate);
     const r = make();
-    r.seek(0);
-    const N = Math.ceil(totalRenderDur * sampleRate);
-    const CH = sampleRate * 4;
-    const L = new Float32Array(CH);
-    const R = new Float32Array(CH);
-    const meter = Dsp.createLoudnessMeter(sampleRate);
-    for (let done = 0; done < N; done += CH) {
-      const n = Math.min(CH, N - done);
-      r.renderInto(L, R, 0, n);
-      meter.push(L.subarray(0, n), R.subarray(0, n));
-      if (typeof onProgress === "function") onProgress((done + n) / N);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      r.seek(0);
+      const N = Math.ceil(totalRenderDur * sampleRate);
+      const CH = sampleRate * 4;
+      const L = new Float32Array(CH);
+      const R = new Float32Array(CH);
+      const meter = Dsp.createLoudnessMeter(sampleRate);
+      for (let done = 0; done < N; done += CH) {
+        const n = Math.min(CH, N - done);
+        if (r.prepare) await r.prepare(n); // workers and streamed VST3 slots fill ahead
+        r.renderInto(L, R, 0, n);
+        meter.push(L.subarray(0, n), R.subarray(0, n));
+        if (typeof onProgress === "function") onProgress((done + n) / N);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      return meter.result();
+    } finally {
+      if (r.dispose) r.dispose();
     }
-    return meter.result();
   }
 
   // Pass 1 of an export keeps the mix in a temporary file in the session folder (on the SSD: 23 MB per
@@ -5013,31 +5247,47 @@
   async function renderMasterStreamed(o) {
     const sr = o.internalSr;
     const totalFrames = Math.ceil(o.totalRenderDur * sr);
-    const makeRenderer = await masterRendererFactory(o.layout, sr);
+    let makeRenderer = await masterRendererFactory(o.layout, sr);
     const outRate = o.exportSr;
     const outFrames = outRate === sr ? totalFrames : Math.max(1, Math.round(totalFrames * (outRate / sr)));
     const measure = o.targetLufs != null;
     let phaseShown = "";
-    const res = await MasterStream.renderMaster({
-      makeRenderer,
-      totalFrames,
-      sampleRate: sr,
-      targetLufs: o.targetLufs,
-      ceilingDb: o.ceilingDb,
-      protectDynamics: o.protectDynamics,
-      outSampleRate: outRate,
-      openSink: () => openExportSink(o.format, outRate, outFrames, o.sDate),
-      openCache: openRenderCache,
-      onProgress: (phase, f) => {
-        if (phase !== phaseShown) {
-          phaseShown = phase;
-          setStatusNotice(phase === "measure"
-            ? "Measuring the mix's loudness (pass 1 of 2)..."
-            : `Rendering and encoding the master (${measure ? "pass 2 of 2" : "one pass"}; ${o.format.label})...`, false);
+    const run = () => {
+      const cores = makeRenderer.parallel ? `, ${makeRenderer.parallel.workers + 1} cores` : "";
+      phaseShown = "";
+      return MasterStream.renderMaster({
+        makeRenderer,
+        totalFrames,
+        sampleRate: sr,
+        targetLufs: o.targetLufs,
+        ceilingDb: o.ceilingDb,
+        protectDynamics: o.protectDynamics,
+        outSampleRate: outRate,
+        openSink: () => openExportSink(o.format, outRate, outFrames, o.sDate),
+        openCache: openRenderCache,
+        onProgress: (phase, f) => {
+          if (phase !== phaseShown) {
+            phaseShown = phase;
+            setStatusNotice(phase === "measure"
+              ? `Measuring the mix's loudness (pass 1 of 2${cores})...`
+              : `Rendering and encoding the master (${measure ? "pass 2 of 2" : "one pass"}${cores}; ${o.format.label})...`, false);
+          }
+          if (o.progFill) o.progFill.style.width = `${Math.round(measure ? (phase === "measure" ? 5 + f * 40 : 45 + f * 53) : 5 + f * 93)}%`;
         }
-        if (o.progFill) o.progFill.style.width = `${Math.round(measure ? (phase === "measure" ? 5 + f * 40 : 45 + f * 53) : 5 + f * 93)}%`;
-      }
-    });
+      });
+    };
+    let res;
+    try {
+      res = await run();
+    } catch (err) {
+      // A worker that fails (or a stem changed on disk since it was opened) never silently changes the mix:
+      // the export starts again on one core.
+      if (!makeRenderer.parallel || !err || err.code !== "export_worker") throw err;
+      console.warn("[DAW] The export on several cores stopped; rendering again on one core:", err);
+      setStatusNotice(`The export on several cores stopped (${err.message}). Rendering again on one core...`, true);
+      makeRenderer = await masterRendererFactory(o.layout, sr, { serial: true });
+      res = await run();
+    }
     return {
       appliedGainDb: res.gainDb,
       normMeta: res.normMeta,
@@ -5051,6 +5301,7 @@
   async function renderTimelineInChunksOffline(layout, totalRenderDur, sampleRate, onProgress) {
     const totalFrames = Math.ceil(totalRenderDur * sampleRate);
     lastRenderUsedMixEngine = false;
+    lastExportCores = 1; // the whole-buffer path renders on the page alone
     const blockers = mixEngineBlockers(sampleRate);
     if (blockers.length === 0) {
       const vstPrefix = await resolveVst3Prefix(sampleRate, projectRenderFrames(layout, sampleRate), { forExport: true });
@@ -7037,6 +7288,7 @@
           previewUnderruns: enginePreview ? enginePreview.underruns : 0,
           previewLatencyFrames: enginePreview ? enginePreview.renderer.latency : 0,
           lastRender: lastRenderUsedMixEngine ? "mix-engine" : "web-audio",
+          exportCores: lastExportCores,
           blockers: mixEngineBlockers(48000)
         };
       },

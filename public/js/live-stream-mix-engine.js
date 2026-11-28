@@ -19,7 +19,18 @@
  *   prefix[stripId] = { audio: [L, R], slots } everything up to and including the first `slots` rack slots
  *                                              (how VST3 slots, processed by the bridge, enter the mix)
  * and `tap: { stripId, slotIndex }` renders what arrives at one rack slot instead of the mix (used to
- * produce those two).
+ * produce those two). Instead of arrays, frozen / prefix audio can be a streamed source,
+ * `{ provider: true, read(timelineFrame, n, L, R) }`, filled ahead of each render (the export streams VST3
+ * slots this way).
+ *
+ * The export on several cores (live-stream-parallel-mix.js) splits the work along strips, bit for bit:
+ *   segment: { stripId, fromSlot, toSlot, input, aligned }  renders one track's chain only: its clips, volume
+ *       and pan, then rack slots fromSlot..toSlot-1 (or, with `input`, slots from fromSlot on that input),
+ *       block by block on the mix's own clock. renderRaw() returns those blocks as 64-bit floats.
+ *   remote: { [trackId]: { fromSlot, provider } }  in the mix, the track's chain up to slot fromSlot is read
+ *       from provider.read(engineFrame, n, L, R) (what a segment worker rendered) instead of being computed.
+ * Delay compensation is computed on the whole project either way, so every block meets the same numbers.
+ * Clip audio may be a PagedPcm (live-stream-paged-pcm.js): a stem read from its file page by page.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
@@ -77,6 +88,14 @@
     return Array.from(new Set(reasons));
   }
 
+  /** Where each strip's rack starts: after the whole rack of a frozen track, after a prefix's slots. */
+  function computeRackStart(state, frozen, prefix) {
+    const rackStart = {};
+    (state.tracks || []).forEach((t) => { if (frozen && frozen[t.id]) rackStart[t.id] = (t.fxRack || []).length; });
+    Object.keys(prefix || {}).forEach((id) => { if (Mixer.getStrip(state, id)) rackStart[id] = prefix[id].slots; });
+    return rackStart;
+  }
+
   function createMixRenderer(options) {
     const o = options || {};
     const sr = Number(o.sampleRate) || 48000;
@@ -87,6 +106,14 @@
     const prefix = o.prefix || {};
     const tap = o.tap || null;
     const forceAudible = new Set(o.forceAudible || []);
+    const remote = o.remote || {};
+    const segment = o.segment
+      ? Object.assign({ fromSlot: 0, toSlot: Infinity, input: null, aligned: false }, o.segment)
+      : null;
+    if (segment && segment.aligned && (segment.fromSlot > 0 || segment.input)) {
+      throw new Error("An aligned segment must start at the clips (fromSlot 0, no input).");
+    }
+    const isProvider = (a) => Boolean(a && a.provider === true && typeof a.read === "function");
 
     let plan = null;
     let pos = 0;          // engine clock: timeline frame of a signal with no lag
@@ -100,9 +127,9 @@
 
     function build() {
       const state = getState();
-      const rackStart = {};
-      (state.tracks || []).forEach((t) => { if (frozen[t.id]) rackStart[t.id] = (t.fxRack || []).length; });
-      Object.keys(prefix).forEach((id) => { if (Mixer.getStrip(state, id)) rackStart[id] = prefix[id].slots; });
+      const rackStart = computeRackStart(state, frozen, prefix);
+      // a segment worker has no frozen / prefix audio of its own: it gets the mix's rack starts instead
+      if (o.rackStart) Object.keys(o.rackStart).forEach((id) => { rackStart[id] = o.rackStart[id]; });
       const pdc = Mixer.computeDelayCompensation(state, sr, { rackStart });
       if (!pdc.ok) {
         const err = new Error(pdc.errors[0].message);
@@ -119,8 +146,11 @@
         const ref = Mixer.getStrip(state, id);
         const kind = Mixer.kindOf(state, id);
         const prev = old && old.strips.get(id);
-        const frozenAudio = kind === "track" ? channelsOf(frozen[id]) : null;
-        const prefixAudio = !frozenAudio && prefix[id] ? channelsOf(prefix[id].audio) : null;
+        const frozenRaw = kind === "track" ? frozen[id] : null;
+        const prefixRaw = !frozenRaw && prefix[id] ? prefix[id].audio : null;
+        const frozenAudio = isProvider(frozenRaw) ? frozenRaw : channelsOf(frozenRaw);
+        const prefixAudio = !frozenAudio ? (isProvider(prefixRaw) ? prefixRaw : channelsOf(prefixRaw)) : null;
+        const remoteChain = kind === "track" && !frozenAudio && !prefixAudio && remote[id] ? remote[id] : null;
         const s = {
           id,
           kind,
@@ -132,6 +162,7 @@
           inLag: pdc.inLag.get(id),
           audible: forceAudible.has(id) || audible.get(id) !== false,
           source: frozenAudio ? { audio: frozenAudio, frozen: true } : prefixAudio ? { audio: prefixAudio, frozen: false } : null,
+          remote: remoteChain ? { fromSlot: Math.max(0, Number(remoteChain.fromSlot) || 0), provider: remoteChain.provider } : null,
           slots: [],
           slotById: new Map(),
           edges: [],
@@ -142,7 +173,20 @@
           meter: prev ? prev.meter : { l: 0, r: 0 }
         };
         const rack = Array.isArray(ref.fxRack) ? ref.fxRack : [];
-        for (let i = rackStart[id] || 0; i < rack.length; i += 1) {
+        // the slots this renderer runs: a segment worker only its own range of its strip; the mix skips what a
+        // remote chain already did
+        let first = rackStart[id] || 0;
+        let last = rack.length;
+        if (segment) {
+          if (id !== segment.stripId) last = 0;
+          else {
+            first = Math.max(first, segment.fromSlot);
+            last = Math.min(last, segment.toSlot);
+          }
+        } else if (s.remote) {
+          first = Math.max(first, s.remote.fromSlot);
+        }
+        for (let i = first; i < last; i += 1) {
           const slot = rack[i];
           if (!slot || slot.enabled === false) continue;
           const before = prev && prev.slotById.get(slot.id);
@@ -163,7 +207,8 @@
 
       const oldEdges = old ? old.edgeByKey : new Map();
       const edgeByKey = new Map();
-      pdc.edges.forEach((e) => {
+      // a segment worker sends nothing anywhere: its strip's output goes back to the mix
+      (segment ? [] : pdc.edges).forEach((e) => {
         const from = strips.get(e.from);
         const to = strips.get(e.to);
         if (!from || !to) return;
@@ -228,6 +273,7 @@
         const endFrame = startFrame + Math.round(item.duration * sr);
         const fiFrames = fi > 0.01 ? Math.round(fi * sr) : 0;
         const base = {
+          srcId: c.sourceId,
           startFrame,
           endFrame,
           srcStart: Math.round((Number(c.sourceStart) || 0) * sr),
@@ -236,8 +282,13 @@
           foStart: fo > 0.01 ? Math.max(startFrame + fiFrames, endFrame - Math.round(fo * sr)) : -1
         };
         const add = (strip, audio, forceStereo, lane) => {
+          if (!strip || strip.source) return;
+          if (audio && audio.paged) {
+            strip.items.push(Object.assign({ paged: audio, chans: null, scales: [1, 1], forceStereo, clipGainAt: lane }, base));
+            return;
+          }
           const chans = channelsOf(audio);
-          if (!strip || strip.source || !chans) return;
+          if (!chans) return;
           strip.items.push(Object.assign({ chans, scales: scalesOf(audio), forceStereo, clipGainAt: lane }, base));
         };
         if (c.trackId) {
@@ -252,15 +303,27 @@
         }
       });
 
-      const list = pdc.order.map((id) => strips.get(id));
+      let list = pdc.order.map((id) => strips.get(id));
       let latency = pdc.totalLatency;
+      let seg = null;
       if (tap) {
         const s = strips.get(tap.stripId);
         if (!s) throw new Error(`Cannot tap "${tap.stripId}": no such channel.`);
         latency = s.inLag;
         s.slots.forEach((sl) => { if (sl.index < tap.slotIndex) latency += sl.proc.latency; });
       }
-      plan = { strips, list, edgeByKey, latency, unrendered, totalFrames: Math.round(layout.totalDuration * sr) };
+      if (segment) {
+        seg = strips.get(segment.stripId);
+        if (!seg || seg.kind !== "track" || seg.source) throw new Error(`Cannot render "${segment.stripId}" on its own: it is not a plain track.`);
+        list = [seg];
+        // raw blocks are consumed at the mix's own clock; aligned output is what a tap at toSlot gives
+        latency = 0;
+        if (segment.aligned) {
+          latency = seg.inLag;
+          seg.slots.forEach((sl) => { latency += sl.proc.latency; });
+        }
+      }
+      plan = { strips, list, edgeByKey, latency, unrendered, seg, rackStart, totalFrames: Math.round(layout.totalDuration * sr) };
       return plan;
     }
 
@@ -284,15 +347,30 @@
         if (it.endFrame <= start || it.startFrame >= start + n) continue;
         const i0 = Math.max(0, it.startFrame - start);
         const i1 = Math.min(n, it.endFrame - start);
-        const cL = it.chans[0];
-        const cR = it.chans[1] || cL;
+        let cL;
+        let cR;
+        let len;
+        let base = 0; // a paged source's view starts at source frame `base`
+        let stereo;
+        if (it.paged) {
+          const v = it.paged.view(it.srcStart + (start + i0 - it.startFrame), it.srcStart + (start + i1 - it.startFrame));
+          cL = v.L;
+          cR = v.R || v.L;
+          base = v.base;
+          len = it.paged.length;
+          stereo = Boolean(v.R);
+        } else {
+          cL = it.chans[0];
+          cR = it.chans[1] || cL;
+          len = cL.length;
+          stereo = Boolean(it.chans[1]);
+        }
         const sL = it.scales[0];
-        const sR = it.chans[1] ? it.scales[1] : sL;
-        mode = Math.max(mode, it.chans[1] || it.forceStereo ? 2 : 1);
+        const sR = stereo ? it.scales[1] : sL;
+        mode = Math.max(mode, stereo || it.forceStereo ? 2 : 1);
         let a0 = 1;
         let a1 = 1;
         if (it.clipGainAt) { a0 = dbToLin(it.clipGainAt(t0)); a1 = dbToLin(it.clipGainAt(t1)); }
-        const len = cL.length;
         const fadeOutLen = Math.max(1, it.endFrame - it.foStart);
         for (let i = i0; i < i1; i += 1) {
           const f = start + i;
@@ -302,14 +380,18 @@
           if (it.fiFrames > 0 && f - it.startFrame < it.fiFrames) g = 0.0001 + (it.gain - 0.0001) * ((f - it.startFrame) / it.fiFrames);
           else if (it.foStart >= 0 && f >= it.foStart) g = it.gain + (0.0001 - it.gain) * ((f - it.foStart) / fadeOutLen);
           if (it.clipGainAt) g *= a0 + (a1 - a0) * (i / n);
-          s.inL[i] += cL[sf] * sL * g;
-          s.inR[i] += cR[sf] * sR * g;
+          s.inL[i] += cL[sf - base] * sL * g;
+          s.inR[i] += cR[sf - base] * sR * g;
         }
       }
       return mode;
     }
 
     function readAudio(chans, start, L, R, n) {
+      if (isProvider(chans)) {
+        chans.read(start, n, L, R);
+        return;
+      }
       const aL = chans[0];
       const aR = chans[1] || aL;
       for (let i = 0; i < n; i += 1) {
@@ -469,9 +551,14 @@
         const t0 = (pos - s.inLag) / sr;
         const t1 = t0 + n / sr;
         let mode = 2;
-        if (s.source) readAudio(s.source.audio, pos - s.inLag, s.inL, s.inR, n);
-        else if (s.kind === "track") mode = fillClips(s, pos - s.inLag, n, t0, t1);
-        if (!s.source || s.source.frozen) preStage(s, n, t0, t1, mode === 1);
+        if (s.remote) {
+          // clips, volume / pan and the first rack slots were rendered by a segment worker for this block
+          s.remote.provider.read(pos, n, s.inL, s.inR);
+        } else {
+          if (s.source) readAudio(s.source.audio, pos - s.inLag, s.inL, s.inR, n);
+          else if (s.kind === "track") mode = fillClips(s, pos - s.inLag, n, t0, t1);
+          if (!s.source || s.source.frozen) preStage(s, n, t0, t1, mode === 1);
+        }
 
         const tapped = tap && tap.stripId === s.id;
         let captured = false;
@@ -519,12 +606,86 @@
       return (s.ref.sends || []).find((x) => x.id === e.sendId) || { levelDb: -6, pre: false };
     }
 
+    // One block of a segment: the strip's clips (or the previous segment's output), then its slot range.
+    function processSegmentBlock() {
+      const n = B;
+      const s = plan.seg;
+      const t0 = (pos - s.inLag) / sr;
+      const t1 = t0 + n / sr;
+      if (segment.input) {
+        segment.input.read(pos, n, s.inL, s.inR);
+      } else {
+        s.inL.fill(0);
+        s.inR.fill(0);
+        const mode = fillClips(s, pos - s.inLag, n, t0, t1);
+        preStage(s, n, t0, t1, mode === 1);
+      }
+      for (let j = 0; j < s.slots.length; j += 1) runSlot(s, s.slots[j], n, t0);
+      outL.set(s.inL);
+      outR.set(s.inR);
+      pos += n;
+    }
+
+    function step() {
+      if (segment) processSegmentBlock();
+      else processBlock();
+    }
+
+    // 64-bit blocks of a raw segment (what the mix's provider hands back), `frames` a multiple of the block.
+    function renderRaw(dstL, dstR, offset, frames) {
+      if (!plan) { build(); seek(0); }
+      if (!segment || plan.latency !== 0) throw new Error("renderRaw is for raw segments.");
+      if (frames % B !== 0 || outAvail !== 0) throw new Error(`renderRaw renders whole blocks of ${B} frames.`);
+      for (let done = 0; done < frames; done += B) {
+        processSegmentBlock();
+        dstL.set(outL, offset + done);
+        dstR.set(outR, offset + done);
+      }
+      emitted += frames;
+    }
+
+    // The engine clock after the next renderInto(frames): a provider must hold the blocks up to there.
+    function engineEndFor(frames) {
+      if (!plan) { build(); seek(0); }
+      let need = frames - outAvail;
+      let skip = discard;
+      let end = pos;
+      while (need > 0) {
+        end += B;
+        const d = Math.min(skip, B);
+        skip -= d;
+        need -= B - d;
+      }
+      return end;
+    }
+
+    // The paged source frames the next `frames` engine frames will read (to load them first).
+    function sourceRangesFor(frames) {
+      if (!plan) { build(); seek(0); }
+      const out = [];
+      (plan.seg ? [plan.seg] : plan.list).forEach((s) => {
+        if (s.kind !== "track" || s.source || s.remote) return;
+        const f0 = pos - s.inLag;
+        const f1 = f0 + frames;
+        s.items.forEach((it) => {
+          if (!it.paged) return;
+          const a = Math.max(f0, it.startFrame);
+          const b = Math.min(f1, it.endFrame);
+          if (a >= b) return;
+          const sf0 = Math.max(0, it.srcStart + (a - it.startFrame));
+          const sf1 = Math.min(it.paged.length, it.srcStart + (b - it.startFrame));
+          if (sf0 < sf1) out.push({ audio: it.paged, sf0, sf1 });
+        });
+      });
+      return out;
+    }
+
     function renderInto(dstL, dstR, offset, frames) {
       if (!plan) { build(); seek(0); }
       let done = 0;
       while (done < frames) {
         if (outAvail === 0) {
-          processBlock();
+          step();
           outRead = 0;
           outAvail = B;
           if (discard > 0) {
@@ -571,6 +732,31 @@
         return { left, right };
       },
       renderInto,
+      /** A raw segment's next blocks as 64-bit floats (dstL / dstR Float64Array; frames a multiple of the block). */
+      renderRaw,
+      /** The engine clock after the next renderInto(frames) (streamed inputs must reach it first). */
+      engineEndFor,
+      /** [{ audio, sf0, sf1 }]: the paged source frames the next `frames` engine frames read. */
+      sourceRangesFor,
+      /** A strip's input delay from delay compensation (its clips are read that many frames late). */
+      stripLag(id) { if (!plan) build(); const s = plan.strips.get(id); return s ? s.inLag : 0; },
+      /** The source ids a track's clips read (to hand a segment worker the same files). */
+      stripSources(id) {
+        if (!plan) build();
+        const s = plan.strips.get(id);
+        return s ? Array.from(new Set(s.items.map((it) => it.srcId))) : [];
+      },
+      /** Strips that receive a sidechain key into one of their slots: [{ stripId, slotId }]. */
+      get sidechainTargets() {
+        if (!plan) build();
+        const out = [];
+        plan.list.forEach((s) => s.slots.forEach((sl) => { if (sl.key) out.push({ stripId: s.id, slotId: sl.id, slotIndex: sl.index }); }));
+        return out;
+      },
+      /** Where each strip's rack starts in this render (frozen and pre-rendered parts skipped). */
+      get rackStart() { if (!plan) build(); return Object.assign({}, plan.rackStart); },
+      /** Engine clock: the next frame the renderer will process (raw segments: the next frame renderRaw returns). */
+      get enginePosition() { return pos; },
       /** Continue from another timeline frame without clearing the effects (loop playback). */
       jump(frame) {
         const pending = outAvail + plan.latency;
@@ -658,5 +844,5 @@
     }));
   }
 
-  return { DEFAULT_BLOCK, canRender, createMixRenderer, renderTimeline, renderTrackStem, stemState, channelsOf };
+  return { DEFAULT_BLOCK, canRender, createMixRenderer, renderTimeline, renderTrackStem, stemState, channelsOf, computeRackStart };
 });

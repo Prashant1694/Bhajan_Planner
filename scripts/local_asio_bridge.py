@@ -1825,6 +1825,28 @@ class _ActiveCaptureController:
         self.panel_evt = threading.Event()
         self.sd_stream = None
         self.thread = None
+        # Whether the device should be open. With hold=False (the default since the bridge can run all
+        # day) it opens only while the studio is connected or a recording runs: acquire() / release().
+        self.active = True
+        self.running = False
+
+    def acquire(self):
+        """Open the selected device if it is not open yet (a studio connected, or a recording starts)."""
+        with self._lock:
+            if self.active and self.running:
+                return False
+            self.active = True
+            self.start()
+            return True
+
+    def release(self):
+        """Close the device so other programs can use the interface (nobody is using the bridge)."""
+        with self._lock:
+            if not self.active:
+                return False
+            self.active = False
+            self.stop()
+            return True
 
     def start(self):
         with self._lock:
@@ -1837,6 +1859,10 @@ class _ActiveCaptureController:
             if dev is None:
                 self.level_tracker.reset(0)
                 return
+            if not self.active:
+                self.level_tracker.reset(int(dev.get("maxInputChannels", 2)))
+                return
+            self.running = True
             self.level_tracker.reset(int(dev.get("maxInputChannels", 2)))
             backend = dev.get("backend")
 
@@ -2009,6 +2035,7 @@ class _ActiveCaptureController:
 
     def stop(self):
         with self._lock:
+            self.running = False
             self.thr_stop.set()
             if self.sd_stream is not None:
                 try:
@@ -2033,7 +2060,12 @@ async def run_bridge(
     recordings_dir=None,
     allowed_origins=(),
     origin_prompt=True,
+    hold_device=False,
+    release_after=20.0,
 ):
+    """hold_device=False: the interface opens while a studio is connected or a recording runs, and is
+    released `release_after` seconds after the last studio left (so a bridge that runs all day does not keep
+    WASAPI-exclusive hold of the interface). hold_device=True opens it at start-up, as before."""
     global _STEM_SINK
     devices = list_audio_devices(include_loopback=include_loopback)
     selected = resolve_device_index(devices, device_query, allow_onboard_fallback=allow_onboard)
@@ -2104,8 +2136,53 @@ async def run_bridge(
         raw_mc_queue=raw_mc_queue,
         raw_mc_state=raw_mc_state,
     )
+    controller.active = bool(hold_device)
     stop_event = asyncio.Event()
     refresh_lock = asyncio.Lock()
+    release_state = {"task": None}
+
+    async def acquire_device():
+        """A studio connected or a recording starts: the interface must be open."""
+        task = release_state["task"]
+        if task is not None:
+            task.cancel()
+            release_state["task"] = None
+        if controller.active and (controller.running or controller.selected is None):
+            return
+        async with refresh_lock:
+            opened = await asyncio.to_thread(controller.acquire)
+        if opened and controller.selected is not None:
+            print(f"[BhajanPlanner Audio Bridge] Opened {controller.selected.get('name')} for the studio.")
+            await broadcast_hello()
+
+    def schedule_release():
+        """The last studio left: release the interface after a grace period (a page reload comes back)."""
+        if hold_device or clients or recorder.state != "idle" or not controller.active:
+            return
+        if release_state["task"] is None:
+            release_state["task"] = asyncio.ensure_future(release_later())
+
+    async def release_later():
+        try:
+            await asyncio.sleep(max(0.0, float(release_after)))
+            if clients or recorder.state != "idle":
+                return
+            async with refresh_lock:
+                closed = await asyncio.to_thread(controller.release)
+            if closed:
+                print("[BhajanPlanner Audio Bridge] Released the audio interface: no studio is connected.")
+        except asyncio.CancelledError:
+            pass
+        finally:
+            try:
+                me = asyncio.current_task()
+            except RuntimeError:  # the loop is gone (the bridge is shutting down)
+                me = None
+            if me is not None and release_state["task"] is me:
+                release_state["task"] = None
+
+    def capture_fields():
+        return {"captureOpen": bool(controller.running), "holdDevice": bool(hold_device)}
 
     def build_hello():
         cur = controller.selected
@@ -2135,6 +2212,7 @@ async def run_bridge(
                     "warning": stats.get("warning"),
                     "storage": storage_summary(),
                     "recording": recorder.status(),
+                    **capture_fields(),
                     **version_fields(),
                 }
             )
@@ -2164,6 +2242,7 @@ async def run_bridge(
                 "warning": stats.get("warning"),
                 "storage": storage_summary(),
                 "recording": recorder.status(),
+                **capture_fields(),
                 **version_fields(),
             }
         )
@@ -2178,6 +2257,7 @@ async def run_bridge(
     clients = set()
     monitor_only_clients = set()
     multichannel_clients = set()
+    local_programs = set()  # connections without an Origin header: programs on this laptop, not web pages
 
     def _discard_client(c):
         clients.discard(c)
@@ -2208,7 +2288,14 @@ async def run_bridge(
     # ---- storage channel (?mode=storage): recordings-folder file operations + stem recording ------------
     def storage_hello():
         return json.dumps(
-            {"type": "storage-info", "storage": storage_summary(), "recording": recorder.status(), "vst3": vst3.status(), **version_fields()}
+            {
+                "type": "storage-info",
+                "storage": storage_summary(),
+                "recording": recorder.status(),
+                "vst3": vst3.status(),
+                **capture_fields(),
+                **version_fields(),
+            }
         )
 
     async def storage_reply(client, rid, ok=True, **fields):
@@ -2246,6 +2333,7 @@ async def run_bridge(
         sdate = str(req.get("sessionDate") or "")
         suid = str(req.get("sessionUid") or "")
         sdir = store.session_dir(sdate, suid, create=True)
+        await acquire_device()  # a recording keeps the interface open even if every studio tab closes
         rate = int(cur.get("defaultSampleRate") or sample_rate)
         bit_exact = cur.get("backend") in ("wasapi_exclusive", "asio_com", "test_source")
         meta = {
@@ -2273,7 +2361,21 @@ async def run_bridge(
         summary["captureXrunsDuring"] = max(0, stats.get("xruns", 0) - rec_marks["xruns"])
         if summary.get("sessionUid"):
             print(f"[BhajanPlanner Audio Bridge] Recording stopped after {summary.get('seconds')} s")
+        schedule_release()
         return summary
+
+    def request_shutdown(client):
+        """The launcher's Stop / Restart. Only a program on this laptop may ask (web pages always send an
+        Origin), and never while stems are being recorded or a plugin render is running."""
+        if client not in local_programs:
+            raise StorageError("Only a program on this laptop can stop the bridge.", "forbidden")
+        if recorder.state != "idle":
+            raise StorageError("The bridge is recording stems. Stop the recording in the studio first.", "busy")
+        if vst3.status().get("sessions"):
+            raise StorageError("A VST3 plugin is rendering for the DAW. Try again when the export is done.", "busy")
+        print("[BhajanPlanner Audio Bridge] Stopping (asked by the launcher).")
+        loop.call_later(0.3, stop_event.set)
+        return {"stopping": True}
 
     async def choose_recordings_folder():
         if recorder.state != "idle":
@@ -2339,6 +2441,8 @@ async def run_bridge(
                 result = {"recording": recorder.status()}
             elif op == "choose-folder":
                 result = await choose_recordings_folder()
+            elif op == "shutdown":
+                result = request_shutdown(client)
             elif op.startswith("vst3-"):
                 result = await vst3_op(op, req)
             else:
@@ -2460,7 +2564,8 @@ async def run_bridge(
             except queue.Empty:
                 pass
             if not did_work:
-                await asyncio.sleep(0.004)
+                # 4 ms while capturing; idle (interface released) it only needs to notice a new capture
+                await asyncio.sleep(0.004 if controller.running else 0.1)
 
     async def telemetry_loop():
         while not stop_event.is_set():
@@ -2550,6 +2655,8 @@ async def run_bridge(
                     await ws.close(code=1008, reason="origin not allowed")
                     return
                 mode = (parse_qs(urlsplit(req_target).query).get("mode") or [""])[0].lower()
+                if not origin:
+                    local_programs.add(ws)
                 if mode == "storage":
                     storage_clients.add(ws)
                     await ws.send(storage_hello())
@@ -2561,17 +2668,21 @@ async def run_bridge(
                                 await handle_storage_text(ws, raw)
                     finally:
                         storage_clients.discard(ws)
+                        local_programs.discard(ws)
                     return
                 clients.add(ws)
                 if mode == "monitor":
                     monitor_only_clients.add(ws)
                 await ws.send(build_hello())
+                await acquire_device()
                 try:
                     async for raw in ws:
                         if isinstance(raw, str):
                             await handle_client_command(ws, raw)
                 finally:
                     _discard_client(ws)
+                    local_programs.discard(ws)
+                    schedule_release()
 
             async with websockets.serve(ws_handler, host, port, max_size=2 * 1024 * 1024):
                 await stop_event.wait()
@@ -2627,6 +2738,8 @@ async def run_bridge(
                     )
                     await writer.drain()
                     client = StdlibWsClient(reader, writer)
+                    if not origin:
+                        local_programs.add(client)
                     if mode == "storage":
                         storage_clients.add(client)
                         await client.send_text(storage_hello())
@@ -2643,6 +2756,7 @@ async def run_bridge(
                     if mode == "monitor":
                         monitor_only_clients.add(client)
                     await client.send_text(build_hello())
+                    await acquire_device()
                     while not client.closed and not stop_event.is_set():
                         msg = await client.read_message()
                         if msg is None:
@@ -2656,10 +2770,12 @@ async def run_bridge(
                         client.close()
                         _discard_client(client)
                         storage_clients.discard(client)
+                        local_programs.discard(client)
                     for c in list(clients):
                         if getattr(c, "writer", None) is writer:
                             c.close()
                             _discard_client(c)
+                    schedule_release()
 
             srv = await asyncio.start_server(stdlib_handler, host, port)
             async with srv:
@@ -2668,9 +2784,14 @@ async def run_bridge(
     controller.start()
     if selected is not None:
         print(
-            f"[BhajanPlanner Audio Bridge] Opening [{selected.get('id')}] {selected['name']} "
+            f"[BhajanPlanner Audio Bridge] {'Opening' if hold_device else 'Ready with'} [{selected.get('id')}] {selected['name']} "
             f"({selected['hostApi']}) @ {selected.get('defaultSampleRate', sample_rate)} Hz, {selected['maxInputChannels']} ch"
         )
+        if not hold_device:
+            print(
+                "[BhajanPlanner Audio Bridge] The interface opens while the studio is connected or a recording runs "
+                f"(released {release_after:g} s after the studio leaves)."
+            )
     else:
         print(
             "[BhajanPlanner Audio Bridge] Standby: no external audio interface detected. "
@@ -2692,6 +2813,8 @@ async def run_bridge(
         _STEM_SINK = None
         vst3.close_all()
         stop_event.set()
+        if release_state["task"] is not None:
+            release_state["task"].cancel()
         bcast_task.cancel()
         telemetry_task.cancel()
         hotplug_task.cancel()
@@ -2723,6 +2846,18 @@ def main():
         help="Studio site allowed to connect without the laptop prompt (repeatable), e.g. https://your-site.example",
     )
     parser.add_argument("--no-origin-prompt", action="store_true", help="Refuse unknown sites instead of asking on the laptop")
+    parser.add_argument(
+        "--hold-device",
+        action="store_true",
+        help="Open the audio interface at start-up and keep it (default: only while the studio is connected "
+        "or a recording runs, so other programs can use it in between)",
+    )
+    parser.add_argument(
+        "--release-after",
+        type=float,
+        default=20.0,
+        help="Seconds to keep the interface open after the last studio tab left (default 20)",
+    )
     parser.add_argument(
         "--test-source",
         action="store_true",
@@ -2782,6 +2917,8 @@ def main():
                 recordings_dir=args.recordings_dir or None,
                 allowed_origins=list(args.allow_origin) + env_origins,
                 origin_prompt=not args.no_origin_prompt,
+                hold_device=args.hold_device,
+                release_after=args.release_after,
             )
         )
     except KeyboardInterrupt:

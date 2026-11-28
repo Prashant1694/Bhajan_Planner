@@ -34,7 +34,12 @@ const EXTRA = [
   "live-stream-export-sinks.js",
   "live-stream-flac.js",
   "live-stream-flac-worker.js",
-  "live-stream-containers.js"
+  "live-stream-containers.js",
+  "live-stream-paged-pcm.js",
+  "live-stream-parallel-mix.js",
+  "live-stream-mix-worker.js",
+  "live-stream-bridge-storage.js",
+  "live-stream-daw-media.js"
 ];
 
 test("studio browser scripts reference no undefined variables", async () => {

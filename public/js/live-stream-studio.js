@@ -2276,9 +2276,10 @@
           if (!settled) {
             settled = true;
             try { sock.close(); } catch (_) { }
+            setBridgeStartButton(false);
             reject(
               new Error(
-                "Local Audio Bridge not running on ws://127.0.0.1:17940. Run `python scripts/local_asio_bridge.py` on your laptop first."
+                "The audio bridge is not running on this laptop (ws://127.0.0.1:17940). Press Start bridge, or run `python scripts/local_asio_bridge.py`."
               )
             );
           }
@@ -2347,9 +2348,10 @@
             settled = true;
             clearTimeout(connTimer);
             clearTimeout(helloWaitTimer);
+            setBridgeStartButton(false);
             reject(
               new Error(
-                "Could not connect to Local Audio Bridge (ws://127.0.0.1:17940). Start `python scripts/local_asio_bridge.py` or switch to Browser WASAPI."
+                "Could not connect to the audio bridge (ws://127.0.0.1:17940). Press Start bridge (or run `python scripts/local_asio_bridge.py`), or switch to Browser WASAPI."
               )
             );
           }
@@ -3147,11 +3149,71 @@
       };
       sock.onclose = () => {
         if (bridgeMonitorSocket === sock) bridgeMonitorSocket = null;
+        // the bridge went away (stopped, or the laptop's launcher restarted it): offer to start it
+        if (!(asioSocket && asioSocket.readyState === 1)) setBridgeStartButton(false);
       };
     } catch (_) { }
   }
 
+  // The audio bridge is a program on this laptop. A page cannot start a program, but it can open the
+  // bhajan-bridge://start link that the one-time setup registers (scripts/setup-bridge-launcher.cmd): Chrome
+  // asks once, then the launcher starts the bridge hidden (it does nothing when one is already running).
+  const BRIDGE_START_LINK = "bhajan-bridge://start";
+  let bridgeStartPending = false;
+
+  function setBridgeStartButton(bridgeFound) {
+    const btn = $("lsStartBridgeBtn");
+    if (btn) btn.classList.toggle("ls-is-hidden", Boolean(bridgeFound) && !bridgeStartPending);
+  }
+
+  async function startBridgeFromStudio() {
+    if (bridgeStartPending) return;
+    const btn = $("lsStartBridgeBtn");
+    bridgeStartPending = true;
+    if (btn) btn.disabled = true;
+    showStudioMessage("Starting the audio bridge on this laptop... If Chrome asks, allow it to open the Bhajan Planner audio bridge.", false);
+    // Opening an external link is not leaving the page: keep the refresh guard out of it.
+    const bypassBefore = bypassUnloadOnce;
+    bypassUnloadOnce = true;
+    try {
+      const a = document.createElement("a");
+      a.href = BRIDGE_START_LINK;
+      a.rel = "noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setTimeout(() => { bypassUnloadOnce = bypassBefore; }, 1500);
+    }
+    let found = null;
+    const deadline = Date.now() + 25000;
+    while (!found && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      found = await probeLocalAudioBridge(true);
+    }
+    bridgeStartPending = false;
+    if (btn) btn.disabled = false;
+    setBridgeStartButton(Boolean(found));
+    if (found) {
+      showStudioMessage(`Audio bridge is running${found.cleanName ? `: ${found.cleanName}` : ""}.`, false);
+    } else {
+      showStudioMessage(
+        "The audio bridge did not start. One-time setup on this laptop: double-click scripts\\setup-bridge-launcher.cmd " +
+          "in the project folder (or start it by hand: python scripts\\local_asio_bridge.py).",
+        true
+      );
+    }
+    return found;
+  }
+
   async function probeLocalAudioBridge(switchBackendIfFound = true) {
+    const found = await probeLocalAudioBridgeOnce(switchBackendIfFound);
+    setBridgeStartButton(Boolean(found));
+    return found;
+  }
+
+  async function probeLocalAudioBridgeOnce(switchBackendIfFound) {
     lastPassiveBridgeProbeAt = Date.now();
     if (asioSocket && asioSocket.readyState === 1) return { active: true };
     if (bridgeMonitorSocket && bridgeMonitorSocket.readyState === 1) {
@@ -3284,6 +3346,9 @@
         }
         await refreshAudioDevices(true);
       };
+    }
+    if ($("lsStartBridgeBtn")) {
+      $("lsStartBridgeBtn").onclick = () => { startBridgeFromStudio(); };
     }
     if ($("lsOpenAsioPanelBtn")) {
       $("lsOpenAsioPanelBtn").onclick = () => {

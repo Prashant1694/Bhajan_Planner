@@ -76,9 +76,11 @@ and the store instead.
 | `live-stream-daw-engine.js` | DAW model: clips, tracks, FX racks, automation, markers, undo/redo, project manifest. |
 | `live-stream-fx-core.js` (`LiveStreamFxCore`) | Every effect as a stateful block processor (state kept between blocks, live parameter changes, latency, sidechain), the FFT convolver and the loudness leveler. Used by the mix engine and, in the AudioWorklet, by the live loudness target. The convolver (reverb, linear-phase EQ) has no latency: a 64-tap direct head, then FFT partitions of 64 to 16384 samples; both channels share one complex FFT, and the spectra stay in bit-reversed order (no permutation passes). |
 | `live-stream-mixer.js` (`LiveStreamMixer`) | Mixer model: buses, routing, sends, sidechain, post-fader strip, automation clips, mute/solo, routing validation, plugin delay compensation. |
-| `live-stream-mix-engine.js` (`LiveStreamMixEngine`) | Renders the project block by block (clips, tracks, buses, master). The one renderer behind preview, export and freeze. |
+| `live-stream-mix-engine.js` (`LiveStreamMixEngine`) | Renders the project block by block (clips, tracks, buses, master). The one renderer behind preview, export and freeze. Also renders one track's chain on its own (`segment`, for an export worker) and takes such a chain back in place of computing it (`remote`). |
+| `live-stream-parallel-mix.js` (`LiveStreamParallelMix`), `live-stream-mix-worker.js` | The export on several cores: which tracks go to workers and where a heavy rack splits, the workers' pipelines, and the segment server each worker runs. Bit for bit the same mix as one core. |
+| `live-stream-paged-pcm.js` (`LiveStreamPagedPcm`) | A WAV stem read from its file a page at a time, with exactly the DAW decoder's samples: how an export worker reads a stem without a copy in memory. |
 | `live-stream-audio-editor.js` (`LiveStreamAudioEditor`) | Editor tools on plain audio: normalise, fades, reverse, declick, noise reduction, time-stretch / pitch, zero-crossing cuts, silence detection. |
-| `live-stream-vst3.js` (`LiveStreamVst3`) | VST3 slots: talks to the bridge's plugin host and pre-renders each slot into the mix. |
+| `live-stream-vst3.js` (`LiveStreamVst3`) | VST3 slots: talks to the bridge's plugin host. The export streams each slot through the plugin in step with the mix; the preview pre-renders the slot (a 10-minute window of a long session). |
 | `live-stream-master-stream.js` (`LiveStreamMasterStream`) | The export rendered in pieces (loudness pass, then the file), so a long session is never held in memory whole; same samples as the whole-buffer path. |
 | `live-stream-daw-media.js`, `live-stream-export.js` | DAW waveform data / WAV decoding (in slices). A mono stem whose samples all lie on the 16-bit grid is held as 16-bit integers (`CompactPcm`, half the memory of float32, the same samples); any other stem is float32. MP3 export through the encoder worker (whole or streamed). |
 | `live-stream-ui-kit.js` | UI helpers shared by the studio and the DAW. |
@@ -87,7 +89,7 @@ and the store instead.
 
 Load order matters and is set in `views/admin-live-stream.ejs`: `wav-utils`, `soundcheck`, `dsp`,
 `schema`, then the logic modules, `containers`, `r2-upload`, `bridge-storage`, `session-journal`, `recorder`,
-`daw-engine`, `fx-core`, `mixer`, `mix-engine`, `vst3`, `audio-editor`, `master-stream`, `flac`, `markers`,
+`daw-engine`, `fx-core`, `mixer`, `mix-engine`, `paged-pcm`, `parallel-mix`, `vst3`, `audio-editor`, `master-stream`, `flac`, `markers`,
 `quality-gate`, `finish-session`, `export-sinks`, `daw-ui`, `studio`. Each script
 URL carries a `?v=` cache version; bump it whenever the file changes, or browsers keep the old copy (the
 worklet depends on matching `live-stream-dsp.js` code).
@@ -209,6 +211,15 @@ carries on:
    samples bit-exact in 24-bit files) are held as 16-bit integers: 11.5 MB per minute for both stems, about
    1.4 GB for two hours, against 23 MB and 2.8 GB as float32. The mix engine reads them as `k / 32768`, which
    is exact, so the mix is bit-identical (`localStorage.bpDawFloatStems = "1"` forces float32 for comparison).
+   **Several cores:** the export hands each track whose stems are files (`LiveStreamParallelMix`) to a Web
+   Worker (`live-stream-mix-worker.js`): the worker renders the track's clips, volume / pan and rack block by
+   block on the mix's own clock, and a heavy rack is split between two workers (the reverb gets one of its
+   own). The page's mix takes those blocks in place of computing them (`remote`), with delay compensation
+   computed on the whole project, so the master is bit for bit the one-core master. Workers read the stems
+   page by page from the files (`LiveStreamPagedPcm`, over the bridge for the recordings folder): no copy
+   in memory. A track with an edited or imported (non-WAV) source, a VST3 slot, a sidechain key into its rack
+   or a frozen state stays on the page; a worker that fails makes the export start again on one core.
+   `localStorage.bpDawSerialExport = "1"` keeps it on one core.
 4. *Upload* (`live-stream-r2-upload.js`): the browser asks Railway for presigned URLs and PUTs the file
    straight to R2 (multipart above 8 MB), then calls `/r2/publish`. The server
    (`services/r2UploadService.js`) upserts `SessionAudio` for the session date (idempotent on retry),
@@ -233,7 +244,13 @@ resetting the effects. Frozen tracks and VST3 slots enter as pre-rendered audio 
 old Web Audio graph remains as a fallback for shuttle speeds other than 1x.
 
 **VST3.** The bridge hosts plugins (see [bridge-protocol.md](bridge-protocol.md#vst3-plugins)); the DAW
-renders what reaches a VST3 slot, sends it through the plugin and resumes the chain from there.
+renders what reaches a VST3 slot, sends it through the plugin and resumes the chain from there. The export
+streams it (`createStreamedExternalFx`): a second of the slot's input at a time goes through the plugin in
+step with the mix, so a three-hour session never holds the slot's audio whole; the chunks, the final flush
+and the wet / dry mix are the pre-render's, so the file is the same sample for sample. Every plugin is loaded
+once before the export starts, and one that cannot be loaded is left out only if the user agrees. The
+preview pre-renders the slot; for a session longer than 10 minutes it renders 10 minutes from where Play
+was pressed (with 10 s before it) and stops there (Play goes on from that point).
 
 R2 keys are `recordings/<date>/<session>/final-master.<ext>`. The server refuses any key outside
 `recordings/`, raw or live-copy file names, non-audio types and non-final roles. The bucket's CORS policy
@@ -280,12 +297,13 @@ and are skipped without Python).
 | Stems as 16-bit integers: the decoder's samples, the switch to float32, bit-identical mix / waveforms / markers / alignment | `studioCompactStems` |
 | Export speed: the table-driven resampler gives the former samples; speed floors for it and the reverb convolver | `studioPerformance` |
 | Mixer rules and the rendered mix (routing, delay compensation, automation, freeze, speed) | `studioMixer` |
-| Editor tools; VST3 slots against a fake bridge | `studioAudioEditor`, `studioVst3` |
+| Editor tools; VST3 slots against a fake bridge, the streamed export equal to the pre-render | `studioAudioEditor`, `studioVst3` |
+| The export on several cores: the paged stem reader, the plan, bit-identical mixes and masters, a failing worker | `studioParallelMix` |
 | Bridge ingest jitter buffer / drift | `studioDriftCompensator` |
 | Recording crash safety, stream copy, upload guard | `studioRecorderCrashSafety` |
 | Broadcast state machine, relay health, R2 service | `studioBroadcast`, `studioServerPhase5` |
 | Formats and migrations | `studioSchema` |
-| Bridge protocol (incl. packets packed by Python), Python routing / version / names, storage, VST3 host | `studioBridgeProtocol`, `tests/python/` |
+| Bridge protocol (incl. packets packed by Python), Python routing / version / names, storage, VST3 host; the launcher (links, setup against a fake registry, a real bridge started and stopped, the interface opened only while used) | `studioBridgeProtocol`, `tests/python/` |
 | No undefined variables in any studio script (ESLint `no-undef`) | `studioNoUndefinedRefs` |
 | Finish Session: journal, stem checks, alignment, markers, quality gate, resumable upload | `studioSessionJournal`, `studioFinishSession`, `studioMarkers`, `studioQualityGate`, `studioUploadResume` |
 | Export formats: FLAC codec, Ogg / M4A writers and SHA-256, the sinks with fake WebCodecs | `studioFlac`, `studioContainers`, `studioExportSinks` |
@@ -299,8 +317,18 @@ change is meant to alter the sound, update the hashes in the same commit and say
 
 ## Operating notes
 
-- **Bridge:** `python scripts/local_asio_bridge.py` on the laptop (`--list` to see devices). The studio
-  warns when the bridge is older or newer than the page.
+- **Bridge:** it runs on the studio laptop (it needs the audio interface and the recordings drive; never on
+  Railway). One-time setup per Windows user, no administrator rights: double-click
+  `scriptssetup-bridge-launcher.cmd`. It registers the `bhajan-bridge://start` link (the studio's **Start
+  bridge** button opens it; Chrome asks once), adds Start menu > Bhajan Planner (start, stop, restart,
+  status, logs) and, if chosen, starts the bridge at sign-in. The launcher (`scripts/bridge_launcher.pyw`,
+  `scripts/bp_bridge/launcher.py`) runs one bridge, hidden, logging to `%LOCALAPPDATA%BhajanPlannerlogs`;
+  Stop asks the bridge, which refuses while it records. A link can only start the bridge. The bridge opens
+  the audio interface only while the studio is connected or a recording runs (released 20 s after the
+  studio leaves; `--hold-device` keeps it open), so a bridge that runs all day leaves the interface to other
+  programs. By hand: `python scripts/local_asio_bridge.py` (`--list` to see devices). Undo the setup:
+  `scriptssetup-bridge-launcher.cmd uninstall`. The studio warns when the bridge is older or newer than the
+  page.
 - **R2:** set the bucket CORS policy once; without it, uploads fail with a clear error (there is no
   server fallback by design).
 - **Deploys:** bump the `?v=` versions of changed studio scripts in `views/admin-live-stream.ejs`.

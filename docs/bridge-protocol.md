@@ -29,7 +29,7 @@ the server stay in `local_asio_bridge.py` (ASIO workers re-launch that file by p
 | 2 | Version + capabilities in the hello, capture stats in `input-levels` and `pong`. |
 | 3 | Bit-exact stem recording in the bridge and the recordings-folder storage channel (`?mode=storage`); `storage` and `recording` in the hello, `recording` in the capture stats; origin check. |
 
-- Additive fields and capabilities don't change the version (`vst3` was added to the capabilities that way). Bump `PROTOCOL_VERSION` (Python) and `BRIDGE_PROTOCOL_VERSION`
+- Additive fields and capabilities don't change the version (`vst3`, `hash`, `capture-on-demand` and `shutdown` were added to the capabilities that way). Bump `PROTOCOL_VERSION` (Python) and `BRIDGE_PROTOCOL_VERSION`
   (JS) together when the contract changes in a way the other side must know about; a test fails if they
   differ.
 - The studio warns once per bridge version: an older bridge asks you to update the script (git pull and
@@ -52,7 +52,13 @@ HTTP 403. The bridge hears the interface and can read the recordings, so a rando
 **`bridge-info`** (hello, sent on connect and after any device / routing change):
 `protocol`, `protocolVersion`, `bridgeVersion`, `capabilities[]`, `standby`, `deviceId`, `deviceName`,
 `cleanName`, `hostApi`, `isAsio`, `isExclusive`, `sampleRate`, `channels`, `inputChannels[]` (channel
-catalog), `routing {ch1, ch2}`, `devices[]`, `registeredAsioDrivers[]`, `blocksize`, `warning`.
+catalog), `routing {ch1, ch2}`, `devices[]`, `registeredAsioDrivers[]`, `blocksize`, `warning`,
+`captureOpen` (the interface is open right now) and `holdDevice`.
+
+**The interface opens on demand** (capability `capture-on-demand`): the bridge opens the selected interface
+when a capture or monitor client connects or a recording starts, and releases it `--release-after` seconds
+(20) after the last such client left, unless it records. Storage clients never open it. `--hold-device`
+opens it at start-up and keeps it, as before. The storage hello carries `captureOpen` too.
 
 **`input-levels`** (10 per second): per-pin `peaksDb[]`, `rmsDb[]`, `noiseFloorsDb[]`, `snrDb[]`,
 `activePins[]`, `corr01` (CH1/CH2 correlation), `duplicatedMono`, `routing`, and `stats`:
@@ -165,6 +171,7 @@ relative to the root (letters, digits, `space _ . ( ) -`; nothing can leave the 
 | `record-start` | `sessionDate`, `sessionUid` | `recording {state, frames, bitExact, freeBytes, lowSpace, path}` (refused below 512 MB free) |
 | `record-stop` / `record-status` | | `recording {state, frames, seconds, droppedFrames, writeErrors, files}` |
 | `choose-folder` | | opens the folder dialog on the laptop; `changed`, `storage` |
+| `shutdown` | | the bridge stops (`stopping: true`). Capability `shutdown`; only for a connection **without an Origin header** (a program on this laptop: the launcher), never while it records or a VST3 render runs (`forbidden` / `busy`) |
 
 **Binary frames**: `BPFR` | u32 id | bytes (read reply); `BPFW` | u32 id | u32 json length | `{"path", "offset"}` |
 bytes (write, answered with `res`). The studio's folder handles (`live-stream-bridge-storage.js`) write to a
