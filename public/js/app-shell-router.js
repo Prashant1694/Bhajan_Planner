@@ -2016,6 +2016,57 @@
   };
 
   // ── Boot Initial Route ───────────────────────────────────────────────────
+  // Moves a server-rendered detail page from the parent tab's pane into the detail sheet, as if it
+  // had been opened inside the app. Returns false when there is no sheet to move it into.
+  function mountSsrDetail(pane, url) {
+    const body = getDetailBodyEl();
+    const sheet = getDetailSheetEl();
+    if (!pane || !body || !sheet) return false;
+    const fragRoot = pane.querySelector(".shell-fragment-root");
+    const pageTitle = (fragRoot && fragRoot.getAttribute("data-page-title")) || document.title || "Details";
+    const csrfToken = fragRoot && fragRoot.getAttribute("data-csrf-token");
+    if (csrfToken) setCsrfToken(csrfToken);
+
+    const source = fragRoot || pane;
+    const nodes = document.createDocumentFragment();
+    while (source.firstChild) nodes.appendChild(source.firstChild);
+    pane.innerHTML = "";
+    body.innerHTML = "";
+    body.appendChild(nodes);
+
+    // Already in place at page load: no slide-in.
+    sheet.style.transition = "none";
+    openDetailSheetDom(pageTitle);
+    void sheet.offsetWidth;
+    requestAnimationFrame(() => {
+      sheet.style.transition = "";
+    });
+
+    currentDetailUrl = url;
+    currentDetailTitle = pageTitle;
+    const titleEl = document.getElementById("shellDetailTitle");
+    if (titleEl) titleEl.textContent = cleanDetailHeaderTitle(pageTitle);
+    updateDocumentTitle(pageTitle);
+    scrollHashOrTop(body, url);
+    if (typeof window.initPageEnhancements === "function") {
+      try {
+        window.initPageEnhancements(body);
+      } catch (e) {
+        console.warn("[AppShell] initPageEnhancements SSR detail error:", e);
+      }
+    }
+    if (typeof window.BPWirePwaButtons === "function") {
+      try {
+        window.BPWirePwaButtons();
+      } catch (_) {}
+    }
+    applyReportDots();
+    syncNavIndicators(activeTab);
+    syncContextualWidgets();
+    commitNavigationHistory(url, true);
+    return true;
+  }
+
   function boot() {
     bindThemeToggle();
 
@@ -2029,10 +2080,7 @@
       : mapPathToTab(initPath);
 
     activeTab = bootTab;
-    if (isDetailRoute(initPath)) {
-      detailOpen = true;
-      currentDetailUrl = initialRoute;
-    }
+    const bootIsDetail = isDetailRoute(initPath);
     setActivePaneDom(activeTab);
     syncNavIndicators(activeTab);
 
@@ -2045,7 +2093,13 @@
           activePane.children.length > 0)
     );
 
-    if (hasSsrContent) {
+    // A cold load of a detail route (/bhajan/42 from a shared link, a notification or a refresh): the
+    // server rendered the page into the parent tab's pane, but it belongs in the detail sheet. Move it
+    // there (no second request); the pane loads its own tab page while idle (warmFn below). Before,
+    // the sheet opened empty on top of it and took every tap meant for the page.
+    const bootDetailMounted = bootIsDetail && hasSsrContent && mountSsrDetail(activePane, initialRoute);
+
+    if (hasSsrContent && !bootDetailMounted) {
       paneState[activeTab].loaded = true;
       paneState[activeTab].stale = false;
       paneState[activeTab].url = initialRoute;
@@ -2075,10 +2129,10 @@
       syncContextualWidgets();
     }
 
-    if (isDetailRoute(initPath)) {
-      // Deep-linked directly onto a detail view (e.g. /bhajan/42 or /database):
-      // Open detail sheet immediately, and warm underlying parent tab on idle so Back is 0ms!
-      loadDetailRoute(initialRoute, { replace: true });
+    if (bootIsDetail) {
+      // Deep-linked directly onto a detail view (e.g. /bhajan/42 or /database): the sheet shows it
+      // (moved above, or fetched now), and the parent tab warms up on idle so Back is instant.
+      if (!bootDetailMounted) loadDetailRoute(initialRoute, { replace: true });
       const warmFn = () => {
         if (!paneState[activeTab].loaded) {
           const pane = getPaneEl(activeTab);

@@ -361,18 +361,23 @@ async function singerJourney(browser, data) {
   }, sessionDate);
   record("singer", "PDF export", pdf.status === 200 && pdf.magic === "%PDF-", pdf);
 
-  // A shared bhajan link opened on a phone (WhatsApp, a push notification, a refresh).
+  // P4.1: a shared bhajan link opened on a phone (WhatsApp, a notification, a refresh) shows the
+  // bhajan in the detail sheet, and the page underneath is not a second copy of it.
   await page.goto(`${E.BASE}/bhajan/${data.bhajanId}`, { waitUntil: "load" });
   await sleep(1500);
   const deepLink = await page.evaluate(() => {
     const sheet = document.getElementById("shellDetailSheet");
     const body = document.getElementById("shellDetailBody");
-    const sheetOpen = Boolean(sheet && sheet.classList.contains("open"));
-    return { sheetOpen, sheetEmpty: sheetOpen && body ? body.children.length === 0 : false };
+    return {
+      sheetOpen: Boolean(sheet && sheet.classList.contains("open")),
+      reportButtonInSheet: Boolean(body && body.querySelector("button.report-btn")),
+      copies: document.querySelectorAll("#reportModal").length
+    };
   });
-  record("links", "a bhajan link opened directly on a phone shows the bhajan", !deepLink.sheetEmpty, deepLink);
+  record("links", "a bhajan link opened directly on a phone shows the bhajan", deepLink.sheetOpen && deepLink.reportButtonInSheet && deepLink.copies === 1, deepLink);
 
-  // The Songbook's details button on a phone should open the bhajan inside the app.
+  // P4.1: the Songbook's details button opens the bhajan inside the app (no reload, and not the
+  // quick lyrics of the card underneath) ...
   await page.goto(E.BASE + "/master-bank", { waitUntil: "load" });
   await page.evaluate(() => {
     window.__sameDocument = true;
@@ -381,30 +386,37 @@ async function singerJourney(browser, data) {
   if (details) {
     await details.evaluate((a) => a.scrollIntoView({ block: "center" }));
     await details.tap();
-    await sleep(2500);
   }
-  const inApp = await page.evaluate(() => {
-    const sheet = document.getElementById("shellDetailSheet");
-    const body = document.getElementById("shellDetailBody");
-    return { sameDocument: window.__sameDocument === true, sheetEmpty: Boolean(sheet && sheet.classList.contains("open") && body && body.children.length === 0) };
-  });
-  record("links", "Songbook details on a phone open the bhajan inside the app", Boolean(details) && inApp.sameDocument && !inApp.sheetEmpty, inApp);
+  const reportBtn = await page.waitForSelector("#shellDetailBody button.report-btn", { visible: true, timeout: 10000 }).catch(() => null);
+  const inApp = await page.evaluate(() => ({
+    sameDocument: window.__sameDocument === true,
+    quickLyricsOpen: Boolean(document.querySelector("#quickLyricsModal.show"))
+  }));
+  record("links", "Songbook details on a phone open the bhajan inside the app", Boolean(details) && Boolean(reportBtn) && inApp.sameDocument && !inApp.quickLyricsOpen, inApp);
 
-  // The bhajan "Report" dialog's request, exactly as views/bhajan-details.ejs sends it; the dialog
-  // reads data.ticket.ticket_code (MOD-1). Driving the dialog itself waits for P4.1: after a cold
-  // load the empty detail sheet covers the page, on desktop too for a signed-in singer.
-  const report = await postJson(page, "/api/reports/submit", {
-    master_id: String(data.bhajanId),
-    bhajan_title: data.bhajanTitle,
-    categories: ["lyrics"],
-    description: "Smoke test: a word in line 2 looks wrong.",
-    suggested_correction: "",
-    reporter_name: "",
-    reporter_contact: "",
-    visitor_id: "smoke-visitor"
-  });
-  const ticket = report.json && report.json.ticket && report.json.ticket.ticket_code;
-  record("singer", "a bhajan report returns the ticket the dialog shows", report.status < 300 && Boolean(ticket), { status: report.status, ticket });
+  // ... and its "Report" dialog ends with a ticket code (MOD-1: the dialog reads data.ticket).
+  let ticket = "";
+  if (reportBtn) {
+    await reportBtn.evaluate((b) => b.scrollIntoView({ block: "center" }));
+    await reportBtn.tap();
+    const textarea = await page.waitForSelector("#reportModal #reportDescription", { visible: true, timeout: 5000 }).catch(() => null);
+    if (textarea) {
+      await textarea.tap();
+      await textarea.type("Smoke test: a word in line 2 looks wrong.");
+      const submit = await page.$("#submitReportBtn");
+      await submit.evaluate((b) => b.scrollIntoView({ block: "center" }));
+      await submit.tap();
+      await page
+        .waitForFunction(() => {
+          const el = document.getElementById("createdTicketCode");
+          const code = el ? el.textContent.trim() : "";
+          return /^REP-/.test(code) && code !== "REP-XXXX";
+        }, { timeout: 10000 })
+        .catch(() => {});
+      ticket = await page.$eval("#createdTicketCode", (el) => el.textContent.trim()).catch(() => "");
+    }
+  }
+  record("singer", "the bhajan Report dialog ends with a ticket code", /^REP-/.test(ticket) && ticket !== "REP-XXXX", { ticket, dialogs: page.__dialogs.slice(-2) });
   return { page, sessionDate };
 }
 
