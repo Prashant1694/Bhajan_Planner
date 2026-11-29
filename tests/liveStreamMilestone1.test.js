@@ -135,22 +135,16 @@ test("audioStorageService: key sanitization, AccessDenied messaging & multipart 
   try {
     const init = await audioStorageService.initMultipartUpload({ key: "recordings/demo.mp3" });
     assert.strictEqual(init.uploadId, "up-xyz");
-    const p1 = await audioStorageService.uploadMultipartPart({
-      key: init.key,
-      uploadId: init.uploadId,
-      partNumber: 1,
-      body: Buffer.from("chunk1")
-    });
-    assert.strictEqual(p1.etag, '"etag-1"');
+    // Parts are PUT by the browser straight to R2 (presigned URLs); the server never handles audio bytes.
+    assert.strictEqual(typeof audioStorageService.uploadMultipartPart, "undefined");
     const comp = await audioStorageService.completeMultipartUpload({
       key: init.key,
       uploadId: init.uploadId,
-      parts: [{ PartNumber: 1, ETag: p1.etag }]
+      parts: [{ PartNumber: 1, ETag: '"etag-1"' }]
     });
     assert.strictEqual(comp.publicUrl, "https://pub-test.r2.dev/recordings/demo.mp3");
     assert.deepStrictEqual(sentCommands, [
       "CreateMultipartUploadCommand",
-      "UploadPartCommand",
       "CompleteMultipartUploadCommand"
     ]);
   } finally {
@@ -214,17 +208,39 @@ test("R2 Cloud Upload & Publish Routes: multipart upload + SessionAudio & timest
     assert.strictEqual(initRes.body.mode, "multipart");
     assert.strictEqual(initRes.body.uploadId, "mp-100");
 
-    const chunkBytes = Buffer.from("ID3-FAKE-MP3-CHUNK-1");
-    const partRes = await agent
+    // Audio bytes never pass through the server: the old byte-proxy route is gone and parts are PUT
+    // straight to R2 via presigned URLs from the browser.
+    const proxyRes = await agent
       .post(
         `/api/admin/live-stream/r2/upload-part?mode=multipart&key=${encodeURIComponent(initRes.body.key)}&uploadId=mp-100&partNumber=1`
       )
       .set("X-CSRF-Token", csrf)
       .set("Content-Type", "application/octet-stream")
-      .send(chunkBytes);
-    assert.strictEqual(partRes.status, 200);
-    assert.strictEqual(partRes.body.etag, '"part-1"');
-    assert.strictEqual(uploadedBodies[0].toString("utf8"), "ID3-FAKE-MP3-CHUNK-1");
+      .send(Buffer.from("ID3-FAKE-MP3-CHUNK-1"));
+    assert.strictEqual(proxyRes.status, 404);
+    assert.strictEqual(uploadedBodies.length, 0);
+
+    // Raw stems, the live stream copy and non-audio files are refused by the server guard.
+    const rawInit = await agent
+      .post("/api/admin/live-stream/r2/upload-init")
+      .set("X-CSRF-Token", csrf)
+      .send({ key: "recordings/2026-11-24/s1/ch1_vocals_dry.wav", single_part: false });
+    assert.strictEqual(rawInit.status, 400);
+    const liveCopyPresign = await agent
+      .post("/api/admin/live-stream/r2/presign")
+      .set("X-CSRF-Token", csrf)
+      .send({ key: "recordings/2026-11-24/s1/live-ref.mp3" });
+    assert.strictEqual(liveCopyPresign.status, 400);
+    const manifestPresign = await agent
+      .post("/api/admin/live-stream/r2/presign")
+      .set("X-CSRF-Token", csrf)
+      .send({ key: "recordings/2026-11-24/s1/project.json" });
+    assert.strictEqual(manifestPresign.status, 400);
+    const stemRolePublish = await agent
+      .post("/api/admin/live-stream/r2/publish")
+      .set("X-CSRF-Token", csrf)
+      .send({ session_date: "2026-11-24", storage_key: "recordings/2026-11-24/s1/final-master.wav", artifact_role: "stem_ch1" });
+    assert.strictEqual(stemRolePublish.status, 400);
 
     const compRes = await agent
       .post("/api/admin/live-stream/r2/upload-complete")

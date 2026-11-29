@@ -7,14 +7,40 @@
 
   const Engine = window.LiveStreamDawEngine;
   const Dsp = window.LiveStreamDsp;
+  const UiKit = window.LiveStudioUiKit;
+  const DawMedia = window.LiveStudioDawMedia;
 
   const state = Engine ? Engine.createInitialState() : null;
+  // The DAW project file. project.json in the same folder is the recorder's raw-recording manifest.
+  const DAW_PROJECT_FILENAME = "daw-project.json";
   const sourceBuffers = {}; // sourceId -> { ch1, ch2, stereo, peaks1, peaks2, duration, sampleRate, hasTwoTracks }
 
   let decodeCtx = null;
   let previewCtx = null;
   let activePreviewNodes = [];
   let activePreviewGraph = null;
+  // The mix engine (FX core) renders preview, export and freeze alike, so the export is the mix that was
+  // heard. The Web Audio graph further down is the fallback: shuttle speeds other than 1x, or a project the
+  // engine cannot take (MixEngine.canRender). localStorage "bpDawClassicEngine" = "1" forces the fallback.
+  const MixEngine = window.LiveStreamMixEngine || null;
+  const Mixer = window.LiveStreamMixer || null;
+  const Vst3 = window.LiveStreamVst3 || null;
+  const MasterStream = window.LiveStreamMasterStream || null;
+  // Phase 10: the export's tracks rendered by workers on other cores, bit for bit the same mix.
+  const ParallelMix = window.LiveStreamParallelMix || null;
+  // Phase 8, Finish Session: the session journal, export formats and sinks, the quality gate, markers.
+  const Journal = window.LiveStreamSessionJournal || null;
+  const FinishSession = window.LiveStreamFinishSession || null;
+  const Markers = window.LiveStreamMarkers || null;
+  const QualityGate = window.LiveStreamQualityGate || null;
+  const ExportSinks = window.LiveStreamExportSinks || null;
+  let hydrateManifestImpl = null; // hydrateAndApplyManifest, set when the DAW wires its controls
+  let referenceTrack = null; // the live stream copy lined up with the stems (A/B)
+  let vst3PrefixCache = { key: "", prefix: {} };
+  let lastExportCores = 1; // how many cores the last export's mix used (Phase 10, the parallel mix)
+  let vst3Rendering = false;
+  let enginePreview = null;
+  let lastRenderUsedMixEngine = false;
   let isPlaying = false;
   let playStartTimelineSec = 0;
   let playStartCtxTime = 0;
@@ -131,8 +157,7 @@
   }
 
   function formatPanLabel(panVal) {
-    const p = Math.round(Number(panVal) || 0);
-    return p === 0 ? "C" : (p > 0 ? `R${p}` : `L${Math.abs(p)}`);
+    return UiKit.formatPanLabel(panVal);
   }
 
   function syncRangeDigits() {
@@ -537,76 +562,37 @@
   }
 
   function colorWithAlpha(col, alpha) {
-    const s = String(col || "").trim();
-    if (s.startsWith("#")) {
-      const hex = s.slice(1);
-      const full = hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex;
-      if (full.length === 6) {
-        const r = parseInt(full.slice(0, 2), 16);
-        const g = parseInt(full.slice(2, 4), 16);
-        const b = parseInt(full.slice(4, 6), 16);
-        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-      }
-    }
-    const rgbMatch = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
-    if (rgbMatch) {
-      return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${alpha})`;
-    }
-    return `rgba(129, 69, 217, ${alpha})`;
+    return UiKit.colorWithAlpha(col, alpha);
   }
 
   function getStudioPalette() {
-    const host = document.querySelector(".ls-studio-wrap") || document.documentElement;
-    const cs =
-      typeof window !== "undefined" && typeof window.getComputedStyle === "function" && host
-        ? window.getComputedStyle(host)
-        : { getPropertyValue: () => "" };
-    const v = (name, fb) => (cs.getPropertyValue(name) || "").trim() || fb;
-    const isCosmic = Boolean(host && host.hasAttribute && host.hasAttribute("data-studio-cosmic"));
-    const rootDark =
-      isCosmic ||
-      document.documentElement.getAttribute("data-theme") === "dark" ||
-      document.documentElement.classList.contains("dark") ||
-      Boolean(document.body && (document.body.getAttribute("data-theme") === "dark" || document.body.classList.contains("dark")));
-    return {
-      isDark: rootDark,
-      panel: v("--studio-panel", "#101521"),
-      canvasBg: v("--studio-canvas-bg", "#060810"),
-      rulerBg: v("--studio-ruler-bg", "#0e1320"),
-      laneA: v("--studio-lane-a", "#0a0e18"),
-      laneB: v("--studio-lane-b", "#0d121f"),
-      laneSelected: v("--studio-lane-selected", "#141a2e"),
-      border: v("--studio-border", "rgba(255, 255, 255, 0.06)"),
-      grid: v("--studio-grid", "rgba(255, 255, 255, 0.06)"),
-      gridZero: v("--studio-grid-zero", "rgba(245, 185, 66, 0.24)"),
-      text: v("--studio-text", "#f3f5f8"),
-      textSecondary: v("--studio-text-secondary", "#b6c2da"),
-      textMuted: v("--studio-text-muted", "#7885a6"),
-      accent: v("--studio-accent", "#8b5cf6"),
-      accentSecondary: v("--studio-accent-secondary", "#22d3ee"),
-      vocalWave: v("--studio-vocal-wave", "#f5b942"),
-      instWave: v("--studio-inst-wave", "#22d3ee"),
-      gold: v("--studio-gold", "#f5b942"),
-      playhead: v("--studio-playhead", "#f5b942"),
-      warn: v("--studio-warn", "#f59e0b"),
-      danger: v("--studio-danger", "#ef4444"),
-      success: v("--studio-success", "#22c55e")
-    };
+    return UiKit.readStudioPalette({
+      panel: ["--studio-panel", "#101521"],
+      canvasBg: ["--studio-canvas-bg", "#060810"],
+      rulerBg: ["--studio-ruler-bg", "#0e1320"],
+      laneA: ["--studio-lane-a", "#0a0e18"],
+      laneB: ["--studio-lane-b", "#0d121f"],
+      laneSelected: ["--studio-lane-selected", "#141a2e"],
+      border: ["--studio-border", "rgba(255, 255, 255, 0.06)"],
+      grid: ["--studio-grid", "rgba(255, 255, 255, 0.06)"],
+      gridZero: ["--studio-grid-zero", "rgba(245, 185, 66, 0.24)"],
+      text: ["--studio-text", "#f3f5f8"],
+      textSecondary: ["--studio-text-secondary", "#b6c2da"],
+      textMuted: ["--studio-text-muted", "#7885a6"],
+      accent: ["--studio-accent", "#8b5cf6"],
+      accentSecondary: ["--studio-accent-secondary", "#22d3ee"],
+      vocalWave: ["--studio-vocal-wave", "#f5b942"],
+      instWave: ["--studio-inst-wave", "#22d3ee"],
+      gold: ["--studio-gold", "#f5b942"],
+      playhead: ["--studio-playhead", "#f5b942"],
+      warn: ["--studio-warn", "#f59e0b"],
+      danger: ["--studio-danger", "#ef4444"],
+      success: ["--studio-success", "#22c55e"]
+    });
   }
 
   function prepareHiDpiCanvas(canvas, fallbackW, fallbackH) {
-    const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-    const cssW = Math.max(120, Math.round(canvas.clientWidth || fallbackW || 420));
-    const cssH = Math.max(64, Math.round(canvas.clientHeight || fallbackH || 120));
-    const targetW = Math.round(cssW * dpr);
-    const targetH = Math.round(cssH * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx, w: cssW, h: cssH };
+    return UiKit.prepareHiDpiCanvas(canvas, fallbackW, fallbackH);
   }
 
   function getDecodeContext() {
@@ -647,88 +633,62 @@
   /**
    * Pure-JS RIFF/WAV fallback decoder for 16-bit PCM, 24-bit PCM, and 32-bit IEEE Float WAVs.
    */
-  function decodeWavFallback(arrayBuf, ctx) {
-    if (!arrayBuf || arrayBuf.byteLength < 44) return null;
-    const view = new DataView(arrayBuf);
-    const riff = String.fromCharCode(
-      view.getUint8(0),
-      view.getUint8(1),
-      view.getUint8(2),
-      view.getUint8(3)
-    );
-    const wave = String.fromCharCode(
-      view.getUint8(8),
-      view.getUint8(9),
-      view.getUint8(10),
-      view.getUint8(11)
-    );
-    if (riff !== "RIFF" || wave !== "WAVE") return null;
-
-    let offset = 12;
-    let audioFormat = 1;
-    let numChannels = 1;
-    let sampleRate = 48000;
-    let bitsPerSample = 24;
-    let dataOffset = -1;
-    let dataSize = 0;
-
-    while (offset + 8 <= arrayBuf.byteLength) {
-      const id = String.fromCharCode(
-        view.getUint8(offset),
-        view.getUint8(offset + 1),
-        view.getUint8(offset + 2),
-        view.getUint8(offset + 3)
-      );
-      const chunkSize = view.getUint32(offset + 4, true);
-      if (id === "fmt ") {
-        audioFormat = view.getUint16(offset + 8, true);
-        numChannels = view.getUint16(offset + 10, true);
-        sampleRate = view.getUint32(offset + 12, true);
-        bitsPerSample = view.getUint16(offset + 22, true);
-      } else if (id === "data") {
-        dataOffset = offset + 8;
-        dataSize = Math.min(chunkSize || arrayBuf.byteLength - dataOffset, arrayBuf.byteLength - dataOffset);
-        break;
-      }
-      offset += 8 + chunkSize + (chunkSize % 2);
-    }
-
-    if (dataOffset < 0 || dataSize <= 0) return null;
-    const bytesPerSample = bitsPerSample / 8;
-    const frameCount = Math.floor(dataSize / (bytesPerSample * numChannels));
-    if (frameCount <= 0) return null;
-
-    const audioBuf = ctx.createBuffer(numChannels, frameCount, sampleRate);
-    let pos = dataOffset;
-    const channels = Array.from({ length: numChannels }, (_, c) => audioBuf.getChannelData(c));
-    for (let i = 0; i < frameCount; i++) {
-      for (let ch = 0; ch < numChannels; ch++) {
-        let sample = 0;
-        if (audioFormat === 3 && bitsPerSample === 32) {
-          sample = view.getFloat32(pos, true);
-        } else if (bitsPerSample === 24) {
-          const b0 = view.getUint8(pos);
-          const b1 = view.getUint8(pos + 1);
-          const b2 = view.getUint8(pos + 2);
-          let raw = b0 | (b1 << 8) | (b2 << 16);
-          if (raw & 0x800000) raw |= ~0xffffff;
-          sample = raw / 8388608;
-        } else if (bitsPerSample === 16) {
-          sample = view.getInt16(pos, true) / 32768;
-        }
-        channels[ch][i] = sample;
-        pos += bytesPerSample;
-      }
-    }
-    return audioBuf;
+  function decodeWavFallback(...args) {
+    return DawMedia.decodeWavFallback(...args);
   }
 
-  async function decodeAudioFile(file) {
-    const ctx = getDecodeContext();
-    const buf = await file.arrayBuffer();
-    if (buf.byteLength <= 44) {
-      throw new Error(`"${file.name}" has no audio samples (${buf.byteLength} bytes).`);
+  // ---- Stems at half the memory (Phase 9) ----
+  // A stem on the 16-bit grid (this laptop's interface) is held as 16-bit integers (DawMedia.CompactPcm):
+  // half the memory of float32, and the mix is bit-identical. localStorage.bpDawFloatStems = "1" decodes
+  // stems to float32 AudioBuffers as before.
+  async function decodeStemFile(file, onProgress) {
+    if (DawMedia && typeof DawMedia.decodeWavCompact === "function" && window.localStorage.getItem("bpDawFloatStems") !== "1") {
+      const compact = await DawMedia.decodeWavCompact(file, { sampleRate: getDecodeContext().sampleRate, onProgress });
+      if (compact) return compact;
     }
+    return decodeAudioFile(file, onProgress);
+  }
+
+  // A source channel's samples and their scale, for code that reads them in place.
+  const stemData = (buf) => (!buf ? new Float32Array(0) : buf.compact ? buf.data : buf.getChannelData(0));
+  const stemScale = (buf) => (buf && buf.compact ? buf.scale : 1);
+
+  // A Web Audio buffer for the old fallback graph (a CompactPcm makes one on first use).
+  function webAudioBuffer(buf) {
+    if (!buf || !buf.compact) return buf;
+    return buf.asAudioBuffer((channels, length, sampleRate) => new AudioBuffer({ numberOfChannels: channels, length, sampleRate }));
+  }
+
+  // True peak of [s0, s1) of a source's first channel, in pieces for a compact stem (no whole float copy).
+  function truePeakDbInRange(buf, s0, s1) {
+    if (!Dsp || typeof Dsp.measureTruePeakDb !== "function") return -6;
+    if (!buf.compact) return Dsp.measureTruePeakDb(buf.getChannelData(0).subarray(s0, s1));
+    let peak = -Infinity;
+    const step = 1 << 20;
+    for (let a = s0; a < s1; a += step) {
+      // a little overlap so the oversampled peak at a piece boundary is not missed
+      const piece = buf.toFloat32(Math.max(s0, a - 64), Math.min(s1, a + step));
+      peak = Math.max(peak, Dsp.measureTruePeakDb(piece));
+    }
+    return peak;
+  }
+
+  // Buffers decoded from WAV files by the DAW's own decoder (not the browser's, which may resample).
+  const directWavBuffers = new WeakSet();
+
+  async function decodeAudioFile(file, onProgress) {
+    const ctx = getDecodeContext();
+    if (!file || !(file.size > 44)) {
+      throw new Error(`"${file && file.name}" has no audio samples (${file ? file.size : 0} bytes).`);
+    }
+    // WAV stems are read in slices straight into the AudioBuffer, so a long session is never held in
+    // memory as a file (plus a copy) on top of its decoded audio.
+    const direct = await DawMedia.decodeWavProgressive(file, ctx, { onProgress });
+    if (direct) {
+      directWavBuffers.add(direct); // an export worker can read these same samples from the file
+      return direct;
+    }
+    const buf = await file.arrayBuffer();
     try {
       const cloned = buf.slice(0);
       return await ctx.decodeAudioData(cloned);
@@ -739,53 +699,16 @@
     }
   }
 
-  function extractPeaks(floatArray, buckets = 4800) {
-    const len = floatArray ? floatArray.length : 0;
-    const actualBuckets = Math.min(buckets, Math.max(200, len));
-    const minArr = new Float32Array(actualBuckets);
-    const maxArr = new Float32Array(actualBuckets);
-    if (len === 0) return { min: minArr, max: maxArr };
-
-    const blockSize = len / actualBuckets;
-    for (let b = 0; b < actualBuckets; b++) {
-      const start = Math.floor(b * blockSize);
-      const end = Math.min(len, Math.floor((b + 1) * blockSize));
-      let minV = 1;
-      let maxV = -1;
-      const step = Math.max(1, Math.floor((end - start) / 64));
-      for (let i = start; i < end; i += step) {
-        const v = floatArray[i];
-        if (v < minV) minV = v;
-        if (v > maxV) maxV = v;
-      }
-      if (minV > maxV) {
-        minV = 0;
-        maxV = 0;
-      }
-      minArr[b] = minV;
-      maxArr[b] = maxV;
-    }
-    return { min: minArr, max: maxArr };
+  function extractPeaks(...args) {
+    return DawMedia.extractPeaks(...args);
   }
 
-  function buildWaveformPyramid(floatArray) {
-    const len = floatArray ? floatArray.length : 0;
-    if (len === 0) {
-      const empty = { min: new Float32Array(0), max: new Float32Array(0) };
-      return { coarse: empty, medium: empty, fine: empty };
-    }
-    return {
-      coarse: extractPeaks(floatArray, 1200),
-      medium: extractPeaks(floatArray, 4800),
-      fine: extractPeaks(floatArray, 24000)
-    };
+  function buildWaveformPyramid(...args) {
+    return DawMedia.buildWaveformPyramid(...args);
   }
 
   function pickPyramidTier(pyramid, fallbackPeaks, pxWidth) {
-    if (!pyramid) return fallbackPeaks;
-    if (zoomLevel >= 4 || pxWidth > 2200) return pyramid.fine || pyramid.medium || fallbackPeaks;
-    if (zoomLevel >= 1.8 || pxWidth > 1000) return pyramid.medium || pyramid.coarse || fallbackPeaks;
-    return pyramid.coarse || pyramid.medium || fallbackPeaks;
+    return DawMedia.pickPyramidTier(pyramid, fallbackPeaks, pxWidth, zoomLevel);
   }
 
   async function persistWaveformPyramid(stemKey, pyramid) {
@@ -800,7 +723,7 @@
     } catch (_) { }
   }
 
-  async function getOrBuildPyramid(floatArray, cacheKey) {
+  async function getOrBuildPyramid(floatArray, cacheKey, scale = 1) {
     if (cacheKey && waveformMemoryCache.has(cacheKey)) {
       return waveformMemoryCache.get(cacheKey);
     }
@@ -811,14 +734,14 @@
           const pyr = {
             coarse: { min: Float32Array.from(cached.coarse.min), max: Float32Array.from(cached.coarse.max) },
             medium: { min: Float32Array.from(cached.medium.min), max: Float32Array.from(cached.medium.max) },
-            fine: floatArray && floatArray.length ? extractPeaks(floatArray, 24000) : { min: Float32Array.from(cached.medium.min), max: Float32Array.from(cached.medium.max) }
+            fine: floatArray && floatArray.length ? extractPeaks(floatArray, 24000, scale) : { min: Float32Array.from(cached.medium.min), max: Float32Array.from(cached.medium.max) }
           };
           waveformMemoryCache.set(cacheKey, pyr);
           return pyr;
         }
       } catch (_) { }
     }
-    const pyr = buildWaveformPyramid(floatArray);
+    const pyr = buildWaveformPyramid(floatArray, scale);
     if (cacheKey) {
       waveformMemoryCache.set(cacheKey, pyr);
       persistWaveformPyramid(cacheKey, pyr);
@@ -836,13 +759,15 @@
   function pushMarkersToStudioBridge() {
     if (!state || !window.LiveStudioBridge) return;
     window.LiveStudioBridge.setTimestamps(
-      state.markers.map((m) => ({
+      // Whole seconds (as the server stores them): a start rounded down and an end rounded up keep the
+      // whole bhajan inside its timestamp.
+      state.markers.map((m) => Object.assign({
         submission_id: m.submission_id || null,
         bhajan_title: m.bhajan_title,
         singer_name: m.singer_name || "Samiti Singer",
         deity: m.deity || "",
-        start_seconds: Math.round(Number(m.start_seconds) || 0)
-      }))
+        start_seconds: Math.floor(Number(m.start_seconds) || 0)
+      }, m.end_seconds != null ? { end_seconds: Math.ceil(Number(m.end_seconds)) } : {}, m.suggested ? { suggested: true } : {}))
     );
   }
 
@@ -858,9 +783,20 @@
 
     setStatusNotice("Decoding multitrack audio for waveform editor...", false);
     try {
+      const done = [0, 0];
+      const count = (ch1File ? 1 : 0) + (ch2File ? 1 : 0);
+      let shownPct = -1;
+      const progress = (i) => (frac) => {
+        done[i] = frac;
+        const pct = Math.floor(((done[0] + done[1]) / count) * 100);
+        if (pct >= shownPct + 5) {
+          shownPct = pct;
+          setStatusNotice(`Reading the session's stems... ${pct}%`, false);
+        }
+      };
       const [buf1, buf2] = await Promise.all([
-        ch1File ? decodeAudioFile(ch1File) : Promise.resolve(null),
-        ch2File ? decodeAudioFile(ch2File) : Promise.resolve(null)
+        ch1File ? decodeStemFile(ch1File, progress(0)) : Promise.resolve(null),
+        ch2File ? decodeStemFile(ch2File, progress(1)) : Promise.resolve(null)
       ]);
 
       const primary = buf1 || buf2;
@@ -875,8 +811,8 @@
       const ck1 = ch1File ? `${ch1File.name}_${ch1File.size}_${ch1File.lastModified || 0}_ch1` : `${srcId}_ch1`;
       const ck2 = ch2File ? `${ch2File.name}_${ch2File.size}_${ch2File.lastModified || 0}_ch2` : `${srcId}_ch2`;
       const [pyr1, pyr2] = await Promise.all([
-        getOrBuildPyramid(buf1 ? buf1.getChannelData(0) : new Float32Array(0), ck1),
-        getOrBuildPyramid(buf2 ? buf2.getChannelData(0) : new Float32Array(0), ck2)
+        getOrBuildPyramid(stemData(buf1), ck1, stemScale(buf1)),
+        getOrBuildPyramid(stemData(buf2), ck2, stemScale(buf2))
       ]);
 
       sourceBuffers[srcId] = {
@@ -889,7 +825,9 @@
         peaks1: pyr1.medium,
         peaks2: pyr2.medium,
         pyramid1: pyr1,
-        pyramid2: pyr2
+        pyramid2: pyr2,
+        // where the stems came from: export workers read them from there themselves (no copy in memory)
+        files: { ch1: buf1 ? ch1File : null, ch2: buf2 ? ch2File : null }
       };
 
       const clip = Engine.appendClip(state, {
@@ -904,8 +842,10 @@
         `Loaded 2-track session (${formatTimecode(dur)}). Drag to select dead air, S to split, Delete to ripple-cut.`,
         false
       );
+      return srcId;
     } catch (err) {
       setStatusNotice("Could not decode WAV/audio stems: " + err.message, true);
+      return null;
     }
   }
 
@@ -942,7 +882,9 @@
         peaks1: pyr1.medium,
         peaks2: pyr2.medium,
         pyramid1: pyr1,
-        pyramid2: pyr2
+        pyramid2: pyr2,
+        // a WAV can be read again by an export worker; other formats were decoded by the browser only
+        files: /\.wav$/i.test(file.name || "") ? { stereo: file } : null
       };
 
       const clip = Engine.appendClip(state, {
@@ -965,6 +907,208 @@
     }
   }
 
+  function mixEngineBlockers(sampleRate) {
+    if (!MixEngine || !Mixer) return ["The mix engine is not loaded."];
+    try {
+      if (window.localStorage && window.localStorage.getItem("bpDawClassicEngine") === "1") return ["Classic engine forced."];
+    } catch (_) { }
+    return MixEngine.canRender(state, sourceBuffers, sampleRate);
+  }
+
+  function frozenForEngine() {
+    const out = {};
+    state.tracks.forEach((tr) => {
+      if (tr.frozen && frozenTrackBuffers[tr.id] && frozenTrackBuffers[tr.id].audioBuf) out[tr.id] = frozenTrackBuffers[tr.id].audioBuf;
+    });
+    return out;
+  }
+
+  function projectTailSeconds() {
+    if (Mixer) return Mixer.tailSeconds(state);
+    return Dsp && typeof Dsp.computeRackTailSeconds === "function" ? Dsp.computeRackTailSeconds(state.tracks, state.masterTrack) : 1.5;
+  }
+
+  // Total frames the mix engine renders for the whole timeline (clips plus effect tails).
+  function projectRenderFrames(layout, sampleRate) {
+    return Math.ceil((layout.totalDuration + projectTailSeconds()) * sampleRate);
+  }
+
+  /**
+   * VST3 slots are processed by the audio bridge ahead of the mix (LiveStreamVst3.renderExternalFx). The
+   * result is kept until the project changes. For an export a slot that cannot be rendered stops the
+   * export unless the user agrees to bypass it; a preview just says so.
+   */
+  // A long session's preview renders its VST3 slots for a window from where Play was pressed (the export
+  // streams the whole session through them instead, see masterRendererFactory).
+  const PREVIEW_VST3_WINDOW_SEC = 600;
+  const PREVIEW_VST3_PREROLL_SEC = 10;
+  let vst3PreviewWindow = null; // { start, end } frames, when the preview's VST3 audio covers only a window
+
+  async function resolveVst3Prefix(sampleRate, frames, options) {
+    const o = options || {};
+    const frozen = frozenForEngine();
+    vst3PreviewWindow = null;
+    if (!Vst3 || Vst3.listExternalSlots(state, frozen).length === 0) return {};
+    let startFrame = 0;
+    let span = frames;
+    if (!o.forExport && frames > PREVIEW_VST3_WINDOW_SEC * sampleRate) {
+      const at = Math.round((Number(o.fromSec) || 0) * sampleRate);
+      const cached = vst3PrefixCache.window;
+      const fp = `${Vst3.projectFingerprint(state, frames)}:${sampleRate}`;
+      // still inside the window rendered last time, with half a minute to go: keep it
+      if (cached && vst3PrefixCache.key.startsWith(fp) && at >= cached.start && at < cached.end - 30 * sampleRate) {
+        vst3PreviewWindow = cached;
+        return vst3PrefixCache.prefix;
+      }
+      startFrame = Math.max(0, at - PREVIEW_VST3_PREROLL_SEC * sampleRate);
+      span = Math.min(frames - startFrame, PREVIEW_VST3_WINDOW_SEC * sampleRate);
+    }
+    const key = `${Vst3.projectFingerprint(state, frames)}:${sampleRate}:${startFrame}:${span}`;
+    if (vst3PrefixCache.key === key) {
+      vst3PreviewWindow = vst3PrefixCache.window;
+      return vst3PrefixCache.prefix;
+    }
+    const link = window.LiveStudioBridgeLink ? window.LiveStudioBridgeLink.storage() : null;
+    const minutes = Math.max(1, Math.round(span / sampleRate / 60));
+    setStatusNotice(span < frames
+      ? `Rendering VST3 effects through the audio bridge for the next ${minutes} minute${minutes === 1 ? "" : "s"} of preview...`
+      : "Rendering VST3 effects through the audio bridge...", false);
+    vst3Rendering = true;
+    let res;
+    try {
+      res = await Vst3.renderExternalFx({
+        state,
+        sources: sourceBuffers,
+        sampleRate,
+        startFrame,
+        frames: span,
+        frozen,
+        client: link ? Vst3.createVst3Client(link) : null,
+        onProgress: o.onProgress
+      });
+    } finally {
+      vst3Rendering = false;
+    }
+    const windowInfo = startFrame > 0 || span < frames ? { start: startFrame, end: startFrame + span } : null;
+    vst3PreviewWindow = windowInfo;
+    if (!o.forExport && res.failed.length === 0) {
+      setStatusNotice(windowInfo
+        ? `VST3 effects ready for ${formatTimecode(windowInfo.start / sampleRate)} to ${formatTimecode(windowInfo.end / sampleRate)} (the preview renders a long session in ${PREVIEW_VST3_WINDOW_SEC / 60}-minute windows; the export streams all of it).`
+        : "VST3 effects ready.", false);
+    }
+    if (res.failed.length > 0) {
+      const list = res.failed.map((f) => `${f.name}: ${f.error}`).join("; ");
+      if (o.forExport && !window.confirm(`These VST3 effects could not be rendered and would be left out of the file:\n\n${list}\n\nExport without them?`)) {
+        throw new Error("Export cancelled: VST3 effects were not available.");
+      }
+      setStatusNotice(`VST3 bypassed (${list})`, true);
+      return res.prefix;
+    }
+    vst3PrefixCache = { key, prefix: res.prefix, window: windowInfo };
+    return res.prefix;
+  }
+
+  /**
+   * Preview through the mix engine: the mix is rendered a fraction of a second ahead in small chunks and
+   * queued back to back on the audio clock. Returns false when the engine cannot take this project.
+   */
+  function startEnginePreview(layout, prefix) {
+    const ctx = previewCtx;
+    const sr = ctx.sampleRate;
+    if (mixEngineBlockers(sr).length > 0) return false;
+    let renderer;
+    try {
+      renderer = MixEngine.createMixRenderer({ state: () => state, sources: sourceBuffers, sampleRate: sr, frozen: frozenForEngine(), prefix: prefix || {} });
+      renderer.seek(Math.round(playheadSec * sr));
+    } catch (err) {
+      console.warn("[DAW] Mix engine preview unavailable, using the Web Audio graph:", err);
+      return false;
+    }
+    const CHUNK = 4096;
+    const HORIZON_SEC = 0.3;
+    const timelineEnd = Math.ceil(layout.totalDuration * sr);
+    // a long session's VST3 audio covers a window: the preview stops at its end (Play renders the next one)
+    const windowEnd = vst3PreviewWindow && vst3PreviewWindow.end < timelineEnd ? vst3PreviewWindow.end : 0;
+    const endFrame = windowEnd || timelineEnd;
+    const out = ctx.createGain();
+    if (referenceTrack && referenceTrack.active) out.gain.value = 0; // A/B: the stream copy is playing instead
+    out.connect(ctx.destination);
+    const masterAnalyser = ctx.createAnalyser();
+    masterAnalyser.fftSize = 256;
+    out.connect(masterAnalyser);
+    const session = { renderer, out, timer: 0, nextTime: ctx.currentTime + 0.06, meters: {}, stopped: false, underruns: 0 };
+    playStartTimelineSec = playheadSec;
+    playStartCtxTime = session.nextTime;
+    const pump = () => {
+      if (session.stopped) return;
+      if (session.nextTime < ctx.currentTime + 0.005) {
+        // Fell behind (a busy page): resume slightly ahead and keep the playhead honest.
+        const late = ctx.currentTime + 0.03 - session.nextTime;
+        session.nextTime += late;
+        playStartCtxTime += late;
+        session.underruns += 1;
+      }
+      while (session.nextTime < ctx.currentTime + HORIZON_SEC && renderer.position < endFrame) {
+        const buf = ctx.createBuffer(2, CHUNK, sr);
+        renderer.renderInto(buf.getChannelData(0), buf.getChannelData(1), 0, CHUNK);
+        const node = ctx.createBufferSource();
+        node.buffer = buf;
+        node.connect(out);
+        node.start(session.nextTime);
+        node.onended = () => {
+          const at = activePreviewNodes.indexOf(node);
+          if (at >= 0) activePreviewNodes.splice(at, 1);
+        };
+        activePreviewNodes.push(node);
+        session.nextTime += CHUNK / sr;
+      }
+      if (windowEnd && renderer.position >= windowEnd && !session.windowStop) {
+        session.windowStop = window.setTimeout(() => {
+          if (enginePreview !== session) return;
+          stopPreviewPlayback(true);
+          playheadSec = windowEnd / sr;
+          drawCanvas();
+          setStatusNotice(`The VST3 preview covers ${PREVIEW_VST3_WINDOW_SEC / 60} minutes at a time: press Play to go on from ${formatTimecode(playheadSec)}.`, false);
+        }, Math.max(0, (session.nextTime - ctx.currentTime) * 1000));
+      }
+      const peaks = renderer.readMeters();
+      Object.keys(peaks).forEach((id) => {
+        const pk = Math.max(peaks[id][0], peaks[id][1]);
+        if (pk > (session.meters[id] || 0)) session.meters[id] = pk;
+      });
+    };
+    try {
+      pump();
+    } catch (err) {
+      console.warn("[DAW] Mix engine preview failed, using the Web Audio graph:", err);
+      try { out.disconnect(); } catch (_) { }
+      return false;
+    }
+    session.timer = window.setInterval(() => {
+      try {
+        pump();
+      } catch (err) {
+        console.error("[DAW] Mix engine preview stopped:", err);
+        stopPreviewPlayback(true);
+        setStatusNotice("Preview stopped: " + err.message, true);
+      }
+    }, 25);
+    enginePreview = session;
+    activePreviewGraph = { ctx, engine: session, trackBuses: new Map(), masterChain: null, masterAnalyser };
+    return true;
+  }
+
+  // Edits made while the engine preview plays (faders, effect knobs, routing, clips) are picked up here.
+  function refreshEnginePreview() {
+    if (!enginePreview) return;
+    try {
+      enginePreview.renderer.refresh();
+    } catch (err) {
+      stopPreviewPlayback(true);
+      setStatusNotice("Preview stopped: " + err.message, true);
+    }
+  }
+
   function getTrackGainValue(track, anySolo) {
     if (!track) return 1;
     if (track.mute || (anySolo && !track.solo)) return 0;
@@ -973,6 +1117,7 @@
 
   function syncLivePreviewTracks() {
     if (!activePreviewGraph || !state) return;
+    if (activePreviewGraph.engine) { refreshEnginePreview(); return; }
     const anySolo = state.tracks.some((t) => Boolean(t.solo));
     if (activePreviewGraph.masterInTrim && state.masterTrack) {
       const mTrim = Math.pow(10, (Number(state.masterTrack.inputTrimDb) || 0) / 20);
@@ -1036,9 +1181,15 @@
     if (!Ctx) return;
     if (!dawMonitorCtx || dawMonitorCtx.state === "closed") {
       dawMonitorCtx = new Ctx({ sampleRate: 48000, latencyHint: "interactive" });
+      // Console Dynamics on a track needs the strip worklet in this context too; rebuild once loaded.
+      if (anyRackUsesStripDsp()) {
+        ensureStripDspWorklet(dawMonitorCtx).then((ok) => {
+          if (ok && dawMonitorCtx) rebuildDawMonitors();
+        });
+      }
     }
     if (dawMonitorCtx.state === "suspended") {
-      dawMonitorCtx.resume().catch(() => {});
+      dawMonitorCtx.resume().catch(() => { });
     }
     teardownDawMonitors();
     const anySolo = state.tracks.some((t) => Boolean(t.solo));
@@ -1244,6 +1395,12 @@
         const bus = activePreviewGraph && activePreviewGraph.trackBuses
           ? activePreviewGraph.trackBuses.get(tr.id)
           : null;
+        const engineMeters = isPlaying && activePreviewGraph && activePreviewGraph.engine ? activePreviewGraph.engine.meters : null;
+        if (engineMeters) {
+          const pk = engineMeters[tr.id] || 0;
+          if (pk > 1e-5) db = 20 * Math.log10(pk);
+          engineMeters[tr.id] = pk * 0.8;
+        }
         if (isPlaying && bus && bus.analyserNode && typeof bus.analyserNode.getFloatTimeDomainData === "function") {
           bus.analyserNode.getFloatTimeDomainData(dawAnalyserScratch);
           let pk = 0;
@@ -1318,14 +1475,8 @@
     if (needFeed) startDawTrackMeterRaf();
   }
 
-  function concatFloat32Chunks(chunks, totalFrames) {
-    const out = new Float32Array(totalFrames);
-    let offset = 0;
-    for (let i = 0; i < chunks.length; i++) {
-      out.set(chunks[i], offset);
-      offset += chunks[i].length;
-    }
-    return out;
+  function concatFloat32Chunks(...args) {
+    return DawMedia.concatFloat32Chunks(...args);
   }
 
   async function startDawMultitrackRecording() {
@@ -1507,6 +1658,13 @@
     });
     activePreviewNodes = [];
     activePreviewGraph = null;
+    if (referenceTrack && referenceTrack.audioEl) referenceTrack.audioEl.pause();
+    if (enginePreview) {
+      enginePreview.stopped = true;
+      window.clearInterval(enginePreview.timer);
+      try { enginePreview.out.disconnect(); } catch (_) { }
+      enginePreview = null;
+    }
     const playBtn = $("lsDawPlayBtn");
     if (playBtn) {
       const lbl = playBtn.querySelector(".ls-play-label");
@@ -1524,6 +1682,13 @@
   async function renderSingleTrackBufferOffline(track, totalDuration, sampleRate = 48000) {
     const dur = Math.max(0.25, Number(totalDuration) || 0.25);
     const totalFrames = Math.ceil(dur * sampleRate);
+    if (mixEngineBlockers(sampleRate).length === 0) {
+      const stem = await MixEngine.renderTrackStem({ state, sources: sourceBuffers, sampleRate, trackId: track.id, frames: totalFrames });
+      const stemBuf = getDecodeContext().createBuffer(2, totalFrames, sampleRate);
+      stemBuf.getChannelData(0).set(stem.left);
+      stemBuf.getChannelData(1).set(stem.right);
+      return { audioBuf: stemBuf, left: stem.left, right: stem.right };
+    }
     const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const offline = new OfflineCtx(2, totalFrames, sampleRate);
     const trackIn = offline.createGain();
@@ -1551,7 +1716,7 @@
       if (!buf) continue;
 
       const s = offline.createBufferSource();
-      s.buffer = buf;
+      s.buffer = webAudioBuffer(buf);
       const clipGainLin = Math.pow(10, (Number(c.gainDb) || 0) / 20);
       const envGain = offline.createGain();
       const prevIt = i > 0 && !c.trackId ? layout.items[i - 1] : null;
@@ -1701,19 +1866,8 @@
    */
   function buildDawAudioGraph(ctx, overridePreRenderedTracks = null) {
     const anySolo = state.tracks.some((t) => Boolean(t.solo));
-    const useStudioFx = Boolean(
-      $("lsDawApplyFxCheck")?.checked &&
-      Dsp &&
-      window.LiveStudioBridge &&
-      typeof window.LiveStudioBridge.getActiveFxConfig === "function"
-    );
-
     const masterChain = Dsp
       ? Dsp.buildModularFxChain(ctx, state.masterTrack ? state.masterTrack.fxRack : [])
-      : null;
-
-    const studioDsp = useStudioFx
-      ? Dsp.buildChannelAndMasterDsp(ctx, window.LiveStudioBridge.getActiveFxConfig())
       : null;
 
     const masterInTrim = ctx.createGain();
@@ -1727,13 +1881,9 @@
       masterOut.connect(masterAnalyser);
     }
 
-    if (studioDsp && masterChain) {
-      studioDsp.output.connect(masterInTrim);
-      masterInTrim.connect(masterChain.input);
-      masterChain.output.connect(masterOut).connect(ctx.destination);
-    } else if (studioDsp) {
-      studioDsp.output.connect(masterInTrim).connect(masterOut).connect(ctx.destination);
-    } else if (masterChain) {
+    // The live console sound comes from each track's Console EQ / Dynamics slots (see
+    // importLiveMixerSettingsIntoTracks), never from a second hidden copy of the live chain.
+    if (masterChain) {
       masterInTrim.connect(masterChain.input);
       masterChain.output.connect(masterOut).connect(ctx.destination);
     } else {
@@ -1774,11 +1924,7 @@
       if (analyserNode) analyserNode.fftSize = 256;
 
       let destTarget;
-      if (studioDsp) {
-        if (tr.role === "ch1") destTarget = studioDsp.vocalIn;
-        else if (tr.role === "ch2") destTarget = studioDsp.instIn;
-        else destTarget = studioDsp.stereoIn;
-      } else if (masterChain || masterInTrim) {
+      if (masterChain || masterInTrim) {
         destTarget = masterInTrim;
       } else {
         destTarget = masterOut;
@@ -1817,7 +1963,6 @@
       ch1Bus: roleTrackMap.ch1 || firstBus,
       ch2Bus: roleTrackMap.ch2 || firstBus,
       masterChain,
-      studioDsp,
       masterInTrim,
       masterOut,
       masterAnalyser
@@ -1986,7 +2131,7 @@
       const buf = srcBufObj.stereo || srcBufObj.ch1 || srcBufObj.ch2;
       if (!buf) return created;
       const s = ctx.createBufferSource();
-      s.buffer = buf;
+      s.buffer = webAudioBuffer(buf);
       if (s.playbackRate) s.playbackRate.value = rate;
       const env = createEnvelopeGain(targetBus.inNode);
       s.connect(env);
@@ -1998,7 +2143,7 @@
     if (srcBufObj.hasTwoTracks) {
       if (srcBufObj.ch1 && graph.ch1Bus && !graph.ch1Bus.preRendered) {
         const s1 = ctx.createBufferSource();
-        s1.buffer = srcBufObj.ch1;
+        s1.buffer = webAudioBuffer(srcBufObj.ch1);
         if (s1.playbackRate) s1.playbackRate.value = rate;
         const merger1 = ctx.createChannelMerger(2);
         const env1 = createEnvelopeGain(graph.ch1Bus.inNode);
@@ -2010,7 +2155,7 @@
       }
       if (srcBufObj.ch2 && graph.ch2Bus && !graph.ch2Bus.preRendered) {
         const s2 = ctx.createBufferSource();
-        s2.buffer = srcBufObj.ch2;
+        s2.buffer = webAudioBuffer(srcBufObj.ch2);
         if (s2.playbackRate) s2.playbackRate.value = rate;
         const merger2 = ctx.createChannelMerger(2);
         const env2 = createEnvelopeGain(graph.ch2Bus.inNode);
@@ -2031,6 +2176,41 @@
     }
 
     return created;
+  }
+
+  // Loads the shared DSP + strip processor into an AudioContext / OfflineAudioContext once.
+  const stripDspLoads = new WeakMap();
+  function ensureStripDspWorklet(ctx) {
+    if (!ctx || !ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== "function") return Promise.resolve(false);
+    if (ctx.__bpStripDspReady) return Promise.resolve(true);
+    if (!stripDspLoads.has(ctx)) {
+      stripDspLoads.set(
+        ctx,
+        ctx.audioWorklet
+          .addModule("/js/live-stream-dsp.js?v=7.7")
+          .then(() => ctx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.4"))
+          .then(() => {
+            ctx.__bpStripDspReady = true;
+            return true;
+          })
+          .catch((err) => {
+            console.warn("[DAW] Strip DSP worklet failed to load:", err);
+            return false;
+          })
+      );
+    }
+    return stripDspLoads.get(ctx);
+  }
+
+  function rackUsesStripDsp(rack) {
+    return Array.isArray(rack) && rack.some((s) => s && s.enabled !== false && s.type === "console_dynamics");
+  }
+
+  function anyRackUsesStripDsp() {
+    return (
+      state.tracks.some((t) => rackUsesStripDsp(t.fxRack)) ||
+      rackUsesStripDsp(state.masterTrack && state.masterTrack.fxRack)
+    );
   }
 
   async function startPreviewPlayback() {
@@ -2054,6 +2234,22 @@
     }
     if (previewCtx.state === "suspended") {
       await previewCtx.resume();
+    }
+    let viaEngine = false;
+    if (rate === 1 && mixEngineBlockers(previewCtx.sampleRate).length === 0) {
+      if (vst3Rendering) return;
+      let vstPrefix = {};
+      try {
+        vstPrefix = await resolveVst3Prefix(previewCtx.sampleRate, projectRenderFrames(layout, previewCtx.sampleRate), { fromSec: playheadSec });
+      } catch (err) {
+        setStatusNotice("VST3 effects could not be rendered: " + err.message, true);
+      }
+      viaEngine = startEnginePreview(layout, vstPrefix);
+    }
+    if (!viaEngine) {
+    // Console Dynamics slots run the live strip processor; without it preview would skip them.
+    if (anyRackUsesStripDsp() && !(await ensureStripDspWorklet(previewCtx))) {
+      setStatusNotice("Console Dynamics could not load in this browser; preview plays it unprocessed (export still applies it).", true);
     }
 
     const graph = buildDawAudioGraph(previewCtx);
@@ -2086,6 +2282,7 @@
         rate
       );
       activePreviewNodes.push(...nodesCreated);
+    }
     }
 
     isPlaying = true;
@@ -2122,7 +2319,11 @@
           ? activePreviewGraph.masterChain
           : (activePreviewGraph.trackBuses.get(state.selectedTrackId) || {}).fxChain;
         const slot = track && (track.fxRack || []).find((s) => s.id === selectedFxSlotId);
-        const h = slot && chain && chain.slots ? chain.slots.get(slot.id) : null;
+        let h = slot && chain && chain.slots ? chain.slots.get(slot.id) : null;
+        if (slot && activePreviewGraph.engine) {
+          const m = activePreviewGraph.engine.renderer.slotMeter(state.selectedTrackId, slot.id);
+          h = m ? { getReductionDb: () => m.grDb } : null;
+        }
         if (h && typeof h.getReductionDb === "function") {
           const gr = Math.min(0, h.getReductionDb() || 0);
           const barEl = $("lsDawCompGrBar") || $("lsDawLimiterGrBar");
@@ -2797,6 +2998,7 @@
 
   function pushLiveFxUpdate(trackId, slot) {
     if (!activePreviewGraph || !slot) return;
+    if (activePreviewGraph.engine) { refreshEnginePreview(); return; }
     let chain = null;
     if (trackId === "master") {
       chain = activePreviewGraph.masterChain;
@@ -3786,15 +3988,6 @@
     }
   }
 
-  function hexToRgba(hex, alpha) {
-    const clean = String(hex || "#d97706").replace("#", "");
-    if (clean.length !== 6) return `rgba(217,119,6,${alpha})`;
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    return `rgba(${r},${g},${b},${alpha})`;
-  }
-
   function drawCanvas() {
     const canvas = $("lsDawCanvas");
     const wrap = $("lsDawCanvasWrap");
@@ -3928,15 +4121,36 @@
       const isSel = c.id === selectedClipId || selectedClipIds.has(c.id);
       const hdrH = 18;
 
-      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 0.22 : 0.12);
-      ctx.fillRect(x, laneY, w, laneH);
-      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 0.34 : 0.20);
+      // Clip body: a rounded glass block in the track colour, brighter header band, glowing when selected
+      const radius = Math.min(7, w / 3);
+      const clipPath = () => {
+        ctx.beginPath();
+        if (typeof ctx.roundRect === "function") ctx.roundRect(x + 0.5, laneY + 0.5, w - 1, laneH - 1, radius);
+        else ctx.rect(x + 0.5, laneY + 0.5, w - 1, laneH - 1);
+      };
+      const bodyGrad = ctx.createLinearGradient(0, laneY, 0, laneY + laneH);
+      bodyGrad.addColorStop(0, colorWithAlpha(colorHex, isSel ? 0.3 : 0.2));
+      bodyGrad.addColorStop(1, colorWithAlpha(colorHex, isSel ? 0.13 : 0.06));
+      ctx.save();
+      clipPath();
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+      ctx.clip();
+      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 0.42 : 0.26);
       ctx.fillRect(x, laneY, w, hdrH);
-      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 1 : 0.88);
-      ctx.fillRect(x, laneY, w, 2.5);
-      ctx.strokeStyle = isSel ? pal.accent : pal.border;
-      ctx.lineWidth = isSel ? 1.8 : 1;
-      ctx.strokeRect(x + 0.5, laneY + 0.5, w - 1, laneH - 1);
+      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 1 : 0.85);
+      ctx.fillRect(x, laneY, w, 2);
+      ctx.restore();
+      ctx.save();
+      if (isSel) {
+        ctx.shadowColor = colorWithAlpha(colorHex, 0.75);
+        ctx.shadowBlur = 12;
+      }
+      clipPath();
+      ctx.strokeStyle = isSel ? colorWithAlpha(colorHex, 0.95) : colorWithAlpha(colorHex, 0.42);
+      ctx.lineWidth = isSel ? 1.6 : 1;
+      ctx.stroke();
+      ctx.restore();
 
       if (src && peaks) {
         drawWaveformChannel(ctx, peaks, c, src.duration, x, laneY + hdrH, w, Math.max(18, laneH - hdrH), colorHex);
@@ -4140,8 +4354,11 @@
       ctx.restore();
     }
 
-    // Playhead (CTI)
+    // Playhead (CTI): a glowing gold line with its head on the ruler
     const pxPlay = playheadSec * pxPerSec;
+    ctx.save();
+    ctx.shadowColor = colorWithAlpha(pal.playhead, 0.8);
+    ctx.shadowBlur = 8;
     ctx.strokeStyle = pal.playhead;
     ctx.lineWidth = 2.0;
     ctx.beginPath();
@@ -4151,11 +4368,14 @@
 
     ctx.fillStyle = pal.playhead;
     ctx.beginPath();
-    ctx.moveTo(pxPlay - 6, 0);
-    ctx.lineTo(pxPlay + 6, 0);
-    ctx.lineTo(pxPlay, 10);
+    ctx.moveTo(pxPlay - 7, 0);
+    ctx.lineTo(pxPlay + 7, 0);
+    ctx.lineTo(pxPlay + 7, 5);
+    ctx.lineTo(pxPlay, 12);
+    ctx.lineTo(pxPlay - 7, 5);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
 
     drawNavigatorCanvas();
   }
@@ -4294,6 +4514,14 @@
 
   function updateAllDawUi() {
     if (!state || !Engine) return;
+    refreshEnginePreview();
+    // Suggested markers (found from the gaps) wait for the user's confirmation.
+    const confirmBtn = $("lsDawConfirmMarkersBtn");
+    if (confirmBtn) {
+      const n = (state.markers || []).filter((m) => m.suggested).length;
+      confirmBtn.style.display = n > 0 ? "" : "none";
+      confirmBtn.title = `Accept the ${n} suggested bhajan marker${n === 1 ? "" : "s"} (found from the gaps between bhajans) after checking where they start`;
+    }
     const layout = Engine.computeTimelineLayout(state.clips);
     playheadSec = Math.min(playheadSec, layout.totalDuration || 0);
     updateTransportReadout(layout.totalDuration);
@@ -4357,9 +4585,6 @@
     }
     if ($("lsDawAnalyzeMixBtn")) $("lsDawAnalyzeMixBtn").disabled = state.clips.length === 0 || isRendering;
     if ($("lsDawRenderBtn")) $("lsDawRenderBtn").disabled = state.clips.length === 0 || isRendering;
-    if ($("lsDawRenderPublishBtn")) {
-      $("lsDawRenderPublishBtn").disabled = state.clips.length === 0 || isRendering;
-    }
   }
 
   function resolveMasterDeliveryTargets() {
@@ -4417,8 +4642,712 @@
    * Dedicated chunked overlap-save offline timeline renderer preserving plugin tails, automation,
    * fades, channel alignment, and bounded RAM across long sessions.
    */
+  // Exports and loudness analysis go through LiveStreamMasterStream (rendered in pieces, never held whole)
+  // whenever the mix engine can render the project. localStorage.bpDawWholeBufferExport = "1" forces the
+  // older whole-buffer path (same result; needs memory for the whole mix several times over).
+  function canStreamMaster(sampleRate) {
+    return Boolean(MasterStream && MixEngine && mixEngineBlockers(sampleRate).length === 0 &&
+      window.localStorage.getItem("bpDawWholeBufferExport") !== "1");
+  }
+
+  // ---- The export on several cores (Phase 10) --------------------------------------------------------
+  // Tracks whose stems a worker can read from their files go to workers (LiveStreamParallelMix); the mix is
+  // bit for bit the same. localStorage.bpDawSerialExport = "1" keeps the export on one core.
+  const MIX_WORKER_VERSION = "1.0";
+
+  // A source channel as a worker can open it: the file it was decoded from, if the DAW's own decoder made it.
+  function workerSourceFile(audio, file) {
+    if (!audio || !file) return null;
+    if (!(audio.compact || directWavBuffers.has(audio))) return null;
+    const expectFrames = audio.length;
+    if (file.lazy && file.bridgeRef) {
+      const ref = file.bridgeRef;
+      return { kind: "bridge", path: ref.path, start: ref.start, end: ref.end, name: ref.name, lastModified: ref.lastModified, expectFrames };
+    }
+    if (typeof Blob !== "undefined" && file instanceof Blob) return { kind: "file", file, name: file.name, expectFrames };
+    return null;
+  }
+
+  function workerSourceFiles(srcId) {
+    const s = sourceBuffers[srcId];
+    if (!s || !s.files) return null;
+    const out = { hasTwoTracks: Boolean(s.hasTwoTracks), ch1: null, ch2: null, stereo: null };
+    for (const k of ["ch1", "ch2", "stereo"]) {
+      if (!s[k]) continue;
+      const d = workerSourceFile(s[k], s.files[k]);
+      if (!d) return null;
+      out[k] = d;
+    }
+    return out;
+  }
+
+  // The page's own engine scripts, so a worker runs exactly the code the page runs.
+  function mixWorkerScripts() {
+    const names = [
+      "live-stream-dsp.js", "live-stream-schema.js", "live-stream-daw-engine.js", "live-stream-fx-core.js",
+      "live-stream-mixer.js", "live-stream-mix-engine.js", "live-stream-daw-media.js", "live-stream-paged-pcm.js",
+      "live-stream-parallel-mix.js", "live-stream-bridge-storage.js"
+    ];
+    const tags = Array.from(document.querySelectorAll("script[src]"));
+    return names.map((n) => {
+      const tag = tags.find((t) => t.src.split("?")[0].endsWith(`/${n}`));
+      if (!tag) throw new Error(`The page does not load ${n}.`);
+      return tag.src;
+    });
+  }
+
+  async function startMixWorker(initMsg) {
+    const worker = new Worker(`/js/live-stream-mix-worker.js?v=${MIX_WORKER_VERSION}`);
+    const pending = new Map();
+    let nextId = 1;
+    let broken = null;
+    const workerError = (message) => {
+      const err = new Error(message);
+      err.code = "export_worker";
+      return err;
+    };
+    const failAll = (err) => {
+      broken = broken || err;
+      pending.forEach((p) => p.reject(broken));
+      pending.clear();
+    };
+    worker.onmessage = (ev) => {
+      const d = ev.data || {};
+      const p = pending.get(d.id);
+      if (!p) return;
+      pending.delete(d.id);
+      if (d.ok) p.resolve(d.reply);
+      else p.reject(workerError(d.error || "An export worker failed."));
+    };
+    worker.onerror = (ev) => {
+      if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+      failAll(workerError(`An export worker stopped: ${(ev && ev.message) || "error"}`));
+    };
+    const call = (msg, transfer) => (broken ? Promise.reject(broken) : new Promise((resolve, reject) => {
+      const id = nextId;
+      nextId += 1;
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ id, msg }, transfer || []);
+    }));
+    try {
+      await call(Object.assign({ scripts: mixWorkerScripts() }, initMsg));
+    } catch (err) {
+      worker.terminate();
+      throw err;
+    }
+    return {
+      call,
+      terminate() {
+        failAll(workerError("The export worker was stopped."));
+        worker.terminate();
+      }
+    };
+  }
+
+  // How this export would use the laptop's cores (null: one core).
+  function parallelPlanFor(snap, sampleRate, frozen, prefix) {
+    if (!ParallelMix || typeof Worker !== "function") return null;
+    try {
+      if (window.localStorage.getItem("bpDawSerialExport") === "1") return null;
+    } catch (_) { }
+    const cores = Number(navigator.hardwareConcurrency) || 4;
+    const maxWorkers = Math.max(0, Math.min(6, cores - 2));
+    try {
+      return ParallelMix.planParallel(snap, { sampleRate, frozen, prefix, sources: sourceBuffers, fileOf: workerSourceFiles, maxWorkers });
+    } catch (err) {
+      console.warn("[DAW] Export stays on one core:", err);
+      return null;
+    }
+  }
+
+  // Before an export with VST3 slots: every plugin is loaded once in the bridge. One that cannot be loaded is
+  // left out only if the user agrees (as before), never silently.
+  async function preflightVst3(slots) {
+    const link = window.LiveStudioBridgeLink ? window.LiveStudioBridgeLink.storage() : null;
+    const client = link ? Vst3.createVst3Client(link) : null;
+    const failed = [];
+    for (const { slot } of slots) {
+      try {
+        if (!client) throw new Error("The audio bridge is not connected.");
+        if (!slot.plugin || !slot.plugin.path) throw new Error("No plugin chosen for this slot.");
+        await client.describe(slot.plugin);
+      } catch (err) {
+        failed.push({ slotId: slot.id, name: (slot.plugin && slot.plugin.name) || slot.name || "VST3", error: err && err.message ? err.message : String(err) });
+      }
+    }
+    if (failed.length) {
+      const list = failed.map((f) => `${f.name}: ${f.error}`).join("; ");
+      if (!window.confirm(`These VST3 effects could not be loaded and would be left out of the file:\n\n${list}\n\nExport without them?`)) {
+        throw new Error("Export cancelled: VST3 effects were not available.");
+      }
+      setStatusNotice(`VST3 bypassed (${list})`, true);
+    }
+    return { client, bypass: new Set(failed.map((f) => f.slotId)) };
+  }
+
+  // A fresh renderer per pass over a copy of the project taken now, so an edit made during a long export
+  // cannot make the second pass differ from the first. VST3 slots stream through the bridge in step with the
+  // mix (LiveStreamVst3.createStreamedExternalFx), and tracks a worker can render go to other cores.
+  async function masterRendererFactory(layout, sampleRate, options) {
+    const frames = projectRenderFrames(layout, sampleRate);
+    let snap = state;
+    try {
+      snap = structuredClone(Object.assign({}, state, { undoStack: [], redoStack: [] }));
+    } catch (_) {
+      snap = state;
+    }
+    const frozen = frozenForEngine();
+    const vstSlots = Vst3 ? Vst3.listExternalSlots(snap, frozen) : [];
+    const vst = vstSlots.length ? await preflightVst3(vstSlots) : null;
+    // where each VST3 strip's rack resumes, for planning (the streamed audio itself is made per pass)
+    const vstShape = {};
+    vstSlots.forEach(({ stripId, slotIndex }) => { vstShape[stripId] = { audio: null, slots: slotIndex + 1 }; });
+    lastRenderUsedMixEngine = true;
+    const plan = options && options.serial ? null : parallelPlanFor(snap, sampleRate, frozen, vstShape);
+    lastExportCores = plan ? plan.workers + 1 : 1;
+    const make = () => {
+      const streamed = vst
+        ? Vst3.createStreamedExternalFx({ state: snap, sources: sourceBuffers, sampleRate, frozen, frames, client: vst.client, bypass: vst.bypass })
+        : null;
+      const prefix = streamed ? streamed.prefix : {};
+      const base = plan
+        ? ParallelMix.createParallelRenderer({ state: snap, sources: sourceBuffers, sampleRate, frozen, prefix, plan, startStage: startMixWorker })
+        : MixEngine.createMixRenderer({ state: snap, sources: sourceBuffers, sampleRate, frozen, prefix });
+      if (!streamed) return base;
+      return {
+        sampleRate: base.sampleRate,
+        blockSize: base.blockSize,
+        seek: (f) => base.seek(f),
+        async prepare(n) {
+          await streamed.prepare(base, n);
+          if (base.prepare) await base.prepare(n);
+        },
+        renderInto: (dl, dr, off, n) => base.renderInto(dl, dr, off, n),
+        engineEndFor: (n) => base.engineEndFor(n),
+        stripLag: (id) => base.stripLag(id),
+        get enginePosition() { return base.enginePosition; },
+        get latency() { return base.latency; },
+        get totalFrames() { return base.totalFrames; },
+        get unrendered() { return base.unrendered; },
+        dispose() {
+          streamed.close().catch(() => { });
+          if (base.dispose) base.dispose();
+        }
+      };
+    };
+    make.parallel = plan || null;
+    return make;
+  }
+
+  // The loudness of the whole mix, rendered in pieces (LiveStreamDsp.createLoudnessMeter).
+  async function measureMixLoudnessStreamed(layout, totalRenderDur, sampleRate, onProgress) {
+    const make = await masterRendererFactory(layout, sampleRate);
+    const r = make();
+    try {
+      r.seek(0);
+      const N = Math.ceil(totalRenderDur * sampleRate);
+      const CH = sampleRate * 4;
+      const L = new Float32Array(CH);
+      const R = new Float32Array(CH);
+      const meter = Dsp.createLoudnessMeter(sampleRate);
+      for (let done = 0; done < N; done += CH) {
+        const n = Math.min(CH, N - done);
+        if (r.prepare) await r.prepare(n); // workers and streamed VST3 slots fill ahead
+        r.renderInto(L, R, 0, n);
+        meter.push(L.subarray(0, n), R.subarray(0, n));
+        if (typeof onProgress === "function") onProgress((done + n) / N);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      return meter.result();
+    } finally {
+      if (r.dispose) r.dispose();
+    }
+  }
+
+  // Pass 1 of an export keeps the mix in a temporary file in the session folder (on the SSD: 23 MB per
+  // stereo minute), so pass 2 reads it back instead of rendering every effect again. Deleted afterwards.
+  const RENDER_CACHE_NAME = "bp-render-cache.f32";
+  async function openRenderCache() {
+    const rec = window.LiveStudioRecorder;
+    if (!rec || typeof rec.openArtifactWriter !== "function") return null;
+    if (typeof rec.removeArtifactFile === "function") await rec.removeArtifactFile(RENDER_CACHE_NAME);
+    const writer = await rec.openArtifactWriter(RENDER_CACHE_NAME).catch(() => null);
+    if (!writer) return null;
+    let inter = new Float32Array(0);
+    let closed = false;
+    return {
+      async write(L, R) {
+        const n = L.length;
+        if (inter.length < 2 * n) inter = new Float32Array(2 * n);
+        for (let i = 0; i < n; i += 1) {
+          inter[2 * i] = L[i];
+          inter[2 * i + 1] = R[i];
+        }
+        await writer.write(new Uint8Array(inter.buffer, 0, 8 * n).slice());
+      },
+      async finish() {
+        const file = await writer.close();
+        closed = true;
+        return {
+          async read(start, frames) {
+            const raw = new Float32Array(await file.slice(start * 8, (start + frames) * 8).arrayBuffer());
+            if (raw.length < 2 * frames) throw new Error("The export's temporary file ended early.");
+            const left = new Float32Array(frames);
+            const right = new Float32Array(frames);
+            for (let i = 0; i < frames; i += 1) {
+              left[i] = raw[2 * i];
+              right[i] = raw[2 * i + 1];
+            }
+            return { left, right };
+          }
+        };
+      },
+      async dispose() {
+        if (!closed) await writer.abort();
+        if (typeof rec.removeArtifactFile === "function") await rec.removeArtifactFile(RENDER_CACHE_NAME);
+      }
+    };
+  }
+
+  // ==================== Finish Session (Phase 8) ====================
+  // The session journal (LiveStudioRecorder.sessionJournal), export formats and their sinks, the quality
+  // gate, suggested markers and the live stream copy as a reference. Logic lives in the modules named at
+  // the top of this file; this is the glue to the DAW's state and screens.
+
+  async function sessionJournalStore(meta) {
+    const rec = window.LiveStudioRecorder;
+    if (!Journal || !rec || typeof rec.sessionJournal !== "function") return null;
+    try {
+      return await rec.sessionJournal(meta || {});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // AAC and Opus come from the browser's encoders: options this browser cannot make are disabled.
+  async function probeExportFormats() {
+    const sel = $("lsDawExportFormatSelect");
+    if (!sel || !ExportSinks || !FinishSession) return null;
+    const probe = await ExportSinks.probeEncoders().catch(() => ({ aac: false, opus: false }));
+    const avail = FinishSession.availableFormats(probe);
+    Array.from(sel.options).forEach((opt) => {
+      const f = avail.find((x) => x.id === opt.value);
+      if (f && !f.available) {
+        opt.disabled = true;
+        opt.title = `This browser has no ${f.needs === "aac" ? "AAC" : "Opus"} encoder.`;
+      }
+    });
+    return probe;
+  }
+
+  function masterDownloadName(format, sDate) {
+    if (format.container === "wav") return `${sDate}_Master_${format.bitDepth}bit.wav`;
+    if (format.container === "flac") return `${sDate}_Master_${format.bitDepth}bit.flac`;
+    if (format.container === "mp3") return `${sDate}_Edited_${format.kbps}k.mp3`;
+    if (format.container === "m4a") return `${sDate}_Master_AAC_${format.kbps}k.m4a`;
+    return `${sDate}_Master_Opus_${format.kbps}k.opus`;
+  }
+
+  // The format's sink, written into the session folder when there is one, plus a dropout detector on
+  // exactly what is written.
+  async function openExportSink(format, sampleRate, frames, sDate) {
+    const rec = window.LiveStudioRecorder;
+    const name = `final-master.${format.ext}`;
+    const writer = rec && typeof rec.openArtifactWriter === "function" ? await rec.openArtifactWriter(name).catch(() => null) : null;
+    const meta = window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionMeta === "function" ? window.LiveStudioBridge.getSessionMeta() : {};
+    const tags = { TITLE: meta.title || `Bhajan session ${sDate}`, DATE: sDate, COMMENT: "Bhajan Planner live studio" };
+    const sink = await ExportSinks.openSink({
+      format,
+      sampleRate,
+      frames,
+      writer,
+      fileName: name,
+      tags,
+      onVerifyProgress: (f) => setStatusNotice(`Checking the FLAC file: decoding it again from the SSD... ${Math.round(f * 100)}%`, false)
+    });
+    const drops = QualityGate.createDropoutDetector(sampleRate);
+    return {
+      async write(L, R) {
+        drops.push(L, R);
+        await sink.write(L, R);
+      },
+      async close() {
+        return Object.assign(await sink.close(), { dropouts: drops.result() });
+      },
+      abort: () => sink.abort()
+    };
+  }
+
+  function escapeText(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // The quality checks under the loudness report: what passed, what to look at, what failed and the fix.
+  function renderQualityGateCard(gate) {
+    const card = $("lsDawLoudnessReportCard");
+    if (!card || !gate) return;
+    const word = { pass: "Pass", warn: "Check", fail: "Fail" };
+    const rows = gate.checks.map((c) => (
+      `<li class="ls-quality-check is-${c.status}"><strong>${word[c.status]}</strong> ${escapeText(c.label)}: ${escapeText(c.detail)}` +
+      `${c.fix ? ` <em>${escapeText(c.fix)}</em>` : ""}</li>`
+    )).join("");
+    const old = card.querySelector(".ls-quality-gate");
+    if (old) old.remove();
+    const box = document.createElement("div");
+    box.className = `ls-quality-gate${gate.pass ? "" : " is-fail"}`;
+    box.innerHTML = `<div class="ls-quality-gate-title">Quality checks before upload: ${escapeText(gate.summary)}</div><ul>${rows}</ul>`;
+    card.appendChild(box);
+    card.style.display = "block";
+  }
+
+  /**
+   * Opening a session in the DAW (after its stems are decoded): check the stems again when the journal has an
+   * earlier check, restore the saved project (else start from the session's own console settings), suggest
+   * markers when there are none, line up the live stream copy, and offer a render that was already made
+   * (e.g. an upload interrupted by a reload).
+   */
+  async function prepareSessionInDaw(recResult, srcId) {
+    const notes = [];
+    const store = await sessionJournalStore({ sessionDate: recResult && recResult.sessionDate, sessionUid: recResult && recResult.sessionUid });
+    let j = store ? store.current() : null;
+
+    // 1. Stems: a just-finished recording was checked at Stop; one opened later is compared with that check.
+    if (store && FinishSession && recResult && !recResult.stemVerification && (recResult.dryCh1File || recResult.dryCh2File)) {
+      try {
+        const verification = await FinishSession.verifyStems(
+          [{ role: "ch1", file: recResult.dryCh1File }, { role: "ch2", file: recResult.dryCh2File }],
+          {
+            hashPcm: hashStemFilePcm,
+            expected: j && j.stems ? j.stems.stems : null,
+            expectedAt: j && j.stems ? j.stems.checkedAt : null,
+            bitExact: j && j.stems ? j.stems.bitExact : recResult.stemsBitExact,
+            source: recResult.stemsRecordedBy || null
+          }
+        );
+        await store.update((jj, c) => Journal.recordStems(jj, verification, c));
+        j = store.current();
+        notes.push(verification.ok ? "stems verified" : `stem check: ${verification.problems.join(" ")}`);
+      } catch (err) {
+        notes.push(`stems not checked (${err.message})`);
+      }
+    }
+
+    // 2. The saved project, else the console settings the session was recorded with.
+    let restored = false;
+    const rec = window.LiveStudioRecorder;
+    if (rec && typeof rec.readFileFromSessionDir === "function" && hydrateManifestImpl) {
+      try {
+        const dawFile = await rec.readFileFromSessionDir(DAW_PROJECT_FILENAME);
+        if (dawFile) {
+          const manifest = JSON.parse(await dawFile.text());
+          restored = await hydrateManifestImpl(manifest, (recResult && recResult.sessionDate) || "", "Local SSD");
+          if (restored) notes.push("saved project restored");
+        }
+      } catch (err) {
+        notes.push(`saved project not loaded (${err.message})`);
+      }
+    }
+    if (!restored && j && j.console && j.console.settings) {
+      const Schema = window.LiveStreamSchema;
+      const cfg = Schema && typeof Schema.normalizeStudioConfig === "function" ? Schema.normalizeStudioConfig(j.console.settings) : j.console.settings;
+      importLiveMixerSettingsIntoTracks(cfg, { quiet: true });
+      notes.push("mix started from this session's live console settings");
+    }
+
+    // 3. Markers: the project's, else the live "now singing" times, else suggestions from the recording.
+    if (!state.markers.length && Markers && srcId && sourceBuffers[srcId]) {
+      const n = suggestSessionMarkers(srcId);
+      if (n > 0) notes.push(`${n} bhajan markers suggested from the gaps between bhajans: check them`);
+    }
+    // The studio publishes its own copy of the markers: make it the session's (also after a reload).
+    pushMarkersToStudioBridge();
+
+    // 4. The live stream copy, lined up with the stems (in the background). A broadcast that ended after the
+    // recording stopped is not in the recording's result yet: it is read from the session folder.
+    let streamCopy = recResult && recResult.masterFile;
+    if (!streamCopy && rec && typeof rec.readFileFromSessionDir === "function") {
+      streamCopy = await rec.readFileFromSessionDir("Live_Reference.mp3", { lazy: true }).catch(() => null);
+    }
+    if (streamCopy && streamCopy.size > 0 && srcId) {
+      alignReference(streamCopy, srcId, store).catch((err) => console.warn("[DAW] Stream copy not aligned:", err));
+    }
+
+    // 5. A render already in the session folder (and maybe an upload to continue).
+    let uploadState = "";
+    if (j && j.render) {
+      const offer = await offerExistingRender(j).catch(() => null);
+      if (offer) {
+        notes.push(offer.note);
+        uploadState = offer.status;
+      }
+    }
+
+    if (notes.length) {
+      setStatusNotice(`Session ready: ${notes.join("; ")}.${uploadState ? ` ${uploadState}` : ""}`, /stem check|not loaded|not checked/.test(notes.join(" ")));
+    }
+    return { notes, journal: store ? store.current() : null };
+  }
+
+  async function hashStemFilePcm(file, header) {
+    if (typeof file.sha256 === "function") {
+      const res = await file.sha256();
+      if (res && res.pcmSha256) return res.pcmSha256;
+    }
+    const C = window.LiveStreamContainers;
+    if (!C || typeof C.createSha256 !== "function") return null;
+    const h = C.createSha256();
+    const end = header.dataOffset + header.dataBytes;
+    for (let off = header.dataOffset; off < end; off += 8 * 1024 * 1024) {
+      h.update(new Uint8Array(await file.slice(off, Math.min(end, off + 8 * 1024 * 1024)).arrayBuffer()));
+    }
+    return h.digestHex();
+  }
+
+  // Suggested markers from the instruments channel's gaps, given the session plan in order.
+  function suggestSessionMarkers(srcId) {
+    const src = sourceBuffers[srcId];
+    if (!src || !Markers) return 0;
+    const inst = src.ch2 ? stemData(src.ch2) : null;
+    const voc = src.ch1 ? stemData(src.ch1) : (src.stereo ? src.stereo.getChannelData(0) : null);
+    const instScale = stemScale(src.ch2);
+    const vocScale = src.ch1 ? stemScale(src.ch1) : 1;
+    const plan = window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionBhajans === "function" ? window.LiveStudioBridge.getSessionBhajans() : [];
+    // A bhajan lasts minutes; a shorter burst of music (tuning up) joins its neighbour. Short sessions (a test,
+    // a rehearsal) scale that down so their pieces are not all merged.
+    const minBhajanSec = Math.min(60, Math.max(10, src.duration / Math.max(1, plan.length) / 3));
+    const res = Markers.suggestMarkers({ instruments: inst, instrumentsScale: instScale, vocals: voc, vocalsScale: vocScale, sampleRate: src.sampleRate, durationSec: src.duration, plan, minBhajanSec });
+    const items = Engine.computeTimelineLayout(state.clips).items;
+    const placed = [];
+    res.markers.forEach((m) => {
+      const start = FinishSession ? FinishSession.sourceToTimeline(items, m.start_seconds, srcId) : m.start_seconds;
+      if (start == null) return;
+      const end = FinishSession && m.end_seconds != null ? FinishSession.sourceToTimeline(items, Math.max(m.start_seconds, m.end_seconds - 0.01), srcId) : m.end_seconds;
+      placed.push(Object.assign({}, m, { start_seconds: start, end_seconds: end == null ? null : end }));
+    });
+    Engine.setMarkers(state, placed);
+    pushMarkersToStudioBridge();
+    updateAllDawUi();
+    return placed.length;
+  }
+
+  /**
+   * The stream copy against the stems: its first minutes decoded and their level envelope matched to the
+   * stems' (coarse over +/- 20 minutes, then to 10 ms). The offset is kept in the journal.
+   */
+  async function alignReference(file, srcId, store) {
+    const C = window.LiveStreamContainers;
+    const src = sourceBuffers[srcId];
+    if (!C || !FinishSession || !src || !src.ch1) return null;
+    const head = new Uint8Array(await file.slice(0, Math.min(file.size, 6 * 1024 * 1024)).arrayBuffer());
+    const splitter = C.createMp3FrameSplitter();
+    const frames = splitter.push(head);
+    if (!frames.length) return null;
+    const joined = new Uint8Array(frames.reduce((a, f) => a + f.bytes.length, 0));
+    let o = 0;
+    frames.forEach((f) => {
+      joined.set(f.bytes, o);
+      o += f.bytes.length;
+    });
+    const buf = await getDecodeContext().decodeAudioData(joined.buffer);
+    const refCh = [buf.getChannelData(0), buf.numberOfChannels > 1 ? buf.getChannelData(1) : null];
+    const s1 = stemData(src.ch1);
+    const s2 = src.ch2 ? stemData(src.ch2) : null;
+    const k1 = stemScale(src.ch1);
+    const k2 = src.ch2 ? stemScale(src.ch2) : 1;
+    const span = Math.min(s1.length, Math.round((buf.duration + 20 * 60) * src.sampleRate));
+    // Coarse: 0.1 s hops over +/- 20 minutes.
+    const coarse = FinishSession.alignEnvelopes(
+      FinishSession.alignmentEnvelope([s1.subarray(0, span), s2 ? s2.subarray(0, span) : null], src.sampleRate, 0.1, [k1, k2]),
+      FinishSession.alignmentEnvelope(refCh, buf.sampleRate, 0.1),
+      { hopSec: 0.1, maxLagSec: 20 * 60 }
+    );
+    // Fine: 10 ms hops within 1.5 s of it. Both signals are cut so that the coarse offset becomes about
+    // zero (refTime = stemTime + offset, so the later-starting one is trimmed).
+    const stemFromSec = Math.max(0, -coarse.offsetSec - 1);
+    const refFromSec = Math.max(0, coarse.offsetSec - 1);
+    const from = Math.round(stemFromSec * src.sampleRate);
+    const to = Math.min(s1.length, from + Math.round((buf.duration + 2) * src.sampleRate));
+    const rFrom = Math.round(refFromSec * buf.sampleRate);
+    const fine = FinishSession.alignEnvelopes(
+      FinishSession.alignmentEnvelope([s1.subarray(from, to), s2 ? s2.subarray(from, to) : null], src.sampleRate, 0.01, [k1, k2]),
+      FinishSession.alignmentEnvelope(refCh.map((c) => (c ? c.subarray(rFrom) : null)), buf.sampleRate, 0.01),
+      { hopSec: 0.01, maxLagSec: 1.5 }
+    );
+    const offsetSec = Math.round((fine.offsetSec + refFromSec - stemFromSec) * 1000) / 1000;
+    referenceTrack = Object.assign(referenceTrack && referenceTrack.srcId === srcId ? referenceTrack : {}, {
+      file,
+      srcId,
+      offsetSec,
+      confidence: Math.min(coarse.confidence, fine.confidence) || coarse.confidence,
+      active: referenceTrack && referenceTrack.srcId === srcId ? referenceTrack.active : false
+    });
+    if (store) await store.update((jj, c) => Journal.recordReference(jj, { file: file.name, offsetSec, confidence: referenceTrack.confidence, method: "envelope" }, c));
+    return { offsetSec, confidence: referenceTrack.confidence };
+  }
+
+  // A/B against what listeners heard: the DAW's preview is muted and the stream copy plays at the same
+  // moment of the recording (followed through the edits). Key B.
+  async function toggleReferenceAB(force) {
+    if (!referenceTrack || !referenceTrack.file) {
+      // Not lined up yet (the broadcast ended after the DAW opened): find the stream copy now.
+      const srcId = Object.keys(sourceBuffers).find((k) => sourceBuffers[k] && sourceBuffers[k].hasTwoTracks);
+      const rec = window.LiveStudioRecorder;
+      const copy = srcId && rec && typeof rec.readFileFromSessionDir === "function"
+        ? await rec.readFileFromSessionDir("Live_Reference.mp3", { lazy: true }).catch(() => null)
+        : null;
+      if (copy && copy.size > 0) {
+        setStatusNotice("Lining up the live stream copy with the stems...", false);
+        await alignReference(copy, srcId, await sessionJournalStore()).catch(() => null);
+      }
+    }
+    if (!referenceTrack || !referenceTrack.file) {
+      setStatusNotice("This session has no live stream copy to compare with.", true);
+      return false;
+    }
+    const on = force == null ? !referenceTrack.active : Boolean(force);
+    if (on && !referenceTrack.audioEl) {
+      const blob = referenceTrack.file.lazy && typeof referenceTrack.file.toBlob === "function" ? await referenceTrack.file.toBlob() : referenceTrack.file;
+      referenceTrack.url = URL.createObjectURL(blob);
+      referenceTrack.audioEl = new Audio(referenceTrack.url);
+      referenceTrack.audioEl.preload = "auto";
+    }
+    referenceTrack.active = on;
+    if (enginePreview && enginePreview.out) enginePreview.out.gain.value = on ? 0 : 1;
+    if (on) {
+      syncReference(true);
+      if (!referenceTrack.timer) referenceTrack.timer = window.setInterval(() => syncReference(false), 400);
+    } else {
+      if (referenceTrack.timer) window.clearInterval(referenceTrack.timer);
+      referenceTrack.timer = 0;
+      if (referenceTrack.audioEl) referenceTrack.audioEl.pause();
+    }
+    setStatusNotice(on
+      ? `A/B: playing the live stream copy (what listeners heard)${referenceTrack.confidence < 0.3 ? "; the alignment is uncertain" : ""}. Press B to go back to the edit.`
+      : "A/B: playing the edit.", false);
+    return on;
+  }
+
+  function syncReference(force) {
+    const r = referenceTrack;
+    if (!r || !r.active || !r.audioEl) return;
+    if (!isPlaying) {
+      if (!r.audioEl.paused) r.audioEl.pause();
+      return;
+    }
+    const items = Engine.computeTimelineLayout(state.clips).items;
+    const at = FinishSession ? FinishSession.referenceTimeAt(items, playheadSec, r.offsetSec, r.srcId) : null;
+    if (at == null || at < 0 || (r.audioEl.duration && at >= r.audioEl.duration)) {
+      if (!r.audioEl.paused) r.audioEl.pause();
+      return;
+    }
+    if (force || Math.abs(r.audioEl.currentTime - at) > 0.15) r.audioEl.currentTime = at;
+    if (r.audioEl.paused) r.audioEl.play().catch(() => { });
+  }
+
+  /**
+   * A render already in the session folder: hand it to the Upload button again (after a reload the upload
+   * continues with the parts already sent) unless the project changed since.
+   */
+  async function offerExistingRender(j) {
+    const rec = window.LiveStudioRecorder;
+    if (!j || !j.render || !rec || typeof rec.readFileFromSessionDir !== "function") return false;
+    // read on demand: a two-hour master is not copied into the browser just to offer it again
+    const file = await rec.readFileFromSessionDir(j.render.file, { lazy: true }).catch(() => null);
+    if (!file || file.size !== j.render.bytes) return false;
+    lastRenderedFile = file;
+    if (window.LiveStudioBridge) {
+      window.LiveStudioBridge.setReadyPublishFile(file, Math.round(Number(j.render.durationSec) || 0), {
+        artifactRole: "final_master",
+        gate: j.render.gate || null,
+        sha256: j.render.sha256 || null,
+        savedOnDisk: true
+      });
+    }
+    const st = Journal.status(j);
+    // Where the upload stands (stopped at part N, uploaded, published), for the session's notice.
+    return {
+      note: `the last render (${(j.render.format && j.render.format.label) || j.render.file}) is ready to upload`,
+      status: ["uploading", "uploaded", "published", "changed"].includes(st.stage) ? `${st.label}. ${st.next}`.trim() : ""
+    };
+  }
+
+  async function renderMasterStreamed(o) {
+    const sr = o.internalSr;
+    const totalFrames = Math.ceil(o.totalRenderDur * sr);
+    let makeRenderer = await masterRendererFactory(o.layout, sr);
+    const outRate = o.exportSr;
+    const outFrames = outRate === sr ? totalFrames : Math.max(1, Math.round(totalFrames * (outRate / sr)));
+    const measure = o.targetLufs != null;
+    let phaseShown = "";
+    const run = () => {
+      const cores = makeRenderer.parallel ? `, ${makeRenderer.parallel.workers + 1} cores` : "";
+      phaseShown = "";
+      return MasterStream.renderMaster({
+        makeRenderer,
+        totalFrames,
+        sampleRate: sr,
+        targetLufs: o.targetLufs,
+        ceilingDb: o.ceilingDb,
+        protectDynamics: o.protectDynamics,
+        outSampleRate: outRate,
+        openSink: () => openExportSink(o.format, outRate, outFrames, o.sDate),
+        openCache: openRenderCache,
+        onProgress: (phase, f) => {
+          if (phase !== phaseShown) {
+            phaseShown = phase;
+            setStatusNotice(phase === "measure"
+              ? `Measuring the mix's loudness (pass 1 of 2${cores})...`
+              : `Rendering and encoding the master (${measure ? "pass 2 of 2" : "one pass"}${cores}; ${o.format.label})...`, false);
+          }
+          if (o.progFill) o.progFill.style.width = `${Math.round(measure ? (phase === "measure" ? 5 + f * 40 : 45 + f * 53) : 5 + f * 93)}%`;
+        }
+      });
+    };
+    let res;
+    try {
+      res = await run();
+    } catch (err) {
+      // A worker that fails (or a stem changed on disk since it was opened) never silently changes the mix:
+      // the export starts again on one core.
+      if (!makeRenderer.parallel || !err || err.code !== "export_worker") throw err;
+      console.warn("[DAW] The export on several cores stopped; rendering again on one core:", err);
+      setStatusNotice(`The export on several cores stopped (${err.message}). Rendering again on one core...`, true);
+      makeRenderer = await masterRendererFactory(o.layout, sr, { serial: true });
+      res = await run();
+    }
+    return {
+      appliedGainDb: res.gainDb,
+      normMeta: res.normMeta,
+      finalMetrics: res.finalMetrics,
+      outSampleRate: res.outSampleRate,
+      outFrames: res.outFrames,
+      sinkResult: res.sinkResult
+    };
+  }
+
   async function renderTimelineInChunksOffline(layout, totalRenderDur, sampleRate, onProgress) {
     const totalFrames = Math.ceil(totalRenderDur * sampleRate);
+    lastRenderUsedMixEngine = false;
+    lastExportCores = 1; // the whole-buffer path renders on the page alone
+    const blockers = mixEngineBlockers(sampleRate);
+    if (blockers.length === 0) {
+      const vstPrefix = await resolveVst3Prefix(sampleRate, projectRenderFrames(layout, sampleRate), { forExport: true });
+      const mix = await MixEngine.renderTimeline({
+        state,
+        sources: sourceBuffers,
+        sampleRate,
+        frozen: frozenForEngine(),
+        prefix: vstPrefix,
+        frames: totalFrames,
+        onProgress
+      });
+      lastRenderUsedMixEngine = true;
+      if (mix.unrendered.length > 0) {
+        setStatusNotice(`${mix.unrendered.length} VST3 effect(s) were not rendered (bridge not connected); they were bypassed.`, true);
+      }
+      return { left: mix.left, right: mix.right };
+    }
+    console.warn("[DAW] Rendering with the Web Audio graph:", blockers.join(" "));
     const outL = new Float32Array(totalFrames);
     const outR = new Float32Array(totalFrames);
 
@@ -4448,6 +5377,11 @@
       const renderFrames = Math.ceil(renderSpan * sampleRate);
 
       const offline = new OfflineCtx(2, renderFrames, sampleRate);
+      // The master bus renders through native nodes here, so Console Dynamics needs the worklet.
+      // Fail loudly rather than export a mix that silently skips the master dynamics.
+      if (rackUsesStripDsp(state.masterTrack && state.masterTrack.fxRack) && !(await ensureStripDspWorklet(offline))) {
+        throw new Error("Console Dynamics (master) could not load for rendering. Reload the page and try again.");
+      }
       const graph = buildDawAudioGraph(offline, preRenderedMap);
       scheduleTrackAutomation(offline, graph, actualStart, winEnd, 0);
 
@@ -4496,7 +5430,8 @@
   }
 
   function applyMasterPostPasses(chL, chR, sampleRate) {
-    if (Dsp && typeof Dsp.processFxSlotOffline === "function" && state.masterTrack) {
+    // The mix engine runs master gates in the chain; only the Web Audio fallback needs them as a post pass.
+    if (!lastRenderUsedMixEngine && Dsp && typeof Dsp.processFxSlotOffline === "function" && state.masterTrack) {
       const mGates = (state.masterTrack.fxRack || []).filter((s) => s.enabled !== false && s.type === "gate");
       for (let g = 0; g < mGates.length; g += 1) {
         const gRes = Dsp.processFxSlotOffline(chL, chR === chL ? null : chR, mGates[g], sampleRate);
@@ -4527,19 +5462,18 @@
 
     try {
       const sampleRate = 48000;
-      const tailSec = Dsp && typeof Dsp.computeRackTailSeconds === "function"
-        ? Dsp.computeRackTailSeconds(state.tracks, state.masterTrack)
-        : 1.5;
-      const { left: chL, right: chR } = await renderTimelineInChunksOffline(
-        layout,
-        layout.totalDuration + tailSec,
-        sampleRate,
-        (frac) => { if (progFill) progFill.style.width = `${10 + Math.round(frac * 85)}%`; }
-      );
-      applyMasterPostPasses(chL, chR, sampleRate);
+      const tailSec = projectTailSeconds();
+      const progress = (frac) => { if (progFill) progFill.style.width = `${10 + Math.round(frac * 85)}%`; };
+      let preStats;
+      if (canStreamMaster(sampleRate)) {
+        preStats = await measureMixLoudnessStreamed(layout, layout.totalDuration + tailSec, sampleRate, progress);
+      } else {
+        const { left: chL, right: chR } = await renderTimelineInChunksOffline(layout, layout.totalDuration + tailSec, sampleRate, progress);
+        applyMasterPostPasses(chL, chR, sampleRate);
+        preStats = Dsp.analyzeLoudnessFull(chL, chR, sampleRate);
+      }
 
       const { targetLufs, ceilingDb } = resolveMasterDeliveryTargets();
-      const preStats = Dsp.analyzeLoudnessFull(chL, chR, sampleRate);
       const safety = typeof Dsp.evaluateNormalizationSafety === "function"
         ? Dsp.evaluateNormalizationSafety(preStats, { targetLufs, ceilingDb, maxAllowedGrDb: 6.0 })
         : { advisory: "", gainCapped: false };
@@ -4560,10 +5494,16 @@
     }
   }
 
-  async function renderEditedMixToMp3(autoUploadAfter) {
+  // Renders the final mix to the SSD and loads it into the preview player. It never uploads:
+  // the user previews the result and presses "Upload to Cloudflare" themselves.
+  async function renderEditedMixToMp3() {
     if (!state || state.clips.length === 0 || isRendering) return;
     const layout = Engine.computeTimelineLayout(state.clips);
     if (layout.totalDuration <= 0.1) return;
+    if (!ExportSinks || !FinishSession || !QualityGate) {
+      setStatusNotice("The export modules did not load. Reload the page.", true);
+      return;
+    }
 
     isRendering = true;
     updateAllDawUi();
@@ -4574,76 +5514,111 @@
     if (progWrap) progWrap.style.display = "block";
     if (progFill) progFill.style.width = "5%";
 
-    const formatVal = $("lsDawExportFormatSelect")?.value || "";
-    const kbps = (formatVal.startsWith("mp3_") || formatVal.startsWith("mp3-"))
-      ? Number(formatVal.replace("mp3_", "").replace("mp3-", "")) || 192
-      : Number($("lsPublishBitrateSelect")?.value || 192);
-    const isWav24 = formatVal === "wav_24" || formatVal === "wav-24";
-    const isWav16 = formatVal === "wav_16" || formatVal === "wav-16-dither";
-    const exportSr = Number($("lsDawExportSampleRateSelect")?.value) || 48000;
-    setStatusNotice("Rendering multitrack timeline, automation & mastering rack offline...", false);
+    const formatVal = $("lsDawExportFormatSelect")?.value || "mp3_192";
+    const format = FinishSession.formatById(formatVal) || FinishSession.formatById("mp3_192");
+    // Opus always runs at 48 kHz; the other formats follow the sample-rate choice.
+    const exportSr = format.rate || Number($("lsDawExportSampleRateSelect")?.value) || 48000;
+    setStatusNotice(`Rendering the timeline, automation and mastering rack (${format.label})...`, false);
 
     try {
       const internalSr = 48000;
-      const tailSec = Dsp && typeof Dsp.computeRackTailSeconds === "function"
-        ? Dsp.computeRackTailSeconds(state.tracks, state.masterTrack)
-        : 1.5;
+      const tailSec = projectTailSeconds();
       const totalRenderDur = layout.totalDuration + tailSec;
-
-      let { left: chL, right: chR } = await renderTimelineInChunksOffline(
-        layout,
-        totalRenderDur,
-        internalSr,
-        (frac) => { if (progFill) progFill.style.width = `${5 + Math.round(frac * 35)}%`; }
-      );
-      applyMasterPostPasses(chL, chR, internalSr);
-
       const { targetLufs, ceilingDb, modeLabel } = resolveMasterDeliveryTargets();
       const protectDynamics = Boolean($("lsDawProtectDynamicsCheck")?.checked);
       let appliedGainDb = 0;
       let normMeta = { gainCapped: false, excessiveLimitingWarning: false, safetyAdvisory: "" };
       let finalMetrics = null;
-
-      if (Dsp) {
-        if (targetLufs != null) {
-          const norm = Dsp.normalizeToTargetLufs(chL, chR, {
-            targetLufs,
-            ceilingDb,
-            sampleRate: internalSr,
-            protectDynamics
-          });
-          appliedGainDb = norm.gainDb || 0;
-          normMeta = norm;
-        } else {
-          const lim = Dsp.applyTruePeakLimiterOffline(chL, chR, {
-            ceilingDb,
-            lookaheadMs: 2.5,
-            releaseMs: 80,
-            sampleRate: internalSr
-          });
-          chL.set(lim.left);
-          if (lim.right) chR.set(lim.right);
-          normMeta.safetyAdvisory = `Preserved original mix dynamics (True-Peak capped at ${ceilingDb.toFixed(1)} dBTP).`;
-        }
-      }
-
-      // High-quality 32-tap Sinc SRC if 44.1 kHz export was chosen
       let outSampleRate = internalSr;
-      if (exportSr !== internalSr && window.LiveStreamWavUtils && typeof window.LiveStreamWavUtils.resampleStereoSinc === "function") {
-        setStatusNotice(`Resampling master (${internalSr} Hz -> ${exportSr} Hz Blackman Sinc SRC)...`, false);
-        const resampled = window.LiveStreamWavUtils.resampleStereoSinc(chL, chR, internalSr, exportSr);
-        chL = resampled.left;
-        chR = resampled.right || resampled.left;
-        outSampleRate = resampled.sampleRate;
+      let outFrames = 0;
+      let sinkResult = null;
+      const sDate =
+        (window.LiveStudioBridge && window.LiveStudioBridge.getSessionDate()) ||
+        new Date().toISOString().slice(0, 10);
+
+      if (canStreamMaster(internalSr)) {
+        const res = await renderMasterStreamed({
+          layout, totalRenderDur, internalSr, exportSr, targetLufs, ceilingDb, protectDynamics, format, sDate, progFill
+        });
+        appliedGainDb = res.appliedGainDb || 0;
+        normMeta = res.normMeta;
+        if (targetLufs == null) normMeta.safetyAdvisory = `Preserved original mix dynamics (True-Peak capped at ${ceilingDb.toFixed(1)} dBTP).`;
+        finalMetrics = res.finalMetrics;
+        outSampleRate = res.outSampleRate;
+        outFrames = res.outFrames;
+        sinkResult = res.sinkResult;
+      } else {
+        let { left: chL, right: chR } = await renderTimelineInChunksOffline(
+          layout,
+          totalRenderDur,
+          internalSr,
+          (frac) => { if (progFill) progFill.style.width = `${5 + Math.round(frac * 35)}%`; }
+        );
+        applyMasterPostPasses(chL, chR, internalSr);
+
         if (Dsp) {
-          const reLim = Dsp.applyTruePeakLimiterOffline(chL, chR, { ceilingDb, lookaheadMs: 2.5, releaseMs: 80, sampleRate: outSampleRate });
-          chL.set(reLim.left);
-          if (reLim.right) chR.set(reLim.right);
+          if (targetLufs != null) {
+            const norm = Dsp.normalizeToTargetLufs(chL, chR, {
+              targetLufs,
+              ceilingDb,
+              sampleRate: internalSr,
+              protectDynamics
+            });
+            appliedGainDb = norm.gainDb || 0;
+            normMeta = norm;
+          } else {
+            const lim = Dsp.applyTruePeakLimiterOffline(chL, chR, {
+              ceilingDb,
+              lookaheadMs: 2.5,
+              releaseMs: 80,
+              sampleRate: internalSr
+            });
+            chL.set(lim.left);
+            if (lim.right) chR.set(lim.right);
+            normMeta.safetyAdvisory = `Preserved original mix dynamics (True-Peak capped at ${ceilingDb.toFixed(1)} dBTP).`;
+          }
+        }
+
+        // High-quality 32-tap Sinc SRC if 44.1 kHz export was chosen
+        if (exportSr !== internalSr && window.LiveStreamWavUtils && typeof window.LiveStreamWavUtils.resampleStereoSinc === "function") {
+          setStatusNotice(`Resampling master (${internalSr} Hz -> ${exportSr} Hz Blackman Sinc SRC)...`, false);
+          const resampled = window.LiveStreamWavUtils.resampleStereoSinc(chL, chR, internalSr, exportSr);
+          chL = resampled.left;
+          chR = resampled.right || resampled.left;
+          outSampleRate = resampled.sampleRate;
+          if (Dsp) {
+            const reLim = Dsp.applyTruePeakLimiterOffline(chL, chR, { ceilingDb, lookaheadMs: 2.5, releaseMs: 80, sampleRate: outSampleRate });
+            chL.set(reLim.left);
+            if (reLim.right) chR.set(reLim.right);
+          }
+        }
+
+        if (Dsp && typeof Dsp.analyzeLoudnessFull === "function") {
+          finalMetrics = Dsp.analyzeLoudnessFull(chL, chR, outSampleRate);
+        }
+        outFrames = chL.length;
+        setStatusNotice(`Encoding the master (${format.label}, ${outSampleRate / 1000} kHz)...`, false);
+        const sink = await openExportSink(format, outSampleRate, outFrames, sDate);
+        try {
+          const step = outSampleRate * 4;
+          for (let off = 0; off < outFrames; off += step) {
+            const end = Math.min(outFrames, off + step);
+            await sink.write(chL.subarray(off, end), chR.subarray(off, end));
+            if (progFill) progFill.style.width = `${42 + Math.round((end / outFrames) * 53)}%`;
+          }
+          sinkResult = await sink.close();
+        } catch (err) {
+          await sink.abort().catch(() => { });
+          throw err;
         }
       }
+      if (progFill) progFill.style.width = "100%";
 
-      if (Dsp && typeof Dsp.analyzeLoudnessFull === "function") {
-        finalMetrics = Dsp.analyzeLoudnessFull(chL, chR, outSampleRate);
+      const outFile = sinkResult.file;
+      const savedOnDisk = Boolean(sinkResult.onDisk);
+      const downloadName = masterDownloadName(format, sDate);
+
+      if (finalMetrics) {
         renderLoudnessReportCard(finalMetrics, {
           isPreAnalysis: false,
           targetLufs,
@@ -4654,107 +5629,108 @@
         });
       }
 
-      const sDate =
-        (window.LiveStudioBridge && window.LiveStudioBridge.getSessionDate()) ||
-        new Date().toISOString().slice(0, 10);
-
-      let outFile;
-      if ((isWav24 || isWav16) && window.LiveStreamWavUtils && typeof window.LiveStreamWavUtils.encodeStereoWavBuffer === "function") {
-        const bitDepth = isWav24 ? 24 : 16;
-        setStatusNotice(`Encoding ${bitDepth}-bit / ${outSampleRate / 1000} kHz${isWav16 ? " TPDF Dithered" : ""} Mastering WAV...`, false);
-        const wavAb = window.LiveStreamWavUtils.encodeStereoWavBuffer({
-          left: chL,
-          right: chR,
-          sampleRate: outSampleRate,
-          bitDepth,
-          dither: isWav16
-        });
-        if (typeof window.LiveStreamWavUtils.verifyWavHeaderAndSize === "function") {
-          const wavChk = window.LiveStreamWavUtils.verifyWavHeaderAndSize(wavAb);
-          if (!wavChk.valid) throw new Error(wavChk.error || "WAV verification failed");
-        }
-        outFile = new File([wavAb], `${sDate}_Master_${bitDepth}bit.wav`, { type: "audio/wav" });
-        if (progFill) progFill.style.width = "100%";
-      } else {
-        setStatusNotice(`Encoding ${kbps} kbps / ${outSampleRate / 1000} kHz stereo MP3 (${formatTimecode(layout.totalDuration)})...`, false);
-        const mp3Chunks = [];
-        const worker = new Worker("/js/live-stream-encoder-worker.js?v=1.0");
-        const useTpdfInt16 = Boolean(window.LiveStreamWavUtils && typeof window.LiveStreamWavUtils.floatToInt16Dithered === "function");
-        await new Promise((resolve, reject) => {
-          worker.onerror = reject;
-          worker.onmessage = (ev) => {
-            const msg = ev.data;
-            if (!msg) return;
-            if (msg.type === "chunk" && msg.buffer) {
-              mp3Chunks.push(new Uint8Array(msg.buffer));
-            } else if (msg.type === "flushed") {
-              resolve();
-            }
-          };
-          worker.postMessage({ type: "init", channels: 2, sampleRate: outSampleRate, kbps });
-
-          (async () => {
-            const blockSize = 11520;
-            for (let offset = 0; offset < chL.length; offset += blockSize) {
-              const end = Math.min(chL.length, offset + blockSize);
-              const sliceL = chL.subarray(offset, end);
-              const sliceR = chR.subarray(offset, end);
-              let left, right;
-              if (useTpdfInt16) {
-                left = window.LiveStreamWavUtils.floatToInt16Dithered(sliceL, { dither: true });
-                right = window.LiveStreamWavUtils.floatToInt16Dithered(sliceR, { dither: true });
-              } else {
-                const len = end - offset;
-                left = new Int16Array(len);
-                right = new Int16Array(len);
-                for (let j = 0; j < len; j++) {
-                  const l = Math.max(-1, Math.min(1, sliceL[j]));
-                  const r = Math.max(-1, Math.min(1, sliceR[j]));
-                  left[j] = l < 0 ? (l * 32768) | 0 : (l * 32767) | 0;
-                  right[j] = r < 0 ? (r * 32768) | 0 : (r * 32767) | 0;
-                }
-              }
-              worker.postMessage({ type: "encode", left, right }, [left.buffer, right.buffer]);
-              const pct = 42 + Math.round((offset / chL.length) * 53);
-              if (progFill) progFill.style.width = `${pct}%`;
-              await new Promise((r) => setTimeout(r, 0));
-            }
-            worker.postMessage({ type: "flush" });
-          })();
-        });
-        worker.terminate();
-        if (progFill) progFill.style.width = "100%";
-        outFile = new File(mp3Chunks, `${sDate}_Edited_${kbps}k.mp3`, { type: "audio/mpeg" });
-      }
+      // The file's fingerprint (the bridge hashes a file in its folder where it lies), then the quality gate
+      // on what listeners will hear.
+      setStatusNotice("Checking the rendered file...", false);
+      const Up = window.LiveStudioR2Upload;
+      const sha256 = Up && typeof Up.computeFileSha256 === "function" ? await Up.computeFileSha256(outFile).catch(() => null) : null;
+      const store = await sessionJournalStore();
+      const journalNow = store ? store.current() : null;
+      const plan = window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionBhajans === "function"
+        ? window.LiveStudioBridge.getSessionBhajans()
+        : [];
+      const gate = QualityGate.evaluate({
+        format,
+        targetLufs,
+        ceilingDb,
+        gainCapped: Boolean(normMeta.gainCapped),
+        master: finalMetrics
+          ? { integratedLufs: finalMetrics.integratedLufs, truePeakDb: finalMetrics.truePeakDb, samplePeakDb: finalMetrics.samplePeakDb, durationSec: outFrames / outSampleRate }
+          : { durationSec: outFrames / outSampleRate },
+        decoded: sinkResult.decoded || null,
+        lossless: sinkResult.lossless || null,
+        expectedDurationSec: Math.ceil(totalRenderDur * internalSr) / internalSr,
+        dropouts: sinkResult.dropouts || [],
+        // No journal (no session folder): skip the stem check rather than report it as missing.
+        stems: journalNow ? (journalNow.stems ? { ok: journalNow.stems.ok, bitExact: journalNow.stems.bitExact, problems: journalNow.stems.problems } : null) : undefined,
+        markerCheck: Markers ? Markers.checkMarkers(state.markers, { plan, durationSec: layout.totalDuration }) : null
+      });
+      renderQualityGateCard(gate);
 
       lastRenderedFile = outFile;
       dawExportedClean = true;
       lastCleanUndoLen = Array.isArray(state.undoStack) ? state.undoStack.length : 0;
       if (lastRenderedMp3Url) URL.revokeObjectURL(lastRenderedMp3Url);
-      lastRenderedMp3Url = URL.createObjectURL(lastRenderedFile);
+      lastRenderedMp3Url = null;
+      // A file in the bridge's folder is read on demand; the player gets a copy unless it is very large.
+      let playable = lastRenderedFile;
+      if (playable && playable.lazy) {
+        playable = playable.size <= 512 * 1024 * 1024
+          ? new File([await playable.toBlob()], downloadName, { type: format.mime })
+          : null;
+      }
+      if (playable) lastRenderedMp3Url = URL.createObjectURL(playable);
       const dlEl = $("lsDawDownloadRenderedBtn");
       if (dlEl) {
-        dlEl.href = lastRenderedMp3Url;
-        dlEl.download = lastRenderedFile.name;
-        dlEl.style.display = "inline-flex";
+        if (lastRenderedMp3Url) {
+          dlEl.href = lastRenderedMp3Url;
+          dlEl.download = downloadName;
+          dlEl.style.display = "inline-flex";
+        } else {
+          dlEl.style.display = "none";
+        }
+      }
+      const previewEl = $("lsDawRenderPreviewAudio");
+      if (previewEl) {
+        if (lastRenderedMp3Url) {
+          previewEl.src = lastRenderedMp3Url;
+          previewEl.style.display = "block";
+        } else {
+          previewEl.removeAttribute("src");
+          previewEl.style.display = "none";
+        }
       }
 
-      // Persist canonical final master + exportSettings metadata to SSD directory if selected
-      const canonicalName = (isWav24 || isWav16) ? "final-master.wav" : "final-master.mp3";
+      // The DAW project beside the master (and a copy of the master when it could not be streamed there).
+      const canonicalName = `final-master.${format.ext}`;
       let exportManifest = null;
       if (typeof Engine.exportProjectManifest === "function") {
         exportManifest = Engine.exportProjectManifest(state, {
           sessionDate: sDate,
-          localFiles: { finalMaster: canonicalName, exportedFile: lastRenderedFile.name },
-          exportSettings: { format: formatVal, sampleRate: outSampleRate, targetLufs, ceilingDb, protectDynamics, loudnessReport: finalMetrics }
+          localFiles: { finalMaster: canonicalName, exportedFile: canonicalName },
+          exportSettings: {
+            format: format.id,
+            sampleRate: outSampleRate,
+            targetLufs,
+            ceilingDb,
+            protectDynamics,
+            loudnessReport: finalMetrics,
+            qualityGate: { pass: gate.pass, summary: gate.summary },
+            sha256
+          }
         });
       }
+      let projectSaved = false;
       if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.saveArtifactFile === "function") {
-        await window.LiveStudioRecorder.saveArtifactFile(lastRenderedFile.name, lastRenderedFile).catch(() => { });
-        await window.LiveStudioRecorder.saveArtifactFile(canonicalName, lastRenderedFile).catch(() => { });
-        if (exportManifest) {
-          await window.LiveStudioRecorder.saveArtifactFile("project.json", JSON.stringify(exportManifest, null, 2)).catch(() => { });
+        if (!savedOnDisk) {
+          await window.LiveStudioRecorder.saveArtifactFile(canonicalName, lastRenderedFile).catch(() => { });
         }
+        if (exportManifest) {
+          projectSaved = await window.LiveStudioRecorder.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(exportManifest, null, 2)).catch(() => false);
+        }
+      }
+      if (store) {
+        if (projectSaved) await store.update((j, c) => Journal.recordProject(j, { file: DAW_PROJECT_FILENAME, markerCount: state.markers.length }, c));
+        await store.update((j, c) => Journal.recordRender(j, {
+          file: lastRenderedFile.name,
+          format: { id: format.id, label: format.label, ext: format.ext, container: format.container, lossy: format.lossy, kbps: format.kbps || null, bitDepth: format.bitDepth || null, sampleRate: outSampleRate },
+          bytes: lastRenderedFile.size,
+          sha256,
+          durationSec: outFrames / outSampleRate,
+          loudness: finalMetrics,
+          gate: { pass: gate.pass, summary: gate.summary, checks: gate.checks },
+          markers: state.markers
+        }, c));
       }
 
       pushMarkersToStudioBridge();
@@ -4762,18 +5738,22 @@
         window.LiveStudioBridge.setReadyPublishFile(
           lastRenderedFile,
           Math.round(layout.totalDuration),
-          { artifactRole: "final_master", projectManifest: exportManifest }
+          {
+            artifactRole: "final_master",
+            projectManifest: exportManifest,
+            gate: { pass: gate.pass, summary: gate.summary, failures: gate.failures, warnings: gate.warnings },
+            sha256,
+            savedOnDisk
+          }
         );
       }
 
       setStatusNotice(
-        `Rendered "${lastRenderedFile.name}" (${(lastRenderedFile.size / (1024 * 1024)).toFixed(2)} MB). Ready in Cloudflare R2 Publish!`,
-        false
+        `Rendered "${downloadName}" (${(lastRenderedFile.size / (1024 * 1024)).toFixed(2)} MB)${savedOnDisk ? " into the session folder" : ""}. ` +
+        `Quality checks: ${gate.summary} ` +
+        (lastRenderedMp3Url ? "Preview it, then press Upload to Cloudflare." : "It is too large to load into the page player: play it from the session folder, then press Upload to Cloudflare."),
+        !gate.pass
       );
-
-      if (autoUploadAfter && $("lsPublishR2Btn") && !$("lsPublishR2Btn").disabled) {
-        $("lsPublishR2Btn").click();
-      }
     } catch (err) {
       setStatusNotice("Render failed: " + err.message, true);
     } finally {
@@ -4782,82 +5762,59 @@
     }
   }
 
-  function importLiveMixerSettingsIntoTracks() {
-    if (!state || !Engine || !window.LiveStudioBridge || typeof window.LiveStudioBridge.getActiveFxConfig !== "function") {
-      return;
-    }
-    const cfg = window.LiveStudioBridge.getActiveFxConfig();
+  // Starts the DAW mix from exactly what was broadcast: each channel gets the live console's EQ and
+  // dynamics (shared mapping + identical processing), plus its fader, pan and polarity.
+  // cfgOverride: console settings saved with a session (its journal); otherwise the console's current ones.
+  // (As a button handler the first argument is the click event, which is ignored.)
+  function importLiveMixerSettingsIntoTracks(cfgOverride, opts = {}) {
+    if (!state || !Engine || !Dsp || typeof Dsp.mapLiveChannelToStrip !== "function") return;
+    const isConfig = cfgOverride && typeof cfgOverride === "object" && (cfgOverride.vocal || cfgOverride.inst || cfgOverride.master);
+    const live = window.LiveStudioBridge && typeof window.LiveStudioBridge.getActiveFxConfig === "function"
+      ? window.LiveStudioBridge.getActiveFxConfig()
+      : null;
+    const cfg = isConfig ? cfgOverride : live;
     if (!cfg) return;
+
+    const applyStrip = (track, role, chCfg, extraSlots) => {
+      if (!track) return;
+      const strip = Dsp.mapLiveChannelToStrip(role, chCfg || {});
+      const slots = Dsp.liveStripToConsoleSlots(strip);
+      track.polarity = strip.polarity;
+      track.gain = strip.gainPct;
+      track.pan = strip.pan;
+      track.fxRack = [
+        Engine.addTrackFx(state, track.id, "console_eq", { params: slots.eqParams }),
+        Engine.addTrackFx(state, track.id, "console_dynamics", { params: slots.dynamicsParams })
+      ].concat(extraSlots).filter(Boolean);
+    };
 
     const t1 = state.tracks.find((t) => t.role === "ch1") || state.tracks[0];
     const t2 = state.tracks.find((t) => t.role === "ch2") || state.tracks[1];
-    if (t1) {
-      t1.fxRack = [
-        Engine.addTrackFx(state, t1.id, "filter", { hpfHz: cfg.vocal?.hpf || 85, lpfHz: 18000 }),
-        Engine.addTrackFx(state, t1.id, "eq", {
-          b80: cfg.vocal?.low || 0,
-          b250: 0,
-          b1k: 0,
-          b3k5: cfg.vocal?.mid || 0,
-          b10k: cfg.vocal?.high || 0
-        }),
-        Engine.addTrackFx(state, t1.id, "deesser", { cutDb: cfg.vocal?.deesser ?? 2.5 }),
-        Engine.addTrackFx(state, t1.id, "compressor", {
-          enabled: cfg.vocal?.comp !== false,
-          threshold: -18,
-          ratio: 3.5
-        }),
-        Engine.addTrackFx(state, t1.id, "reverb", {
-          wet: cfg.reverb?.wet ?? 14,
-          decay: cfg.reverb?.decay ?? 1.4,
-          preDelayMs: cfg.reverb?.preDelayMs ?? 18
-        })
-      ].filter(Boolean);
-    }
-    if (t2) {
-      t2.fxRack = [
-        Engine.addTrackFx(state, t2.id, "filter", { hpfHz: cfg.inst?.hpf || 45, lpfHz: 18000 }),
-        Engine.addTrackFx(state, t2.id, "eq", {
-          b80: cfg.inst?.low || 0,
-          b250: 0,
-          b1k: cfg.inst?.mid || 0,
-          b3k5: 0,
-          b10k: cfg.inst?.high || 0
-        }),
-        Engine.addTrackFx(state, t2.id, "compressor", {
-          enabled: Boolean(cfg.inst?.comp),
-          threshold: -16,
-          ratio: 2.5
-        })
-      ].filter(Boolean);
-    }
+    // The live hall reverb is a shared send bus; the DAW approximates it with a per-track reverb.
+    const vocalReverb = t1
+      ? [Engine.addTrackFx(state, t1.id, "reverb", {
+        wet: cfg.reverb?.wet ?? 14,
+        decay: cfg.reverb?.decay ?? 1.4,
+        preDelayMs: cfg.reverb?.preDelayMs ?? 18
+      })]
+      : [];
+    applyStrip(t1, "vocal", cfg.vocal, vocalReverb);
+    applyStrip(t2, "inst", cfg.inst, []);
+
     if (state.masterTrack) {
+      const ms = Dsp.mapLiveMasterToStrip(cfg.master || {});
+      const mslots = Dsp.liveStripToConsoleSlots({ eq: ms.eq, dynamics: ms.dynamics });
+      state.masterTrack.gain = Number(cfg.master?.gain ?? 100);
       state.masterTrack.fxRack = [
-        Engine.addTrackFx(state, "master", "eq", {
-          enabled: !cfg.master?.bypass,
-          b80: cfg.master?.b80 || 0,
-          b250: cfg.master?.b250 || 0,
-          b1k: cfg.master?.b1k || 0,
-          b3k5: cfg.master?.b3k5 || 0,
-          b10k: cfg.master?.b10k || 0
-        }),
-        Engine.addTrackFx(state, "master", "compressor", {
-          enabled: cfg.master?.glueComp !== false,
-          threshold: -14,
-          ratio: 2.2,
-          knee: 12
-        }),
-        Engine.addTrackFx(state, "master", "limiter", {
-          enabled: cfg.master?.limiter !== false,
-          ceilingDb: -1.0
-        })
+        Engine.addTrackFx(state, "master", "console_eq", { params: mslots.eqParams }),
+        Engine.addTrackFx(state, "master", "console_dynamics", { params: mslots.dynamicsParams })
       ].filter(Boolean);
     }
 
     selectedFxSlotId = null;
     updateAllDawUi();
     if (isPlaying) startPreviewPlayback();
-    setStatusNotice("Imported Live Mixer EQ, De-Esser, Reverb & Limiter chains into Track 1 (Vocals), Track 2 (Inst) & Master Bus!", false);
+    if (!opts.quiet) setStatusNotice("Imported the exact live console strips (EQ, dynamics, faders, pan) into CH1, CH2 and the master bus.", false);
   }
 
   function wireDawEvents() {
@@ -5784,13 +6741,12 @@
           const src = sourceBuffers[it.clip.sourceId];
           const buf = src && (src.stereo || src.ch1 || src.ch2);
           if (!buf) return;
-          const data = buf.getChannelData(0);
           const clipRel0 = Math.max(0, a - it.timelineStart);
           const clipRel1 = Math.min(it.duration, b - it.timelineStart);
           const s0 = Math.max(0, Math.floor((it.clip.sourceStart + clipRel0) * buf.sampleRate));
-          const s1 = Math.min(data.length, Math.ceil((it.clip.sourceStart + clipRel1) * buf.sampleRate));
+          const s1 = Math.min(buf.length, Math.ceil((it.clip.sourceStart + clipRel1) * buf.sampleRate));
           if (s1 <= s0) return;
-          const pkDb = Dsp && typeof Dsp.measureTruePeakDb === "function" ? Dsp.measureTruePeakDb(data.subarray(s0, s1)) : -6;
+          const pkDb = truePeakDbInRange(buf, s0, s1);
           const effDb = pkDb + (Number(it.clip.gainDb) || 0);
           if (effDb > maxPeakDb) maxPeakDb = effDb;
         });
@@ -5864,13 +6820,9 @@
         if (!clip || !src) return;
         const buf = src.stereo || src.ch1 || src.ch2;
         if (!buf) return;
-        const data = buf.getChannelData(0);
         const s0 = Math.max(0, Math.floor(clip.sourceStart * buf.sampleRate));
-        const s1 = Math.min(data.length, Math.ceil(clip.sourceEnd * buf.sampleRate));
-        const slice = data.subarray(s0, s1);
-        const peakDb = Dsp && typeof Dsp.measureTruePeakDb === "function"
-          ? Dsp.measureTruePeakDb(slice)
-          : -6;
+        const s1 = Math.min(buf.length, Math.ceil(clip.sourceEnd * buf.sampleRate));
+        const peakDb = truePeakDbInRange(buf, s0, s1);
         if (Engine.normalizeClip(state, clip.id, -1.0, peakDb)) {
           updateAllDawUi();
           setStatusNotice(`Normalized "${clip.label}" to -1.0 dBTP (${clip.gainDb > 0 ? "+" : ""}${clip.gainDb.toFixed(1)} dB).`, false);
@@ -5955,7 +6907,11 @@
         } catch (_) { }
         let savedLocal = false;
         if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.saveArtifactFile === "function") {
-          savedLocal = await window.LiveStudioRecorder.saveArtifactFile("project.json", JSON.stringify(manifest, null, 2)).catch(() => false);
+          savedLocal = await window.LiveStudioRecorder.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(manifest, null, 2)).catch(() => false);
+        }
+        if (savedLocal && Journal) {
+          const store = await sessionJournalStore({ sessionDate: sDate, sessionUid: meta.projectUid || null });
+          if (store) await store.update((j, c) => Journal.recordProject(j, { file: DAW_PROJECT_FILENAME, markerCount: state.markers.length }, c)).catch(() => { });
         }
         if (typeof navigator !== "undefined" && navigator.onLine === false) {
           setStatusNotice(`Saved Studio Project locally (${savedLocal ? "SSD + browser cache" : "browser cache"}; offline mode).`, false);
@@ -5984,9 +6940,41 @@
         }
       };
     }
+    // A saved project names its audio by source id, but stems decoded after a reload get a new id. Every
+    // source the project uses is pointed at the loaded audio: the same id, else the loaded recording of the
+    // same kind and length (the session's own stems). Without this the clips would render silence.
+    function bindProjectSources() {
+      const loaded = Object.keys(sourceBuffers);
+      const missing = [];
+      Object.keys(state.sources || {}).forEach((id) => {
+        if (sourceBuffers[id]) return;
+        const want = state.sources[id];
+        if (!state.clips.some((c) => c.sourceId === id)) return;
+        const match = loaded.find((k) => {
+          const b = sourceBuffers[k];
+          return b && Boolean(b.hasTwoTracks) === Boolean(want.hasTwoTracks) && Math.abs((Number(b.duration) || 0) - (Number(want.duration) || 0)) < 0.05;
+        });
+        if (match) sourceBuffers[id] = sourceBuffers[match];
+        else missing.push(want.name || id);
+      });
+      return missing;
+    }
+
     async function hydrateAndApplyManifest(manifest, sDate, originLabel) {
       if (!manifest || typeof Engine.importProjectManifest !== "function") return false;
-      Engine.importProjectManifest(state, manifest);
+      let importReport;
+      try {
+        importReport = Engine.importProjectManifest(state, manifest);
+      } catch (err) {
+        setStatusNotice(err.message, true);
+        return false;
+      }
+      if (importReport && importReport.droppedPlugins && importReport.droppedPlugins.length > 0) {
+        setStatusNotice(
+          `Project opened. Removed unsupported plugin(s): ${importReport.droppedPlugins.join(", ")}.`,
+          true
+        );
+      }
       if (Object.keys(sourceBuffers).length === 0 && window.LiveStudioRecorder && typeof window.LiveStudioRecorder.readFileFromSessionDir === "function") {
         const ch1Name = manifest.localFiles?.ch1Dry || "Ch1_Vocals_DRY.wav";
         const ch2Name = manifest.localFiles?.ch2Dry || "Ch2_Instruments_DRY.wav";
@@ -6000,9 +6988,27 @@
           if (oldClips.length > 0) state.clips = oldClips;
         }
       }
+      const missingAudio = bindProjectSources();
       updateAllDawUi();
-      setStatusNotice(`Loaded Studio Project (${originLabel}) for ${sDate}.`, false);
+      if (missingAudio.length > 0) {
+        setStatusNotice(`Loaded Studio Project (${originLabel}) for ${sDate}, but this audio is not loaded: ${missingAudio.join(", ")}. Open the session's recording (or the file) first, then load the project again.`, true);
+      } else {
+        setStatusNotice(`Loaded Studio Project (${originLabel}) for ${sDate}.`, false);
+      }
       return true;
+    }
+
+    hydrateManifestImpl = hydrateAndApplyManifest;
+    probeExportFormats().catch(() => { });
+    // Choosing a format says how big the file will be for this session.
+    if ($("lsDawExportFormatSelect") && FinishSession) {
+      $("lsDawExportFormatSelect").addEventListener("change", () => {
+        const f = FinishSession.formatById($("lsDawExportFormatSelect").value);
+        const dur = Engine.computeTimelineLayout(state.clips).totalDuration;
+        if (!f || !(dur > 0)) return;
+        const mb = FinishSession.estimateBytes(f.id, dur, f.rate || Number($("lsDawExportSampleRateSelect")?.value) || 48000) / (1024 * 1024);
+        setStatusNotice(`${f.label}: about ${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB for ${formatTimecode(dur)}${f.container === "flac" ? " (FLAC depends on the music)" : ""}.`, false);
+      });
     }
 
     if ($("lsDawLoadProjectBtn")) {
@@ -6025,9 +7031,13 @@
             } catch (_) { }
           }
           if (!manifest && window.LiveStudioRecorder && typeof window.LiveStudioRecorder.readFileFromSessionDir === "function") {
-            const pjFile = await window.LiveStudioRecorder.readFileFromSessionDir("project.json");
-            if (pjFile) {
-              manifest = JSON.parse(await pjFile.text());
+            // daw-project.json; older builds saved the DAW project over project.json (only use that
+            // when it really is a DAW project, i.e. it has tracks).
+            const dawFile = await window.LiveStudioRecorder.readFileFromSessionDir(DAW_PROJECT_FILENAME);
+            const legacyFile = dawFile ? null : await window.LiveStudioRecorder.readFileFromSessionDir("project.json");
+            const parsed = dawFile || legacyFile ? JSON.parse(await (dawFile || legacyFile).text()) : null;
+            if (parsed && (dawFile || Array.isArray(parsed.tracks))) {
+              manifest = parsed;
               originLabel = "Local SSD";
             }
           }
@@ -6115,16 +7125,44 @@
     }
     if ($("lsDawAddMarkerBtn")) {
       $("lsDawAddMarkerBtn").onclick = () => {
-        const title = window.prompt("Bhajan Title at current playhead:", "");
+        // Suggest the next bhajan of the session plan; a title that matches the plan links the marker to it.
+        const plan =
+          window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionBhajans === "function"
+            ? window.LiveStudioBridge.getSessionBhajans()
+            : [];
+        const norm = (v) => String(v || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        const markedIds = new Set((state.markers || []).map((m) => Number(m.submission_id)).filter(Boolean));
+        const next = plan.find((b) => !markedIds.has(Number(b.id)));
+        const title = window.prompt("Bhajan Title at current playhead:", next ? next.title : "");
         if (!title || !title.trim()) return;
-        const singer = window.prompt("Singer Name:", "Samiti Singer") || "Samiti Singer";
+        const typed = norm(title);
+        const match =
+          next && norm(next.title) === typed
+            ? next
+            : plan.find((b) => norm(b.title) === typed && !markedIds.has(Number(b.id))) ||
+              plan.find((b) => norm(b.title) === typed) ||
+              null;
+        const singer =
+          window.prompt("Singer Name:", (match && match.singer_name) || "Samiti Singer") ||
+          (match && match.singer_name) ||
+          "Samiti Singer";
         Engine.addMarker(state, {
+          submission_id: match ? match.id : null,
           bhajan_title: title.trim(),
           singer_name: singer.trim(),
+          deity: (match && match.deity) || "",
           start_seconds: playheadSec
         });
         pushMarkersToStudioBridge();
         updateAllDawUi();
+      };
+    }
+    if ($("lsDawConfirmMarkersBtn")) {
+      $("lsDawConfirmMarkersBtn").onclick = () => {
+        const n = Engine.confirmMarkers(state);
+        pushMarkersToStudioBridge();
+        updateAllDawUi();
+        if (n) setStatusNotice(`Confirmed ${n} bhajan marker${n === 1 ? "" : "s"}.`, false);
       };
     }
     if ($("lsDawUndoBtn")) {
@@ -6266,28 +7304,75 @@
       $("lsDawAnalyzeMixBtn").onclick = () => analyzeMixOffline();
     }
     if ($("lsDawRenderBtn")) {
-      $("lsDawRenderBtn").onclick = () => renderEditedMixToMp3(false);
-    }
-    if ($("lsDawRenderPublishBtn")) {
-      $("lsDawRenderPublishBtn").onclick = () => renderEditedMixToMp3(true);
+      $("lsDawRenderBtn").onclick = () => renderEditedMixToMp3();
     }
 
     window.LiveStudioDaw = {
+      // Which engine is playing / rendered last, for support and tests.
+      getEngineStatus: function () {
+        return {
+          preview: enginePreview ? "mix-engine" : (activePreviewGraph ? "web-audio" : "stopped"),
+          previewUnderruns: enginePreview ? enginePreview.underruns : 0,
+          previewLatencyFrames: enginePreview ? enginePreview.renderer.latency : 0,
+          lastRender: lastRenderUsedMixEngine ? "mix-engine" : "web-audio",
+          exportCores: lastExportCores,
+          blockers: mixEngineBlockers(48000)
+        };
+      },
       openFromRecording: async function (recResult) {
         switchStudioTab("daw");
+        // Edits publish under the recording's own date (and link to that date's plan), even days later.
+        if (recResult && recResult.sessionDate && window.LiveStudioBridge && typeof window.LiveStudioBridge.adoptSessionDate === "function") {
+          try {
+            await window.LiveStudioBridge.adoptSessionDate(recResult.sessionDate);
+          } catch (_) { }
+        }
         pullMarkersFromStudioBridge();
         state.clips = [];
         dawExportedClean = false;
         lastCleanUndoLen = 0;
+        if (referenceTrack && referenceTrack.active) await toggleReferenceAB(false);
+        referenceTrack = null;
         if (recResult && (recResult.dryCh1File || recResult.dryCh2File)) {
-          await loadDualStemFiles(
+          const srcId = await loadDualStemFiles(
             recResult.dryCh1File,
             recResult.dryCh2File,
             `${recResult.sessionDate} Recording`
           );
+          // Finish Session: check, restore or start the mix, markers, the stream copy, a render to upload.
+          if (srcId) await prepareSessionInDaw(recResult, srcId);
         } else if (recResult && recResult.masterFile) {
           await loadSingleAudioFile(recResult.masterFile, false, null);
         }
+      },
+      // Finish Session pieces for scripts and the coming UI.
+      reference: {
+        toggle: (on) => toggleReferenceAB(on),
+        status: () => (referenceTrack
+          ? {
+            file: referenceTrack.file && referenceTrack.file.name,
+            offsetSec: referenceTrack.offsetSec,
+            confidence: referenceTrack.confidence,
+            active: Boolean(referenceTrack.active),
+            playing: Boolean(referenceTrack.audioEl && !referenceTrack.audioEl.paused),
+            referenceTime: referenceTrack.audioEl ? referenceTrack.audioEl.currentTime : null,
+            previewMuted: Boolean(enginePreview && enginePreview.out && enginePreview.out.gain.value === 0)
+          }
+          : null)
+      },
+      suggestMarkers: () => {
+        const srcId = Object.keys(sourceBuffers).find((k) => sourceBuffers[k] && sourceBuffers[k].hasTwoTracks);
+        return srcId ? suggestSessionMarkers(srcId) : 0;
+      },
+      confirmMarkers: (ids) => {
+        const n = Engine.confirmMarkers(state, ids || null);
+        pushMarkersToStudioBridge();
+        updateAllDawUi();
+        return n;
+      },
+      sessionJournal: async () => {
+        const store = await sessionJournalStore();
+        return store ? store.current() : null;
       },
       syncMarkersFromBridge: function () {
         pullMarkersFromStudioBridge();
@@ -6302,6 +7387,25 @@
       markExportedClean: function () {
         dawExportedClean = true;
         lastCleanUndoLen = state && Array.isArray(state.undoStack) ? state.undoStack.length : 0;
+      },
+      // Scripted project edits until the mixer UI exists (and for tests), e.g. from the console:
+      //   LiveStudioDaw.edit((state, m) => m.Mixer.addBus(state, { name: "Reverb" }))
+      // fn changes the project with the LiveStreamMixer / LiveStreamDawEngine functions (they keep undo);
+      // the DAW then redraws and a playing preview picks the change up. `sources` (the decoded audio) is
+      // for reading only.
+      edit: function (fn) {
+        if (typeof fn !== "function") return undefined;
+        const result = fn(state, {
+          Engine,
+          Mixer,
+          MixEngine,
+          Vst3,
+          Editor: window.LiveStreamAudioEditor || null,
+          sources: sourceBuffers
+        });
+        updateAllDawUi();
+        refreshEnginePreview();
+        return result;
       },
       switchTab: switchStudioTab
     };
@@ -6441,6 +7545,10 @@
         selectionStart = null;
         selectionEnd = null;
         updateAllDawUi();
+      } else if (key === "b") {
+        // A/B: the edit against the live stream copy (what listeners heard)
+        ev.preventDefault();
+        toggleReferenceAB();
       } else if (key === "=" || key === "+") {
         ev.preventDefault();
         $("lsDawZoomInBtn")?.click();

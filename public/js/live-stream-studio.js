@@ -1,6 +1,7 @@
 /**
  * Admin Pro Live Broadcast Studio (Mode A Dual-Bus Mixer + Stereo Master)
- * - Behringer 2-channel digital split (Ch1 Instruments / Ch2 Vocals)
+ * - 2-channel interface split (Ch1 Vocals / Ch2 Instruments); raw stems recorded pre-FX to the SSD
+ * - The broadcast MP3 is also saved to the SSD as the live stream copy; nothing raw is uploaded
  * - Independent channel HPF, 3-band EQ, Vocal Compressor & PFL Solo
  * - 5-band Master EQ + Mandir Hall Reverb + Brickwall Safety Limiter
  * - Real-time Earphone Monitor with output device selection (setSinkId)
@@ -10,6 +11,18 @@
   "use strict";
 
   const boot = window.__LIVE_STUDIO_BOOT__ || {};
+  const Graph = window.LiveStudioGraph;
+  const BridgeProto = window.LiveStudioBridgeProtocol;
+  const Meters = window.LiveStudioMeters;
+  const UiKit = window.LiveStudioUiKit;
+  // Observable studio state for the UI layer (live-stream-store.js) + one teardown for page timers.
+  const studioStore = window.LiveStudioStore.createStore({
+    broadcast: { status: "idle" },
+    recording: { state: "idle", active: false },
+    engine: { running: false },
+    config: null
+  });
+  const pageLifecycle = window.LiveStudioStore.createLifecycle(window);
   const csrfToken =
     (document.querySelector('meta[name="csrf-token"]') &&
       document.querySelector('meta[name="csrf-token"]').getAttribute("content")) ||
@@ -19,6 +32,7 @@
   let presets = Array.isArray(boot.presets) ? boot.presets.slice() : [];
   let streamState = boot.streamState || { isLive: false, listenerCount: 0 };
   let bhajansList = Array.isArray(boot.bhajans) ? boot.bhajans.slice() : [];
+  let bhajansListDate = boot.sessionDate || "";
   let unexportedRecordingGuard = false;
   let refreshGuardOpen = false;
   let bypassUnloadOnce = false;
@@ -26,14 +40,20 @@
   let historyGuardArmed = false;
   let frozenInertElements = [];
 
+  // A stem in the bridge's recordings folder is a lazy file (live-stream-bridge-storage.js): it is copied
+  // into a real Blob only when a download is asked for.
+  async function realBlob(blob) {
+    return blob && blob.lazy && typeof blob.toBlob === "function" ? blob.toBlob() : blob;
+  }
+
   function triggerStemDownloads(items) {
     if (!Array.isArray(items) || items.length === 0) return false;
     const valid = items.filter((item) => item && item.blob);
     if (valid.length === 0) return false;
     valid.forEach((item, idx) => {
-      setTimeout(() => {
+      setTimeout(async () => {
         try {
-          const url = URL.createObjectURL(item.blob);
+          const url = URL.createObjectURL(await realBlob(item.blob));
           const a = document.createElement("a");
           a.href = url;
           a.download = item.filename || `bhajan-stem-${idx + 1}`;
@@ -67,101 +87,9 @@
       }
     };
 
+  // Versioned + validated console settings (shared with the server, see live-stream-schema.js).
   function normalizeStudioConfig(raw) {
-    const src = raw && typeof raw === "object" ? raw : {};
-    const inst = src.inst || {};
-    const vocal = src.vocal || {};
-    const rev = src.reverb || {};
-    const mst = src.master || {};
-    return {
-      mode: src.mode === "stereo" ? "stereo" : "split",
-      swapChannels: Boolean(src.swapChannels),
-      ch1InputSource: src.ch1InputSource != null ? String(src.ch1InputSource) : (src.swapChannels ? "1" : "0"),
-      ch2InputSource: src.ch2InputSource != null ? String(src.ch2InputSource) : (src.swapChannels ? "0" : "1"),
-      inst: {
-        gain: inst.gain ?? 100,
-        trimDb: inst.trimDb ?? 0,
-        polarity: Boolean(inst.polarity),
-        pan: inst.pan ?? 0,
-        mute: Boolean(inst.mute),
-        eqBypass: Boolean(inst.eqBypass),
-        hpf: inst.hpf ?? 45,
-        hpfSlope: Number(inst.hpfSlope) === 24 ? 24 : 12,
-        lpf: inst.lpf ?? 20000,
-        low: inst.low ?? 1.5,
-        mid: inst.mid ?? 0,
-        midFreq: inst.midFreq ?? 450,
-        midQ: inst.midQ ?? 1.0,
-        high: inst.high ?? -1.0,
-        comp: Boolean(inst.comp),
-        compThreshDb: inst.compThreshDb ?? -16,
-        compRatio: inst.compRatio ?? 2.5,
-        compAttackMs: inst.compAttackMs ?? 14,
-        compReleaseMs: inst.compReleaseMs ?? 180,
-        compMakeupDb: inst.compMakeupDb ?? 0.5,
-        compPeakMode: Boolean(inst.compPeakMode),
-        gate: Boolean(inst.gate),
-        gateThreshDb: inst.gateThreshDb ?? -54,
-        gateRangeDb: inst.gateRangeDb ?? -12,
-        gateHoldMs: inst.gateHoldMs ?? 140,
-        reverbSend: inst.reverbSend ?? 65,
-        preFaderSend: Boolean(inst.preFaderSend)
-      },
-      vocal: {
-        gain: vocal.gain ?? 112,
-        trimDb: vocal.trimDb ?? 0,
-        polarity: Boolean(vocal.polarity),
-        pan: vocal.pan ?? 0,
-        mute: Boolean(vocal.mute),
-        eqBypass: Boolean(vocal.eqBypass),
-        hpf: vocal.hpf ?? 85,
-        hpfSlope: Number(vocal.hpfSlope) === 24 ? 24 : 12,
-        lpf: vocal.lpf ?? 20000,
-        low: vocal.low ?? 0.5,
-        mid: vocal.mid ?? 2.5,
-        midFreq: vocal.midFreq ?? 3200,
-        midQ: vocal.midQ ?? 1.1,
-        high: vocal.high ?? 1.5,
-        deesser: vocal.deesser ?? 2.5,
-        deessFreq: vocal.deessFreq ?? 6500,
-        deessQ: vocal.deessQ ?? 3.2,
-        deessThreshDb: vocal.deessThreshDb ?? -26,
-        deessWideband: Boolean(vocal.deessWideband),
-        comp: vocal.comp !== false,
-        compThreshDb: vocal.compThreshDb ?? -18,
-        compRatio: vocal.compRatio ?? 3.5,
-        compAttackMs: vocal.compAttackMs ?? 8,
-        compReleaseMs: vocal.compReleaseMs ?? 160,
-        compMakeupDb: vocal.compMakeupDb ?? 1.5,
-        compPeakMode: Boolean(vocal.compPeakMode),
-        gate: Boolean(vocal.gate),
-        gateThreshDb: vocal.gateThreshDb ?? -50,
-        gateRangeDb: vocal.gateRangeDb ?? -14,
-        gateHoldMs: vocal.gateHoldMs ?? 90,
-        reverbSend: vocal.reverbSend ?? 100,
-        preFaderSend: Boolean(vocal.preFaderSend)
-      },
-      reverb: {
-        preset: rev.preset || "medium_prayer_hall",
-        wet: rev.wet ?? 14,
-        decay: rev.decay ?? 1.4,
-        preDelayMs: rev.preDelayMs ?? 20,
-        toneHz: rev.toneHz ?? 7600,
-        roomSize: rev.roomSize ?? 62,
-        stereoWidth: rev.stereoWidth ?? 110
-      },
-      master: {
-        b80: mst.b80 ?? 0.5,
-        b250: mst.b250 ?? -1.5,
-        b1k: mst.b1k ?? 0,
-        b3k5: mst.b3k5 ?? 1.5,
-        b10k: mst.b10k ?? 1.0,
-        glueComp: mst.glueComp !== false,
-        limiter: mst.limiter !== false,
-        gain: mst.gain ?? 100,
-        bypass: Boolean(mst.bypass)
-      }
-    };
+    return window.LiveStreamSchema.normalizeStudioConfig(raw);
   }
 
   let activeConfig = normalizeStudioConfig(defaultConfig);
@@ -172,8 +100,16 @@
   let soundcheckSession = null;
   let activeHardwareCaptureFormat = null;
   let asioSocket = null;
+  let bridgeInputOffThread = false;
   let bridgeMonitorSocket = null;
+  // The laptop's recordings folder through the bridge's storage channel (live-stream-bridge-storage.js).
+  let bridgeStorage = null;
+  let bridgeStorageConnecting = false;
+  let onBridgeStorageChanged = () => { };
   let asioXruns = 0;
+  // Bridge ingest health from the bp-asio-ingest worklet (fill, measured clock drift, stalls).
+  let ingestTelemetry = null;
+  let warnedBridgeVersionKey = "";
   let activeBridgeDevices = [];
   let activeChannelCatalog = [];
   let activeDetectedChannelCount = 0;
@@ -208,15 +144,10 @@
   let vocalDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
   let instDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
   let masterDspMeters = { limiterGrDb: 0 };
-  const masterTelem = {
-    peakL: 0,
-    peakR: 0,
-    rmsL: 0,
-    rmsR: 0,
-    truePeak: 0,
-    shortTermLufs: -Infinity,
-    kwRing: []
-  };
+  let levelerMeters = { lufs: null, gainDb: 0 };
+  // Peaks / true peak / short-term LUFS from the capture worklet (maths in live-stream-meters.js).
+  const masterMeter = window.LiveStudioMeters.createMasterMeter();
+  const masterTelem = masterMeter.state;
 
   // Web Audio & Worker instances
   let activeSourceMode = "device"; // "device" | "file"
@@ -226,17 +157,8 @@
   let mediaStream = null;
   let audioCtx = null;
   let workletNode = null;
-  let encoderWorker = null;
-  let ws = null;
-  let ingestToken = null;
   let isLive = Boolean(streamState.isLive);
-  let intentionalStop = false;
-  let reconnectTimer = null;
-  let statsTimer = null;
   let meterRaf = null;
-  let liveStartedMs = streamState.startedAt ? Date.parse(streamState.startedAt) : null;
-  let bytesSentTotal = 0;
-  let recordedChunks = [];
   let backupDownloadUrl = null;
   let eventSource = null;
 
@@ -244,7 +166,13 @@
   let capturedTimestamps = [];
   let lastRecordedResult = null;
   let customPublishFile = null;
+  let publishDurationSec = 0;
+  let customPublishMeta = {}; // from the DAW render: quality gate, checksum, whether the file is in the session folder
   let recStatsTimer = null;
+  // Declared inside wireStudioEvents but needed by top-level code: ending a broadcast stops the
+  // recording, and loading settings refreshes the knobs. Calling them by name from there threw.
+  let stopRecordingWorkflowImpl = null;
+  let syncRotaryVisualsImpl = null;
 
   // DSP Nodes
   let nodes = null;
@@ -257,68 +185,32 @@
   let activeProcTab = "vocal";
 
   function colorWithAlpha(col, alpha) {
-    const s = String(col || "").trim();
-    if (s.startsWith("#")) {
-      const hex = s.slice(1);
-      const full = hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex;
-      if (full.length === 6) {
-        const r = parseInt(full.slice(0, 2), 16);
-        const g = parseInt(full.slice(2, 4), 16);
-        const b = parseInt(full.slice(4, 6), 16);
-        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-      }
-    }
-    const rgbMatch = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
-    if (rgbMatch) {
-      return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${alpha})`;
-    }
-    return `rgba(129, 69, 217, ${alpha})`;
+    return UiKit.colorWithAlpha(col, alpha);
   }
 
   function getStudioPalette() {
-    const host = document.querySelector(".ls-studio-wrap") || document.documentElement;
-    const cs =
-      typeof window !== "undefined" && typeof window.getComputedStyle === "function" && host
-        ? window.getComputedStyle(host)
-        : { getPropertyValue: () => "" };
-    const v = (name, fb) => (cs.getPropertyValue(name) || "").trim() || fb;
-    const rootDark =
-      document.documentElement.getAttribute("data-theme") === "dark" ||
-      document.documentElement.classList.contains("dark") ||
-      Boolean(document.body && (document.body.getAttribute("data-theme") === "dark" || document.body.classList.contains("dark")));
-    return {
-      isDark: Boolean(host && host.hasAttribute && host.hasAttribute("data-studio-cosmic")) || rootDark,
-      panel: v("--studio-panel", "#10142a"),
-      border: v("--studio-border", "rgba(145, 130, 224, 0.24)"),
-      canvasBg: v("--studio-canvas-bg", "#070a18"),
-      grid: v("--studio-grid", "rgba(186, 200, 255, 0.08)"),
-      gridZero: v("--studio-grid-zero", "rgba(251, 191, 36, 0.25)"),
-      text: v("--studio-text", "#f3f5f8"),
-      textSecondary: v("--studio-text-secondary", "#b6c2da"),
-      textMuted: v("--studio-text-muted", "#7885a6"),
-      accent: v("--studio-accent", "#a855f7"),
-      accentSecondary: v("--studio-accent-secondary", "#38bdf8"),
-      cyan: v("--studio-cyan", "#38bdf8"),
-      gold: v("--studio-gold", "#fbbf24"),
-      warn: v("--studio-warn", "#f59e0b"),
-      danger: v("--studio-danger", "#f05252"),
-      success: v("--studio-success", "#22c55e")
-    };
+    return UiKit.readStudioPalette({
+      panel: ["--studio-panel", "#10142a"],
+      border: ["--studio-border", "rgba(145, 130, 224, 0.24)"],
+      canvasBg: ["--studio-canvas-bg", "#070a18"],
+      grid: ["--studio-grid", "rgba(186, 200, 255, 0.08)"],
+      gridZero: ["--studio-grid-zero", "rgba(251, 191, 36, 0.25)"],
+      text: ["--studio-text", "#f3f5f8"],
+      textSecondary: ["--studio-text-secondary", "#b6c2da"],
+      textMuted: ["--studio-text-muted", "#7885a6"],
+      accent: ["--studio-accent", "#a855f7"],
+      accentSecondary: ["--studio-accent-secondary", "#38bdf8"],
+      cyan: ["--studio-cyan", "#38bdf8"],
+      gold: ["--studio-gold", "#fbbf24"],
+      instWave: ["--studio-inst-wave", "#a78bfa"],
+      warn: ["--studio-warn", "#f59e0b"],
+      danger: ["--studio-danger", "#f05252"],
+      success: ["--studio-success", "#22c55e"]
+    });
   }
 
   function prepareHiDpiCanvas(canvas, fallbackW, fallbackH) {
-    const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-    const cssW = Math.max(120, Math.round(canvas.clientWidth || fallbackW || 420));
-    const cssH = Math.max(64, Math.round(canvas.clientHeight || fallbackH || 120));
-    const targetW = Math.round(cssW * dpr);
-    const targetH = Math.round(cssH * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx, w: cssW, h: cssH };
+    return UiKit.prepareHiDpiCanvas(canvas, fallbackW, fallbackH);
   }
 
   function apiHeaders(extra) {
@@ -345,45 +237,8 @@
     box.style.color = isError ? "var(--studio-danger)" : "var(--studio-text)";
   }
 
-  function dbToLinearGain(db) {
-    const n = Number(db) || 0;
-    return Math.pow(10, Math.max(-24, Math.min(24, n)) / 20);
-  }
-
   function buildImpulseResponse(ctx, seconds) {
-    if (customReverbIrBuffer && customReverbIrBuffer.sampleRate === (ctx && ctx.sampleRate)) {
-      return customReverbIrBuffer;
-    }
-    if (window.LiveStreamDsp && typeof window.LiveStreamDsp.buildHallImpulseResponse === "function") {
-      const rev = activeConfig.reverb || {};
-      return window.LiveStreamDsp.buildHallImpulseResponse(ctx, {
-        decay: seconds,
-        preDelayMs: rev.preDelayMs !== undefined ? Number(rev.preDelayMs) : 20,
-        preset: rev.preset || "medium_prayer_hall",
-        toneHz: rev.toneHz !== undefined ? Number(rev.toneHz) : 7600,
-        roomSize: rev.roomSize !== undefined ? Number(rev.roomSize) : 62,
-        stereoWidth: rev.stereoWidth !== undefined ? Number(rev.stereoWidth) : 110
-      });
-    }
-    const rate = ctx.sampleRate || 48000;
-    const len = Math.max(rate * 0.3, Math.floor(rate * Math.min(3.5, Math.max(0.4, seconds))));
-    const impulse = ctx.createBuffer(2, len, rate);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = impulse.getChannelData(ch);
-      let lp = 0;
-      for (let i = 0; i < len; i++) {
-        const decay = Math.pow(1 - i / len, 2.6);
-        const white = Math.random() * 2 - 1;
-        lp = lp * 0.65 + white * 0.35;
-        data[i] = lp * decay * 0.6;
-      }
-    }
-    return impulse;
-  }
-
-  function rampParam(param, value) {
-    if (!param || !audioCtx) return;
-    param.setTargetAtTime(value, audioCtx.currentTime, 0.025);
+    return Graph.buildReverbImpulse(ctx, activeConfig.reverb || {}, seconds, customReverbIrBuffer);
   }
 
   function cleanHardwareDeviceLabel(rawLabel) {
@@ -473,49 +328,16 @@
   }
 
   function resolvePinIndicesForRoute(spec) {
-    const s = String(spec == null ? "none" : spec).trim().toLowerCase();
-    if (s === "none" || s === "off" || s === "-1" || !s) return [];
-    if (s === "stereo") return [0, 1];
-    if (s.startsWith("stereo:")) {
-      const parts = s.split(":").slice(1);
-      const a = Number(parts[0]);
-      const b = Number(parts[1]);
-      return [Number.isFinite(a) ? a : 0, Number.isFinite(b) ? b : 1];
-    }
-    const idx = Number(s);
-    return Number.isInteger(idx) && idx >= 0 ? [idx] : [];
+    return Graph.resolvePinIndicesForRoute(spec);
   }
 
-  function gainArrayForRoute(spec, totalPins) {
-    const n = Math.max(1, Number(totalPins) || 1);
-    const gains = new Array(n).fill(0);
-    const pins = resolvePinIndicesForRoute(spec).filter((p) => p >= 0 && p < n);
-    if (pins.length === 0) return gains;
-    const weight = pins.length > 1 ? 1 / pins.length : 1;
-    pins.forEach((p) => {
-      gains[p] = weight;
-    });
-    return gains;
-  }
-
+  // Raw per-pin audio (BPMC) from the bridge -> multichannel subscribers (pin meters, DAW input).
   function dispatchBpmcBinaryPacket(buf) {
-    if (!(buf instanceof ArrayBuffer) || buf.byteLength < 8) return false;
-    const view = new DataView(buf);
-    if (
-      view.getUint8(0) !== 0x42 ||
-      view.getUint8(1) !== 0x50 ||
-      view.getUint8(2) !== 0x4d ||
-      view.getUint8(3) !== 0x43
-    ) {
-      return false;
-    }
-    const numCh = view.getUint16(4, true);
-    const nf = view.getUint16(6, true);
-    if (numCh <= 0 || nf <= 0 || buf.byteLength < 8 + numCh * nf * 4) return true;
-    const channels = new Array(numCh);
-    for (let c = 0; c < numCh; c++) {
-      channels[c] = new Float32Array(buf, 8 + c * nf * 4, nf);
-    }
+    const pkt = BridgeProto.parseBridgePacket(buf);
+    if (!pkt || pkt.kind !== "bpmc") return false;
+    if (!pkt.valid) return true;
+    const channels = pkt.channels;
+    const nf = pkt.frames;
     rawMcSubscribers.forEach((fn) => {
       try {
         fn({
@@ -881,6 +703,18 @@
 
   function handleLivePinLevelsMessage(msg) {
     if (!msg || msg.type !== "input-levels") return;
+    // Capture health from protocol-2 bridges: drops, queue depth, measured interface clock.
+    if (msg.stats && typeof msg.stats === "object") {
+      if (msg.stats.xruns !== undefined) asioXruns = (Number(msg.stats.xruns) || 0) + (Number(msg.stats.droppedBlocks) || 0);
+      studioStore.set({ bridgeStats: msg.stats });
+      // Progress of stems the bridge is writing for this page's recording (protocol 3).
+      const recStat = msg.stats.recording;
+      const R = window.LiveStudioRecorder;
+      if (recStat && R && typeof R.updateExternalStemProgress === "function") {
+        const rs = R.getState();
+        if (rs.externalStems && rs.projectUid === recStat.sessionUid) R.updateExternalStemProgress(recStat);
+      }
+    }
     if (typeof msg.standby === "boolean") bridgeStandbyMode = msg.standby;
     const peaks = Array.isArray(msg.peaksDb) ? msg.peaksDb.map(Number) : [];
     const rms = Array.isArray(msg.rmsDb) ? msg.rmsDb.map(Number) : [];
@@ -895,7 +729,8 @@
     livePinLevels.duplicatedMono = Boolean(msg.duplicatedMono);
     livePinLevels.standby = Boolean(msg.standby);
     livePinLevels.updatedAt = Date.now();
-    if (nCh > 0 && activeDetectedChannelCount !== nCh && msg.cleanName) {
+    // (Bridge levels describe the interface; while a test file feeds the engine, its channels stand.)
+    if (nCh > 0 && activeDetectedChannelCount !== nCh && msg.cleanName && !(audioCtx && activeSourceMode === "file")) {
       activeDetectedChannelCount = nCh;
       activeDetectedDeviceName = cleanHardwareDeviceLabel(msg.cleanName);
       activeDetectedDriverName = msg.hostApi || activeDetectedDriverName;
@@ -954,8 +789,140 @@
     }
   }
 
+  // Protocol-3 bridges keep sessions in a visible folder on the SSD and record stems there bit-exact.
+  // Connect once per page; the same storage object (and the folder handles a session holds) survives
+  // reconnects. Older bridges, or a bridge that refused this site, leave the browser vault as the default.
+  async function ensureBridgeStorage(meta) {
+    const Storage = window.LiveStudioBridgeStorage;
+    const caps = Array.isArray(meta && meta.capabilities) ? meta.capabilities : [];
+    if (!Storage || !window.LiveStudioRecorder || !caps.includes("storage")) return;
+    if (bridgeStorageConnecting || (bridgeStorage && bridgeStorage.isOpen())) return;
+    bridgeStorageConnecting = true;
+    try {
+      if (!bridgeStorage) {
+        bridgeStorage = Storage.createBridgeStorage();
+        bridgeStorage.onClose(() => {
+          window.LiveStudioRecorder.setBridgeStorageRoot(null);
+          onBridgeStorageChanged({ connected: false });
+        });
+      }
+      const info = await bridgeStorage.connect();
+      window.LiveStudioRecorder.setBridgeStorageRoot(bridgeStorage.rootHandle(), (info && info.storage) || {});
+      onBridgeStorageChanged({ connected: true, info });
+    } catch (_) {
+      // not available: keep the current default storage
+    } finally {
+      bridgeStorageConnecting = false;
+    }
+  }
+
+  // The DAW reaches the bridge through this (VST3 hosting): the open storage connection, or null.
+  window.LiveStudioBridgeLink = {
+    storage: () => (bridgeStorage && bridgeStorage.isOpen() ? bridgeStorage : null),
+    // True while the live input's audio bypasses this page's main thread (see openBridgeInputSocket).
+    inputOffThread: () => bridgeInputOffThread
+  };
+
+  /**
+   * The bridge's live-input socket. It runs in a worker (live-stream-bridge-socket-worker.js), which hands
+   * the audio straight to the input worklet, so a long task on this page (a DAW render, loading a session,
+   * a background tab) cannot starve the live stream or the monitor. The object returned behaves like a
+   * WebSocket for the rest of this file, plus attachPcmPort(node, channels). Without workers it is a plain
+   * WebSocket, and the page forwards the audio itself as before.
+   */
+  function openBridgeInputSocket(url) {
+    let worker = null;
+    if (typeof Worker === "function" && typeof MessageChannel === "function" && window.localStorage.getItem("bpBridgeInputOnPage") !== "1") {
+      try {
+        worker = new Worker("/js/live-stream-bridge-socket-worker.js?v=1.0");
+      } catch (_) {
+        worker = null;
+      }
+    }
+    if (!worker) {
+      const ws = new WebSocket(url);
+      ws.binaryType = "arraybuffer";
+      return ws;
+    }
+    const sock = {
+      readyState: 0,
+      binaryType: "arraybuffer",
+      offThread: true,
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      send(data) {
+        if (sock.readyState === 1) worker.postMessage({ type: "send", data });
+      },
+      close() {
+        if (sock.readyState >= 2) return;
+        sock.readyState = 2;
+        worker.postMessage({ type: "close" });
+      },
+      attachPcmPort(node, channels) {
+        const ch = new MessageChannel();
+        node.port.postMessage({ type: "pcm-port", port: ch.port1 }, [ch.port1]);
+        worker.postMessage({ type: "pcm-port", port: ch.port2, channels }, [ch.port2]);
+        return true;
+      }
+    };
+    const finish = (code, reason) => {
+      if (sock.readyState === 3) return;
+      sock.readyState = 3;
+      worker.terminate();
+      if (sock.onclose) sock.onclose({ code, reason });
+    };
+    worker.onmessage = (ev) => {
+      const m = ev.data || {};
+      if (m.type === "open") {
+        sock.readyState = 1;
+        if (sock.onopen) sock.onopen({});
+      } else if (m.type === "message") {
+        if (sock.onmessage) sock.onmessage({ data: m.data });
+      } else if (m.type === "error") {
+        if (sock.onerror) sock.onerror({});
+      } else if (m.type === "close") {
+        finish(m.code, m.reason);
+      }
+    };
+    worker.onerror = () => {
+      if (sock.readyState < 2 && sock.onerror) sock.onerror({});
+      finish(1006, "worker failed");
+    };
+    worker.postMessage({ type: "open", url });
+    return sock;
+  }
+
+  function bridgeStemsAvailable() {
+    const caps = ((studioStore.get().bridge || {}).capabilities) || [];
+    return Boolean(bridgeStorage && bridgeStorage.isOpen() && caps.includes("record-stems"));
+  }
+
   function handleBridgeInfoMeta(meta) {
     if (!meta || meta.type !== "bridge-info") return;
+    // Version handshake: warn once per bridge version if the laptop bridge and this page differ.
+    const versionCheck = BridgeProto.checkBridgeVersion(meta);
+    const versionKey = `${versionCheck.version}|${versionCheck.bridgeVersion || ""}`;
+    if (!versionCheck.ok && warnedBridgeVersionKey !== versionKey) {
+      warnedBridgeVersionKey = versionKey;
+      showStudioMessage(versionCheck.message, true);
+    }
+    ensureBridgeStorage(meta);
+    studioStore.set({
+      bridge: {
+        protocolVersion: versionCheck.version,
+        bridgeVersion: versionCheck.bridgeVersion,
+        versionStatus: versionCheck.level,
+        capabilities: Array.isArray(meta.capabilities) ? meta.capabilities : [],
+        standby: Boolean(meta.standby),
+        deviceName: meta.cleanName || meta.deviceName || "",
+        hostApi: meta.hostApi || "",
+        channels: Number(meta.channels) || 0,
+        sampleRate: Number(meta.sampleRate) || 0,
+        storage: meta.storage || null
+      }
+    });
     if (Array.isArray(meta.devices)) {
       activeBridgeDevices = meta.devices;
     }
@@ -1002,255 +969,21 @@
 
   function applyConfigToGraph() {
     if (!nodes || !audioCtx) return;
-    const c = activeConfig;
-    const isSplit = c.mode !== "stereo";
-
-    // Channel routing matrix: supports arbitrary N-pin hardware mono/stereo pairs or None per bus
-    // Dry capture ALWAYS taps ch1PinGains/ch2PinGains strictly upstream of Trim, EQ, Dynamics & Faders
-    const ch1List = Array.isArray(nodes.ch1PinGains)
-      ? nodes.ch1PinGains
-      : [nodes.ch1FromL, nodes.ch1FromR].filter(Boolean);
-    const ch2List = Array.isArray(nodes.ch2PinGains)
-      ? nodes.ch2PinGains
-      : [nodes.ch2FromL, nodes.ch2FromR].filter(Boolean);
-
-    if (activeSourceMode === "asio" && asioSocket && asioSocket.readyState === 1) {
-      const routeSig = `${c.ch1InputSource}|${c.ch2InputSource}`;
-      if (lastSentBridgeRouting !== routeSig) {
-        lastSentBridgeRouting = routeSig;
+    const res = Graph.applyConfigToGraph(audioCtx, nodes, activeConfig, {
+      bridgeRoutingActive: Boolean(activeSourceMode === "asio" && asioSocket && asioSocket.readyState === 1),
+      lastBridgeRoutingSig: lastSentBridgeRouting,
+      sendBridgeCommand: (msg) => {
         try {
-          asioSocket.send(JSON.stringify({ type: "set-routing", ch1: c.ch1InputSource, ch2: c.ch2InputSource }));
+          asioSocket.send(JSON.stringify(msg));
         } catch (_) { }
-      }
-      ch1List.forEach((g, idx) => rampParam(g.gain, idx === 0 && c.ch1InputSource !== "none" ? 1 : 0));
-      ch2List.forEach((g, idx) => rampParam(g.gain, idx === 1 && c.ch2InputSource !== "none" ? 1 : 0));
-    } else {
-      const g1 = gainArrayForRoute(c.ch1InputSource, ch1List.length);
-      const g2 = gainArrayForRoute(c.ch2InputSource, ch2List.length);
-      ch1List.forEach((g, idx) => rampParam(g.gain, g1[idx] || 0));
-      ch2List.forEach((g, idx) => rampParam(g.gain, g2[idx] || 0));
-    }
-    if (isSplit) {
-      rampParam(nodes.splitMasterGate.gain, 1);
-      rampParam(nodes.stereoPassGain.gain, 0);
-    } else {
-      rampParam(nodes.splitMasterGate.gain, 0);
-      rampParam(nodes.stereoPassGain.gain, 1);
-    }
-
-    // Channel 2 (Instruments): Trim -> HPF1/HPF2 -> LPF -> 3-Band EQ -> ProDSP -> Fader -> Mute -> Sends -> Pan
-    const inst = c.inst;
-    if (nodes.instTrimGain) {
-      const instSign = inst.polarity ? -1 : 1;
-      rampParam(nodes.instTrimGain.gain, instSign * dbToLinearGain(inst.trimDb || 0));
-    }
-    const instHpfHz = inst.eqBypass ? 10 : Math.max(20, Number(inst.hpf) || 45);
-    rampParam(nodes.instHpf.frequency, instHpfHz);
-    if (nodes.instHpf2) {
-      rampParam(nodes.instHpf2.frequency, !inst.eqBypass && Number(inst.hpfSlope) === 24 ? instHpfHz : 10);
-    }
-    if (nodes.instLpf) {
-      rampParam(nodes.instLpf.frequency, inst.eqBypass ? 22000 : Math.max(1500, Number(inst.lpf) || 20000));
-    }
-    rampParam(nodes.instEqLow.gain, inst.eqBypass ? 0 : (inst.low || 0));
-    rampParam(nodes.instEqMid.frequency, Math.max(150, Math.min(6000, Number(inst.midFreq) || 450)));
-    rampParam(nodes.instEqMid.Q, Math.max(0.3, Math.min(8, Number(inst.midQ) || 1.0)));
-    rampParam(nodes.instEqMid.gain, inst.eqBypass ? 0 : (inst.mid || 0));
-    rampParam(nodes.instEqHigh.gain, inst.eqBypass ? 0 : (inst.high || 0));
-
-    if (nodes.instProDspNode && nodes.instProDspNode.port) {
-      nodes.instProDspNode.port.postMessage({
-        type: "params",
-        params: {
-          polarityInvert: false,
-          trimDb: 0,
-          gateEnabled: Boolean(inst.gate),
-          gateThresholdDb: Number(inst.gateThreshDb ?? -54),
-          gateRangeDb: Number(inst.gateRangeDb ?? -12),
-          gateHoldMs: Number(inst.gateHoldMs ?? 140),
-          gateScHpfHz: 50,
-          deessEnabled: false,
-          compEnabled: Boolean(inst.comp),
-          compThresholdDb: Number(inst.compThreshDb ?? -16),
-          compRatio: Number(inst.compRatio ?? 2.5),
-          compAttackMs: Number(inst.compAttackMs ?? 14),
-          compReleaseMs: Number(inst.compReleaseMs ?? 180),
-          compMakeupDb: Number(inst.compMakeupDb ?? 0.5),
-          compPeakMode: Boolean(inst.compPeakMode),
-          compScHpfHz: 45,
-          limEnabled: false
-        }
-      });
-    }
-    if (nodes.instComp) {
-      if (!nodes.instProDspNode && inst.comp) {
-        rampParam(nodes.instComp.threshold, Number(inst.compThreshDb ?? -16));
-        rampParam(nodes.instComp.ratio, Number(inst.compRatio ?? 2.5));
-      } else {
-        rampParam(nodes.instComp.threshold, 0);
-        rampParam(nodes.instComp.ratio, 1);
-      }
-    }
-    rampParam(nodes.instGain.gain, (inst.gain ?? 100) / 100);
-    rampParam(nodes.instMuteGain.gain, inst.mute ? 0 : 1);
-    const instRevLvl = Math.max(0, Math.min(1.5, Number(inst.reverbSend ?? 65) / 100));
-    if (nodes.instPreRevSendGain) {
-      rampParam(nodes.instPreRevSendGain.gain, isSplit && inst.preFaderSend && !inst.mute ? instRevLvl : 0);
-    }
-    if (nodes.instPostRevSendGain) {
-      rampParam(nodes.instPostRevSendGain.gain, isSplit && !inst.preFaderSend ? instRevLvl : 0);
-    }
-    if (nodes.instPanner && nodes.instPanner.pan) {
-      rampParam(nodes.instPanner.pan, Math.max(-1, Math.min(1, (inst.pan || 0) / 100)));
-    }
-
-    // Channel 1 (Vocals): Trim -> HPF1/HPF2 -> LPF -> 3-Band EQ -> ProDSP -> Fader -> Mute -> Sends -> Pan
-    const vocal = c.vocal;
-    if (nodes.vocalTrimGain) {
-      const vocalSign = vocal.polarity ? -1 : 1;
-      rampParam(nodes.vocalTrimGain.gain, vocalSign * dbToLinearGain(vocal.trimDb || 0));
-    }
-    const vocalHpfHz = vocal.eqBypass ? 10 : Math.max(20, Number(vocal.hpf) || 85);
-    rampParam(nodes.vocalHpf.frequency, vocalHpfHz);
-    if (nodes.vocalHpf2) {
-      rampParam(nodes.vocalHpf2.frequency, !vocal.eqBypass && Number(vocal.hpfSlope) === 24 ? vocalHpfHz : 10);
-    }
-    if (nodes.vocalLpf) {
-      rampParam(nodes.vocalLpf.frequency, vocal.eqBypass ? 22000 : Math.max(1500, Number(vocal.lpf) || 20000));
-    }
-    rampParam(nodes.vocalEqLow.gain, vocal.eqBypass ? 0 : (vocal.low || 0));
-    rampParam(nodes.vocalEqMid.frequency, Math.max(200, Math.min(8000, Number(vocal.midFreq) || 3200)));
-    rampParam(nodes.vocalEqMid.Q, Math.max(0.3, Math.min(8, Number(vocal.midQ) || 1.1)));
-    rampParam(nodes.vocalEqMid.gain, vocal.eqBypass ? 0 : (vocal.mid || 0));
-    const deessAmount = Math.max(0, Number(vocal.deesser) || 0);
-    if (nodes.vocalDeesser) {
-      rampParam(nodes.vocalDeesser.frequency, Math.max(3500, Math.min(11000, Number(vocal.deessFreq) || 6500)));
-      rampParam(nodes.vocalDeesser.Q, Number(vocal.deessQ) || 3.2);
-      rampParam(nodes.vocalDeesser.gain, nodes.vocalProDspNode ? 0 : -deessAmount * 0.4);
-    }
-    if (nodes.vocalProDspNode && nodes.vocalProDspNode.port) {
-      nodes.vocalProDspNode.port.postMessage({
-        type: "params",
-        params: {
-          polarityInvert: false,
-          trimDb: 0,
-          gateEnabled: Boolean(vocal.gate),
-          gateThresholdDb: Number(vocal.gateThreshDb ?? -50),
-          gateRangeDb: Number(vocal.gateRangeDb ?? -14),
-          gateHoldMs: Number(vocal.gateHoldMs ?? 90),
-          gateScHpfHz: 80,
-          deessEnabled: deessAmount > 0.05,
-          deessFreqHz: Number(vocal.deessFreq) || 6500,
-          deessQ: Number(vocal.deessQ) || 3.2,
-          deessThresholdDb: Number(vocal.deessThreshDb ?? -26),
-          deessReductionDb: deessAmount,
-          deessWideband: Boolean(vocal.deessWideband),
-          compEnabled: vocal.comp !== false,
-          compThresholdDb: Number(vocal.compThreshDb ?? -18),
-          compRatio: Number(vocal.compRatio ?? 3.5),
-          compAttackMs: Number(vocal.compAttackMs ?? 8),
-          compReleaseMs: Number(vocal.compReleaseMs ?? 160),
-          compMakeupDb: Number(vocal.compMakeupDb ?? 1.5),
-          compPeakMode: Boolean(vocal.compPeakMode),
-          compScHpfHz: 80,
-          limEnabled: false
-        }
-      });
-    }
-    rampParam(nodes.vocalEqHigh.gain, vocal.eqBypass ? 0 : (vocal.high || 0));
-
-    if (!nodes.vocalProDspNode && vocal.comp !== false) {
-      rampParam(nodes.vocalComp.threshold, Number(vocal.compThreshDb ?? -18));
-      rampParam(nodes.vocalComp.ratio, Number(vocal.compRatio ?? 3.5));
-    } else {
-      rampParam(nodes.vocalComp.threshold, 0);
-      rampParam(nodes.vocalComp.ratio, 1);
-    }
-    rampParam(nodes.vocalGain.gain, (vocal.gain ?? 112) / 100);
-    rampParam(nodes.vocalMuteGain.gain, vocal.mute ? 0 : 1);
-    const vocalRevLvl = Math.max(0, Math.min(1.5, Number(vocal.reverbSend ?? 100) / 100));
-    if (nodes.vocalPreRevSendGain) {
-      rampParam(nodes.vocalPreRevSendGain.gain, isSplit && vocal.preFaderSend && !vocal.mute ? vocalRevLvl : 0);
-    }
-    if (nodes.vocalPostRevSendGain) {
-      rampParam(nodes.vocalPostRevSendGain.gain, isSplit && !vocal.preFaderSend ? vocalRevLvl : 0);
-    }
-    if (nodes.vocalPanner && nodes.vocalPanner.pan) {
-      rampParam(nodes.vocalPanner.pan, Math.max(-1, Math.min(1, (vocal.pan || 0) / 100)));
-    }
-
-    // Reverb send & return
-    rampParam(nodes.reverbSendGain.gain, isSplit ? 0 : 0.65);
-    const revReturnAmt = Math.max(0, Math.min(1, (Number(c.reverb.wet) || 0) / 100));
-    if (nodes.reverbReturnGain) {
-      rampParam(nodes.reverbReturnGain.gain, revReturnAmt);
-    }
-
-    // 5-Band Master EQ
-    const bypass = Boolean(c.master.bypass);
-    rampParam(nodes.m80.gain, bypass ? 0 : c.master.b80 || 0);
-    rampParam(nodes.m250.gain, bypass ? 0 : c.master.b250 || 0);
-    rampParam(nodes.m1k.gain, bypass ? 0 : c.master.b1k || 0);
-    rampParam(nodes.m3k5.gain, bypass ? 0 : c.master.b3k5 || 0);
-    rampParam(nodes.m10k.gain, bypass ? 0 : c.master.b10k || 0);
-
-    // Master Bus Glue Compressor
-    if (nodes.glueComp) {
-      if (c.master.glueComp !== false) {
-        rampParam(nodes.glueComp.threshold, -14);
-        rampParam(nodes.glueComp.ratio, 2.2);
-      } else {
-        rampParam(nodes.glueComp.threshold, 0);
-        rampParam(nodes.glueComp.ratio, 1);
-      }
-    }
-
-    // Master Lookahead True-Peak Limiter (-1.0 dBTP default)
-    const limOn = c.master.limiter !== false;
-    if (nodes.masterProDspNode && nodes.masterProDspNode.port) {
-      nodes.masterProDspNode.port.postMessage({
-        type: "params",
-        params: {
-          gateEnabled: false,
-          deessEnabled: false,
-          compEnabled: false,
-          limEnabled: limOn,
-          limCeilingDb: -1.0,
-          limLookaheadMs: 1.5,
-          limReleaseMs: 80
-        }
-      });
-      rampParam(nodes.limiter.threshold, 0);
-      rampParam(nodes.limiter.ratio, 1);
-    } else if (limOn) {
-      rampParam(nodes.limiter.threshold, -1.0);
-      rampParam(nodes.limiter.ratio, 20);
-    } else {
-      rampParam(nodes.limiter.threshold, 0);
-      rampParam(nodes.limiter.ratio, 1);
-    }
-
-    rampParam(nodes.masterOutGain.gain, (c.master.gain ?? 100) / 100);
-    rampParam(nodes.broadcastMuteGain.gain, broadcastMuted ? 0 : 1);
-
-    // Earphone Monitor & True Pre-Fader Listen (PFL) Solo routing
-    if (!monitorEnabled) {
-      rampParam(nodes.monMasterGain.gain, 0);
-      rampParam(nodes.monInstPflGain.gain, 0);
-      rampParam(nodes.monVocalPflGain.gain, 0);
-    } else if (soloChannel === "inst") {
-      rampParam(nodes.monMasterGain.gain, 0);
-      rampParam(nodes.monInstPflGain.gain, monitorVolume);
-      rampParam(nodes.monVocalPflGain.gain, 0);
-    } else if (soloChannel === "vocal") {
-      rampParam(nodes.monMasterGain.gain, 0);
-      rampParam(nodes.monInstPflGain.gain, 0);
-      rampParam(nodes.monVocalPflGain.gain, monitorVolume);
-    } else {
-      rampParam(nodes.monMasterGain.gain, monitorVolume);
-      rampParam(nodes.monInstPflGain.gain, 0);
-      rampParam(nodes.monVocalPflGain.gain, 0);
-    }
+      },
+      broadcastMuted,
+      monitorEnabled,
+      soloChannel,
+      monitorVolume
+    });
+    if (res && res.bridgeRoutingSig) lastSentBridgeRouting = res.bridgeRoutingSig;
+    studioStore.set({ config: Object.assign({}, activeConfig) });
   }
 
   function bindVal(sliderId, labelId, suffix, getter, setter, formatFn) {
@@ -1271,9 +1004,7 @@
   }
 
   function formatPanLabel(v) {
-    const n = Math.round(Number(v) || 0);
-    if (n === 0) return "C";
-    return n < 0 ? `L${Math.abs(n)}` : `R${n}`;
+    return UiKit.formatPanLabel(v);
   }
 
   function formatTrimLabel(v) {
@@ -1298,6 +1029,27 @@
     if (nodes && audioCtx && nodes.convolver) {
       nodes.convolver.buffer = buildImpulseResponse(audioCtx, activeConfig.reverb.decay || 1.4);
     }
+  }
+
+  // Live loudness target: button state, chosen target and what the leveler is doing right now.
+  function syncLevelerReadout() {
+    const btn = $("lsLevelerBtn");
+    if (!btn || !activeConfig || !activeConfig.master) return;
+    const on = activeConfig.master.loudnessLeveler !== false;
+    const target = Number(activeConfig.master.loudnessTargetLufs ?? -16);
+    const sel = $("lsLevelerTargetSelect");
+    if (sel && Number(sel.value) !== target) sel.value = String(target);
+    btn.classList.toggle("is-toggled", on);
+    if (!on) {
+      btn.textContent = "Loudness Target: OFF";
+      return;
+    }
+    const g = Number(levelerMeters.gainDb) || 0;
+    const riding = isLive || audioCtx ? ` · ${g >= 0 ? "+" : ""}${g.toFixed(1)} dB` : "";
+    btn.textContent = `Loudness Target: ${target} LUFS${riding}`;
+    btn.title = levelerMeters.lufs == null
+      ? "Rides the stream level slowly towards the target loudness. Raw stems are not affected."
+      : `Programme is at ${Number(levelerMeters.lufs).toFixed(1)} LUFS before levelling; the stream is being brought to ${target} LUFS. Raw stems are not affected.`;
   }
 
   function syncUiFromConfig() {
@@ -1354,6 +1106,8 @@
       limBtn.classList.toggle("is-toggled", limOn);
       limBtn.textContent = limOn ? "Limiter: ON (-1.0 dBTP)" : "Limiter: OFF";
     }
+
+    syncLevelerReadout();
 
     const instMuteBtn = $("lsInstMuteBtn");
     if (instMuteBtn) instMuteBtn.classList.toggle("is-muted-active", Boolean(c.inst.mute));
@@ -1514,7 +1268,7 @@
     }
     renderInputChannelSelectors();
     renderLivePinDetectionUi(true);
-    if (typeof syncRotaryVisuals === "function") syncRotaryVisuals();
+    if (syncRotaryVisualsImpl) syncRotaryVisualsImpl();
     applyConfigToGraph();
     drawEqAndSpectrum();
     drawChannelProcCanvas();
@@ -1570,6 +1324,10 @@
       const chCount = Math.max(1, Number(settings.channelCount) || 1);
       const realLabel = (trk && trk.label) || labelHint || "Audio Input";
       stream.getTracks().forEach((t) => t.stop());
+      // The probe can finish after the engine was started from a test file or the bridge: their channels
+      // stand. (It used to overwrite them, so a stereo test file recorded a silent CH2 when the laptop's
+      // default input is a mono device.)
+      if (audioCtx && activeSourceMode !== "device") return chCount;
 
       const clean = cleanHardwareDeviceLabel(realLabel);
       activeDetectedChannelCount = chCount;
@@ -1691,7 +1449,7 @@
     const canvas = $("lsEqSpectrumCanvas");
     if (!canvas) return;
     const pal = getStudioPalette();
-    const { ctx, w, h } = prepareHiDpiCanvas(canvas, 820, 174);
+    const { ctx, w, h } = prepareHiDpiCanvas(canvas, 820, 204);
 
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = pal.canvasBg;
@@ -1699,11 +1457,8 @@
 
     const minF = 20;
     const maxF = 18000;
-    const padL = 6;
-    const padR = 18;
-    const plotW = Math.max(80, w - padL - padR);
     const logRange = Math.log10(maxF / minF);
-    const freqToX = (f) => padL + (Math.log10(Math.max(minF, Math.min(maxF, f)) / minF) / logRange) * plotW;
+    const freqToX = (f) => (Math.log10(Math.max(minF, Math.min(maxF, f)) / minF) / logRange) * w;
 
     // Subtle Studio Gain Gridlines (+12, +6, 0, -6, -12 dB)
     ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -1722,21 +1477,19 @@
       ctx.lineTo(w, y);
       ctx.stroke();
       ctx.fillStyle = row.db === 0 ? pal.textSecondary : pal.textMuted;
-      ctx.fillText(row.label, 6, y - 5);
+      ctx.fillText(row.label, 6, y - 4);
     });
 
-    // Full Decade & Octave Frequency Markers (30 Hz - 12 kHz)
-    [30, 60, 125, 250, 500, 1000, 2000, 4000, 8000, 14000].forEach((f) => {
+    // Full Decade & Octave Frequency Markers (30 Hz - 16 kHz)
+    [30, 60, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].forEach((f) => {
       const x = Math.round(freqToX(f)) + 0.5;
       ctx.strokeStyle = pal.grid;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, h);
       ctx.stroke();
-      if (x < w - 26) {
-        ctx.fillStyle = pal.textMuted;
-        ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x + 3, h - 5);
-      }
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x + 3, h - 5);
     });
 
     // Live FFT Spectrum Analyzer (Smooth Cyan Fill + Trace)
@@ -1951,7 +1704,7 @@
     if (!vMini && !iMini && !canvas) return;
     const pal = getStudioPalette();
     drawMiniChannelCurve(vMini, true, pal.gold || "#f5b942");
-    drawMiniChannelCurve(iMini, false, pal.cyan || "#22d3ee");
+    drawMiniChannelCurve(iMini, false, pal.instWave || pal.cyan || "#a78bfa");
 
     if (!canvas || typeof canvas.getContext !== "function") return;
     const { ctx, w, h } = prepareHiDpiCanvas(canvas, 420, 116);
@@ -2028,7 +1781,8 @@
     const isVocal = activeProcTab === "vocal";
     const chCfg = isVocal ? activeConfig.vocal || {} : activeConfig.inst || {};
     const chDspM = isVocal ? vocalDspMeters : instDspMeters;
-    const strokeAccent = isVocal ? pal.accentSecondary : pal.accent;
+    // channel identities: CH1 vocals gold, CH2 instruments violet
+    const strokeAccent = isVocal ? (pal.gold || pal.accentSecondary) : (pal.instWave || pal.accent);
     const subTab = activeChSubTabs[isVocal ? "vocal" : "inst"] || "eq";
 
     // Draw true Dynamics Transfer Curve when inspecting Dynamics tab
@@ -2206,18 +1960,10 @@
       if (!analyser) return;
       const arr = new Float32Array(analyser.fftSize);
       analyser.getFloatTimeDomainData(arr);
-      let peak = 0;
-      let sumSq = 0;
-      for (let i = 0; i < arr.length; i++) {
-        const s = arr[i];
-        const a = Math.abs(s);
-        if (a > peak) peak = a;
-        sumSq += s * s;
-      }
-      const rms = Math.sqrt(sumSq / arr.length);
-      const db = peak > 0.00001 ? 20 * Math.log10(peak) : -60;
-      const rmsDb = rms > 0.00001 ? 20 * Math.log10(rms) : -60;
-      const pct = Math.max(0, Math.min(100, ((db + 54) / 54) * 100));
+      const m = Meters.measureBlock(arr);
+      const db = m.peakDb;
+      const rmsDb = m.rmsDb;
+      const pct = Meters.meterPercent(db);
       if (fillEl) {
         if (fillEl.dataset && fillEl.dataset.meterOrient === "vertical") {
           fillEl.style.height = `${pct.toFixed(1)}%`;
@@ -2225,22 +1971,16 @@
           fillEl.style.width = `${pct.toFixed(1)}%`;
         }
       }
-      if (peakTextEl) {
-        peakTextEl.textContent = db <= -59.5 ? "-∞ dB" : `${db.toFixed(1)} dB`;
-      }
-      if (rmsTextEl) {
-        rmsTextEl.textContent = rmsDb <= -59.5 ? "-∞ dB" : `${rmsDb.toFixed(1)} dB`;
-      }
-      if (clipEl) {
-        clipEl.classList.toggle("is-clipping", peak >= 0.96);
-      }
+      if (peakTextEl) peakTextEl.textContent = Meters.formatMeterDb(db);
+      if (rmsTextEl) rmsTextEl.textContent = Meters.formatMeterDb(rmsDb);
+      if (clipEl) clipEl.classList.toggle("is-clipping", m.clipping);
     }
 
     function applyGrReadout(grDb, barId, valId) {
       const bar = $(barId);
       const val = $(valId);
-      const clamped = Math.min(0, Number(grDb) || 0);
-      if (bar) bar.style.width = `${Math.max(0, Math.min(100, (Math.abs(clamped) / 18) * 100)).toFixed(1)}%`;
+      const clamped = Meters.clampGainReduction(grDb);
+      if (bar) bar.style.width = `${Meters.gainReductionPercent(clamped).toFixed(1)}%`;
       if (val) val.textContent = `${clamped.toFixed(1)} dB`;
     }
 
@@ -2533,15 +2273,15 @@
       const wsInfo = await new Promise((resolve, reject) => {
         let settled = false;
         let helloWaitTimer = null;
-        const sock = new WebSocket("ws://127.0.0.1:17940");
-        sock.binaryType = "arraybuffer";
+        const sock = openBridgeInputSocket(BridgeProto.bridgeUrl());
         const connTimer = setTimeout(() => {
           if (!settled) {
             settled = true;
             try { sock.close(); } catch (_) { }
+            setBridgeStartButton(false);
             reject(
               new Error(
-                "Local Audio Bridge not running on ws://127.0.0.1:17940. Run `python scripts/local_asio_bridge.py` on your laptop first."
+                "The audio bridge is not running on this laptop (ws://127.0.0.1:17940). Press Start bridge, or run `python scripts/local_asio_bridge.py`."
               )
             );
           }
@@ -2610,9 +2350,10 @@
             settled = true;
             clearTimeout(connTimer);
             clearTimeout(helloWaitTimer);
+            setBridgeStartButton(false);
             reject(
               new Error(
-                "Could not connect to Local Audio Bridge (ws://127.0.0.1:17940). Start `python scripts/local_asio_bridge.py` or switch to Browser WASAPI."
+                "Could not connect to the audio bridge (ws://127.0.0.1:17940). Press Start bridge (or run `python scripts/local_asio_bridge.py`), or switch to Browser WASAPI."
               )
             );
           }
@@ -2702,7 +2443,15 @@
       await audioCtx.resume();
     }
 
-    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.0");
+    // Shared DSP first: the worklet processors use LiveStreamDsp from the same AudioWorkletGlobalScope.
+    await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.7");
+    // The FX core brings the live loudness target; the console still works if it fails to load.
+    try {
+      await audioCtx.audioWorklet.addModule("/js/live-stream-fx-core.js?v=1.2");
+    } catch (err) {
+      console.warn("[Studio] FX core did not load in the audio thread; live loudness target unavailable.", err);
+    }
+    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.4");
 
     let source;
     if (mode === "file") {
@@ -2713,6 +2462,21 @@
         numberOfOutputs: 1,
         outputChannelCount: [2]
       });
+      ingestTelemetry = null;
+      // Audio goes from the bridge socket's worker straight into this node; the handler below only sees
+      // audio packets when workers are unavailable.
+      bridgeInputOffThread = typeof asioSocket.attachPcmPort === "function" && asioSocket.attachPcmPort(asioNode, hwChannels);
+      asioNode.port.onmessage = (ev) => {
+        const t = ev.data;
+        if (!t || t.type !== "asio-telemetry") return;
+        const prev = ingestTelemetry;
+        ingestTelemetry = t;
+        studioStore.set({ ingest: t });
+        if (prev && t.underruns > prev.underruns) {
+          const ms = Math.round((t.targetFrames / ((audioCtx && audioCtx.sampleRate) || 48000)) * 1000);
+          showStudioMessage(`Bridge audio stalled; the buffer was raised to ${ms} ms to prevent further gaps.`, true);
+        }
+      };
       asioSocket.onmessage = (ev) => {
         if (typeof ev.data === "string") {
           try {
@@ -2744,19 +2508,13 @@
           } catch (_) { }
           return;
         }
-        if (ev.data instanceof ArrayBuffer && ev.data.byteLength >= 8) {
-          const view = new DataView(ev.data);
-          if (
-            view.getUint8(0) === 0x42 &&
-            view.getUint8(1) === 0x50 &&
-            view.getUint8(2) === 0x41 &&
-            view.getUint8(3) === 0x53
-          ) {
-            const count = view.getUint32(4, true);
-            const ch1 = new Float32Array(ev.data, 8, count);
-            const ch2 = new Float32Array(ev.data, 8 + count * 4, count);
-            const c1Copy = new Float32Array(ch1);
-            const c2Copy = new Float32Array(ch2);
+        if (ev.data instanceof ArrayBuffer) {
+          const pkt = BridgeProto.parseBridgePacket(ev.data);
+          if (pkt && pkt.kind === "bpas") {
+            // A truncated packet is dropped (one block) instead of throwing in this handler.
+            if (!pkt.valid) return;
+            const c1Copy = new Float32Array(pkt.ch1);
+            const c2Copy = new Float32Array(pkt.ch2);
             asioNode.port.postMessage({ type: "asio-pcm", ch1: c1Copy, ch2: c2Copy, channels: hwChannels }, [
               c1Copy.buffer,
               c2Copy.buffer
@@ -2777,350 +2535,30 @@
       source = audioCtx.createMediaStreamSource(mediaStream);
     }
 
-    try {
-      source.channelInterpretation = "discrete";
-    } catch (_) { }
-    const splitterCount = mode === "asio" ? 2 : Math.max(1, hwChannels, source.channelCount || 1);
-    const splitter = audioCtx.createChannelSplitter(splitterCount);
-    try {
-      splitter.channelCount = splitterCount;
-      splitter.channelCountMode = "explicit";
-      splitter.channelInterpretation = "discrete";
-    } catch (_) { }
-    source.connect(splitter);
+    // Graph construction lives in live-stream-graph.js (DOM-free, unit-tested with a mock context).
+    const built = Graph.buildLiveGraph(audioCtx, {
+      source,
+      mode,
+      hwChannels,
+      impulse: buildImpulseResponse(audioCtx, activeConfig.reverb.decay || 1.4),
+      onDspMeters: (role, meters) => {
+        if (role === "vocal") vocalDspMeters = meters;
+        else if (role === "inst") instDspMeters = meters;
+        else if (role === "leveler") { levelerMeters = meters; syncLevelerReadout(); }
+        else masterDspMeters = meters;
+      },
+      onDryPcmFallback: (c1, c2) => {
+        if (window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording()) {
+          window.LiveStudioRecorder.pushDryPcm(c1, c2);
+        }
+      }
+    });
+    workletNode = built.workletNode;
+    const { monitorDest, dryWorkletNode } = built.nodes;
 
     if (mode === "file" && testFileAudioEl) {
       await testFileAudioEl.play();
     }
-
-    // Channel routing matrix: supports arbitrary N-pin hardware inputs -> CH 1 (Vocals) & CH 2 (Instruments)
-    const rawPinAnalysers = [];
-    const ch1PinGains = [];
-    const ch2PinGains = [];
-    for (let pin = 0; pin < splitterCount; pin++) {
-      const g1 = audioCtx.createGain();
-      const g2 = audioCtx.createGain();
-      splitter.connect(g1, pin);
-      splitter.connect(g2, pin);
-      ch1PinGains.push(g1);
-      ch2PinGains.push(g2);
-      if (mode !== "asio" && pin < hwChannels) {
-        const pinAn = audioCtx.createAnalyser();
-        pinAn.fftSize = 256;
-        pinAn.smoothingTimeConstant = 0.25;
-        splitter.connect(pinAn, pin);
-        rawPinAnalysers.push(pinAn);
-      }
-    }
-    const ch1FromL = ch1PinGains[0];
-    const ch1FromR = ch1PinGains[1] || null;
-    const ch2FromL = ch2PinGains[0];
-    const ch2FromR = ch2PinGains[1] || null;
-
-    // Ch1 Vocals: Trim -> HPF1/HPF2 -> LPF -> 3-Band EQ -> ProDSP -> (Pre-Fader PFL & Send) -> Fader -> Mute -> Post-Fader Send -> Pan -> Analyser -> Mix
-    const vocalTrimGain = audioCtx.createGain();
-    const vocalHpf = audioCtx.createBiquadFilter();
-    vocalHpf.type = "highpass";
-    vocalHpf.Q.value = 0.707;
-    const vocalHpf2 = audioCtx.createBiquadFilter();
-    vocalHpf2.type = "highpass";
-    vocalHpf2.Q.value = 0.707;
-    vocalHpf2.frequency.value = 10;
-    const vocalLpf = audioCtx.createBiquadFilter();
-    vocalLpf.type = "lowpass";
-    vocalLpf.Q.value = 0.707;
-    vocalLpf.frequency.value = 20000;
-    const vocalEqLow = audioCtx.createBiquadFilter();
-    vocalEqLow.type = "lowshelf";
-    vocalEqLow.frequency.value = 220;
-    const vocalEqMid = audioCtx.createBiquadFilter();
-    vocalEqMid.type = "peaking";
-    vocalEqMid.frequency.value = 3200;
-    vocalEqMid.Q.value = 1.1;
-    let vocalProDspNode = null;
-    try {
-      vocalProDspNode = new AudioWorkletNode(audioCtx, "bp-pro-dsp", {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [1]
-      });
-      vocalProDspNode.port.onmessage = (ev) => {
-        if (ev.data && ev.data.type === "dsp-meters") {
-          vocalDspMeters = ev.data;
-        }
-      };
-    } catch (_) {
-      vocalProDspNode = null;
-    }
-    const vocalDeesser = audioCtx.createBiquadFilter();
-    vocalDeesser.type = "peaking";
-    vocalDeesser.frequency.value = 6500;
-    vocalDeesser.Q.value = 3.2;
-    const vocalEqHigh = audioCtx.createBiquadFilter();
-    vocalEqHigh.type = "highshelf";
-    vocalEqHigh.frequency.value = 9000;
-    const vocalComp = audioCtx.createDynamicsCompressor();
-    vocalComp.knee.value = 10;
-    vocalComp.attack.value = 0.006;
-    vocalComp.release.value = 0.16;
-    const vocalGain = audioCtx.createGain();
-    const vocalMuteGain = audioCtx.createGain();
-    const vocalAnalyser = audioCtx.createAnalyser();
-    vocalAnalyser.fftSize = 1024;
-    const vocalPreRevSendGain = audioCtx.createGain();
-    const vocalPostRevSendGain = audioCtx.createGain();
-    const vocalPanner = typeof audioCtx.createStereoPanner === "function" ? audioCtx.createStereoPanner() : null;
-
-    ch1PinGains.forEach((g) => g.connect(vocalTrimGain));
-    let vocalPreFader = vocalTrimGain
-      .connect(vocalHpf)
-      .connect(vocalHpf2)
-      .connect(vocalLpf)
-      .connect(vocalEqLow)
-      .connect(vocalEqMid);
-    if (vocalProDspNode) {
-      vocalPreFader = vocalPreFader.connect(vocalProDspNode);
-    }
-    vocalPreFader = vocalPreFader
-      .connect(vocalDeesser)
-      .connect(vocalEqHigh)
-      .connect(vocalComp);
-
-    const vocalPostFader = vocalPreFader
-      .connect(vocalGain)
-      .connect(vocalMuteGain);
-    vocalPostFader.connect(vocalAnalyser);
-    let vocalOut = vocalPostFader;
-    if (vocalPanner) {
-      vocalOut = vocalPostFader.connect(vocalPanner);
-    }
-
-    // Ch2 Instruments: Trim -> HPF1/HPF2 -> LPF -> 3-Band EQ -> ProDSP -> (Pre-Fader PFL & Send) -> Fader -> Mute -> Post-Fader Send -> Pan -> Analyser -> Mix
-    const instTrimGain = audioCtx.createGain();
-    const instHpf = audioCtx.createBiquadFilter();
-    instHpf.type = "highpass";
-    instHpf.Q.value = 0.707;
-    const instHpf2 = audioCtx.createBiquadFilter();
-    instHpf2.type = "highpass";
-    instHpf2.Q.value = 0.707;
-    instHpf2.frequency.value = 10;
-    const instLpf = audioCtx.createBiquadFilter();
-    instLpf.type = "lowpass";
-    instLpf.Q.value = 0.707;
-    instLpf.frequency.value = 20000;
-    const instEqLow = audioCtx.createBiquadFilter();
-    instEqLow.type = "lowshelf";
-    instEqLow.frequency.value = 90;
-    const instEqMid = audioCtx.createBiquadFilter();
-    instEqMid.type = "peaking";
-    instEqMid.frequency.value = 450;
-    instEqMid.Q.value = 1.0;
-    const instEqHigh = audioCtx.createBiquadFilter();
-    instEqHigh.type = "highshelf";
-    instEqHigh.frequency.value = 4500;
-    let instProDspNode = null;
-    try {
-      instProDspNode = new AudioWorkletNode(audioCtx, "bp-pro-dsp", {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [1]
-      });
-      instProDspNode.port.onmessage = (ev) => {
-        if (ev.data && ev.data.type === "dsp-meters") {
-          instDspMeters = ev.data;
-        }
-      };
-    } catch (_) {
-      instProDspNode = null;
-    }
-    const instComp = audioCtx.createDynamicsCompressor();
-    instComp.knee.value = 8;
-    instComp.attack.value = 0.014;
-    instComp.release.value = 0.18;
-    const instGain = audioCtx.createGain();
-    const instMuteGain = audioCtx.createGain();
-    const instAnalyser = audioCtx.createAnalyser();
-    instAnalyser.fftSize = 1024;
-    const instPreRevSendGain = audioCtx.createGain();
-    const instPostRevSendGain = audioCtx.createGain();
-    const instPanner = typeof audioCtx.createStereoPanner === "function" ? audioCtx.createStereoPanner() : null;
-
-    ch2PinGains.forEach((g) => g.connect(instTrimGain));
-    let instPreFader = instTrimGain
-      .connect(instHpf)
-      .connect(instHpf2)
-      .connect(instLpf)
-      .connect(instEqLow)
-      .connect(instEqMid)
-      .connect(instEqHigh);
-    if (instProDspNode) {
-      instPreFader = instPreFader.connect(instProDspNode);
-    }
-    instPreFader = instPreFader.connect(instComp);
-
-    const instPostFader = instPreFader
-      .connect(instGain)
-      .connect(instMuteGain);
-    instPostFader.connect(instAnalyser);
-    let instOut = instPostFader;
-    if (instPanner) {
-      instOut = instPostFader.connect(instPanner);
-    }
-
-    // Stereo Pan Sum + Independent Per-Channel Pre/Post Reverb Bus
-    const mixCenterMerger = audioCtx.createGain();
-    instOut.connect(mixCenterMerger);
-    vocalOut.connect(mixCenterMerger);
-
-    const splitMasterGate = audioCtx.createGain();
-    const stereoPassGain = audioCtx.createGain();
-    mixCenterMerger.connect(splitMasterGate);
-    source.connect(stereoPassGain);
-
-    const reverbSendGain = audioCtx.createGain();
-    const convolver = audioCtx.createConvolver();
-    convolver.buffer = buildImpulseResponse(audioCtx, activeConfig.reverb.decay || 1.4);
-    const reverbReturnGain = audioCtx.createGain();
-    const reverbAnalyser = audioCtx.createAnalyser();
-    reverbAnalyser.fftSize = 512;
-
-    vocalPreFader.connect(vocalPreRevSendGain).connect(convolver);
-    vocalPostFader.connect(vocalPostRevSendGain).connect(convolver);
-    instPreFader.connect(instPreRevSendGain).connect(convolver);
-    instPostFader.connect(instPostRevSendGain).connect(convolver);
-    stereoPassGain.connect(reverbSendGain).connect(convolver);
-    convolver.connect(reverbReturnGain).connect(reverbAnalyser);
-
-    // 5-Band Master EQ
-    const m80 = audioCtx.createBiquadFilter();
-    m80.type = "lowshelf";
-    m80.frequency.value = 80;
-    const m250 = audioCtx.createBiquadFilter();
-    m250.type = "peaking";
-    m250.frequency.value = 250;
-    m250.Q.value = 1.0;
-    const m1k = audioCtx.createBiquadFilter();
-    m1k.type = "peaking";
-    m1k.frequency.value = 1000;
-    m1k.Q.value = 0.9;
-    const m3k5 = audioCtx.createBiquadFilter();
-    m3k5.type = "peaking";
-    m3k5.frequency.value = 3500;
-    m3k5.Q.value = 1.1;
-    const m10k = audioCtx.createBiquadFilter();
-    m10k.type = "highshelf";
-    m10k.frequency.value = 10000;
-
-    const glueComp = audioCtx.createDynamicsCompressor();
-    glueComp.knee.value = 12;
-    glueComp.attack.value = 0.02;
-    glueComp.release.value = 0.25;
-
-    let masterProDspNode = null;
-    try {
-      masterProDspNode = new AudioWorkletNode(audioCtx, "bp-pro-dsp", {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [2]
-      });
-      masterProDspNode.port.onmessage = (ev) => {
-        if (ev.data && ev.data.type === "dsp-meters") {
-          masterDspMeters = ev.data;
-        }
-      };
-    } catch (_) {
-      masterProDspNode = null;
-    }
-
-    const limiter = audioCtx.createDynamicsCompressor();
-    limiter.knee.value = 0;
-    limiter.attack.value = 0.001;
-    limiter.release.value = 0.08;
-
-    const masterOutGain = audioCtx.createGain();
-    const broadcastMuteGain = audioCtx.createGain();
-    const masterAnalyser = audioCtx.createAnalyser();
-    masterAnalyser.fftSize = 1024;
-
-    splitMasterGate.connect(m80);
-    stereoPassGain.connect(m80);
-    reverbAnalyser.connect(m80);
-
-    let masterLimChain = m80.connect(m250).connect(m1k).connect(m3k5).connect(m10k).connect(glueComp);
-    if (masterProDspNode) {
-      masterLimChain = masterLimChain.connect(masterProDspNode);
-    }
-    masterLimChain.connect(limiter).connect(masterOutGain);
-    masterOutGain.connect(broadcastMuteGain).connect(masterAnalyser);
-
-    let dryWorkletNode = null;
-    try {
-      dryWorkletNode = new AudioWorkletNode(audioCtx, "bp-dry-capture", {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-        channelCount: 2,
-        channelCountMode: "explicit",
-        channelInterpretation: "discrete"
-      });
-    } catch (_) {
-      dryWorkletNode = null;
-    }
-
-    workletNode = new AudioWorkletNode(audioCtx, "bp-pcm-capture", {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [2]
-    });
-    const silentSink = audioCtx.createGain();
-    silentSink.gain.value = 0;
-    masterAnalyser.connect(workletNode).connect(silentSink).connect(audioCtx.destination);
-
-    let dryFallbackNode = null;
-    const dryPreMerger = audioCtx.createChannelMerger(2);
-    try {
-      dryPreMerger.channelCountMode = "explicit";
-      dryPreMerger.channelInterpretation = "discrete";
-    } catch (_) { }
-    ch1PinGains.forEach((g) => g.connect(dryPreMerger, 0, 0));
-    ch2PinGains.forEach((g) => g.connect(dryPreMerger, 0, 1));
-
-    if (dryWorkletNode) {
-      dryPreMerger.connect(dryWorkletNode).connect(silentSink);
-    } else if (typeof audioCtx.createScriptProcessor === "function") {
-      try {
-        dryFallbackNode = audioCtx.createScriptProcessor(2048, 2, 2);
-        dryPreMerger.connect(dryFallbackNode).connect(silentSink);
-        dryFallbackNode.onaudioprocess = function (ev) {
-          if (window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording()) {
-            const c1 = new Float32Array(ev.inputBuffer.getChannelData(0));
-            const c2 = new Float32Array(
-              ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : c1
-            );
-            window.LiveStudioRecorder.pushDryPcm(c1, c2);
-          }
-        };
-      } catch (_) {
-        dryFallbackNode = null;
-      }
-    }
-
-    // Earphone monitor routing (True Pre-Fader PFL Solo + Post Master Listen & setSinkId)
-    const monitorDest = audioCtx.createMediaStreamDestination();
-    const monMasterGain = audioCtx.createGain();
-    const monInstPflGain = audioCtx.createGain();
-    const monVocalPflGain = audioCtx.createGain();
-    const monStereoMerger = audioCtx.createChannelMerger(2);
-
-    masterOutGain.connect(monMasterGain).connect(monitorDest);
-    instPreFader.connect(monStereoMerger, 0, 0);
-    instPreFader.connect(monStereoMerger, 0, 1);
-    const vocalPflMerger = audioCtx.createChannelMerger(2);
-    vocalPreFader.connect(vocalPflMerger, 0, 0);
-    vocalPreFader.connect(vocalPflMerger, 0, 1);
-
-    monStereoMerger.connect(monInstPflGain).connect(monitorDest);
-    vocalPflMerger.connect(monVocalPflGain).connect(monitorDest);
 
     if (!monitorAudioEl) {
       monitorAudioEl = document.createElement("audio");
@@ -3137,71 +2575,7 @@
       } catch (_) { }
     }
 
-    nodes = {
-      source,
-      splitter,
-      rawPinAnalysers,
-      ch1PinGains,
-      ch2PinGains,
-      ch1FromL,
-      ch1FromR,
-      ch2FromL,
-      ch2FromR,
-      instTrimGain,
-      instGain,
-      instHpf,
-      instHpf2,
-      instLpf,
-      instEqLow,
-      instEqMid,
-      instEqHigh,
-      instProDspNode,
-      instComp,
-      instAnalyser,
-      instMuteGain,
-      instPreRevSendGain,
-      instPostRevSendGain,
-      instPanner,
-      vocalTrimGain,
-      vocalGain,
-      vocalHpf,
-      vocalHpf2,
-      vocalLpf,
-      vocalEqLow,
-      vocalEqMid,
-      vocalProDspNode,
-      vocalDeesser,
-      vocalEqHigh,
-      vocalComp,
-      vocalAnalyser,
-      vocalMuteGain,
-      vocalPreRevSendGain,
-      vocalPostRevSendGain,
-      vocalPanner,
-      splitMasterGate,
-      stereoPassGain,
-      reverbSendGain,
-      convolver,
-      reverbReturnGain,
-      reverbAnalyser,
-      m80,
-      m250,
-      m1k,
-      m3k5,
-      m10k,
-      glueComp,
-      masterProDspNode,
-      limiter,
-      masterOutGain,
-      broadcastMuteGain,
-      masterAnalyser,
-      monitorDest,
-      monMasterGain,
-      monInstPflGain,
-      monVocalPflGain,
-      dryWorkletNode,
-      dryFallbackNode
-    };
+    nodes = built.nodes;
 
     if (window.LiveStreamSoundcheck) {
       soundcheckSession = window.LiveStreamSoundcheck.createSoundcheckSession({
@@ -3238,36 +2612,19 @@
       const msg = ev.data;
       if (!msg) return;
       if (msg.type === "master-telemetry") {
-        masterTelem.peakL = msg.peakL || 0;
-        masterTelem.peakR = msg.peakR || 0;
-        masterTelem.rmsL = msg.rmsL || 0;
-        masterTelem.rmsR = msg.rmsR || 0;
-        masterTelem.truePeak = msg.truePeak || 0;
-        masterTelem.kwRing.push(msg.kwMeanSq || 0);
-        if (masterTelem.kwRing.length > 31) masterTelem.kwRing.shift(); // ~3.0s Short-Term window
-        let kwAvg = 0;
-        for (let k = 0; k < masterTelem.kwRing.length; k++) kwAvg += masterTelem.kwRing[k];
-        kwAvg /= Math.max(1, masterTelem.kwRing.length);
-        masterTelem.shortTermLufs = kwAvg > 1e-12 ? -0.691 + 10 * Math.log10(kwAvg) : -Infinity;
+        masterMeter.ingest(msg);
         return;
       }
       if (msg.type === "pcm") {
-        if (
-          window.LiveStudioRecorder &&
-          window.LiveStudioRecorder.isRecording()
-        ) {
-          window.LiveStudioRecorder.pushMasterPcm(msg.left, msg.right);
-        }
-        if (encoderWorker && isLive) {
-          encoderWorker.postMessage(
-            { type: "encode", left: msg.left, right: msg.right },
-            [msg.left.buffer, msg.right.buffer]
-          );
-        }
+        // Recording keeps raw stems only; the processed mix is saved solely as the live stream copy.
+        broadcast.pushPcm(msg.left, msg.right);
       }
     };
 
     applyConfigToGraph();
+    studioStore.set({
+      engine: { running: true, mode, deviceName: deviceLabel, channels: hwChannels, sampleRate: audioCtx.sampleRate }
+    });
     if (meterRaf) window.cancelAnimationFrame(meterRaf);
     updateMetersLoop();
     updateHeroStatusUi();
@@ -3284,6 +2641,7 @@
         asioSocket.close();
       } catch (_) { }
       asioSocket = null;
+      bridgeInputOffThread = false;
     }
     if (monitorAudioEl) {
       try {
@@ -3291,41 +2649,11 @@
         monitorAudioEl.srcObject = null;
       } catch (_) { }
     }
-    if (nodes && nodes.dryWorkletNode) {
-      try {
-        nodes.dryWorkletNode.port.onmessage = null;
-        nodes.dryWorkletNode.disconnect();
-      } catch (_) { }
-    }
-    if (nodes && nodes.vocalProDspNode) {
-      try {
-        nodes.vocalProDspNode.port.onmessage = null;
-        nodes.vocalProDspNode.disconnect();
-      } catch (_) { }
-    }
-    if (nodes && nodes.instProDspNode) {
-      try {
-        nodes.instProDspNode.port.onmessage = null;
-        nodes.instProDspNode.disconnect();
-      } catch (_) { }
-    }
-    if (nodes && nodes.masterProDspNode) {
-      try {
-        nodes.masterProDspNode.port.onmessage = null;
-        nodes.masterProDspNode.disconnect();
-      } catch (_) { }
-    }
+    Graph.disposeLiveGraph(nodes);
     vocalDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
     instDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
     masterDspMeters = { limiterGrDb: 0 };
-    masterTelem.kwRing = [];
-    masterTelem.shortTermLufs = -Infinity;
-    if (nodes && nodes.dryFallbackNode) {
-      try {
-        nodes.dryFallbackNode.onaudioprocess = null;
-        nodes.dryFallbackNode.disconnect();
-      } catch (_) { }
-    }
+    masterMeter.reset();
     if (workletNode) {
       try {
         workletNode.port.onmessage = null;
@@ -3355,6 +2683,7 @@
       $("lsTestFilePauseBtn").textContent = "Pause File";
     }
     nodes = null;
+    studioStore.set({ engine: { running: false } });
     livePinLevels.peaksDb = [];
     livePinLevels.rmsDb = [];
     livePinLevels.activePins = [];
@@ -3366,67 +2695,32 @@
     }
   }
 
-  function startEncoderWorker(sampleRate, kbps) {
-    if (encoderWorker) {
-      try {
-        encoderWorker.terminate();
-      } catch (_) { }
-    }
-    encoderWorker = new Worker("/js/live-stream-encoder-worker.js?v=1.0");
-    encoderWorker.onmessage = function (ev) {
-      const msg = ev.data;
-      if (!msg) return;
-      if (msg.type === "chunk" && msg.buffer) {
-        const u8 = new Uint8Array(msg.buffer);
-        if ($("lsBackupRecordCheck") && $("lsBackupRecordCheck").checked) {
-          recordedChunks.push(u8);
-        }
-        if (ws && ws.readyState === WebSocket.OPEN && isLive) {
-          ws.send(msg.buffer);
-          bytesSentTotal += u8.byteLength;
-        }
-      }
-    };
-    encoderWorker.postMessage({ type: "init", channels: 2, sampleRate, kbps });
-  }
-
-  function openIngestSocket(token) {
-    if (!token || !isLive) return;
-    if (ws) {
-      try {
-        ws.close();
-      } catch (_) { }
-    }
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${window.location.host}/ws/live-stream/ingest?token=${encodeURIComponent(token)}`;
-    ws = new WebSocket(url);
-    ws.binaryType = "arraybuffer";
-
-    ws.onopen = function () {
-      showStudioMessage("Connected to broadcast relay — streaming live audio!", false);
+  // Broadcast state machine (go live, stream, reconnect with backoff, stop) lives in
+  // live-stream-broadcast.js; this file renders its state and collects the form inputs.
+  const broadcast = window.LiveStudioBroadcast.createBroadcastController({
+    headers: apiHeaders,
+    getRecorder: () => window.LiveStudioRecorder || null,
+    ingestUrl: (token) => {
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      return `${proto}//${window.location.host}/ws/live-stream/ingest?token=${encodeURIComponent(token)}`;
+    },
+    onState: (state) => {
+      isLive = state.status === "live" || state.status === "reconnecting";
+      studioStore.set({ broadcast: state });
       updateHeroStatusUi();
-    };
-
-    ws.onmessage = function (ev) {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg && msg.type === "pong" && typeof msg.listeners === "number") {
-          const el = $("lsListenerCount");
-          if (el) el.textContent = String(msg.listeners);
-        }
-      } catch (_) { }
-    };
-
-    ws.onclose = function () {
-      if (isLive && !intentionalStop && ingestToken) {
-        showStudioMessage("Connection interrupted — reconnecting automatically...", true);
-        clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(() => {
-          if (isLive && !intentionalStop) openIngestSocket(ingestToken);
-        }, 1500);
-      }
-    };
-  }
+    },
+    onMessage: (text, isError) => showStudioMessage(text, isError),
+    onListeners: (count) => {
+      const el = $("lsListenerCount");
+      if (el) el.textContent = String(count);
+    },
+    onStats: ({ elapsedMs, bytesSent }) => {
+      const el = $("lsElapsedTime");
+      if (el) el.textContent = formatElapsed(elapsedMs);
+      const sentEl = $("lsBytesSent");
+      if (sentEl) sentEl.textContent = `${(bytesSent / (1024 * 1024)).toFixed(2)} MB sent`;
+    }
+  });
 
   function updateHeroStatusUi() {
     const orb = $("lsStatusOrb");
@@ -3471,29 +2765,9 @@
     return h > 0 ? `${String(h).padStart(2, "0")}:${mm}:${ss}` : `${mm}:${ss}`;
   }
 
-  function startTelemetryLoop() {
-    clearInterval(statsTimer);
-    statsTimer = setInterval(() => {
-      if (isLive && liveStartedMs) {
-        const el = $("lsElapsedTime");
-        if (el) el.textContent = formatElapsed(Date.now() - liveStartedMs);
-        const mb = (bytesSentTotal / (1024 * 1024)).toFixed(2);
-        const sentEl = $("lsBytesSent");
-        if (sentEl) sentEl.textContent = `${mb} MB sent`;
-      }
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify({ type: "ping" }));
-        } catch (_) { }
-      }
-    }, 1000);
-  }
-
   async function goLive() {
     try {
       showStudioMessage("Initializing 320 kbps audio capture & broadcast...", false);
-      intentionalStop = false;
-      recordedChunks = [];
       if (backupDownloadUrl) {
         URL.revokeObjectURL(backupDownloadUrl);
         backupDownloadUrl = null;
@@ -3502,103 +2776,109 @@
       if (backupBox) backupBox.style.display = "none";
 
       await initAudioEngine();
-
-      const kbps = Number($("lsBitrateSelect")?.value || 320);
-      const title = ($("lsStreamTitle")?.value || "Live Bhajan Session").trim();
-      const accessMode = $("lsAccessModeSelect")?.value || "public";
-      const sessionDate = $("lsSessionDateInput")?.value || "";
-      const notifyDevotees = Boolean($("lsNotifyDevoteesCheck")?.checked);
-
-      const res = await fetch("/api/admin/live-stream/start", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: apiHeaders(),
-        body: JSON.stringify({
-          title,
-          session_date: sessionDate,
-          bitrate_kbps: kbps,
-          access_mode: accessMode,
-          notify_devotees: notifyDevotees
-        })
+      await broadcast.start({
+        title: ($("lsStreamTitle")?.value || "Live Bhajan Session").trim(),
+        sessionDate: $("lsSessionDateInput")?.value || "",
+        bitrateKbps: Number($("lsBitrateSelect")?.value || 320),
+        accessMode: $("lsAccessModeSelect")?.value || "public",
+        notifyDevotees: Boolean($("lsNotifyDevoteesCheck")?.checked),
+        sampleRate: (audioCtx && audioCtx.sampleRate) || 48000
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to start broadcast");
-      }
-
-      ingestToken = data.ingestToken;
-      isLive = true;
-      liveStartedMs = Date.now();
-      bytesSentTotal = 0;
-
-      startEncoderWorker(audioCtx.sampleRate || 48000, kbps);
-      openIngestSocket(ingestToken);
-      startTelemetryLoop();
-      updateHeroStatusUi();
     } catch (err) {
-      isLive = false;
       updateHeroStatusUi();
       showStudioMessage("Go Live failed: " + err.message, true);
     }
   }
 
   async function stopBroadcast() {
-    intentionalStop = true;
-    clearTimeout(reconnectTimer);
-    clearInterval(statsTimer);
-    isLive = false;
-
-    if (encoderWorker) {
-      encoderWorker.postMessage({ type: "flush" });
+    const result = await broadcast.stop();
+    if (result.alreadyStopped) {
+      // A stream left running by a previous page load: the server still lists it as live.
+      if (isLive) {
+        try {
+          await fetch("/api/admin/live-stream/stop", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: apiHeaders(),
+            body: JSON.stringify({})
+          });
+        } catch (_) { }
+        isLive = false;
+        updateHeroStatusUi();
+        showStudioMessage("Live broadcast ended.", false);
+      }
+      return;
     }
 
-    setTimeout(async () => {
-      if (ws) {
-        try {
-          ws.close(1000, "Admin ended stream");
-        } catch (_) { }
-        ws = null;
-      }
-      if (encoderWorker) {
-        try {
-          encoderWorker.terminate();
-        } catch (_) { }
-        encoderWorker = null;
-      }
-      ingestToken = null;
+    // The stream copy is finalized by the controller first, so a recording of the same session links it.
+    if (window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording() && stopRecordingWorkflowImpl) {
+      await stopRecordingWorkflowImpl();
+    }
 
-      try {
-        await fetch("/api/admin/live-stream/stop", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: apiHeaders(),
-          body: JSON.stringify({})
-        });
-      } catch (_) { }
-
-      if (window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording()) {
-        await stopRecordingWorkflow();
+    const streamCopy = result.streamCopy;
+    if (streamCopy && streamCopy.file) {
+      backupDownloadUrl = URL.createObjectURL(streamCopy.file);
+      const dl = $("lsBackupDownloadLink");
+      const box = $("lsBackupBox");
+      const sizeEl = $("lsBackupSizeText");
+      if (dl) {
+        dl.href = backupDownloadUrl;
+        dl.download = `${streamCopy.sessionDate}_Live_Stream_${streamCopy.bitrateKbps}k.mp3`;
       }
-
-      if (recordedChunks.length > 0) {
-        const blob = new Blob(recordedChunks, { type: "audio/mpeg" });
-        backupDownloadUrl = URL.createObjectURL(blob);
-        const dl = $("lsBackupDownloadLink");
-        const box = $("lsBackupBox");
-        const sizeEl = $("lsBackupSizeText");
-        if (dl) {
-          dl.href = backupDownloadUrl;
-          dl.download = `bhajan-live-${new Date().toISOString().slice(0, 10)}.mp3`;
-        }
-        if (sizeEl) {
-          sizeEl.textContent = `${(blob.size / (1024 * 1024)).toFixed(2)} MB MP3 ready`;
-        }
-        if (box) box.style.display = "flex";
+      if (sizeEl) {
+        sizeEl.textContent = `${(streamCopy.file.size / (1024 * 1024)).toFixed(2)} MB live stream copy` +
+          (streamCopy.savedToDisk ? " saved on SSD" : " (in browser memory, download it)");
       }
+      if (box) box.style.display = "flex";
+    }
 
-      updateHeroStatusUi();
-      showStudioMessage("Live broadcast ended cleanly.", false);
-    }, 180);
+    updateHeroStatusUi();
+    showStudioMessage(
+      streamCopy && streamCopy.savedToDisk
+        ? "Live broadcast ended. The stream copy (live EQ version) is saved on the SSD for review."
+        : "Live broadcast ended cleanly.",
+      false
+    );
+  }
+
+  // The bhajan plan of one session date: the Now Singing picker, DAW marker suggestions and publish links.
+  async function loadPlanForDate(date) {
+    const d = String(date || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return bhajansList;
+    const titleEl = $("lsR2TitleInput");
+    if (titleEl && (!titleEl.value.trim() || /^Bhajan Session – \d{4}-\d{2}-\d{2}$/.test(titleEl.value.trim()))) {
+      titleEl.value = `Bhajan Session – ${d}`;
+    }
+    try {
+      const res = await fetch(`/api/admin/live-stream/bhajans?date=${encodeURIComponent(d)}`, {
+        credentials: "same-origin"
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        bhajansList = data.bhajans || [];
+        bhajansListDate = d;
+        renderBhajanPickerList(streamState.nowSinging ? streamState.nowSinging.submissionId : null);
+      }
+    } catch (_) { }
+    return bhajansList;
+  }
+
+  // A recording opened for editing keeps its own session date: the publish date, the R2 key and the
+  // plan links follow it, not the date the page happened to open on.
+  async function adoptSessionDate(date) {
+    const d = String(date || "").trim();
+    const input = $("lsSessionDateInput");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !input) return false;
+    const changed = input.value !== d;
+    if (changed) {
+      input.value = d;
+      // timestamps are stored per session date: switch to the adopted date's own list
+      capturedTimestamps = [];
+      loadTimestampsFromLocal();
+      renderTimestampsEditor();
+    }
+    if (changed || bhajansListDate !== d) await loadPlanForDate(d);
+    return changed;
   }
 
   function renderBhajanPickerList(activeSubmissionId) {
@@ -3839,12 +3119,22 @@
     }
   }
 
+  // Passive monitor: device info, pin levels and per-pin audio (BPMC) without taking the capture role.
+  const monitorRouter = BridgeProto.createBridgeMessageRouter({
+    "bridge-info": (msg) => {
+      if ($("lsCaptureBackendSelect")) $("lsCaptureBackendSelect").value = "asio";
+      handleBridgeInfoMeta(msg);
+    },
+    "input-levels": (msg) => handleLivePinLevelsMessage(msg),
+    bpmc: (_pkt, raw) => dispatchBpmcBinaryPacket(raw)
+  });
+
   function connectPassiveBridgeMonitor() {
     if (asioSocket && asioSocket.readyState === 1) return;
     if (bridgeMonitorSocket && (bridgeMonitorSocket.readyState === 0 || bridgeMonitorSocket.readyState === 1)) return;
     if (typeof WebSocket !== "function") return;
     try {
-      const sock = new WebSocket("ws://127.0.0.1:17940/?mode=monitor");
+      const sock = new WebSocket(BridgeProto.bridgeUrl("monitor"));
       sock.binaryType = "arraybuffer";
       bridgeMonitorSocket = sock;
       sock.onopen = () => {
@@ -3855,32 +3145,77 @@
           }
         } catch (_) { }
       };
-      sock.onmessage = (ev) => {
-        if (ev.data instanceof ArrayBuffer) {
-          dispatchBpmcBinaryPacket(ev.data);
-          return;
-        }
-        if (typeof ev.data !== "string") return;
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg && msg.type === "bridge-info") {
-            if ($("lsCaptureBackendSelect")) $("lsCaptureBackendSelect").value = "asio";
-            handleBridgeInfoMeta(msg);
-          } else if (msg && msg.type === "input-levels") {
-            handleLivePinLevelsMessage(msg);
-          }
-        } catch (_) { }
-      };
+      sock.onmessage = (ev) => monitorRouter(ev.data);
       sock.onerror = () => {
         if (bridgeMonitorSocket === sock) bridgeMonitorSocket = null;
       };
       sock.onclose = () => {
         if (bridgeMonitorSocket === sock) bridgeMonitorSocket = null;
+        // the bridge went away (stopped, or the laptop's launcher restarted it): offer to start it
+        if (!(asioSocket && asioSocket.readyState === 1)) setBridgeStartButton(false);
       };
     } catch (_) { }
   }
 
+  // The audio bridge is a program on this laptop. A page cannot start a program, but it can open the
+  // bhajan-bridge://start link that the one-time setup registers (scripts/setup-bridge-launcher.cmd): Chrome
+  // asks once, then the launcher starts the bridge hidden (it does nothing when one is already running).
+  const BRIDGE_START_LINK = "bhajan-bridge://start";
+  let bridgeStartPending = false;
+
+  function setBridgeStartButton(bridgeFound) {
+    const btn = $("lsStartBridgeBtn");
+    if (btn) btn.classList.toggle("ls-is-hidden", Boolean(bridgeFound) && !bridgeStartPending);
+  }
+
+  async function startBridgeFromStudio() {
+    if (bridgeStartPending) return;
+    const btn = $("lsStartBridgeBtn");
+    bridgeStartPending = true;
+    if (btn) btn.disabled = true;
+    showStudioMessage("Starting the audio bridge on this laptop... If Chrome asks, allow it to open the Bhajan Planner audio bridge.", false);
+    // Opening an external link is not leaving the page: keep the refresh guard out of it.
+    const bypassBefore = bypassUnloadOnce;
+    bypassUnloadOnce = true;
+    try {
+      const a = document.createElement("a");
+      a.href = BRIDGE_START_LINK;
+      a.rel = "noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setTimeout(() => { bypassUnloadOnce = bypassBefore; }, 1500);
+    }
+    let found = null;
+    const deadline = Date.now() + 25000;
+    while (!found && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      found = await probeLocalAudioBridge(true);
+    }
+    bridgeStartPending = false;
+    if (btn) btn.disabled = false;
+    setBridgeStartButton(Boolean(found));
+    if (found) {
+      showStudioMessage(`Audio bridge is running${found.cleanName ? `: ${found.cleanName}` : ""}.`, false);
+    } else {
+      showStudioMessage(
+        "The audio bridge did not start. One-time setup on this laptop: double-click scripts\\setup-bridge-launcher.cmd " +
+          "in the project folder (or start it by hand: python scripts\\local_asio_bridge.py).",
+        true
+      );
+    }
+    return found;
+  }
+
   async function probeLocalAudioBridge(switchBackendIfFound = true) {
+    const found = await probeLocalAudioBridgeOnce(switchBackendIfFound);
+    setBridgeStartButton(Boolean(found));
+    return found;
+  }
+
+  async function probeLocalAudioBridgeOnce(switchBackendIfFound) {
     lastPassiveBridgeProbeAt = Date.now();
     if (asioSocket && asioSocket.readyState === 1) return { active: true };
     if (bridgeMonitorSocket && bridgeMonitorSocket.readyState === 1) {
@@ -3904,21 +3239,17 @@
       };
       const timer = setTimeout(() => done(null), 650);
       try {
-        sock = new WebSocket("ws://127.0.0.1:17940/?mode=monitor");
-        sock.onmessage = (ev) => {
-          if (typeof ev.data !== "string") return;
-          try {
-            const meta = JSON.parse(ev.data);
-            if (meta && meta.type === "bridge-info") {
-              clearTimeout(timer);
-              if (switchBackendIfFound && $("lsCaptureBackendSelect")) {
-                $("lsCaptureBackendSelect").value = "asio";
-              }
-              handleBridgeInfoMeta(meta);
-              done(meta);
+        sock = new WebSocket(BridgeProto.bridgeUrl("monitor"));
+        sock.onmessage = (ev) => BridgeProto.createBridgeMessageRouter({
+          "bridge-info": (meta) => {
+            clearTimeout(timer);
+            if (switchBackendIfFound && $("lsCaptureBackendSelect")) {
+              $("lsCaptureBackendSelect").value = "asio";
             }
-          } catch (_) { }
-        };
+            handleBridgeInfoMeta(meta);
+            done(meta);
+          }
+        })(ev.data);
         sock.onerror = () => {
           clearTimeout(timer);
           done(null);
@@ -3976,6 +3307,8 @@
   }
 
   function wireStudioEvents() {
+    stopRecordingWorkflowImpl = stopRecordingWorkflow;
+    syncRotaryVisualsImpl = syncRotaryVisuals;
     renderPresetOptions(presets[0] ? presets[0].id : null);
     syncUiFromConfig();
     renderBhajanPickerList(streamState.nowSinging ? streamState.nowSinging.submissionId : null);
@@ -4015,6 +3348,9 @@
         }
         await refreshAudioDevices(true);
       };
+    }
+    if ($("lsStartBridgeBtn")) {
+      $("lsStartBridgeBtn").onclick = () => { startBridgeFromStudio(); };
     }
     if ($("lsOpenAsioPanelBtn")) {
       $("lsOpenAsioPanelBtn").onclick = () => {
@@ -4526,6 +3862,19 @@
       };
     }
 
+    if ($("lsLevelerBtn")) {
+      $("lsLevelerBtn").onclick = function () {
+        activeConfig.master.loudnessLeveler = activeConfig.master.loudnessLeveler === false;
+        syncUiFromConfig();
+      };
+    }
+    if ($("lsLevelerTargetSelect")) {
+      $("lsLevelerTargetSelect").onchange = function () {
+        activeConfig.master.loudnessTargetLufs = Number(this.value) || -16;
+        syncUiFromConfig();
+      };
+    }
+
     if ($("lsLimiterBtn")) {
       $("lsLimiterBtn").onclick = function () {
         activeConfig.master.limiter = activeConfig.master.limiter === false;
@@ -4691,28 +4040,13 @@
     if ($("lsClearNowSingingBtn")) $("lsClearNowSingingBtn").onclick = () => setNowSingingItem(null);
 
     if ($("lsLoadDateBhajansBtn")) {
-      $("lsLoadDateBhajansBtn").onclick = async () => {
-        const d = $("lsSessionDateInput")?.value || "";
-        if ($("lsR2KeyInput") && d) {
-          $("lsR2KeyInput").value = `recordings/${d}-session.mp3`;
-        }
-        if ($("lsR2TitleInput") && d) {
-          $("lsR2TitleInput").value = `Bhajan Session – ${d}`;
-        }
-        const res = await fetch(`/api/admin/live-stream/bhajans?date=${encodeURIComponent(d)}`, {
-          credentials: "same-origin"
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          bhajansList = data.bhajans || [];
-          renderBhajanPickerList(streamState.nowSinging ? streamState.nowSinging.submissionId : null);
-        }
-      };
+      $("lsLoadDateBhajansBtn").onclick = () => loadPlanForDate($("lsSessionDateInput")?.value || "");
     }
 
     function updateRecorderUi() {
       const rec = window.LiveStudioRecorder;
       const recording = Boolean(rec && rec.isRecording());
+      if (rec) studioStore.set({ recording: rec.getStats() });
       const pill = $("lsRecStatusPill");
       const statsEl = $("lsRecStatsText");
       if (pill) pill.style.display = recording ? "inline-flex" : "none";
@@ -4736,19 +4070,26 @@
           await probeLocalAudioBridge(true);
         }
         await initAudioEngine();
-        if (soundcheckSession && window.LiveStreamSoundcheck && activeConfig.mode === "split") {
+        const wantsBothStems =
+          Boolean($("lsRecDryCh1Check")?.checked) && Boolean($("lsRecDryCh2Check")?.checked);
+        // Two independent stems require a verified 2-channel source. A missing soundcheck session is
+        // treated as "not verified" (evaluateReadiness(null) blocks) instead of silently skipping the check.
+        if (window.LiveStreamSoundcheck && activeConfig.mode === "split" && wantsBothStems) {
           soundcheckSession.swapChannels = Boolean(activeConfig.swapChannels);
           soundcheckSession.singleChannelAllowed = Boolean($("lsScSingleOkCheck")?.checked);
           const readiness = window.LiveStreamSoundcheck.evaluateReadiness(soundcheckSession, {
             requireDualInput: true
           });
+          if (!soundcheckSession && readiness) {
+            readiness.message = "Start the audio soundcheck so CH1/CH2 isolation can be verified before recording.";
+          }
           if (!readiness.canRecordDualStems) {
             refreshSoundcheckUi();
             const drawer = $("lsSoundcheckDrawer");
             if (drawer) drawer.open = true;
             showStudioMessage(
               "Dual-input check blocked startRecording: " +
-                (readiness.message || "2 independent channels required. Check USB driver / ASIO Bridge or enable 'Allow 1-Ch Mode'."),
+              (readiness.message || "2 independent channels required. Check USB driver / ASIO Bridge or enable 'Allow 1-Ch Mode'."),
               true
             );
             updateRecorderUi();
@@ -4766,16 +4107,40 @@
         const dlList = $("lsFallbackDownloadsList");
         if (dlList) dlList.innerHTML = "";
         const d = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-        await window.LiveStudioRecorder.startRecording({
+        const recOptions = {
           sessionDate: d,
           bitDepth: Number($("lsDryBitDepthSelect")?.value || 24),
           publishBitrateKbps: Number($("lsPublishBitrateSelect")?.value || 112),
           sampleRate: (audioCtx && audioCtx.sampleRate) || 48000,
           hardwareCaptureFormat: activeHardwareCaptureFormat,
           recordDryCh1: Boolean($("lsRecDryCh1Check")?.checked),
-          recordDryCh2: Boolean($("lsRecDryCh2Check")?.checked),
-          recordMasterMp3: Boolean($("lsRecMasterCheck")?.checked)
-        });
+          recordDryCh2: Boolean($("lsRecDryCh2Check")?.checked)
+        };
+        // Bridge mode: the bridge writes CH1 / CH2 itself, straight from the interface (bit-exact, on the
+        // interface clock, unaffected by the browser). If it cannot, the browser records them as before.
+        let bridgeStemNote = "";
+        if (activeSourceMode === "asio" && bridgeStemsAvailable()) {
+          await window.LiveStudioRecorder.startRecording(Object.assign({}, recOptions, { externalStems: true, bitDepth: 24 }));
+          const uid = window.LiveStudioRecorder.getState().projectUid;
+          try {
+            const started = await bridgeStorage.recordStart(d, uid);
+            window.LiveStudioRecorder.updateExternalStemProgress(started.recording || {});
+            bridgeStemNote = started.recording && started.recording.bitExact
+              ? " Stems are recorded bit-exact by the audio bridge."
+              : " Stems are recorded by the audio bridge.";
+            if (started.recording && started.recording.lowSpace) {
+              const gb = (Number(started.recording.freeBytes) / 1073741824).toFixed(1);
+              bridgeStemNote += ` Only ${gb} GB free on the recordings drive (about 1.2 GB per hour).`;
+            }
+          } catch (bridgeErr) {
+            await window.LiveStudioRecorder.stopRecording([]).catch(() => { });
+            await window.LiveStudioRecorder.deleteVaultSession(d, uid).catch(() => { });
+            await window.LiveStudioRecorder.startRecording(recOptions);
+            bridgeStemNote = ` (The bridge could not record the stems: ${bridgeErr.message} The browser records them instead.)`;
+          }
+        } else {
+          await window.LiveStudioRecorder.startRecording(recOptions);
+        }
         unexportedRecordingGuard = true;
         if (typeof window.armStudioHistoryGuard === "function") {
           window.armStudioHistoryGuard();
@@ -4788,12 +4153,15 @@
           await goLive();
         } else {
           const recState = window.LiveStudioRecorder.getState();
-          const where = recState.storageBackend === "user_folder"
-            ? `SSD folder "${recState.folderName}"`
-            : (recState.storageBackend === "opfs_vault"
-              ? "Default SSD Vault (BhajanPlanner/Recordings)"
-              : "browser recording buffer");
-          showStudioMessage(`Lossless multitrack capture started -> ${where}.`, false);
+          const bridgeInfo = window.LiveStudioRecorder.getBridgeStorageInfo ? window.LiveStudioRecorder.getBridgeStorageInfo() : null;
+          const where = recState.storageBackend === "bridge_folder"
+            ? `recordings folder "${(bridgeInfo && bridgeInfo.path) || "BhajanPlanner"}"`
+            : recState.storageBackend === "user_folder"
+              ? `SSD folder "${recState.folderName}"`
+              : (recState.storageBackend === "opfs_vault"
+                ? "Default SSD Vault (BhajanPlanner/Recordings)"
+                : "browser recording buffer");
+          showStudioMessage(`Lossless multitrack capture started -> ${where}.${bridgeStemNote}`, Boolean(bridgeStemNote && bridgeStemNote.startsWith(" (")));
         }
       } catch (err) {
         updateRecorderUi();
@@ -4801,8 +4169,6 @@
       }
     }
 
-    let publishArtifactRole = "final_master";
-    let publishProjectManifest = null;
 
     function resolveStructuredR2Key(artifactName) {
       const sDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
@@ -4840,7 +4206,6 @@
           activeFxConfig: activeConfig ? JSON.parse(JSON.stringify(activeConfig)) : null,
           publicationStatus: "draft"
         };
-        publishProjectManifest = manifest;
         await fetch("/api/admin/live-stream/projects", {
           method: "POST",
           credentials: "same-origin",
@@ -4858,7 +4223,64 @@
             manifest
           })
         });
-      } catch (_) {}
+      } catch (_) { }
+    }
+
+    // SHA-256 of a stem's PCM: the bridge hashes files in its folder itself; others are read in 8 MB slices.
+    async function hashStemPcm(file, header) {
+      if (typeof file.sha256 === "function") {
+        const res = await file.sha256();
+        if (res && res.pcmSha256) return res.pcmSha256;
+      }
+      const C = window.LiveStreamContainers;
+      if (!C || typeof C.createSha256 !== "function") return null;
+      const h = C.createSha256();
+      const end = header.dataOffset + header.dataBytes;
+      for (let off = header.dataOffset; off < end; off += 8 * 1024 * 1024) {
+        h.update(new Uint8Array(await file.slice(off, Math.min(end, off + 8 * 1024 * 1024)).arrayBuffer()));
+      }
+      return h.digestHex();
+    }
+
+    /**
+     * After Stop: both stems' format, length (sample-aligned) and fingerprint, compared with the one the
+     * bridge took while recording; the result and the console settings of the session go into its journal.
+     */
+    async function checkStemsAndStartJournal(res, bridgeStop) {
+      const FS = window.LiveStreamFinishSession;
+      const J = window.LiveStreamSessionJournal;
+      if (!FS || !J || !window.LiveStudioRecorder || typeof window.LiveStudioRecorder.sessionJournal !== "function") return null;
+      try {
+        showStudioMessage("Checking the stems (length, alignment, fingerprints)...", false);
+        const recorded = {};
+        ((bridgeStop && bridgeStop.files) || []).forEach((f) => {
+          if (/^Ch1_/i.test(f.name || "")) recorded.ch1 = f.pcmSha256 || null;
+          if (/^Ch2_/i.test(f.name || "")) recorded.ch2 = f.pcmSha256 || null;
+        });
+        const verification = await FS.verifyStems(
+          [{ role: "ch1", file: res.dryCh1File }, { role: "ch2", file: res.dryCh2File }],
+          { hashPcm: hashStemPcm, recorded, bitExact: res.stemsBitExact, source: res.stemsRecordedBy || null }
+        );
+        const store = await window.LiveStudioRecorder.sessionJournal({ sessionDate: res.sessionDate, sessionUid: res.sessionUid });
+        if (store) {
+          await store.update((j, c) => J.recordStems(j, verification, c));
+          await store.update((j, c) => J.recordConsole(j, JSON.parse(JSON.stringify(activeConfig)), c));
+        }
+        res.stemVerification = verification;
+        const frames = verification.stems[0] && verification.stems[0].frames;
+        const matched = verification.stems.filter((s) => s.recordedPcmSha256 && s.pcmSha256 === s.recordedPcmSha256).length;
+        showStudioMessage(
+          verification.ok
+            ? `Stems checked: ${verification.bitExact ? "bit-exact, " : ""}sample-aligned (${Number(frames || 0).toLocaleString("en-US")} frames each)` +
+              (matched ? `, ${matched === 2 ? "both" : "one"} identical to what the bridge recorded.` : ".") + " Ready for the DAW."
+            : `Stem check: ${verification.problems.join(" ")}`,
+          !verification.ok
+        );
+        return verification;
+      } catch (err) {
+        showStudioMessage(`The stems could not be checked: ${err.message}`, true);
+        return null;
+      }
     }
 
     async function stopRecordingWorkflow() {
@@ -4871,24 +4293,24 @@
           } catch (_) { }
           await new Promise((r) => setTimeout(r, 60));
         }
+        let bridgeStop = null;
+        if (window.LiveStudioRecorder.getState().externalStems) {
+          try {
+            const stopped = await bridgeStorage.recordStop();
+            bridgeStop = (stopped && stopped.recording) || null;
+            window.LiveStudioRecorder.updateExternalStemProgress((stopped && stopped.recording) || {});
+          } catch (bridgeErr) {
+            showStudioMessage(`The audio bridge did not confirm the stop (${bridgeErr.message}). The stems written so far are kept.`, true);
+          }
+        }
         const res = await window.LiveStudioRecorder.stopRecording(capturedTimestamps);
         updateRecorderUi();
         if (!res) return;
 
         lastRecordedResult = res;
-        publishArtifactRole = "live_ref";
-        if ($("lsBackupDryStemsR2Btn")) {
-          $("lsBackupDryStemsR2Btn").disabled = !(res.dryCh1File || res.dryCh2File);
-        }
-        if (res.masterFile) {
-          customPublishFile = null;
-          if ($("lsR2SourceLabel")) {
-            $("lsR2SourceLabel").textContent = `Ready to publish (Live Ref): ${res.masterFile.name} (${(res.masterFile.size / (1024 * 1024)).toFixed(2)} MB)`;
-          }
-          if ($("lsR2KeyInput") && /^recordings\/\d{4}-\d{2}-\d{2}-session\.mp3$/.test($("lsR2KeyInput").value.trim())) {
-            $("lsR2KeyInput").value = resolveStructuredR2Key("live-ref.mp3");
-          }
-          if ($("lsPublishR2Btn")) $("lsPublishR2Btn").disabled = false;
+        // Raw stems stay on the SSD. Publishing unlocks only after a final mix is rendered in the DAW.
+        if ($("lsR2SourceLabel") && !customPublishFile) {
+          $("lsR2SourceLabel").textContent = "Raw stems saved on the SSD. Edit and render the final mix in the DAW, preview it, then upload.";
         }
         if ($("lsDawAutoLoadRecBtn")) {
           $("lsDawAutoLoadRecBtn").disabled = !(res.dryCh1File || res.dryCh2File || res.masterFile);
@@ -4920,20 +4342,48 @@
             res.fallbackDownloads.forEach((item) => {
               const a = document.createElement("a");
               a.className = "ls-btn ls-btn-mini";
-              a.href = URL.createObjectURL(item.blob);
               a.download = item.filename;
               a.style.textDecoration = "none";
               a.textContent = `Download ${item.label}`;
-              a.onclick = () => {
-                unexportedRecordingGuard = false;
-              };
+              if (item.blob && item.blob.lazy) {
+                // Already on this laptop's SSD: copied out only if this button is pressed.
+                a.href = "#";
+                a.title = "This file is already saved in the recordings folder on this laptop.";
+                a.onclick = async (ev) => {
+                  ev.preventDefault();
+                  unexportedRecordingGuard = false;
+                  a.textContent = `Preparing ${item.label}...`;
+                  try {
+                    const url = URL.createObjectURL(await realBlob(item.blob));
+                    const tmp = document.createElement("a");
+                    tmp.href = url;
+                    tmp.download = item.filename;
+                    document.body.appendChild(tmp);
+                    tmp.click();
+                    tmp.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 15000);
+                  } catch (err) {
+                    showStudioMessage(`Could not copy ${item.label}: ${err.message}`, true);
+                  } finally {
+                    a.textContent = `Download ${item.label}`;
+                  }
+                };
+              } else {
+                a.href = URL.createObjectURL(item.blob);
+                a.onclick = () => {
+                  unexportedRecordingGuard = false;
+                };
+              }
               dlList.appendChild(a);
             });
           }
         }
 
-        if (res.savedToFolder) {
+        if (res.savedToFolder || res.savedToBridgeFolder) {
           unexportedRecordingGuard = false;
+          if (res.savedToBridgeFolder && typeof window.refreshVaultRecoveryBanner === "function") {
+            window.refreshVaultRecoveryBanner();
+          }
         } else {
           unexportedRecordingGuard = true;
           if (res.savedToDefaultVault && typeof window.refreshVaultRecoveryBanner === "function") {
@@ -4948,7 +4398,9 @@
           showStudioMessage(`Recording stopped with integrity warning (${integrityIssues.join(", ")}). Please inspect stems in DAW before publishing.`, true);
         } else {
           showStudioMessage(
-            res.savedToFolder
+            res.savedToBridgeFolder
+              ? `Saved ${res.stemsBitExact ? "bit-exact " : ""}stems + project.json to "${res.savedToBridgeFolder}" on this laptop. Ready for the DAW.`
+              : res.savedToFolder
               ? `Saved verified stems + project.json directly to folder "${res.savedToFolder}". Ready for DAW mastering & Cloudflare R2!`
               : (res.savedToDefaultVault
                 ? `Saved verified stems to Default SSD Vault ("${res.vaultPath}") & started Downloads backup. Ready for DAW or Cloudflare R2!`
@@ -4957,34 +4409,9 @@
           );
         }
 
-        if ($("lsAutoUploadRefCheck")?.checked && res.masterFile) {
-          try {
-            const refKey = resolveStructuredR2Key("live-ref.mp3");
-            const sDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-            const title = ($("lsR2TitleInput")?.value || "Bhajan Session").trim();
-            await window.LiveStudioRecorder.uploadFileToR2AndPublish({
-              file: res.masterFile,
-              sessionDate: sDate,
-              sessionUid: res.projectUid,
-              title,
-              storageKey: refKey,
-              durationSeconds: res.durationSeconds || 0,
-              timestamps: capturedTimestamps,
-              isPublished: true,
-              notifyDevotees: false,
-              artifactRole: "live_ref",
-              projectManifest: publishProjectManifest,
-              csrfToken,
-              onProgress: (info) => {
-                if ($("lsR2ProgressWrap")) $("lsR2ProgressWrap").style.display = "block";
-                if ($("lsR2ProgressFill")) $("lsR2ProgressFill").style.width = `${info.pct || 0}%`;
-                if ($("lsR2StatusText")) $("lsR2StatusText").textContent = info.message || "";
-              }
-            });
-            showStudioMessage("Live reference MP3 automatically synced to Cloudflare R2!", false);
-          } catch (upErr) {
-            showStudioMessage("Live reference auto-upload queued: " + upErr.message, true);
-          }
+        // Finish Session, step 1: check the stems and start the session's journal (before the DAW opens them).
+        if (res.dryCh1File || res.dryCh2File) {
+          await checkStemsAndStartJournal(res, bridgeStop);
         }
 
         if ($("lsAutoOpenDawCheck")?.checked && window.LiveStudioDaw && (res.dryCh1File || res.dryCh2File || res.masterFile)) {
@@ -5000,6 +4427,23 @@
     if ($("lsPickSsdFolderBtn")) {
       $("lsPickSsdFolderBtn").onclick = async () => {
         if (!window.LiveStudioRecorder) return;
+        if (bridgeStorage && bridgeStorage.isOpen()) {
+          try {
+            showStudioMessage("Choose the recordings folder in the window that opened on this laptop (it may be behind the browser).", false);
+            const res = await bridgeStorage.chooseFolder();
+            window.LiveStudioRecorder.setBridgeStorageRoot(bridgeStorage.rootHandle(), res.storage || {});
+            syncFolderStatusUi();
+            updateResourceStrip();
+            refreshVaultRecoveryBanner();
+            showStudioMessage(
+              res.changed ? `Recordings now go to "${(res.storage || {}).path}".` : "Recordings folder unchanged.",
+              false
+            );
+          } catch (err) {
+            showStudioMessage("Could not change the recordings folder: " + err.message, true);
+          }
+          return;
+        }
         try {
           const picked = await window.LiveStudioRecorder.pickDirectory();
           if (picked.fallbackOnly) {
@@ -5014,6 +4458,7 @@
           }
           syncFolderStatusUi();
           updateResourceStrip();
+          refreshVaultRecoveryBanner();
           showStudioMessage(`Selected SSD folder "${picked.name}" for lossless WAV + MP3 capture.`, false);
         } catch (err) {
           if (err && err.name !== "AbortError") {
@@ -5035,11 +4480,22 @@
 
     if ($("lsR2CustomFileInput")) {
       $("lsR2CustomFileInput").onchange = function () {
-        const file = this.files && this.files[0] ? this.files[0] : null;
+        let file = this.files && this.files[0] ? this.files[0] : null;
+        if (file && window.LiveStudioRecorder) {
+          try {
+            window.LiveStudioRecorder.assertFinalAudioUpload(file, "final_master");
+          } catch (guardErr) {
+            showStudioMessage(guardErr.message, true);
+            this.value = "";
+            file = null;
+          }
+        }
         customPublishFile = file;
+        publishDurationSec = 0;
+        customPublishMeta = {};
         if (file) {
-          publishArtifactRole = "final_master";
-          const artifactName = file.name.toLowerCase().endsWith(".wav") ? "final-master.wav" : "final-master.mp3";
+          const extMatch = file.name.toLowerCase().match(/\.(mp3|wav|flac|m4a|aac|opus|ogg)$/);
+          const artifactName = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
           if ($("lsR2SourceLabel")) {
             $("lsR2SourceLabel").textContent = `Selected Master: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
           }
@@ -5092,9 +4548,31 @@
 
     if ($("lsPublishR2Btn")) {
       $("lsPublishR2Btn").onclick = async function () {
-        const fileToUpload = customPublishFile || (lastRecordedResult && lastRecordedResult.masterFile);
+        // Only a final rendered master (from the DAW, or a mastered file the user picks) can be uploaded.
+        // Raw stems and the live stream copy never go to Cloudflare.
+        const fileToUpload = customPublishFile;
         if (!fileToUpload) {
-          showStudioMessage("Record a session or select an MP3/WAV file to upload first.", true);
+          showStudioMessage("Render the edited mix in the DAW (or pick a mastered file), preview it, then upload.", true);
+          return;
+        }
+        try {
+          window.LiveStudioRecorder.assertFinalAudioUpload(fileToUpload, "final_master");
+        } catch (guardErr) {
+          showStudioMessage(guardErr.message, true);
+          return;
+        }
+
+        // The quality gate (from the render) and the markers as they are now: ask before uploading a problem.
+        const gate = customPublishMeta && customPublishMeta.gate;
+        // A render offered again from the journal carries its checks, not the failures list.
+        const failed = gate ? (Array.isArray(gate.failures) ? gate.failures : (gate.checks || []).filter((c) => c.status === "fail")) : [];
+        const problems = failed.map((c) => `- ${c.label}: ${c.detail}${c.fix ? ` (${c.fix})` : ""}`);
+        if (window.LiveStreamMarkers) {
+          const mc = window.LiveStreamMarkers.checkMarkers(capturedTimestamps, { plan: bhajansList, durationSec: publishDurationSec || 0 });
+          mc.issues.filter((x) => x.type === "outside").forEach((x) => problems.push(`- Bhajan markers: ${x.message}`));
+        }
+        if (problems.length && !window.confirm(`The quality checks found problems:\n${problems.join("\n")}\n\nUpload anyway?`)) {
+          showStudioMessage("Upload cancelled. Fix the issues listed and render again.", true);
           return;
         }
 
@@ -5106,9 +4584,9 @@
         if (progressWrap) progressWrap.style.display = "block";
         if (progressFill) progressFill.style.width = "2%";
 
-        let durationSec =
-          !customPublishFile && lastRecordedResult ? lastRecordedResult.durationSeconds : 0;
-        if (!durationSec) {
+        let durationSec = publishDurationSec || 0;
+        // (A file read on demand from the bridge's folder is not a Blob; the DAW always passes its length.)
+        if (!durationSec && typeof Blob !== "undefined" && fileToUpload instanceof Blob) {
           durationSec = await new Promise((resolve) => {
             const tempAudio = document.createElement("audio");
             const objUrl = URL.createObjectURL(fileToUpload);
@@ -5130,11 +4608,29 @@
           ? window.LiveStudioRecorder.getState()
           : {};
         const sUid = (lastRecordedResult && lastRecordedResult.projectUid) || recState.projectUid || null;
+        const pubDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
+        const J = window.LiveStreamSessionJournal;
+        const journalStore = J && typeof window.LiveStudioRecorder.sessionJournal === "function"
+          ? await window.LiveStudioRecorder.sessionJournal({ sessionDate: pubDate, sessionUid: sUid }).catch(() => null)
+          : null;
+        // Unfinished uploads a newer render made obsolete: cancel them on R2 first.
+        if (journalStore && typeof window.LiveStudioR2Upload?.abortMultipartUpload === "function") {
+          for (const old of journalStore.current().abandonedUploads || []) {
+            try {
+              await window.LiveStudioR2Upload.abortMultipartUpload({ key: old.key, uploadId: old.uploadId, csrfToken });
+              await journalStore.update((j, c) => J.clearAbandoned(j, old.uploadId, c));
+            } catch (_) { }
+          }
+        }
+        const inSessionFolder = Boolean(fileToUpload.lazy || customPublishMeta.savedOnDisk);
 
         try {
           const pubResult = await window.LiveStudioRecorder.uploadFileToR2AndPublish({
+            journal: journalStore ? J.uploadAdapter(journalStore) : null,
+            checksumSha256: customPublishMeta.sha256 || null,
+            fileRef: inSessionFolder ? { sessionDate: pubDate, sessionUid: sUid, name: fileToUpload.name } : null,
             file: fileToUpload,
-            sessionDate: ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim(),
+            sessionDate: pubDate,
             sessionUid: sUid,
             title: ($("lsR2TitleInput")?.value || "Bhajan Session").trim(),
             storageKey: ($("lsR2KeyInput")?.value || "").trim(),
@@ -5142,8 +4638,7 @@
             timestamps: capturedTimestamps,
             isPublished: true,
             notifyDevotees: Boolean($("lsR2NotifyDevoteesCheck")?.checked),
-            artifactRole: customPublishFile ? publishArtifactRole : "live_ref",
-            projectManifest: publishProjectManifest,
+            artifactRole: "final_master",
             csrfToken,
             onProgress: (info) => {
               if (progressFill) progressFill.style.width = `${info.pct || 0}%`;
@@ -5151,50 +4646,41 @@
             }
           });
           showStudioMessage(
-            `Published "${pubResult.audio.title}" to Cloudflare R2 with ${pubResult.timestampCount} bhajan timestamps!`,
+            `Published "${pubResult.audio.title}" to Cloudflare R2 for ${pubResult.audio.session_date} with ` +
+            `${pubResult.timestampCount} bhajan timestamps` +
+            (typeof pubResult.linkedTimestampCount === "number"
+              ? ` (${pubResult.linkedTimestampCount} linked to that day's plan` +
+                (pubResult.linkedTimestampCount < pubResult.timestampCount
+                  ? `; ${pubResult.timestampCount - pubResult.linkedTimestampCount} titles did not match a planned bhajan)`
+                  : ")")
+              : "") +
+            "!",
             false
           );
           unexportedRecordingGuard = false;
+          if (journalStore) {
+            await journalStore.update((j, c) => J.recordPublish(j, {
+              key: pubResult.storageKey,
+              url: pubResult.audioUrl,
+              audioId: pubResult.audio && pubResult.audio.id,
+              title: pubResult.audio && pubResult.audio.title,
+              timestampCount: pubResult.timestampCount,
+              linkedCount: pubResult.linkedTimestampCount,
+              sha256: pubResult.checksumSha256,
+              file: fileToUpload.name
+            }, c));
+            await journalStore.flush();
+          }
           if (window.LiveStudioDaw && typeof window.LiveStudioDaw.markExportedClean === "function") {
             window.LiveStudioDaw.markExportedClean();
           }
         } catch (err) {
+          if (journalStore) await journalStore.flush().catch(() => { });
           if (statusText) statusText.textContent = err.message;
           showStudioMessage("Cloudflare R2 Publish failed: " + err.message, true);
         } finally {
           btn.disabled = false;
           updateResourceStrip();
-        }
-      };
-    }
-
-    if ($("lsBackupDryStemsR2Btn")) {
-      $("lsBackupDryStemsR2Btn").onclick = async function () {
-        if (!lastRecordedResult || (!lastRecordedResult.dryCh1File && !lastRecordedResult.dryCh2File)) {
-          showStudioMessage("No dry Ch1/Ch2 WAV stems available from current session.", true);
-          return;
-        }
-        const btn = this;
-        btn.disabled = true;
-        const files = [lastRecordedResult.dryCh1File, lastRecordedResult.dryCh2File].filter(Boolean);
-        try {
-          const sDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-          const uploaded = await window.LiveStudioRecorder.backupDryStemsToR2({
-            files,
-            sessionDate: sDate,
-            sessionUid: lastRecordedResult.projectUid,
-            csrfToken,
-            onProgress: (info) => {
-              if ($("lsR2ProgressWrap")) $("lsR2ProgressWrap").style.display = "block";
-              if ($("lsR2ProgressFill")) $("lsR2ProgressFill").style.width = `${info.pct || 0}%`;
-              if ($("lsR2StatusText")) $("lsR2StatusText").textContent = info.message || "";
-            }
-          });
-          showStudioMessage(`Backed up ${uploaded.length} dry WAV stem(s) privately to Cloudflare R2!`, false);
-        } catch (err) {
-          showStudioMessage("Dry stem backup failed: " + err.message, true);
-        } finally {
-          btn.disabled = false;
         }
       };
     }
@@ -5205,7 +4691,18 @@
         const btn = this;
         btn.disabled = true;
         try {
+          const J = window.LiveStreamSessionJournal;
+          const activeUid = (lastRecordedResult && lastRecordedResult.projectUid) || window.LiveStudioRecorder.getState().projectUid || null;
           const results = await window.LiveStudioRecorder.retryPendingUploads({
+            // A file in the session folder that is open now is read from the SSD (no copy was kept).
+            resolveFile: async (item) => (item.fileRef && item.fileRef.sessionUid === activeUid
+              ? window.LiveStudioRecorder.readFileFromSessionDir(item.fileRef.name)
+              : null),
+            journalFor: async (item) => {
+              if (!J || !item.fileRef || item.fileRef.sessionUid !== activeUid) return null;
+              const store = await window.LiveStudioRecorder.sessionJournal({ sessionDate: item.sessionDate, sessionUid: item.sessionUid });
+              return store ? J.uploadAdapter(store) : null;
+            },
             csrfToken,
             onProgress: (info) => {
               if ($("lsR2ProgressWrap")) $("lsR2ProgressWrap").style.display = "block";
@@ -5236,7 +4733,14 @@
       }
     });
 
+    pageLifecycle.listen(window, "pagehide", () => {
+      broadcast.dispose();
+      pageLifecycle.dispose();
+    });
+
     window.LiveStudioBridge = {
+      // Observable studio state (broadcast, recording, engine, config) for UI components.
+      store: studioStore,
       getTimestamps: () => capturedTimestamps.slice(),
       setTimestamps: (nextList) => {
         capturedTimestamps = Array.isArray(nextList) ? nextList.slice() : [];
@@ -5245,14 +4749,16 @@
       },
       setReadyPublishFile: (file, durationSec, meta = {}) => {
         customPublishFile = file;
-        publishArtifactRole = meta.artifactRole || "final_master";
-        if (meta.projectManifest) publishProjectManifest = meta.projectManifest;
-        if (!lastRecordedResult) lastRecordedResult = {};
-        if (durationSec) lastRecordedResult.durationSeconds = durationSec;
+        publishDurationSec = Number(durationSec) || 0;
+        customPublishMeta = Object.assign({}, meta || {});
         if (file) {
-          const artifactName = file.name.toLowerCase().endsWith(".wav") ? "final-master.wav" : "final-master.mp3";
+          const extMatch = file.name.toLowerCase().match(/\.(mp3|wav|flac|m4a|aac|opus|ogg)$/);
+          const artifactName = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
           if ($("lsR2SourceLabel")) {
-            $("lsR2SourceLabel").textContent = `Edited Master Ready: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+            const gate = customPublishMeta.gate;
+            $("lsR2SourceLabel").textContent =
+              `Final mix ready: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB). ` +
+              (gate ? `Quality checks: ${gate.summary} ` : "") + "Preview it, then press Upload.";
           }
           if ($("lsR2KeyInput")) {
             $("lsR2KeyInput").value = resolveStructuredR2Key(artifactName);
@@ -5262,6 +4768,9 @@
       },
       getActiveFxConfig: () => JSON.parse(JSON.stringify(activeConfig)),
       getSessionDate: () => ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim(),
+      // The plan of the current session date, and switching to a recording's own date (DAW edits).
+      getSessionBhajans: () => bhajansList.map((b) => Object.assign({}, b)),
+      adoptSessionDate: (date) => adoptSessionDate(date),
       getSessionMeta: () => ({
         sessionDate: ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim(),
         title: ($("lsR2TitleInput")?.value || $("lsTitleInput")?.value || "Bhajan Session").trim(),
@@ -5341,7 +4850,8 @@
         $("lsResEngineLoad").textContent = audioCtx ? `${backendLbl} (${srTxt}${latMs})` : "Idle";
       }
       if ($("lsResXruns")) {
-        const drops = (recState.droppedFrames || 0) + (asioXruns || 0) + (recState.writeErrorCount || 0);
+        const ingestDrops = ingestTelemetry ? (ingestTelemetry.underruns || 0) + (ingestTelemetry.overflows || 0) : 0;
+        const drops = (recState.droppedFrames || 0) + (asioXruns || 0) + ingestDrops + (recState.writeErrorCount || 0);
         $("lsResXruns").textContent = String(drops);
       }
       if ($("lsResDiskFree")) {
@@ -5376,7 +4886,7 @@
       }
     }
 
-    setInterval(updateResourceStrip, 2500);
+    pageLifecycle.setInterval(updateResourceStrip, 2500);
     updateResourceStrip();
 
     if ($("lsDawAutoLoadRecBtn")) {
@@ -5718,6 +5228,59 @@
         cosmicHeader.style.setProperty("--py", "0");
       });
     }
+
+    const studioRoot = document.querySelector(".ls-studio-wrap");
+
+    // Header artwork can fold away for more workspace; the choice is remembered on this laptop.
+    const compactBtn = $("lsHeaderCompactBtn");
+    if (compactBtn && studioRoot) {
+      const applyCompactHeader = (on) => {
+        studioRoot.classList.toggle("is-header-compact", on);
+        compactBtn.setAttribute("aria-pressed", on ? "true" : "false");
+        const label = on ? "Show the header artwork" : "Collapse the header artwork";
+        compactBtn.title = label;
+        compactBtn.setAttribute("aria-label", label);
+      };
+      let compactHeader = studioRoot.classList.contains("is-header-compact");
+      try {
+        compactHeader = localStorage.getItem("bp-studio-header-compact") === "1";
+      } catch (_) { }
+      applyCompactHeader(compactHeader);
+      compactBtn.addEventListener("click", () => {
+        compactHeader = !compactHeader;
+        applyCompactHeader(compactHeader);
+        try {
+          localStorage.setItem("bp-studio-header-compact", compactHeader ? "1" : "0");
+        } catch (_) { }
+        window.dispatchEvent(new Event("resize"));
+      });
+    }
+
+    // Slider fills: every .ls-range paints its filled part from --fill, kept in step with its value.
+    // Values also change without an input event (presets, imports, undo, re-rendered DAW strips),
+    // so a light sweep re-syncs them while the page is visible.
+    const syncRangeFill = (el) => {
+      const min = el.min === "" ? 0 : Number(el.min);
+      const max = el.max === "" ? 100 : Number(el.max);
+      const span = max - min;
+      const pct = span > 0 ? ((Number(el.value) - min) / span) * 100 : 0;
+      const fill = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+      if (el.__lsFill !== fill) {
+        el.__lsFill = fill;
+        el.style.setProperty("--fill", fill);
+      }
+    };
+    if (studioRoot) {
+      studioRoot.addEventListener("input", (ev) => {
+        const t = ev.target;
+        if (t && t.classList && t.classList.contains("ls-range")) syncRangeFill(t);
+      });
+      const syncAllRangeFills = () => studioRoot.querySelectorAll("input.ls-range").forEach(syncRangeFill);
+      syncAllRangeFills();
+      window.setInterval(() => {
+        if (!document.hidden) syncAllRangeFills();
+      }, 400);
+    }
     window.addEventListener("resize", redrawOnThemeChange);
     if (typeof MutationObserver === "function") {
       const themeObs = new MutationObserver(redrawOnThemeChange);
@@ -5739,7 +5302,10 @@
       const summary = window.LiveStudioRecorder.getStorageSummary
         ? window.LiveStudioRecorder.getStorageSummary()
         : { mode: window.LiveStudioRecorder.getDirectoryName() ? "user_folder" : "memory", folderName: window.LiveStudioRecorder.getDirectoryName() };
-      if (summary.folderName) {
+      if (summary.mode === "bridge_folder") {
+        const free = Number.isFinite(summary.bridgeFreeBytes) ? ` · ${(summary.bridgeFreeBytes / 1073741824).toFixed(1)} GB free` : "";
+        lbl.textContent = `Recordings folder (audio bridge): ${summary.bridgeFolderPath || "BhajanPlanner"}${free}`;
+      } else if (summary.folderName) {
         lbl.textContent = `SSD Folder Ready: ${summary.folderName}`;
       } else if (summary.savedPendingName) {
         lbl.textContent = `Previous folder "${summary.savedPendingName}" (click Choose Folder to re-grant) — Default SSD Vault active`;
@@ -5749,6 +5315,36 @@
         lbl.textContent = "Browser RAM capture (auto-downloads on stop) — Choose Folder for direct SSD";
       }
     }
+
+    onBridgeStorageChanged = async (state) => {
+      syncFolderStatusUi();
+      updateResourceStrip();
+      refreshVaultRecoveryBanner();
+      if (!state || !state.connected) return;
+      const info = state.info || {};
+      if (info.storage && info.storage.lowSpace && Number.isFinite(info.storage.freeBytes)) {
+        showStudioMessage(
+          `Only ${(info.storage.freeBytes / 1073741824).toFixed(1)} GB free in the recordings folder: a 3-hour session needs about 4 GB.`,
+          true
+        );
+      }
+      // A recording the bridge kept running while this page was closed or crashed: take it over.
+      const rec = info.recording;
+      const R = window.LiveStudioRecorder;
+      if (rec && rec.state === "recording" && R && !R.isRecording()) {
+        try {
+          await R.adoptExternalRecording(rec);
+          unexportedRecordingGuard = true;
+          clearInterval(recStatsTimer);
+          recStatsTimer = setInterval(updateRecorderUi, 500);
+          updateRecorderUi();
+          showStudioMessage(
+            `The audio bridge is still recording "${rec.sessionUid}" (${formatTsMmSs(rec.seconds || 0)} so far). It keeps recording; press Stop Recording to finish it.`,
+            false
+          );
+        } catch (_) { }
+      }
+    };
 
     async function refreshVaultRecoveryBanner() {
       const banner = $("lsVaultRecoveryBanner");
@@ -5770,7 +5366,9 @@
         if (latest.hasCh2) parts.push("Ch2 WAV");
         if (latest.hasMaster) parts.push("MP3");
         if (txtEl) {
-          txtEl.textContent = `${latest.sessionDate} · ${formatTsMmSs(latest.durationSeconds)} · ${mb} MB (${parts.join(" + ")})`;
+          txtEl.textContent = `${latest.sessionDate} · ${formatTsMmSs(latest.durationSeconds)} · ${mb} MB (${parts.join(" + ")})` +
+            (latest.journalStatus ? ` · ${latest.journalStatus.label}` : "");
+          txtEl.title = latest.journalStatus && latest.journalStatus.next ? latest.journalStatus.next : "";
         }
         banner.classList.remove("ls-is-hidden");
 
@@ -5784,25 +5382,19 @@
             try {
               const loaded = await window.LiveStudioRecorder.loadVaultSession(latest.dirNameDate, latest.dirNameUid);
               lastRecordedResult = loaded;
+              await adoptSessionDate(loaded.sessionDate);
               if (loaded.timestamps && loaded.timestamps.length > 0 && capturedTimestamps.length === 0) {
                 capturedTimestamps = loaded.timestamps.slice();
                 saveTimestampsToLocal();
                 renderTimestampsEditor();
               }
-              if ($("lsBackupDryStemsR2Btn")) {
-                $("lsBackupDryStemsR2Btn").disabled = !(loaded.dryCh1File || loaded.dryCh2File);
-              }
               if ($("lsDawAutoLoadRecBtn")) {
                 $("lsDawAutoLoadRecBtn").disabled = !(loaded.dryCh1File || loaded.dryCh2File || loaded.masterFile);
-              }
-              if (loaded.masterFile && $("lsR2SourceLabel")) {
-                $("lsR2SourceLabel").textContent = `Recovered from SSD Vault: ${loaded.masterFile.name} (${(loaded.masterFile.size / (1024 * 1024)).toFixed(2)} MB)`;
-                if ($("lsPublishR2Btn")) $("lsPublishR2Btn").disabled = false;
               }
               if (window.LiveStudioDaw && typeof window.LiveStudioDaw.openFromRecording === "function") {
                 await window.LiveStudioDaw.openFromRecording(loaded);
               }
-              showStudioMessage(`Recovered recording "${latest.sessionUid}" from Default SSD Vault into DAW!`, false);
+              showStudioMessage(`Recovered recording "${latest.sessionUid}" from the ${latest.storage === "user_folder" ? "chosen SSD folder" : "Default SSD Vault"} into the DAW (session date ${loaded.sessionDate}).`, false);
             } catch (err) {
               showStudioMessage("Failed to recover vault session: " + err.message, true);
             } finally {
@@ -5846,9 +5438,11 @@
     window.refreshVaultRecoveryBanner = refreshVaultRecoveryBanner;
 
     if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.restoreSavedDirectory === "function") {
-      window.LiveStudioRecorder.restoreSavedDirectory().then(() => {
+      window.LiveStudioRecorder.restoreSavedDirectory().then((restored) => {
         syncFolderStatusUi();
         updateResourceStrip();
+        // sessions (and crash parts) in the restored SSD folder join the recovery list
+        if (restored && restored.restored) refreshVaultRecoveryBanner();
       });
     } else {
       syncFolderStatusUi();

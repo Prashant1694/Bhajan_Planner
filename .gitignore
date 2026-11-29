@@ -126,3 +126,7 @@ playwright-report/
 !public/sheets/*.pdf
 !data/
 !data/*
+
+# Python bytecode (local audio bridge + tests)
+__pycache__/
+*.pyc

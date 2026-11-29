@@ -102,9 +102,14 @@
   }
 
   // ── Banner Show / Hide ──────────────────────────────────────
+  // A full-screen install prompt must never cover the live studio console in the middle of a session.
+  function isInstallPromptSuppressed() {
+    return /^\/admin\/live-stream(\/|$)/.test(window.location.pathname || "");
+  }
+
   function showBanner(customDelay) {
     const overlay = document.getElementById("pwaInstallOverlay");
-    if (!overlay) return;
+    if (!overlay || isInstallPromptSuppressed()) return;
 
     getEstimatedSize().then((size) => {
       const el = document.getElementById("pwaBannerSize");
@@ -133,7 +138,9 @@
     }
 
     const delay = typeof customDelay === "number" ? customDelay : BANNER_DELAY;
-    setTimeout(() => overlay.classList.add("show"), delay);
+    setTimeout(() => {
+      if (!isInstallPromptSuppressed()) overlay.classList.add("show");
+    }, delay);
   }
 
   function hideBanner() {

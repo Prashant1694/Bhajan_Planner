@@ -63,11 +63,22 @@ function getGlobalCsrfToken() {
     };
   }
 
+  // The token is only for this site: a cross-origin request (e.g. the presigned PUT to Cloudflare R2)
+  // must not carry it, both to keep it private and because the extra header fails the CORS preflight.
+  function isSameOriginRequest(url) {
+    try {
+      const raw = typeof Request !== "undefined" && url instanceof Request ? url.url : String(url);
+      return new URL(raw, window.location.href).origin === window.location.origin;
+    } catch (_) {
+      return false;
+    }
+  }
+
   const originalFetch = window.fetch;
   window.fetch = function (url, options) {
     const opts = Object.assign({}, options || {});
     const method = (opts.method || "GET").toUpperCase();
-    if (["POST", "PUT", "PATCH", "DELETE"].indexOf(method) !== -1) {
+    if (["POST", "PUT", "PATCH", "DELETE"].indexOf(method) !== -1 && isSameOriginRequest(url)) {
       const token = getGlobalCsrfToken();
       if (token) {
         if (opts.headers instanceof Headers) {

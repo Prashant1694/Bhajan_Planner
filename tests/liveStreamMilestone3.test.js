@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { studioSource, dawSource } = require("./helpers/studioSources");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -28,7 +29,7 @@ function rmsDb(arr, startIdx = 0) {
 
 test("Milestone 3 DSP module exports required mastering & loudness helpers", () => {
   assert.equal(typeof LiveStreamDsp.buildHallImpulseResponse, "function");
-  assert.equal(typeof LiveStreamDsp.buildChannelAndMasterDsp, "function");
+  assert.equal(typeof LiveStreamDsp.mapLiveChannelToStrip, "function");
   assert.equal(typeof LiveStreamDsp.applyNoiseGateOffline, "function");
   assert.equal(typeof LiveStreamDsp.measureIntegratedLufs, "function");
   assert.equal(typeof LiveStreamDsp.normalizeToTargetLufs, "function");
@@ -124,13 +125,11 @@ test("Built-in studio presets include deesser and glueComp mastering parameters"
 test("Milestone 3 Studio & DAW markup, styles, and scripts are wired cleanly", () => {
   const ejsPath = path.join(__dirname, "../views/admin-live-stream.ejs");
   const cssPath = path.join(__dirname, "../public/css/live-stream-studio.css");
-  const studioJsPath = path.join(__dirname, "../public/js/live-stream-studio.js");
-  const dawUiPath = path.join(__dirname, "../public/js/live-stream-daw-ui.js");
 
   const ejs = fs.readFileSync(ejsPath, "utf8");
   const css = fs.readFileSync(cssPath, "utf8");
-  const studioJs = fs.readFileSync(studioJsPath, "utf8");
-  const dawUi = fs.readFileSync(dawUiPath, "utf8");
+  const studioJs = studioSource();
+  const dawUi = dawSource();
 
   // Script load order
   const dspIdx = ejs.indexOf("/js/live-stream-dsp.js");
@@ -145,13 +144,13 @@ test("Milestone 3 Studio & DAW markup, styles, and scripts are wired cleanly", (
     "lsGlueCompBtn",
     "lsLimiterGrBar",
     "lsEqSpectrumCanvas",
-    "lsDawApplyFxCheck",
     "lsDawNoiseGateCheck",
     "lsDawLufsSelect",
     "lsDawLoudnessReport"
   ].forEach((id) => {
     assert.ok(ejs.includes(`id="${id}"`), `Missing control #${id} in admin-live-stream.ejs`);
   });
+  assert.ok(!ejs.includes("id=\"lsDawApplyFxCheck\""), "retired: the hidden studio FX bus double-processed tracks");
 
   // Studio JS integration
   assert.ok(studioJs.includes("vocalDeesser"));
@@ -160,7 +159,8 @@ test("Milestone 3 Studio & DAW markup, styles, and scripts are wired cleanly", (
   assert.ok(studioJs.includes("getActiveFxConfig"));
 
   // DAW UI DSP integration
-  assert.ok(dawUi.includes("buildChannelAndMasterDsp"));
+  assert.ok(!dawUi.includes("buildChannelAndMasterDsp"), "no hidden second copy of the live chain in the DAW");
+  assert.ok(dawUi.includes("console_dynamics"));
   assert.ok(dawUi.includes("applyNoiseGateOffline"));
   assert.ok(dawUi.includes("normalizeToTargetLufs"));
   assert.ok(dawUi.includes('addEventListener("keydown"'));

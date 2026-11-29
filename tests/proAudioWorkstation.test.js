@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { studioSource, dawSource } = require("./helpers/studioSources");
 const fs = require("node:fs");
 const path = require("node:path");
 const request = require("supertest");
@@ -486,7 +487,7 @@ test("StudioProject CRUD API, Auto end_seconds calculation & CSS/CSP guardrails"
 
 test("Phase 2: Discrete dual-input AudioWorklet, sample-clock sync, hard preflight block, Resource UI & Python bridge", async () => {
   const workletSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-worklet.js"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
+  const studioSrc = studioSource();
   const recorderSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-recorder.js"), "utf8");
   const viewSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
 
@@ -565,6 +566,8 @@ test("Phase 2: Discrete dual-input AudioWorklet, sample-clock sync, hard preflig
     console
   };
   ctx.window.window = ctx.window;
+  // The page loads the upload module before the recorder.
+  ctx.window.LiveStudioR2Upload = require("../public/js/live-stream-r2-upload");
   vm.runInNewContext(recorderSrc, ctx);
   const rec = ctx.window.LiveStudioRecorder;
 
@@ -629,54 +632,10 @@ test("Phase 3 Live Mixing Engine: channel EQ biquads, Hall presets, AudioWorklet
   assert.equal(noDeess[0].db, 0, "Silent de-esser must not color vocal curve statically");
   assert.ok(activeDeess[0].db <= -3.5, `Active de-esser GR must show dynamic notch (got ${activeDeess[0].db})`);
 
-  // 2. HALL_IR_PRESETS & buildChannelAndMasterDsp complete graph verification
+  // 2. HALL_IR_PRESETS (the live chain graph itself is covered by studioConsoleStrip.test.js)
   ["small_mandir", "medium_prayer_hall", "large_mandir_hall", "concert_hall", "vocal_plate", "studio_room", "mandir_warm"].forEach((k) => {
     assert.ok(Dsp.HALL_IR_PRESETS[k], `Missing HALL_IR_PRESETS.${k}`);
   });
-  function mkParam(val = 0) {
-    return { value: val, setTargetAtTime(v) { this.value = v; } };
-  }
-  function mkNode() {
-    const n = {
-      gain: mkParam(1),
-      frequency: mkParam(1000),
-      Q: mkParam(0.707),
-      threshold: mkParam(0),
-      ratio: mkParam(1),
-      attack: mkParam(0.01),
-      release: mkParam(0.1),
-      knee: mkParam(10),
-      pan: mkParam(0),
-      type: "peaking",
-      buffer: null,
-      connect(dest) { return dest; }
-    };
-    return n;
-  }
-  const mockGraphCtx = {
-    sampleRate: 48000,
-    currentTime: 0,
-    createGain: mkNode,
-    createBiquadFilter: mkNode,
-    createDynamicsCompressor: mkNode,
-    createConvolver: mkNode,
-    createStereoPanner: mkNode,
-    createBuffer(ch, len) {
-      const arrs = Array.from({ length: ch }, () => new Float32Array(len));
-      return { numberOfChannels: ch, length: len, getChannelData: (idx) => arrs[idx] };
-    }
-  };
-  const builtGraph = Dsp.buildChannelAndMasterDsp(mockGraphCtx, {
-    inst: { gain: 100, hpf: 45, hpfSlope: 24, lpf: 16000, midFreq: 450, midQ: 1.1, pan: -15, reverbSend: 60, preFaderSend: false },
-    vocal: { gain: 112, hpf: 85, hpfSlope: 12, lpf: 20000, midFreq: 3200, midQ: 1.2, pan: 0, reverbSend: 100, preFaderSend: true },
-    reverb: { preset: "large_mandir_hall", wet: 18, decay: 2.1, preDelayMs: 32 },
-    master: { b80: 0.5, b250: -1.5, b1k: 0, b3k5: 1.5, b10k: 1.0, glueComp: true, limiter: true, gain: 100 }
-  });
-  assert.ok(builtGraph.nodes.instPreSend.gain.value === 0 && builtGraph.nodes.instPostSend.gain.value > 0.5);
-  assert.ok(builtGraph.nodes.vocalPreSend.gain.value > 0.9 && builtGraph.nodes.vocalPostSend.gain.value === 0);
-  assert.equal(builtGraph.nodes.instHpf2.frequency.value, 45);
-  assert.equal(builtGraph.nodes.vocalHpf2.frequency.value, 10);
-
   // 3. AudioWorklet BpProDspProcessor & BpPcmCaptureProcessor live simulation
   const workletSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-worklet.js"), "utf8");
   const regMap = {};
@@ -694,7 +653,10 @@ test("Phase 3 Live Mixing Engine: channel EQ biquads, Hall presets, AudioWorklet
     Number,
     Object
   };
-  vm.runInNewContext(workletSrc, wCtx);
+  // The worklet uses the shared LiveStreamDsp, added to the worklet scope first (same as the studio).
+  const sharedDspSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-dsp.js"), "utf8");
+  vm.runInNewContext(`${sharedDspSrc}
+${workletSrc}`, wCtx);
 
   const proDsp = new regMap["bp-pro-dsp"]();
   proDsp.port.onmessage({
@@ -742,7 +704,7 @@ test("Phase 3 Live Mixing Engine: channel EQ biquads, Hall presets, AudioWorklet
 
   // 4. Console EJS/JS/CSS contracts
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
+  const studioSrc = studioSource();
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   ["lsMasterLufsVal", "lsMasterRmsVal", "lsMasterMeterFillR", "lsVocalDeessGrBar", "lsInstGrBar", "lsVocalHpfSlope", "lsInstHpfSlope", "lsVocalRevSend", "lsInstRevSend", "lsReverbCustomIrInput"].forEach((id) => {
     assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Phase 3 Live Console DOM element #${id}`);
@@ -938,9 +900,11 @@ test("Phase 4: All 10 DSP plugins offline parity, Linear-Phase FIR EQ, DAW_CHAIN
   for (const id of expectedChainIds) {
     assert.ok(Dsp.DAW_CHAIN_PRESETS[id] && Array.isArray(Dsp.DAW_CHAIN_PRESETS[id].slots) && Dsp.DAW_CHAIN_PRESETS[id].slots.length > 0);
   }
-  assert.equal(Object.keys(Dsp.FX_CATALOG).length, 10);
+  // 10 studio plugins + the 2 console-strip plugins (Phase 2b) + loudness leveler and VST3 host slot (Phase 7)
+  assert.equal(Object.keys(Dsp.FX_CATALOG).length, 14);
+  assert.ok(Dsp.FX_CATALOG.console_eq && Dsp.FX_CATALOG.console_dynamics);
 
-  const dawUiSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(__dirname, "../views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(__dirname, "../public/css/live-stream-studio.css"), "utf8");
   assert.ok(dawUiSrc.includes("setWetDry("));
@@ -1030,7 +994,7 @@ test("Phase 5: Advanced Multitrack DAW — latency compensation, 7 automation la
   // 7. Static Recorder / UI / EJS / CSS Phase 5 Contracts
   const dspSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-dsp.js"), "utf8");
   const recSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-recorder.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(__dirname, "../views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(__dirname, "../public/css/live-stream-studio.css"), "utf8");
 
@@ -1116,7 +1080,7 @@ test("Phase 6: Mastering Engine & Offline Rendering — 9-stage master chain, 7-
   assert.ok(ditheredInt16 instanceof Int16Array && ditheredInt16.length === res441.left.length);
 
   // 6. Static Mastering Dock UI & CSS Contracts (0 !important)
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   assert.ok(dawUiSrc.includes("renderTimelineInChunksOffline") && dawUiSrc.includes("renderLoudnessReportCard") && dawUiSrc.includes("analyzeMixOffline"));
@@ -1211,7 +1175,19 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   assert.equal(saveProjRes.statusCode, 200);
   assert.equal(saveProjRes.body.success, true);
 
-  // First publish (live_ref) with duplicate timestamp entry -> deduplicated & sorted
+  // Live stream copies / raw stems can never be published (they stay on the SSD)
+  const liveRefRejectRes = makeMockRes();
+  await liveCtrl.r2PublishSession({
+    ip: "127.0.0.1",
+    body: {
+      session_date: "2026-11-26",
+      storage_key: "recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
+      artifact_role: "live_ref"
+    }
+  }, liveRefRejectRes);
+  assert.equal(liveRefRejectRes.statusCode, 400);
+
+  // First publish (first final render) with duplicate timestamp entry -> deduplicated & sorted
   const pub1Res = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
@@ -1219,11 +1195,11 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
       session_date: "2026-11-26",
       project_uid: "proj-phase7-test",
       title: "Phase 7 Test Session",
-      storage_key: "recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
-      audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
+      storage_key: "recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
+      audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
       duration_seconds: 620,
       file_size_bytes: 512000,
-      artifact_role: "live_ref",
+      artifact_role: "final_master",
       checksum_sha256: "aaa111",
       timestamps: [
         { bhajan_title: "Second Bhajan", start_seconds: 180 },
@@ -1244,11 +1220,11 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
       session_date: "2026-11-26",
       project_uid: "proj-phase7-test",
       title: "Phase 7 Test Session",
-      storage_key: "recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
-      audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
+      storage_key: "recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
+      audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
       duration_seconds: 620,
       file_size_bytes: 512000,
-      artifact_role: "live_ref",
+      artifact_role: "final_master",
       checksum_sha256: "aaa111"
     }
   }, retryRes);
@@ -1298,21 +1274,25 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   assert.equal(tsCount, 2);
 
   // 4. Client recorder, studio, DAW bridge & EJS contracts
-  const recSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-recorder.js"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  // Recorder (SSD) + its Cloudflare upload module
+  const recSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-recorder.js"), "utf8") +
+    fs.readFileSync(path.join(ROOT, "public/js/live-stream-r2-upload.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const ctrlSrc = fs.readFileSync(path.join(ROOT, "controllers/liveStreamController.js"), "utf8");
+  // Controller + the R2 upload service it delegates to (Phase 5)
+  const ctrlSrc = fs.readFileSync(path.join(ROOT, "controllers/liveStreamController.js"), "utf8") +
+    fs.readFileSync(path.join(ROOT, "services/r2UploadService.js"), "utf8");
 
   assert.ok(recSrc.includes("buildStructuredR2Key") && recSrc.includes("bp_studio_uploads_v1"));
-  assert.ok(recSrc.includes("uploadAuxObjectToR2") && recSrc.includes("retryPendingUploads") && recSrc.includes("backupDryStemsToR2"));
+  assert.ok(recSrc.includes("retryPendingUploads") && recSrc.includes("assertFinalAudioUpload"));
+  assert.ok(!recSrc.includes("backupDryStemsToR2") && !recSrc.includes("uploadAuxObjectToR2") && !recSrc.includes("upload-part"));
   assert.ok(studioSrc.includes("syncInitialStudioProject") && studioSrc.includes("sample_frame"));
-  assert.ok(studioSrc.includes("lsBackupDryStemsR2Btn") && studioSrc.includes("lsRetryQueuedUploadsBtn"));
+  assert.ok(!studioSrc.includes("lsBackupDryStemsR2Btn") && studioSrc.includes("lsRetryQueuedUploadsBtn"));
   assert.ok(dawUiSrc.includes('artifactRole: "final_master"') && dawUiSrc.includes("projectManifest: exportManifest"));
-  assert.ok(ctrlSrc.includes("requestedType") && ctrlSrc.includes("idempotentRetry"));
+  assert.ok(ctrlSrc.includes("rejectNonFinalUpload") && !ctrlSrc.includes("r2UploadPart") && ctrlSrc.includes("idempotentRetry"));
   [
-    "lsAutoOpenDawCheck", "lsAutoUploadRefCheck",
-    "lsBackupDryStemsR2Btn", "lsRetryQueuedUploadsBtn", "lsQueuedCountBadge"
+    "lsAutoOpenDawCheck", "lsRetryQueuedUploadsBtn", "lsQueuedCountBadge"
   ].forEach((id) => {
     assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Phase 7 element #${id}`);
   });
@@ -1321,8 +1301,8 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
 test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS isolation, zero !important, HiDPI canvases, rotary knobs & contextual workspace switcher", () => {
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
 
   // 1. Strict 0 !important rule
   assert.equal((cssSrc.match(/!important/g) || []).length, 0);
@@ -1358,12 +1338,12 @@ test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS is
     assert.ok(darkDefs.has(tok), `Referenced ${tok} missing in Dark theme tokens`);
   }
 
-  // 3. Part 13 Section 30 palette alignment
+  // 3. Night-sky (dark) and sunrise (light) palette alignment with the studio design references
   [
-    "#101218", "#141820", "#191f29", "#202734", "#151a22", "#303a49", "#f3f5f8", "#a1acbc", "#a855f7", "#529bff",
-    "#f2f4f8", "#f7f8fa", "#ffffff", "#f0f2f6", "#dde2ea", "#202633", "#647084", "#8145d9", "#3579d5"
+    "#0a0820", "#0c0a26", "#15123a", "#1d1850", "#f4f1ff", "#bdb6e6", "#8b5cf6", "#f6b544", "#a78bfa", "#22d3ee",
+    "#f6f2ff", "#fbf9ff", "#ffffff", "#1e1a4d", "#555086", "#7c3aed", "#e0900f", "#0891b2"
   ].forEach((hex) => {
-    assert.ok(cssSrc.toLowerCase().includes(hex.toLowerCase()), `Missing Section 30 token hex ${hex}`);
+    assert.ok(cssSrc.toLowerCase().includes(hex.toLowerCase()), `Missing studio palette hex ${hex}`);
   });
 
   // 4. Global style.css isolation rules (typography + control min-height + input contrast)
@@ -1564,7 +1544,7 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
   process.env.CLOUDFLARE_R2_ACCESS_KEY_ID = "AKIAEXAMPLEKEY999";
   process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY = "SecretExampleKeyValueForPhase9E2ETest";
 
-  const liveRefKey = "recordings/2026-11-27/proj-phase9-e2e/live-ref.mp3";
+  const liveRefKey = "recordings/2026-11-27/proj-phase9-e2e/final-master-v1.mp3";
   const finalMasterKey = "recordings/2026-11-27/proj-phase9-e2e/final-master.mp3";
   const presignedFinal = audioStorageService.createPresignedR2Url({ key: finalMasterKey, expiresIn: 900 });
   assert.ok(presignedFinal.url.includes("X-Amz-Signature="));
@@ -1615,12 +1595,12 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
     body: {
       session_date: "2026-11-27",
       project_uid: "proj-phase9-e2e",
-      title: "Phase 9 Live Reference",
+      title: "Phase 9 First Render",
       storage_key: liveRefKey,
       audio_url: `https://cdn.example.com/${liveRefKey}`,
       duration_seconds: 5,
       file_size_bytes: masterMp3Buf.byteLength,
-      artifact_role: "live_ref",
+      artifact_role: "final_master",
       timestamps: daw.markers
     }
   }, pubLiveRes);
@@ -1839,8 +1819,8 @@ test("Default OPFS SSD Vault recording, interrupted WAV header recovery, and scr
   // 4. Verify Screen-Freezing Refresh Guard & Vault Banner UI/CSS/JS contracts (strict 0 !important)
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
 
   assert.equal(cssSrc.includes("!important"), false, "CSS must maintain zero !important declarations");
   [
@@ -1904,8 +1884,8 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
 
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
 
   assert.equal(cssSrc.includes("!important"), false, "CSS must maintain zero !important declarations");
   assert.ok(ejsSrc.includes('id="lsVocalInputChannelSelect"'));
@@ -1964,7 +1944,17 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
   };
   ctx.window.window = ctx.window;
   ctx.window.document = docMock;
-  vm.runInNewContext(studioSrc, ctx);
+  // A real window has these too; keep the stubs so no real timer keeps the test process alive.
+  Object.assign(ctx.window, { setInterval: ctx.setInterval, clearInterval: ctx.clearInterval, setTimeout: ctx.setTimeout, clearTimeout: ctx.clearTimeout });
+  // The page loads the shared settings schema before the studio script.
+  ctx.window.LiveStreamSchema = require("../public/js/live-stream-schema");
+  ctx.window.LiveStudioGraph = require("../public/js/live-stream-graph");
+  ctx.window.LiveStudioBroadcast = require("../public/js/live-stream-broadcast");
+  ctx.window.LiveStudioBridgeProtocol = require("../public/js/live-stream-bridge-protocol");
+  ctx.window.LiveStudioStore = require("../public/js/live-stream-store");
+  ctx.window.LiveStudioMeters = require("../public/js/live-stream-meters");
+  ctx.window.LiveStudioUiKit = require("../public/js/live-stream-ui-kit");
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8"), ctx);
   const bridge = ctx.window.LiveStudioBridge;
   assert.ok(bridge && typeof bridge.cleanHardwareDeviceLabel === "function");
   assert.equal(bridge.cleanHardwareDeviceLabel("Microphone (3- USB Audio CODEC ) (08bb:2902)"), "USB Audio CODEC");
@@ -2018,8 +2008,8 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
 test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor, BPMC, and DAW multitrack I/O", () => {
   const { execFileSync } = require("child_process");
   const bridgeSrc = fs.readFileSync(path.join(ROOT, "scripts/local_asio_bridge.py"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
 
@@ -2124,7 +2114,7 @@ test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor
 test("Phase 10: Adobe Audition CC Multitrack Workstation engine, UI, tools & theme parity", () => {
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const dawUiSrc = dawSource();
 
   // 1. Engine: moveClip (coalesced recordUndo: false + cross-track move), splitAllAt + single undo, deleteClipNonRipple vs rippleDeleteClip, updateClipProps recordUndo: false
   const st = Engine.createInitialState();
@@ -2218,10 +2208,10 @@ test("Phase 10: Adobe Audition CC Multitrack Workstation engine, UI, tools & the
 test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets, 2-track Gold/Violet DAW, 5 workspaces & zero regression", () => {
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const studioSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-studio.js"), "utf8");
-  const dawUiSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-daw-ui.js"), "utf8");
+  const studioSrc = studioSource();
+  const dawUiSrc = dawSource();
 
-  // 1. Authentic Swami JPG & Mandir PNG images copied intact
+  // 1. Authentic Swami JPG & Mandir PNG source images kept intact; the header uses artwork made from them
   const swamiPath = path.join(ROOT, "public/images/studio-swami-authentic.jpg");
   const mandirPath = path.join(ROOT, "public/images/studio-mandir-authentic.png");
   assert.equal(fs.existsSync(swamiPath), true, "Authentic Swami photo must exist in public/images");
@@ -2230,13 +2220,33 @@ test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets,
   const mandirBytes = fs.readFileSync(mandirPath);
   assert.ok(swamiBytes.length > 10000 && swamiBytes[0] === 0xff && swamiBytes[1] === 0xd8 && swamiBytes[2] === 0xff);
   assert.ok(mandirBytes.length > 10000 && mandirBytes[0] === 0x89 && mandirBytes[1] === 0x50 && mandirBytes[2] === 0x4e && mandirBytes[3] === 0x47);
+  // the cut-out portrait in Swami's real colours, WebP with alpha, plus the sky textures (no mandir: the user removed it)
+  ["swami-colour.webp"].forEach((f) => {
+    const bytes = fs.readFileSync(path.join(ROOT, "public/images/studio", f));
+    assert.ok(bytes.length > 20000 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP", `Header artwork ${f}`);
+  });
+  ["stars-night.svg", "motes-day.svg"].forEach((f) => {
+    assert.ok(fs.readFileSync(path.join(ROOT, "public/images/studio", f), "utf8").startsWith("<svg"), `Missing sky texture ${f}`);
+  });
+  // drifting clouds: seamless 2400 px tiles per theme (far bank, near bank, high wisps), switched by the theme
+  // tokens, slid by transform-only animations, held still for reduced motion
+  ["night", "day"].forEach((theme) => {
+    ["far", "near", "wisps"].forEach((layer) => {
+      const f = `clouds-v3-${theme}-${layer}.webp`;
+      const bytes = fs.readFileSync(path.join(ROOT, "public/images/studio", f));
+      assert.ok(bytes.length > 8000 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP", `Cloud layer ${f}`);
+      assert.ok(cssSrc.includes(`/images/studio/${f}`), `Theme token for ${f}`);
+    });
+  });
+  assert.ok(ejsSrc.includes('class="ls-art-clouds"') && ejsSrc.includes("ls-cloud-near") && ejsSrc.includes("ls-cloud-far") && ejsSrc.includes("ls-cloud-wisps"));
+  assert.ok(/@keyframes lsCloudDrift\s*\{\s*from\s*\{\s*transform: translateX\(0\);/.test(cssSrc), "Clouds drift by transform (compositor only)");
+  assert.ok(/prefers-reduced-motion[\s\S]*\.ls-cloud-layer > span[\s\S]*animation: none/.test(cssSrc), "Clouds stay still for reduced motion");
 
   // 2. Immersive devotional header (website nav removed), authentic image tags, 3-column desk & 5 workspaces
   [
     "lsCosmicHeader",
-    "lsMandirGoldenOutline",
+    "lsHeaderCompactBtn",
     "lsAuthenticSwamiImg",
-    "lsAuthenticMandirImg",
     "lsWsArrangeBtn",
     "lsWsRecordingBtn",
     "lsWsMixingBtn",
@@ -2258,8 +2268,14 @@ test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets,
   });
   assert.equal(ejsSrc.includes("ls-cosmic-appnav"), false, "Website top navigation bar must be removed from Studio header");
   assert.equal(ejsSrc.includes('href="/master-bank"'), false, "Website nav links must not appear in Studio header");
-  assert.ok(ejsSrc.includes('/images/studio-swami-authentic.jpg'));
-  assert.ok(ejsSrc.includes('/images/studio-mandir-authentic.png'));
+  assert.ok(ejsSrc.includes("/images/studio/swami-colour.webp"));
+  // its sources: the photo, the matte and the five coloured regions (skin, hands, hair, robe, disc)
+  ["skin", "hands", "hair", "robe", "disc"].forEach((r) => {
+    assert.ok(fs.existsSync(path.join(ROOT, "scripts/studio-art/sources", `swami-photo.region-${r}.png`)), `Portrait region ${r}`);
+  });
+  assert.equal(/ls-art-mandir|mandir-gold|--studio-mandir/.test(ejsSrc + cssSrc), false, "The header has no mandir image");
+  assert.equal(ejsSrc.includes("data-studio-cosmic"), false, "The studio follows the page theme: night sky (dark) or sunrise (light)");
+  assert.equal(/id="lsStudioThemeToggleBtn"[^>]*\shidden/.test(ejsSrc), false, "The studio has its own light / dark switch");
   assert.ok(ejsSrc.includes('data-live-ws-btn="broadcast"') && ejsSrc.includes('data-live-ws-btn="channels"') && ejsSrc.includes('data-live-ws-btn="vault"'));
   assert.ok(ejsSrc.includes('class="ls-lc-studio-desk"') && ejsSrc.includes('class="ls-hstrips-deck"') && ejsSrc.includes("ls-lc-bottom-bar"));
 
@@ -2270,6 +2286,7 @@ test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets,
   assert.equal(st.tracks[1].role, "ch2");
   assert.ok(dawUiSrc.includes("setDawWorkspace") && dawUiSrc.includes("renderRightTrackInspector") && dawUiSrc.includes('setAttribute("data-daw-page"'));
   assert.ok(studioSrc.includes("setLiveWorkspaceFocus") && studioSrc.includes("drawMiniChannelCurve") && studioSrc.includes("openDeepDspDrawer"));
+  assert.ok(studioSrc.includes("syncRangeFill") && studioSrc.includes("bp-studio-header-compact"), "Slider fills and the foldable header artwork");
   assert.equal(studioSrc.includes("syncCosmicDaylightState"), false, "Cosmic dark mode must be unconditional (no daylight override)");
 
   // 4. Zero !important, full-viewport chrome suppression, tonal desk CSS, and 1:1 token parity

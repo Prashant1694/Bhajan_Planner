@@ -6,14 +6,15 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("./live-stream-dsp"));
+    module.exports = factory(require("./live-stream-dsp"), require("./live-stream-schema"));
   } else {
-    root.LiveStreamDawEngine = factory(root.LiveStreamDsp);
+    root.LiveStreamDawEngine = factory(root.LiveStreamDsp, root.LiveStreamSchema);
   }
-})(typeof globalThis !== "undefined" ? globalThis : self, function (Dsp) {
+})(typeof globalThis !== "undefined" ? globalThis : self, function (Dsp, Schema) {
   "use strict";
 
   const MAX_UNDO = 60;
+  const MAX_FX_SLOTS = 10;
   const TRACK_COLORS = ["#9333ea", "#2563eb", "#16a34a", "#d97706", "#0891b2", "#db2777", "#65a30d"];
   let nextClipCounter = 1;
   let nextMarkerCounter = 1;
@@ -161,6 +162,9 @@
       markers: [],
       tracks: createDefaultTracks(),
       masterTrack: createDefaultMasterTrack(),
+      // Mixer buses (group / effect returns) and automation clips: see live-stream-mixer.js
+      buses: [],
+      automationClips: [],
       selectedTrackId: "track-1",
       clipboard: [],
       loopRegion: { enabled: false, startSec: 0, endSec: 0 },
@@ -190,6 +194,12 @@
     if (!state.masterTrack) {
       state.masterTrack = createDefaultMasterTrack();
     }
+    if (!Array.isArray(state.buses)) state.buses = [];
+    if (!Array.isArray(state.automationClips)) state.automationClips = [];
+    state.buses.forEach((b) => {
+      if (!Array.isArray(b.fxRack)) b.fxRack = [];
+      if (!b.automation) b.automation = createDefaultAutomation();
+    });
     if (state.masterTrack.inputTrimDb === undefined) {
       state.masterTrack.inputTrimDb = 0;
     }
@@ -223,6 +233,8 @@
       markers: cloneData(state.markers),
       tracks: cloneData(state.tracks),
       masterTrack: cloneData(state.masterTrack),
+      buses: cloneData(state.buses || []),
+      automationClips: cloneData(state.automationClips || []),
       selectedTrackId: state.selectedTrackId,
       loopRegion: cloneData(state.loopRegion)
     });
@@ -539,16 +551,25 @@
       const newItem = newLayout.items[target.index];
       const totalDelta = newItem.duration - target.duration;
 
+      const newEnd = oldStart + newItem.duration;
+      const mapTrim = (t, isEnd) => {
+        if (t < oldStart) return t;
+        if (t < oldEnd || (isEnd && t <= oldEnd)) {
+          const shifted = Math.max(oldStart, t - dFront);
+          return isEnd ? Math.min(newEnd, shifted) : shifted;
+        }
+        return Math.max(0, t + totalDelta);
+      };
       state.markers = state.markers
         .map((m) => {
           const s = Number(m.start_seconds || 0);
-          if (s < oldStart) return m;
-          if (s < oldEnd) {
-            const shifted = Math.max(oldStart, s - dFront);
-            return { ...m, start_seconds: Math.round(shifted * 100) / 100 };
+          const next = { ...m, start_seconds: Math.round(mapTrim(s, false) * 100) / 100 };
+          if (m.end_seconds != null) {
+            const e = Math.round(mapTrim(Number(m.end_seconds), true) * 100) / 100;
+            if (e > next.start_seconds) next.end_seconds = e;
+            else delete next.end_seconds;
           }
-          const shiftedDown = Math.max(0, s + totalDelta);
-          return { ...m, start_seconds: Math.round(shiftedDown * 100) / 100 };
+          return next;
         })
         .sort((a, b) => a.start_seconds - b.start_seconds);
     }
@@ -811,22 +832,7 @@
         idx < afterLayout.items.length ? afterLayout.items[idx].timelineStart : delStart;
       const downstreamShift = newNextStart - oldNextStart;
 
-      state.markers = state.markers
-        .filter((m) => {
-          const s = Number(m.start_seconds || 0);
-          return s < delStart || s >= delEnd;
-        })
-        .map((m) => {
-          const s = Number(m.start_seconds || 0);
-          if (s >= delEnd) {
-            return {
-              ...m,
-              start_seconds: Math.max(0, Math.round((s + downstreamShift) * 100) / 100)
-            };
-          }
-          return m;
-        })
-        .sort((a, b) => a.start_seconds - b.start_seconds);
+      state.markers = rippleMarkers(state.markers, delStart, delEnd, downstreamShift);
     } else {
       const targetTrackId = target.clip.trackId;
       const gapDur = Math.max(0, delEnd - delStart);
@@ -923,22 +929,7 @@
         : rStart;
     const downstreamShift = newAfterStart - oldFirstAfterSpineStart;
 
-    state.markers = state.markers
-      .filter((m) => {
-        const s = Number(m.start_seconds || 0);
-        return s < rStart || s >= rEnd;
-      })
-      .map((m) => {
-        const s = Number(m.start_seconds || 0);
-        if (s >= rEnd) {
-          return {
-            ...m,
-            start_seconds: Math.max(0, Math.round((s + downstreamShift) * 100) / 100)
-          };
-        }
-        return m;
-      })
-      .sort((a, b) => a.start_seconds - b.start_seconds);
+    state.markers = rippleMarkers(state.markers, rStart, rEnd, downstreamShift);
 
     return true;
   }
@@ -965,7 +956,7 @@
   function getTrackById(state, trackId) {
     ensureTrackState(state);
     if (trackId === "master") return state.masterTrack;
-    return state.tracks.find((t) => t.id === trackId) || null;
+    return state.tracks.find((t) => t.id === trackId) || (state.buses || []).find((b) => b.id === trackId) || null;
   }
 
   function addTrack(state, { name, color, role = "audio", groupId = null } = {}) {
@@ -1070,6 +1061,8 @@
   function addTrackFx(state, trackId, fxType, overrides) {
     const tr = getTrackById(state, trackId);
     if (!tr) return null;
+    // Ten slots per channel, like a hardware-style mixer insert rack.
+    if (Array.isArray(tr.fxRack) && tr.fxRack.length >= MAX_FX_SLOTS) return null;
     pushUndo(state, `Add FX: ${fxType}`);
     const slot = createFxSlotData(fxType, overrides);
     if (!Array.isArray(tr.fxRack)) tr.fxRack = [];
@@ -1233,33 +1226,88 @@
 
   /* ==================== Markers, Undo & Project Persistence ==================== */
 
+  // A marker: where a bhajan starts (and optionally ends) and which plan entry it is. "suggested" marks one
+  // found from the gaps in the recording (LiveStreamMarkers.suggestMarkers) until the user confirms it.
+  function normalizeMarker(m) {
+    const start = Math.max(0, Math.round((Number(m.start_seconds) || 0) * 100) / 100);
+    const out = {
+      id: m.id || genMarkerId(),
+      submission_id: m.submission_id || null,
+      bhajan_title: String(m.bhajan_title || "Untitled Bhajan"),
+      singer_name: String(m.singer_name || "Samiti Singer"),
+      deity: String(m.deity || ""),
+      start_seconds: start
+    };
+    const end = Number(m.end_seconds);
+    if (m.end_seconds != null && Number.isFinite(end) && end > start) out.end_seconds = Math.round(end * 100) / 100;
+    if (m.suggested) out.suggested = true;
+    return out;
+  }
+
   function setMarkers(state, markersList) {
     state.markers = (Array.isArray(markersList) ? markersList : [])
-      .map((m) => ({
-        id: m.id || genMarkerId(),
-        submission_id: m.submission_id || null,
-        bhajan_title: String(m.bhajan_title || "Untitled Bhajan"),
-        singer_name: String(m.singer_name || "Samiti Singer"),
-        deity: String(m.deity || ""),
-        start_seconds: Math.max(0, Math.round((Number(m.start_seconds) || 0) * 100) / 100)
-      }))
+      .map(normalizeMarker)
       .sort((a, b) => a.start_seconds - b.start_seconds);
     return state.markers;
   }
 
-  function addMarker(state, { submission_id = null, bhajan_title, singer_name = "Samiti Singer", deity = "", start_seconds = 0 }) {
+  function addMarker(state, { submission_id = null, bhajan_title, singer_name = "Samiti Singer", deity = "", start_seconds = 0, end_seconds = null, suggested = false }) {
     pushUndo(state, "Add Marker");
-    const marker = {
-      id: genMarkerId(),
-      submission_id,
-      bhajan_title: String(bhajan_title || "Untitled Bhajan"),
-      singer_name: String(singer_name || "Samiti Singer"),
-      deity: String(deity || ""),
-      start_seconds: Math.max(0, Math.round((Number(start_seconds) || 0) * 100) / 100)
-    };
+    const marker = normalizeMarker({ submission_id, bhajan_title, singer_name, deity, start_seconds, end_seconds, suggested });
     state.markers.push(marker);
     state.markers.sort((a, b) => a.start_seconds - b.start_seconds);
     return marker;
+  }
+
+  // Rename, relink to another plan entry, move, set or clear the end (end_seconds: null), confirm.
+  function updateMarker(state, markerId, patch = {}) {
+    const idx = state.markers.findIndex((m) => m.id === markerId);
+    if (idx === -1) return false;
+    pushUndo(state, "Edit Marker");
+    const merged = Object.assign({}, state.markers[idx]);
+    ["submission_id", "bhajan_title", "singer_name", "deity", "start_seconds", "end_seconds", "suggested"].forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(patch, k)) merged[k] = patch[k];
+    });
+    if (patch.end_seconds === null) delete merged.end_seconds;
+    state.markers[idx] = normalizeMarker(merged);
+    state.markers.sort((a, b) => a.start_seconds - b.start_seconds);
+    return true;
+  }
+
+  // Accepts suggested markers (all of them, or the ids given) as the user's own.
+  function confirmMarkers(state, markerIds = null) {
+    const ids = markerIds ? new Set(markerIds) : null;
+    const targets = state.markers.filter((m) => m.suggested && (!ids || ids.has(m.id)));
+    if (!targets.length) return 0;
+    pushUndo(state, "Confirm Markers");
+    targets.forEach((m) => { delete m.suggested; });
+    return targets.length;
+  }
+
+  /**
+   * Markers after a ripple cut of [cutStart, cutEnd) on the main timeline. A marker after the cut moves by
+   * `shift`; one inside the cut moves to the cut point, since the rest of its bhajan follows there, unless
+   * the whole bhajan was inside the cut (its end, or the next marker, falls in the cut too). End times
+   * follow the audio the same way.
+   */
+  function rippleMarkers(markers, cutStart, cutEnd, shift) {
+    const sorted = markers.slice().sort((a, b) => a.start_seconds - b.start_seconds);
+    const mapTime = (t) => (t < cutStart ? t : t >= cutEnd ? t + shift : cutStart);
+    const out = [];
+    sorted.forEach((m, i) => {
+      const s = Number(m.start_seconds || 0);
+      const nextStart = i + 1 < sorted.length ? Number(sorted[i + 1].start_seconds || 0) : Infinity;
+      const implicitEnd = m.end_seconds != null ? Number(m.end_seconds) : nextStart;
+      if (s >= cutStart && s < cutEnd && implicitEnd <= cutEnd) return;
+      const next = Object.assign({}, m, { start_seconds: Math.max(0, Math.round(mapTime(s) * 100) / 100) });
+      if (m.end_seconds != null) {
+        const e = Math.max(0, Math.round(mapTime(Number(m.end_seconds)) * 100) / 100);
+        if (e > next.start_seconds) next.end_seconds = e;
+        else delete next.end_seconds;
+      }
+      out.push(next);
+    });
+    return out.sort((a, b) => a.start_seconds - b.start_seconds);
   }
 
   function nudgeMarker(state, markerId, deltaSec) {
@@ -1293,6 +1341,8 @@
       markers: cloneData(state.markers),
       tracks: cloneData(state.tracks),
       masterTrack: cloneData(state.masterTrack),
+      buses: cloneData(state.buses || []),
+      automationClips: cloneData(state.automationClips || []),
       selectedTrackId: state.selectedTrackId,
       loopRegion: cloneData(state.loopRegion)
     });
@@ -1300,6 +1350,8 @@
     state.markers = prev.markers;
     if (prev.tracks) state.tracks = prev.tracks;
     if (prev.masterTrack) state.masterTrack = prev.masterTrack;
+    if (prev.buses) state.buses = prev.buses;
+    if (prev.automationClips) state.automationClips = prev.automationClips;
     if (prev.selectedTrackId) state.selectedTrackId = prev.selectedTrackId;
     if (prev.loopRegion) state.loopRegion = prev.loopRegion;
     return true;
@@ -1316,6 +1368,8 @@
       markers: cloneData(state.markers),
       tracks: cloneData(state.tracks),
       masterTrack: cloneData(state.masterTrack),
+      buses: cloneData(state.buses || []),
+      automationClips: cloneData(state.automationClips || []),
       selectedTrackId: state.selectedTrackId,
       loopRegion: cloneData(state.loopRegion)
     });
@@ -1323,6 +1377,8 @@
     state.markers = next.markers;
     if (next.tracks) state.tracks = next.tracks;
     if (next.masterTrack) state.masterTrack = next.masterTrack;
+    if (next.buses) state.buses = next.buses;
+    if (next.automationClips) state.automationClips = next.automationClips;
     if (next.selectedTrackId) state.selectedTrackId = next.selectedTrackId;
     if (next.loopRegion) state.loopRegion = next.loopRegion;
     return true;
@@ -1359,7 +1415,7 @@
     ensureTrackState(state);
     const layout = computeTimelineLayout(state.clips);
     return {
-      schemaVersion: "2.0",
+      schemaVersion: Schema ? Schema.DAW_PROJECT_VERSION : 3,
       projectUid: meta.projectUid || `proj-${meta.sessionDate || "session"}-${Date.now().toString(36)}`,
       sessionDate: meta.sessionDate || null,
       title: meta.title || "Bhajan Session Project",
@@ -1376,6 +1432,8 @@
       markers: cloneData(state.markers),
       tracks: cloneData(state.tracks),
       masterTrack: cloneData(state.masterTrack),
+      buses: cloneData(state.buses || []),
+      automationClips: cloneData(state.automationClips || []),
       selectedTrackId: state.selectedTrackId,
       loopRegion: cloneData(state.loopRegion),
       snap: cloneData(state.snap),
@@ -1384,13 +1442,26 @@
     };
   }
 
+  // Loads a saved project. Older formats are upgraded and damaged FX data repaired first; a file
+  // from a newer app version is refused (throws) rather than partially loaded. Returns a report.
   function importProjectManifest(state, manifest) {
     if (!state || !manifest || typeof manifest !== "object") return false;
+    let report = { ok: true, fromVersion: null, migrated: false, droppedPlugins: [] };
+    if (Schema && typeof Schema.migrateDawProject === "function") {
+      const res = Schema.migrateDawProject(manifest);
+      if (res.newerThanSupported) {
+        throw new Error(Schema.newerVersionMessage("project", res.fromVersion));
+      }
+      manifest = res.manifest;
+      report = { ok: true, fromVersion: res.fromVersion, migrated: res.migrated, droppedPlugins: res.droppedPlugins };
+    }
     state.sources = cloneData(manifest.sources || {});
     state.clips = cloneData(manifest.clips || []);
     state.markers = cloneData(manifest.markers || []);
     state.tracks = cloneData(manifest.tracks && manifest.tracks.length ? manifest.tracks : createDefaultTracks());
     state.masterTrack = cloneData(manifest.masterTrack || createDefaultMasterTrack());
+    state.buses = cloneData(manifest.buses || []);
+    state.automationClips = cloneData(manifest.automationClips || []);
     state.selectedTrackId = manifest.selectedTrackId || state.tracks[0].id;
     state.loopRegion = cloneData(manifest.loopRegion || { enabled: false, startSec: 0, endSec: 0 });
     state.snap = cloneData(manifest.snap || { gridEnabled: false, gridSec: 1.0, markersEnabled: true, toleranceSec: 0.35 });
@@ -1398,11 +1469,14 @@
     state.undoStack = [];
     state.redoStack = [];
     ensureTrackState(state);
-    return true;
+    return report;
   }
 
   return {
     AUTOMATION_LANES,
+    MAX_FX_SLOTS,
+    pushUndo,
+    ensureTrackState,
     createInitialState,
     computeTimelineLayout,
     snapTime,
@@ -1448,6 +1522,9 @@
     setLoopRegion,
     setMarkers,
     addMarker,
+    updateMarker,
+    confirmMarkers,
+    rippleMarkers,
     nudgeMarker,
     removeMarker,
     undo,

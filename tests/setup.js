@@ -80,20 +80,47 @@ async function setupTestDb() {
   return initializedPromise;
 }
 
-// Cleanup temp SQLite database files on process exit
+// Cleanup temp SQLite database files.
+// On Windows an open SQLite file cannot be deleted, so the connection is closed first (after the file's
+// last test); the exit handler is the fallback. Anything an interrupted run still left behind is swept
+// at the start of the next one, so the temp folder cannot fill up (it once reached 2.4 GB).
+const TEMP_DB_PATTERN = /^bhajan-test-d+(-d+)?.db(-wal|-shm|-journal)?$/;
+const STALE_AFTER_MS = 15 * 60 * 1000;
+
 function cleanupTempDb() {
   try {
     const dbPath = process.env.DB_PATH;
     const projectDb = path.join(__dirname, "..", "bhajans.db");
-    if (dbPath && dbPath !== projectDb && fs.existsSync(dbPath)) {
-      fs.unlinkSync(dbPath);
-      if (fs.existsSync(`${dbPath}-wal`)) fs.unlinkSync(`${dbPath}-wal`);
-      if (fs.existsSync(`${dbPath}-shm`)) fs.unlinkSync(`${dbPath}-shm`);
+    if (dbPath && dbPath !== projectDb && TEMP_DB_PATTERN.test(path.basename(dbPath))) {
+      ["", "-wal", "-shm", "-journal"].forEach((suffix) => {
+        try { fs.unlinkSync(dbPath + suffix); } catch {}
+      });
     }
   } catch {}
 }
 
+function sweepStaleTempDbs() {
+  try {
+    const dir = os.tmpdir();
+    const now = Date.now();
+    fs.readdirSync(dir).forEach((name) => {
+      if (!TEMP_DB_PATTERN.test(name)) return;
+      const full = path.join(dir, name);
+      try {
+        if (now - fs.statSync(full).mtimeMs > STALE_AFTER_MS) fs.unlinkSync(full);
+      } catch {}
+    });
+  } catch {}
+}
+
+sweepStaleTempDbs();
 process.on("exit", cleanupTempDb);
+try {
+  require("node:test").after(async () => {
+    try { await sequelize.close(); } catch {}
+    cleanupTempDb();
+  });
+} catch {}
 
 module.exports = {
   setupTestDb,

@@ -3,11 +3,8 @@ const router = express.Router();
 
 const liveStreamController = require("../controllers/liveStreamController");
 const { requireLogin, requireApiLogin } = require("../middleware/auth");
+const { r2PresignLimit, r2UploadLimit } = require("../middleware/security");
 
-const rawBinaryChunkParser = express.raw({
-  type: "application/octet-stream",
-  limit: "12mb"
-});
 
 // Admin Live Broadcast Studio & Controls
 router.get("/admin/live-stream", requireLogin, liveStreamController.showStudio);
@@ -21,17 +18,11 @@ router.delete("/api/admin/live-stream/presets/:id", requireApiLogin, liveStreamC
 
 // Admin Direct Cloudflare R2 Upload & Auto-Publish
 router.get("/api/admin/live-stream/r2/status", requireApiLogin, liveStreamController.getR2Status);
-router.post("/api/admin/live-stream/r2/presign", requireApiLogin, liveStreamController.r2PresignUpload);
-router.post("/api/admin/live-stream/r2/upload-init", requireApiLogin, liveStreamController.r2InitUpload);
-router.post(
-  "/api/admin/live-stream/r2/upload-part",
-  requireApiLogin,
-  rawBinaryChunkParser,
-  liveStreamController.r2UploadPart
-);
-router.post("/api/admin/live-stream/r2/upload-complete", requireApiLogin, liveStreamController.r2CompleteUpload);
-router.post("/api/admin/live-stream/r2/upload-abort", requireApiLogin, liveStreamController.r2AbortUpload);
-router.post("/api/admin/live-stream/r2/publish", requireApiLogin, liveStreamController.r2PublishSession);
+router.post("/api/admin/live-stream/r2/presign", requireApiLogin, r2PresignLimit, liveStreamController.r2PresignUpload);
+router.post("/api/admin/live-stream/r2/upload-init", requireApiLogin, r2UploadLimit, liveStreamController.r2InitUpload);
+router.post("/api/admin/live-stream/r2/upload-complete", requireApiLogin, r2UploadLimit, liveStreamController.r2CompleteUpload);
+router.post("/api/admin/live-stream/r2/upload-abort", requireApiLogin, r2UploadLimit, liveStreamController.r2AbortUpload);
+router.post("/api/admin/live-stream/r2/publish", requireApiLogin, r2UploadLimit, liveStreamController.r2PublishSession);
 
 // Admin DAW Studio Project Persistence
 router.get("/api/admin/live-stream/projects", requireApiLogin, liveStreamController.listStudioProjects);

@@ -203,7 +203,7 @@
       type: "saturation",
       name: "Analog Tape / Tube Warmth",
       shortName: "Warmth",
-      defaultParams: { mode: 0, drive: 22, bias: 10, toneHz: 11000, mix: 35, outputDb: 0, autoGain: 1 },
+      defaultParams: { mode: 0, drive: 22, bias: 10, toneHz: 11000, mix: 35, outputDb: 0, autoGain: 1, hq: 0 },
       presets: {
         warm_tape_subtle: { label: "Subtle Tape", params: { mode: 0, drive: 20, bias: 0, toneHz: 11500, mix: 35, outputDb: 0, autoGain: 1 } },
         tube_vocal_harmonic: { label: "Tube Vocal Silk", params: { mode: 1, drive: 30, bias: 16, toneHz: 12000, mix: 30, outputDb: 0, autoGain: 1 } },
@@ -217,7 +217,8 @@
         { key: "toneHz", label: "Warmth Tone", min: 3000, max: 18000, step: 500, unit: " Hz" },
         { key: "mix", label: "Blend Mix", min: 0, max: 100, step: 5, unit: "%" },
         { key: "autoGain", label: "Auto Level-Match", min: 0, max: 1, step: 1, unit: "" },
-        { key: "outputDb", label: "Output Trim", min: -12, max: 6, step: 0.5, unit: " dB" }
+        { key: "outputDb", label: "Output Trim", min: -12, max: 6, step: 0.5, unit: " dB" },
+        { key: "hq", label: "High Quality 4x FIR (0/1)", min: 0, max: 1, step: 1, unit: "" }
       ]
     },
     stereo_width: {
@@ -251,6 +252,37 @@
         { key: "lookaheadMs", label: "Lookahead", min: 0.5, max: 5, step: 0.5, unit: " ms" },
         { key: "releaseMs", label: "Release", min: 20, max: 250, step: 5, unit: " ms" }
       ]
+    },
+    // Rides the level slowly towards a target loudness (gated BS.1770 follower). Used on the live master
+    // (so the stream is as loud as the archive) and available as an insert. Processed by the FX core.
+    loudness_leveler: {
+      type: "loudness_leveler",
+      name: "Loudness Leveler",
+      shortName: "Leveler",
+      defaultParams: { targetLufs: -16, maxBoostDb: 12, maxCutDb: 12, windowSec: 3, gateLufs: -45, riseDbPerSec: 1.5, fallDbPerSec: 4, enabled: 1 },
+      presets: {
+        live_stream: { label: "Live Stream -16 LUFS", params: { targetLufs: -16, maxBoostDb: 12, maxCutDb: 12 } },
+        archive_match: { label: "Match Archive -14 LUFS", params: { targetLufs: -14, maxBoostDb: 14, maxCutDb: 12 } },
+        gentle: { label: "Gentle Ride", params: { targetLufs: -18, maxBoostDb: 6, maxCutDb: 6, riseDbPerSec: 0.8, fallDbPerSec: 2 } }
+      },
+      controls: [
+        { key: "targetLufs", label: "Target Loudness", min: -24, max: -10, step: 0.5, unit: " LUFS" },
+        { key: "maxBoostDb", label: "Max Boost", min: 0, max: 18, step: 1, unit: " dB" },
+        { key: "maxCutDb", label: "Max Cut", min: 0, max: 18, step: 1, unit: " dB" },
+        { key: "gateLufs", label: "Gate (hold below)", min: -60, max: -30, step: 1, unit: " LUFS" },
+        { key: "riseDbPerSec", label: "Rise Speed", min: 0.2, max: 4, step: 0.1, unit: " dB/s" },
+        { key: "fallDbPerSec", label: "Fall Speed", min: 0.5, max: 10, step: 0.5, unit: " dB/s" }
+      ]
+    },
+    // A VST3 plugin hosted by the local audio bridge. The slot keeps the plugin's identity and full state;
+    // audio through it is rendered by the bridge (see docs/bridge-protocol.md, VST3).
+    vst3: {
+      type: "vst3",
+      name: "VST3 Plugin",
+      shortName: "VST3",
+      defaultParams: { latencySamples: 0 },
+      presets: {},
+      controls: []
     }
   };
 
@@ -1207,6 +1239,8 @@
     else if (slot.type === "saturation") res = processSaturationOffline(left, right, p, sampleRate);
     else if (slot.type === "stereo_width") res = processStereoWidthOffline(left, right, p, sampleRate);
     else if (slot.type === "limiter") res = applyTruePeakLimiterOffline(left, right, Object.assign({ sampleRate }, p));
+    else if (slot.type === "console_eq") res = processConsoleEqOffline(left, right, p, sampleRate);
+    else if (slot.type === "console_dynamics") res = processStripDynamicsOffline(left, right, p, sampleRate);
     else res = { left: new Float32Array(left), right: right ? new Float32Array(right) : null };
 
     const wetDry = clamp(Number(slot.wetDry ?? 100) / 100, 0, 1);
@@ -1525,7 +1559,9 @@
       stLufsList.push(integratedLufs);
     }
 
-    const shortTermMaxLufs = stLufsList.length ? Math.max(...stLufsList) : momentaryMaxLufs;
+    // A loop, not Math.max(...list): a three-hour programme has ~100k values, too many to spread.
+    let shortTermMaxLufs = stLufsList.length ? -Infinity : momentaryMaxLufs;
+    for (let i = 0; i < stLufsList.length; i++) if (stLufsList[i] > shortTermMaxLufs) shortTermMaxLufs = stLufsList[i];
     let loudnessRangeLu = 0;
     if (stLufsList.length >= 2) {
       const sorted = stLufsList.filter((v) => v > integratedLufs - 20).sort((a, b) => a - b);
@@ -1544,6 +1580,342 @@
       samplePeakDb,
       truePeakDb,
       rmsDb
+    };
+  }
+
+  /**
+   * analyzeLoudnessFull for a programme that arrives in pieces (a long export is never held in memory whole):
+   * push(left, right|null) the audio in order, then result(). Same filters, windows and summation order as
+   * analyzeLoudnessFull, so the numbers are identical, for any piece sizes.
+   */
+  function createLoudnessMeter(sampleRate = 48000) {
+    const sr = Number(sampleRate) || 48000;
+    const { stage1, stage2 } = getKWeightingBiquads(sr);
+    const momSamples = Math.max(1, Math.round(sr * 0.4));
+    const stepSamples = Math.max(1, Math.round(sr * 0.1));
+    const stSamples = Math.max(1, Math.round(sr * 3.0));
+    const SUB = 65536;
+    const keep = Math.max(stSamples, momSamples);
+    let kwL = new Float32Array(keep + SUB);
+    let kwR = new Float32Array(keep + SUB);
+    let base = 0; // timeline frame of kwL[0]
+    let have = 0; // frames held from `base`
+    let total = 0;
+    let stereo = null;
+    const fL1 = [0, 0, 0, 0], fL2 = [0, 0, 0, 0], fR1 = [0, 0, 0, 0], fR2 = [0, 0, 0, 0];
+    let maxPeak = 0;
+    let sumSqTotal = 0;
+    let tpMax = 0;
+    const histL = new Float32Array(11 + SUB);
+    const histR = new Float32Array(11 + SUB);
+    let nextMom = 0;
+    let nextSt = 0;
+    const momEnergies = [];
+    const stLufsList = [];
+    const tmp = new Float32Array(SUB);
+
+    function biquad(arr, n, c, s) {
+      const { b0, b1, b2, a1, a2 } = c;
+      let x1 = s[0], x2 = s[1], y1 = s[2], y2 = s[3];
+      for (let i = 0; i < n; i += 1) {
+        const x0 = arr[i];
+        const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1;
+        x1 = x0;
+        y2 = y1;
+        y1 = y0;
+        arr[i] = y0;
+      }
+      s[0] = x1; s[1] = x2; s[2] = y1; s[3] = y2;
+    }
+
+    // measureTruePeakDb's 4x interpolation at sample i needs i-5 .. i+6; `hist` holds the 11 before this piece.
+    function truePeak(hist, src, start, n) {
+      hist.set(src.subarray(start, start + n), 11);
+      for (let q = 0; q < n; q += 1) {
+        const a = Math.abs(src[start + q]);
+        if (a > tpMax) tpMax = a;
+        const j = total + q; // frame now arriving: interpolate around j - 6
+        if (j >= 11) {
+          const c = q + 11 - 6;
+          for (let p = 0; p < 4; p++) {
+            const k = BS1770_PHASES[p];
+            let acc = 0;
+            for (let t = 0; t < 12; t++) acc += hist[c - 5 + t] * k[t];
+            const v = Math.abs(acc);
+            if (v > tpMax) tpMax = v;
+          }
+        }
+      }
+      hist.copyWithin(0, n, n + 11);
+    }
+
+    function windows() {
+      const end = base + have;
+      while (nextMom + momSamples <= end) {
+        let sum = 0;
+        const s = nextMom - base;
+        for (let i = s; i < s + momSamples; i++) sum += kwL[i] * kwL[i] + kwR[i] * kwR[i];
+        momEnergies.push(sum / momSamples);
+        nextMom += stepSamples;
+      }
+      while (nextSt + stSamples <= end) {
+        let sum = 0;
+        const s = nextSt - base;
+        for (let i = s; i < s + stSamples; i++) sum += kwL[i] * kwL[i] + kwR[i] * kwR[i];
+        const lufs = sum > 0 ? -0.691 + 10 * Math.log10(sum / stSamples) : -Infinity;
+        if (lufs > -70) stLufsList.push(lufs);
+        nextSt += stepSamples;
+      }
+      // a short programme keeps everything (result() may need the whole of it)
+      const drop = total < keep ? 0 : Math.min(nextMom, nextSt) - base;
+      if (drop > 0) {
+        kwL.copyWithin(0, drop, have);
+        if (stereo) kwR.copyWithin(0, drop, have);
+        base += drop;
+        have -= drop;
+      }
+    }
+
+    function pushPiece(left, right, start, n) {
+      for (let i = 0; i < n; i += 1) {
+        const sL = left[start + i];
+        const aL = Math.abs(sL);
+        if (aL > maxPeak) maxPeak = aL;
+        sumSqTotal += sL * sL;
+        if (stereo) {
+          const sR = right[start + i];
+          const aR = Math.abs(sR);
+          if (aR > maxPeak) maxPeak = aR;
+          sumSqTotal += sR * sR;
+        }
+      }
+      truePeak(histL, left, start, n);
+      if (stereo) truePeak(histR, right, start, n);
+      if (have + n > kwL.length) {
+        const grow = (a) => { const b = new Float32Array(have + n + SUB); b.set(a.subarray(0, have)); return b; };
+        kwL = grow(kwL);
+        kwR = stereo ? grow(kwR) : kwL;
+      }
+      tmp.set(left.subarray(start, start + n));
+      biquad(tmp, n, stage1, fL1);
+      biquad(tmp, n, stage2, fL2);
+      kwL.set(tmp.subarray(0, n), have);
+      if (stereo) {
+        tmp.set(right.subarray(start, start + n));
+        biquad(tmp, n, stage1, fR1);
+        biquad(tmp, n, stage2, fR2);
+        kwR.set(tmp.subarray(0, n), have);
+      }
+      have += n;
+      total += n;
+      windows();
+    }
+
+    return {
+      push(left, right) {
+        if (!left || !left.length) return;
+        if (stereo === null) {
+          stereo = Boolean(right && right.length === left.length);
+          if (!stereo) kwR = kwL;
+        }
+        for (let s = 0; s < left.length; s += SUB) pushPiece(left, stereo ? right : null, s, Math.min(SUB, left.length - s));
+      },
+      get frames() { return total; },
+      result() {
+        if (!total || maxPeak === 0) {
+          return { integratedLufs: -Infinity, shortTermMaxLufs: -Infinity, momentaryMaxLufs: -Infinity, loudnessRangeLu: 0, samplePeakDb: -Infinity, truePeakDb: -Infinity, rmsDb: -Infinity };
+        }
+        const energies = momEnergies.slice();
+        if (total < momSamples) {
+          let sum = 0;
+          for (let i = 0; i < total; i++) sum += kwL[i] * kwL[i] + kwR[i] * kwR[i];
+          energies.push(sum / total);
+        }
+        let momentaryMaxLufs = -Infinity;
+        const absGateEnergies = [];
+        for (let i = 0; i < energies.length; i++) {
+          const e = energies[i];
+          const lufs = e > 0 ? -0.691 + 10 * Math.log10(e) : -Infinity;
+          if (lufs > momentaryMaxLufs) momentaryMaxLufs = lufs;
+          if (e > 0 && lufs > -70) absGateEnergies.push(e);
+        }
+        let integratedLufs = -Infinity;
+        if (absGateEnergies.length > 0) {
+          let absMean = 0;
+          for (let i = 0; i < absGateEnergies.length; i++) absMean += absGateEnergies[i];
+          absMean /= absGateEnergies.length;
+          const relThreshold = -0.691 + 10 * Math.log10(absMean) - 10;
+          const relGateEnergies = absGateEnergies.filter((e) => -0.691 + 10 * Math.log10(e) > relThreshold);
+          const finalSet = relGateEnergies.length ? relGateEnergies : absGateEnergies;
+          let finalMean = 0;
+          for (let i = 0; i < finalSet.length; i++) finalMean += finalSet[i];
+          integratedLufs = -0.691 + 10 * Math.log10(finalMean / finalSet.length);
+        }
+        const st = total >= stSamples ? stLufsList.slice() : (Number.isFinite(integratedLufs) ? [integratedLufs] : []);
+        let shortTermMaxLufs = st.length ? -Infinity : momentaryMaxLufs;
+        for (let i = 0; i < st.length; i++) if (st[i] > shortTermMaxLufs) shortTermMaxLufs = st[i];
+        let loudnessRangeLu = 0;
+        if (st.length >= 2) {
+          const sorted = st.filter((v) => v > integratedLufs - 20).sort((a, b) => a - b);
+          if (sorted.length >= 2) {
+            loudnessRangeLu = Math.max(0, sorted[Math.floor(0.95 * (sorted.length - 1))] - sorted[Math.floor(0.1 * (sorted.length - 1))]);
+          }
+        }
+        return {
+          integratedLufs,
+          shortTermMaxLufs,
+          momentaryMaxLufs,
+          loudnessRangeLu,
+          samplePeakDb: gainToDb(maxPeak),
+          truePeakDb: gainToDb(tpMax),
+          rmsDb: gainToDb(Math.sqrt(sumSqTotal / (total * (stereo ? 2 : 1))))
+        };
+      }
+    };
+  }
+
+  /**
+   * applyTruePeakLimiterOffline for a programme that arrives in pieces. push(left, right) takes the next
+   * input and returns the output that is ready ({ left, right }; it looks up to a second ahead, so early
+   * calls return less); finish() returns the rest. `totalFrames` is the whole programme's length. The output
+   * is identical to the offline limiter's before its final trim: the backward look-ahead pass converges
+   * within a few thousand samples, far inside the one-second context kept here. The trim is the caller's: it
+   * measures the true peak of the result and, if that is over the ceiling, runs again with opts.trim.
+   */
+  function createTruePeakLimiter(opts = {}) {
+    const ceilingDb = clamp(Number(opts.ceilingDb ?? -1.0), -12, 0);
+    const thresholdDb = Number(opts.thresholdDb ?? ceilingDb);
+    const lookaheadMs = clamp(Number(opts.lookaheadMs ?? 2.5), 0.5, 10);
+    const releaseMs = clamp(Number(opts.releaseMs ?? 80), 10, 500);
+    const sampleRate = Number(opts.sampleRate) || 48000;
+    const N = Math.max(0, Math.round(Number(opts.totalFrames) || 0));
+    const trim = Number.isFinite(Number(opts.trim)) && opts.trim != null ? Number(opts.trim) : 1;
+    const stereo = opts.stereo !== false;
+    const ceilLin = dbToGain(ceilingDb);
+    const driveGain = thresholdDb < ceilingDb ? dbToGain(ceilingDb - thresholdDb) : 1;
+    const lookSamples = Math.max(1, Math.round((sampleRate * lookaheadMs) / 1000));
+    const relCoeff = Math.exp(-1 / Math.max(1, (sampleRate * releaseMs) / 1000));
+    const safeCeil = ceilLin * 0.96;
+    const holdStep = Math.max(2, lookSamples * 0.55);
+    const CONTEXT = Math.max(8192, Math.round(sampleRate));
+
+    // input from frame `base`; env (step 1) and hold (step 2) for frames from `base` too
+    let cap = CONTEXT * 4;
+    let inL = new Float32Array(cap);
+    let inR = new Float32Array(cap);
+    let env = new Float32Array(cap);
+    let hold = new Float32Array(cap);
+    let base = 0;
+    let got = 0; // input frames received (timeline frames 0 .. got)
+    let envEnd = 0; // env known for frames < envEnd
+    let outPos = 0; // next output frame
+    let g = 1;
+    let minGainApplied = 1;
+    let limiterEngaged = false;
+
+    function ensure(frames) {
+      if (frames <= cap) return;
+      cap = Math.max(frames, cap * 2);
+      const grow = (a) => { const b = new Float32Array(cap); b.set(a.subarray(0, got - base)); return b; };
+      inL = grow(inL); inR = grow(inR); env = grow(env); hold = grow(hold);
+    }
+
+    function stepOne(upTo) {
+      for (let i = envEnd; i < upTo; i++) {
+        const li = i - base;
+        let pk = Math.abs(inL[li] * driveGain);
+        if (stereo) {
+          const r = Math.abs(inR[li] * driveGain);
+          if (r > pk) pk = r;
+        }
+        if (i >= 5 && i + 6 < N) {
+          for (let p = 0; p < 4; p++) {
+            const k = BS1770_PHASES[p];
+            let accL = 0;
+            let accR = 0;
+            for (let t = 0; t < 12; t++) {
+              accL += inL[li - 5 + t] * k[t];
+              if (stereo) accR += inR[li - 5 + t] * k[t];
+            }
+            const tpL = Math.abs(accL * driveGain);
+            if (tpL > pk) pk = tpL;
+            if (stereo) {
+              const tpR = Math.abs(accR * driveGain);
+              if (tpR > pk) pk = tpR;
+            }
+          }
+        }
+        env[li] = pk > safeCeil ? safeCeil / pk : 1;
+      }
+      envEnd = upTo;
+    }
+
+    function emit(final) {
+      // step 1 for every frame whose neighbours (up to i + 6) are in
+      const canEnv = got >= N ? N : Math.max(envEnd, got - 6);
+      if (canEnv > envEnd) stepOne(canEnv);
+      const F = envEnd >= N ? N : envEnd - CONTEXT;
+      if (!(F > outPos) && !final) return { left: new Float32Array(0), right: stereo ? new Float32Array(0) : null };
+      const upTo = Math.max(outPos, F);
+      // step 2: backward hold from the end of what is known (exact for frames < F)
+      let holdMin = 1;
+      for (let i = envEnd - 1; i >= outPos; i--) {
+        const li = i - base;
+        if (env[li] < holdMin) holdMin = env[li];
+        else holdMin += (1 - holdMin) / holdStep;
+        hold[li] = Math.min(env[li], holdMin);
+      }
+      // step 3: release smoothing (state carried across calls) and the gain
+      const n = upTo - outPos;
+      const oL = new Float32Array(n);
+      const oR = stereo ? new Float32Array(n) : null;
+      for (let q = 0; q < n; q++) {
+        const li = outPos + q - base;
+        const target = hold[li];
+        g = target < g ? target : relCoeff * g + (1 - relCoeff) * target;
+        if (g < 0.999) limiterEngaged = true;
+        if (g < minGainApplied) minGainApplied = g;
+        oL[q] = inL[li] * driveGain * g;
+        if (oR) oR[q] = inR[li] * driveGain * g;
+      }
+      if (trim !== 1) {
+        for (let q = 0; q < n; q++) {
+          oL[q] *= trim;
+          if (oR) oR[q] *= trim;
+        }
+      }
+      outPos = upTo;
+      // forget what no later step needs (step 1 looks 5 frames back)
+      const drop = Math.max(0, outPos - 5 - base);
+      if (drop > CONTEXT) {
+        const keepN = got - base - drop;
+        inL.copyWithin(0, drop, drop + keepN);
+        if (stereo) inR.copyWithin(0, drop, drop + keepN);
+        env.copyWithin(0, drop, drop + keepN);
+        base += drop;
+      }
+      return { left: oL, right: oR };
+    }
+
+    return {
+      push(left, right) {
+        const n = left ? left.length : 0;
+        if (n) {
+          ensure(got - base + n);
+          inL.set(left, got - base);
+          if (stereo) inR.set(right || left, got - base);
+          got += n;
+        }
+        return emit(false);
+      },
+      finish() {
+        if (got !== N) throw new Error(`True-peak limiter: expected ${N} frames, got ${got}.`);
+        return emit(true);
+      },
+      stats() {
+        return { limiterEngaged: limiterEngaged || trim !== 1, maxGrDb: -gainToDb(minGainApplied * trim), minGainApplied };
+      }
     };
   }
 
@@ -1736,7 +2108,15 @@
       if (!slot || slot.enabled === false) return null;
       const p = slot.params || {};
       const stateObj = { slot, type: slot.type, p, wetDry: clamp(Number(slot.wetDry ?? 100) / 100, 0, 1) };
-      if (slot.type === "eq") {
+      if (slot.type === "console_eq") {
+        stateObj.stages = buildConsoleEqStages(p, sr).map((c) => ({
+          c,
+          L: { x1: 0, x2: 0, y1: 0, y2: 0 },
+          R: { x1: 0, x2: 0, y1: 0, y2: 0 }
+        }));
+      } else if (slot.type === "console_dynamics") {
+        stateObj.engine = createStripDynamicsProcessor(sr, p);
+      } else if (slot.type === "eq") {
         if (Number(p.linearPhase) === 1) {
           const kernel = buildLinearPhaseEqKernel(p, sr, 513);
           stateObj.kernel = kernel;
@@ -1871,7 +2251,10 @@
           st.olaR.fill(0);
           st.olaR.set(convR.subarray(len, Math.min(convR.length, len + kLen - 1)));
         }
-      } else if ((st.type === "eq" || st.type === "filter") && st.stages) {
+      } else if (st.type === "console_dynamics" && st.engine) {
+        // In-place is safe: each sample is read before it is written.
+        st.engine.process(outL, outR || outL, outL, outR || outL, len);
+      } else if ((st.type === "eq" || st.type === "filter" || st.type === "console_eq") && st.stages) {
         for (let s = 0; s < st.stages.length; s += 1) {
           applyBiquadStateful(outL, st.stages[s].c, st.stages[s].L);
           if (outR) applyBiquadStateful(outR, st.stages[s].c, st.stages[s].R);
@@ -2540,6 +2923,63 @@
         setParam(lim.threshold, ceil, ctx, instant);
         setParam(lim.release, clamp((Number(p.releaseMs) || 80) / 1000, 0.01, 0.5), ctx, instant);
       };
+    } else if (slot.type === "console_eq") {
+      // Same native filters as the live console channel/master EQ.
+      const hp1 = ctx.createBiquadFilter(); hp1.type = "highpass";
+      const hp2 = ctx.createBiquadFilter(); hp2.type = "highpass";
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass";
+      const bandNodes = [];
+      let cur = slotIn.connect(hp1).connect(hp2).connect(lp);
+      for (let b = 0; b < CONSOLE_EQ_BANDS; b += 1) {
+        const node = ctx.createBiquadFilter();
+        cur = cur.connect(node);
+        bandNodes.push(node);
+      }
+      cur.connect(wetActive);
+      updateImpl = function (p, instant) {
+        const q = Number(p.filterQdB ?? 0.707);
+        // HPF at 0 Hz and LPF at Nyquist are pass-through in Web Audio.
+        [[hp1, p.hpfHz, 0], [hp2, p.hpf2Hz, 0], [lp, p.lpfHz, ctx.sampleRate / 2]].forEach(([node, hz, offHz]) => {
+          setParam(node.Q, q, ctx, instant);
+          setParam(node.frequency, Number(hz) > 0 ? Number(hz) : offHz, ctx, instant);
+        });
+        bandNodes.forEach((node, i) => {
+          const b = i + 1;
+          const type = CONSOLE_EQ_BAND_TYPES[Math.round(Number(p[`b${b}Type`]) || 0)];
+          node.type = type || "peaking";
+          setParam(node.frequency, Number(p[`b${b}Freq`]) || 1000, ctx, instant);
+          setParam(node.Q, Number(p[`b${b}Q`]) || 1, ctx, instant);
+          setParam(node.gain, type ? Number(p[`b${b}Gain`]) || 0 : 0, ctx, instant);
+        });
+      };
+    } else if (slot.type === "console_dynamics") {
+      // The live strip processor. Needs live-stream-dsp.js + live-stream-worklet.js added to this context
+      // (ctx.__bpStripDspReady); the DAW awaits that before building preview / render graphs.
+      let dynNode = null;
+      if (ctx.__bpStripDspReady && typeof AudioWorkletNode === "function") {
+        try {
+          dynNode = new AudioWorkletNode(ctx, "bp-pro-dsp", {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2]
+          });
+        } catch (_) {
+          dynNode = null;
+        }
+      }
+      if (dynNode) {
+        let lastMeters = null;
+        dynNode.port.onmessage = (ev) => {
+          if (ev.data && ev.data.type === "dsp-meters") lastMeters = ev.data;
+        };
+        slotIn.connect(dynNode).connect(wetActive);
+        meterReader = () => (lastMeters ? Math.min(Number(lastMeters.compGrDb) || 0, Number(lastMeters.limiterGrDb) || 0) : 0);
+        updateImpl = function (p) {
+          dynNode.port.postMessage({ type: "params", params: Object.assign({}, p) });
+        };
+      } else {
+        slotIn.connect(wetActive);
+      }
     } else {
       slotIn.connect(wetActive);
     }
@@ -2581,6 +3021,8 @@
     for (let i = 0; i < list.length; i += 1) {
       const slot = list[i];
       if (!slot || !FX_CATALOG[slot.type]) continue;
+      // These exist only in the mix engine (FX core / bridge); the Web Audio fallback graph passes them by.
+      if (slot.type === "loudness_leveler" || slot.type === "vst3") continue;
       if (isOffline && slot.enabled === false) continue;
       const built = createSingleFxSlotNodes(ctx, slot, isOffline);
       cursor.connect(built.input);
@@ -2596,7 +3038,6 @@
    * Total deterministic group-delay latency (in samples) for enabled Linear-Phase FIR EQ slots on a rack.
    */
   function getFxRackLatencySamples(fxRack, sampleRate = 48000) {
-    void sampleRate;
     const list = Array.isArray(fxRack) ? fxRack : [];
     let total = 0;
     for (let i = 0; i < list.length; i += 1) {
@@ -2604,6 +3045,8 @@
       if (!slot || slot.enabled === false) continue;
       if (slot.type === "eq" && Number(slot.params && slot.params.linearPhase) === 1) {
         total += 256; // (513 - 1) / 2 symmetric FIR group delay
+      } else if (slot.type === "console_dynamics") {
+        total += stripLatencySamples(slot.params, sampleRate); // limiter look-ahead
       }
     }
     return total;
@@ -2614,231 +3057,6 @@
     HALL_IR_PRESETS[k] = Object.assign({ label: FX_CATALOG.reverb.presets[k].label }, FX_CATALOG.reverb.presets[k].params);
   });
   HALL_IR_PRESETS.mandir_warm = Object.assign({ label: "Mandir Warm Hall" }, FX_CATALOG.reverb.presets.medium_prayer_hall.params);
-
-  function buildChannelAndMasterDsp(ctx, cfg) {
-    const config = cfg || {};
-    const isOffline = typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext;
-
-    const instIn = ctx.createGain();
-    const vocalIn = ctx.createGain();
-    const stereoIn = ctx.createGain();
-
-    // Post-Trim/EQ/Comp -> Fader -> Pre/Post Send -> Pan -> MixBus
-    const instTrim = ctx.createGain();
-    const instHpf1 = ctx.createBiquadFilter(); instHpf1.type = "highpass"; instHpf1.Q.value = 0.707;
-    const instHpf2 = ctx.createBiquadFilter(); instHpf2.type = "highpass"; instHpf2.Q.value = 0.707;
-    const instLpf = ctx.createBiquadFilter(); instLpf.type = "lowpass"; instLpf.Q.value = 0.707;
-    const instEqLow = ctx.createBiquadFilter(); instEqLow.type = "lowshelf"; instEqLow.frequency.value = 90;
-    const instEqMid = ctx.createBiquadFilter(); instEqMid.type = "peaking"; instEqMid.frequency.value = 450; instEqMid.Q.value = 1.0;
-    const instEqHigh = ctx.createBiquadFilter(); instEqHigh.type = "highshelf"; instEqHigh.frequency.value = 4500;
-    const instComp = ctx.createDynamicsCompressor(); instComp.knee.value = 8; instComp.attack.value = 0.014; instComp.release.value = 0.18;
-    const instGain = ctx.createGain();
-    const instMute = ctx.createGain();
-    const instPreSend = ctx.createGain();
-    const instPostSend = ctx.createGain();
-    const instPanner = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
-
-    const vocalTrim = ctx.createGain();
-    const vocalHpf1 = ctx.createBiquadFilter(); vocalHpf1.type = "highpass"; vocalHpf1.Q.value = 0.707;
-    const vocalHpf2 = ctx.createBiquadFilter(); vocalHpf2.type = "highpass"; vocalHpf2.Q.value = 0.707;
-    const vocalLpf = ctx.createBiquadFilter(); vocalLpf.type = "lowpass"; vocalLpf.Q.value = 0.707;
-    const vocalEqLow = ctx.createBiquadFilter(); vocalEqLow.type = "lowshelf"; vocalEqLow.frequency.value = 220;
-    const vocalEqMid = ctx.createBiquadFilter(); vocalEqMid.type = "peaking"; vocalEqMid.frequency.value = 3200; vocalEqMid.Q.value = 1.1;
-    const vocalDeesser = ctx.createBiquadFilter(); vocalDeesser.type = "peaking"; vocalDeesser.frequency.value = 6500; vocalDeesser.Q.value = 3.2;
-    const vocalEqHigh = ctx.createBiquadFilter(); vocalEqHigh.type = "highshelf"; vocalEqHigh.frequency.value = 9000;
-    const vocalComp = ctx.createDynamicsCompressor(); vocalComp.knee.value = 10; vocalComp.attack.value = 0.008; vocalComp.release.value = 0.16;
-    const vocalGain = ctx.createGain();
-    const vocalMute = ctx.createGain();
-    const vocalPreSend = ctx.createGain();
-    const vocalPostSend = ctx.createGain();
-    const vocalPanner = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
-
-    const mixBus = ctx.createGain();
-    const reverbSend = ctx.createGain();
-    const convolver = ctx.createConvolver();
-    const reverbReturn = ctx.createGain();
-
-    const m80 = ctx.createBiquadFilter(); m80.type = "lowshelf"; m80.frequency.value = 80;
-    const m250 = ctx.createBiquadFilter(); m250.type = "peaking"; m250.frequency.value = 250; m250.Q.value = 1.0;
-    const m1k = ctx.createBiquadFilter(); m1k.type = "peaking"; m1k.frequency.value = 1000; m1k.Q.value = 0.9;
-    const m3k5 = ctx.createBiquadFilter(); m3k5.type = "peaking"; m3k5.frequency.value = 3500; m3k5.Q.value = 1.1;
-    const m10k = ctx.createBiquadFilter(); m10k.type = "highshelf"; m10k.frequency.value = 10000;
-
-    const glueComp = ctx.createDynamicsCompressor(); glueComp.knee.value = 12; glueComp.attack.value = 0.02; glueComp.release.value = 0.25;
-    const limiter = ctx.createDynamicsCompressor(); limiter.knee.value = 0; limiter.attack.value = 0.001; limiter.release.value = 0.08;
-    const masterGain = ctx.createGain();
-
-    const instPostDyn = instIn
-      .connect(instTrim)
-      .connect(instHpf1)
-      .connect(instHpf2)
-      .connect(instLpf)
-      .connect(instEqLow)
-      .connect(instEqMid)
-      .connect(instEqHigh)
-      .connect(instComp);
-    instPostDyn.connect(instPreSend).connect(reverbSend);
-    const instPostFader = instPostDyn.connect(instGain).connect(instMute);
-    instPostFader.connect(instPostSend).connect(reverbSend);
-    if (instPanner) {
-      instPostFader.connect(instPanner).connect(mixBus);
-    } else {
-      instPostFader.connect(mixBus);
-    }
-
-    const vocalPostDyn = vocalIn
-      .connect(vocalTrim)
-      .connect(vocalHpf1)
-      .connect(vocalHpf2)
-      .connect(vocalLpf)
-      .connect(vocalEqLow)
-      .connect(vocalEqMid)
-      .connect(vocalDeesser)
-      .connect(vocalEqHigh)
-      .connect(vocalComp);
-    vocalPostDyn.connect(vocalPreSend).connect(reverbSend);
-    const vocalPostFader = vocalPostDyn.connect(vocalGain).connect(vocalMute);
-    vocalPostFader.connect(vocalPostSend).connect(reverbSend);
-    if (vocalPanner) {
-      vocalPostFader.connect(vocalPanner).connect(mixBus);
-    } else {
-      vocalPostFader.connect(mixBus);
-    }
-
-    reverbSend.connect(convolver).connect(reverbReturn).connect(mixBus);
-    stereoIn.connect(mixBus);
-
-    mixBus.connect(m80).connect(m250).connect(m1k).connect(m3k5).connect(m10k).connect(glueComp).connect(limiter).connect(masterGain);
-
-    let lastRevSig = null;
-
-    function updateConfig(nextCfg, instant) {
-      const c = nextCfg || {};
-      const inst = c.inst || {};
-      const vocal = c.vocal || {};
-      const reverb = c.reverb || {};
-      const master = c.master || {};
-      const useInstant = Boolean(instant || isOffline);
-
-      const instPol = inst.polarity ? -1 : 1;
-      const instTrimVal = dbToGain(clamp(Number(inst.trimDb) || 0, -18, 18));
-      const instHpfHz = inst.eqBypass ? 10 : Math.max(20, Number(inst.hpf) || 45);
-      setParam(instTrim.gain, instPol * instTrimVal, ctx, useInstant);
-      setParam(instHpf1.frequency, instHpfHz, ctx, useInstant);
-      setParam(instHpf2.frequency, (!inst.eqBypass && Number(inst.hpfSlope) === 24) ? instHpfHz : 10, ctx, useInstant);
-      setParam(instLpf.frequency, inst.eqBypass ? 22000 : clamp(Number(inst.lpf) || 20000, 1500, 22000), ctx, useInstant);
-      setParam(instEqLow.frequency, clamp(Number(inst.lowFreq) || 90, 40, 400), ctx, useInstant);
-      setParam(instEqLow.gain, inst.eqBypass ? 0 : (Number(inst.low) || 0), ctx, useInstant);
-      setParam(instEqMid.frequency, clamp(Number(inst.midFreq) || 450, 150, 6000), ctx, useInstant);
-      setParam(instEqMid.Q, clamp(Number(inst.midQ) || 1.0, 0.3, 8), ctx, useInstant);
-      setParam(instEqMid.gain, inst.eqBypass ? 0 : (Number(inst.mid) || 0), ctx, useInstant);
-      setParam(instEqHigh.frequency, clamp(Number(inst.highFreq) || 4500, 1500, 16000), ctx, useInstant);
-      setParam(instEqHigh.gain, inst.eqBypass ? 0 : (Number(inst.high) || 0), ctx, useInstant);
-      setParam(instComp.threshold, inst.comp ? clamp(Number(inst.compThreshDb ?? -16), -40, 0) : 0, ctx, useInstant);
-      setParam(instComp.ratio, inst.comp ? clamp(Number(inst.compRatio ?? 2.5), 1, 16) : 1, ctx, useInstant);
-      setParam(instComp.attack, clamp((Number(inst.compAttackMs ?? 14)) / 1000, 0.001, 0.2), ctx, useInstant);
-      setParam(instComp.release, clamp((Number(inst.compReleaseMs ?? 180)) / 1000, 0.02, 0.8), ctx, useInstant);
-      const instMakeup = inst.comp ? dbToGain(clamp(Number(inst.compMakeupDb) || 0, -12, 12)) : 1;
-      setParam(instGain.gain, (Number(inst.gain ?? 100) / 100) * instMakeup, ctx, useInstant);
-      setParam(instMute.gain, inst.mute ? 0 : 1, ctx, useInstant);
-      const instRevAmt = clamp(Number(inst.reverbSend ?? 65) / 100, 0, 1.5);
-      setParam(instPreSend.gain, inst.preFaderSend && !inst.mute ? instRevAmt : 0, ctx, useInstant);
-      setParam(instPostSend.gain, !inst.preFaderSend ? instRevAmt : 0, ctx, useInstant);
-      if (instPanner && instPanner.pan) {
-        setParam(instPanner.pan, clamp((Number(inst.pan) || 0) / 100, -1, 1), ctx, useInstant);
-      }
-
-      const vocalPol = vocal.polarity ? -1 : 1;
-      const vocalTrimVal = dbToGain(clamp(Number(vocal.trimDb) || 0, -18, 18));
-      const vocalHpfHz = vocal.eqBypass ? 10 : Math.max(20, Number(vocal.hpf) || 85);
-      setParam(vocalTrim.gain, vocalPol * vocalTrimVal, ctx, useInstant);
-      setParam(vocalHpf1.frequency, vocalHpfHz, ctx, useInstant);
-      setParam(vocalHpf2.frequency, (!vocal.eqBypass && Number(vocal.hpfSlope) === 24) ? vocalHpfHz : 10, ctx, useInstant);
-      setParam(vocalLpf.frequency, vocal.eqBypass ? 22000 : clamp(Number(vocal.lpf) || 20000, 1500, 22000), ctx, useInstant);
-      setParam(vocalEqLow.frequency, clamp(Number(vocal.lowFreq) || 220, 40, 500), ctx, useInstant);
-      setParam(vocalEqLow.gain, vocal.eqBypass ? 0 : (Number(vocal.low) || 0), ctx, useInstant);
-      setParam(vocalEqMid.frequency, clamp(Number(vocal.midFreq) || 3200, 200, 8000), ctx, useInstant);
-      setParam(vocalEqMid.Q, clamp(Number(vocal.midQ) || 1.1, 0.3, 8), ctx, useInstant);
-      setParam(vocalEqMid.gain, vocal.eqBypass ? 0 : (Number(vocal.mid) || 0), ctx, useInstant);
-      setParam(vocalDeesser.frequency, clamp(Number(vocal.deessFreq) || 6500, 3500, 11000), ctx, useInstant);
-      setParam(vocalDeesser.Q, clamp(Number(vocal.deessQ) || 3.2, 0.8, 8), ctx, useInstant);
-      setParam(vocalDeesser.gain, -clamp(Number(vocal.deesser) || 0, 0, 12) * 0.35, ctx, useInstant);
-      setParam(vocalEqHigh.frequency, clamp(Number(vocal.highFreq) || 9000, 2500, 18000), ctx, useInstant);
-      setParam(vocalEqHigh.gain, vocal.eqBypass ? 0 : (Number(vocal.high) || 0), ctx, useInstant);
-      const vocalCompOn = vocal.comp !== false;
-      setParam(vocalComp.threshold, vocalCompOn ? clamp(Number(vocal.compThreshDb ?? -18), -40, 0) : 0, ctx, useInstant);
-      setParam(vocalComp.ratio, vocalCompOn ? clamp(Number(vocal.compRatio ?? 3.5), 1, 16) : 1, ctx, useInstant);
-      setParam(vocalComp.attack, clamp((Number(vocal.compAttackMs ?? 8)) / 1000, 0.001, 0.2), ctx, useInstant);
-      setParam(vocalComp.release, clamp((Number(vocal.compReleaseMs ?? 160)) / 1000, 0.02, 0.8), ctx, useInstant);
-      const vocalMakeup = vocalCompOn ? dbToGain(clamp(Number(vocal.compMakeupDb) || 0, -12, 12)) : 1;
-      setParam(vocalGain.gain, (Number(vocal.gain ?? 112) / 100) * vocalMakeup, ctx, useInstant);
-      setParam(vocalMute.gain, vocal.mute ? 0 : 1, ctx, useInstant);
-      const vocalRevAmt = clamp(Number(vocal.reverbSend ?? 100) / 100, 0, 1.5);
-      setParam(vocalPreSend.gain, vocal.preFaderSend && !vocal.mute ? vocalRevAmt : 0, ctx, useInstant);
-      setParam(vocalPostSend.gain, !vocal.preFaderSend ? vocalRevAmt : 0, ctx, useInstant);
-      if (vocalPanner && vocalPanner.pan) {
-        setParam(vocalPanner.pan, clamp((Number(vocal.pan) || 0) / 100, -1, 1), ctx, useInstant);
-      }
-
-      const wetPct = clamp(Number(reverb.wet) || 0, 0, 100);
-      setParam(reverbSend.gain, wetPct > 0 ? 1 : 0, ctx, useInstant);
-      setParam(reverbReturn.gain, (wetPct / 100) * 0.72, ctx, useInstant);
-
-      const revPreset = reverb.preset && HALL_IR_PRESETS[reverb.preset] ? reverb.preset : "medium_prayer_hall";
-      const revSig = [
-        revPreset,
-        reverb.decay ?? 1.4,
-        reverb.preDelayMs ?? 20,
-        reverb.toneHz ?? 7600,
-        reverb.roomSize ?? 62,
-        reverb.stereoWidth ?? 110
-      ].join("|");
-      if (revSig !== lastRevSig) {
-        convolver.buffer = buildHallImpulseResponse(ctx, {
-          preset: revPreset,
-          decay: clamp(Number(reverb.decay) || 1.4, 0.4, 3.5),
-          preDelayMs: reverb.preDelayMs ?? 20,
-          toneHz: reverb.toneHz ?? 7600,
-          roomSize: reverb.roomSize ?? 62,
-          stereoWidth: reverb.stereoWidth ?? 110
-        });
-        lastRevSig = revSig;
-      }
-
-      const eqBypass = Boolean(master.bypass);
-      setParam(m80.gain, eqBypass ? 0 : (Number(master.b80) || 0), ctx, useInstant);
-      setParam(m250.gain, eqBypass ? 0 : (Number(master.b250) || 0), ctx, useInstant);
-      setParam(m1k.gain, eqBypass ? 0 : (Number(master.b1k) || 0), ctx, useInstant);
-      setParam(m3k5.gain, eqBypass ? 0 : (Number(master.b3k5) || 0), ctx, useInstant);
-      setParam(m10k.gain, eqBypass ? 0 : (Number(master.b10k) || 0), ctx, useInstant);
-
-      const glueOn = master.glueComp !== false;
-      setParam(glueComp.threshold, glueOn ? -14 : 0, ctx, useInstant);
-      setParam(glueComp.ratio, glueOn ? 2.2 : 1, ctx, useInstant);
-
-      const limiterOn = master.limiter !== false;
-      setParam(limiter.threshold, limiterOn ? -1.0 : 0, ctx, useInstant);
-      setParam(limiter.ratio, limiterOn ? 20 : 1, ctx, useInstant);
-
-      setParam(masterGain.gain, clamp(Number(master.gain ?? 100) / 100, 0, 1.5), ctx, useInstant);
-    }
-
-    updateConfig(config, true);
-
-    return {
-      instIn,
-      vocalIn,
-      stereoIn,
-      output: masterGain,
-      nodes: {
-        instTrim, instHpf1, instHpf2, instLpf, instEqLow, instEqMid, instEqHigh, instComp, instGain, instMute, instPreSend, instPostSend, instPanner,
-        vocalTrim, vocalHpf1, vocalHpf2, vocalLpf, vocalEqLow, vocalEqMid, vocalDeesser, vocalEqHigh, vocalComp, vocalGain, vocalMute, vocalPreSend, vocalPostSend, vocalPanner,
-        reverbSend, convolver, reverbReturn, mixBus,
-        m80, m250, m1k, m3k5, m10k, glueComp, limiter, masterGain
-      },
-      updateConfig
-    };
-  }
 
   /**
    * Compute true RBJ biquad frequency response for a single Console channel strip (Vocal or Instrument).
@@ -2922,12 +3140,946 @@
     });
   }
 
+  // ---- Channel strip dynamics: ONE implementation for live and offline ---------------------------
+  // Gate -> de-esser -> compressor -> lookahead true-peak limiter. The live console runs this inside the
+  // "bp-pro-dsp" AudioWorklet (this file is loaded into the worklet scope first), and the DAW renders
+  // with processStripDynamicsOffline(), so a strip sounds the same live and in the final render.
+  // Arithmetic order matches the original worklet exactly (covered by golden-hash tests).
+  const STRIP_DYNAMICS_DEFAULTS = {
+    polarityInvert: false,
+    trimDb: 0,
+    gateEnabled: false,
+    gateThresholdDb: -46,
+    gateHysteresisDb: 4,
+    gateAttackMs: 4,
+    gateHoldMs: 90,
+    gateReleaseMs: 220,
+    gateRangeDb: -18,
+    gateScHpfHz: 80,
+    deessEnabled: false,
+    deessFreqHz: 6500,
+    deessQ: 3.2,
+    deessThresholdDb: -26,
+    deessReductionDb: 4,
+    deessWideband: false,
+    compEnabled: false,
+    compThresholdDb: -18,
+    compRatio: 3.5,
+    compKneeDb: 10,
+    compAttackMs: 8,
+    compReleaseMs: 180,
+    compMakeupDb: 0,
+    compPeakMode: false,
+    compScHpfHz: 60,
+    limEnabled: false,
+    limCeilingDb: -1.0,
+    limLookaheadMs: 1.5,
+    limReleaseMs: 80
+  };
+
+  function stripDbToLin(db) {
+    return Math.pow(10, db / 20);
+  }
+
+  function stripLinToDb(lin) {
+    return lin > 1e-6 ? 20 * Math.log10(lin) : -120;
+  }
+
+  // Strip filters use slightly tighter limits than the EQ (20 Hz floor, Q 0.3-12).
+  function stripBiquad(type, freqHz, q, fs) {
+    const safeFs = Math.max(8000, fs || 48000);
+    const f0 = Math.max(20, Math.min(safeFs * 0.45, Number(freqHz) || 1000));
+    const safeQ = Math.max(0.3, Math.min(12, Number(q) || 0.707));
+    return computeBiquadCoeffs(type, f0, safeQ, 0, safeFs);
+  }
+
+  function createStripDynamicsProcessor(sampleRate, initialParams) {
+    const fs = sampleRate || 48000;
+    const p = Object.assign({}, STRIP_DYNAMICS_DEFAULTS);
+
+    let gsc = stripBiquad("highpass", 80, 0.707, fs);
+    let gScX1L = 0, gScX2L = 0, gScY1L = 0, gScY2L = 0;
+    let gScX1R = 0, gScX2R = 0, gScY1R = 0, gScY2R = 0;
+    let gateEnv = 0;
+    let gateOpen = true;
+    let gateHoldCtr = 0;
+    let gateGain = 1;
+
+    let dc = stripBiquad("bandpass", 6500, 3.2, fs);
+    let dsX1L = 0, dsX2L = 0, dsY1L = 0, dsY2L = 0;
+    let dsX1R = 0, dsX2R = 0, dsY1R = 0, dsY2R = 0;
+    let deessEnv = 0;
+    let deessGain = 1;
+
+    let sc = stripBiquad("highpass", 60, 0.707, fs);
+    let scX1L = 0, scX2L = 0, scY1L = 0, scY2L = 0;
+    let scX1R = 0, scX2R = 0, scY1R = 0, scY2R = 0;
+    let compEnvSq = 0;
+    let compGrDb = 0;
+
+    const limMaxDelay = Math.max(64, Math.ceil(fs * 0.01));
+    const limDelayL = new Float32Array(limMaxDelay);
+    const limDelayR = new Float32Array(limMaxDelay);
+    let limWriteIdx = 0;
+    let limLookSamples = Math.max(1, Math.round((fs * 1.5) / 1000));
+    let limEnv = 0;
+    let limHoldCtr = 0;
+    let limGain = 1;
+    // The last 12 samples for the 4x true-peak check, as a doubled ring: every sample is stored twice, 12
+    // apart, so the 12 newest are always contiguous (no % in the loop; the same float32 values in the same
+    // order as a plain ring, so the result is bit-identical).
+    const limTpRingL = new Float32Array(24);
+    const limTpRingR = new Float32Array(24);
+    let limTpIdx = 0;
+
+    function setParams(incoming) {
+      if (incoming && typeof incoming === "object") Object.assign(p, incoming);
+      delete p.type;
+      gsc = stripBiquad("highpass", p.gateScHpfHz || 80, 0.707, fs);
+      dc = stripBiquad("bandpass", p.deessFreqHz, p.deessQ, fs);
+      sc = stripBiquad("highpass", p.compScHpfHz, 0.707, fs);
+      limLookSamples = Math.max(
+        1,
+        Math.min(limMaxDelay - 1, Math.round((fs * (Number(p.limLookaheadMs) || 1.5)) / 1000))
+      );
+    }
+
+    // Processes `len` frames; inR/outR may be the same arrays as inL/outL for mono.
+    // Returns this block's meters.
+    function process(inL, inR, outL, outR, len) {
+      const trimGain = (p.polarityInvert ? -1 : 1) * stripDbToLin(Number(p.trimDb) || 0);
+      const gateOpenThr = stripDbToLin(Number(p.gateThresholdDb ?? -46));
+      const gateCloseThr = stripDbToLin(Number(p.gateThresholdDb ?? -46) - Math.max(0, Number(p.gateHysteresisDb ?? 4)));
+      const gateFloor = stripDbToLin(Math.min(0, Number(p.gateRangeDb ?? -18)));
+      const gateAttCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(0.5, Number(p.gateAttackMs) || 4)) / 1000));
+      const gateRelCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(10, Number(p.gateReleaseMs) || 220)) / 1000));
+      const gateHoldSamples = Math.round((fs * Math.max(0, Number(p.gateHoldMs) || 90)) / 1000);
+
+      const dsThrDb = Number(p.deessThresholdDb ?? -26);
+      const dsMaxCut = Math.max(0, Number(p.deessReductionDb ?? 4));
+      const dsAttCoeff = Math.exp(-1 / Math.max(1, (fs * 1.5) / 1000));
+      const dsRelCoeff = Math.exp(-1 / Math.max(1, (fs * 65) / 1000));
+
+      const compThr = Number(p.compThresholdDb ?? -18);
+      const compRatio = Math.max(1, Number(p.compRatio ?? 3.5));
+      const compKnee = Math.max(0, Number(p.compKneeDb ?? 10));
+      const compAttCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(0.5, Number(p.compAttackMs) || 8)) / 1000));
+      const compRelCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(10, Number(p.compReleaseMs) || 180)) / 1000));
+      const compMakeup = stripDbToLin(Number(p.compMakeupDb ?? 0));
+
+      const limCeil = stripDbToLin(Math.min(0, Number(p.limCeilingDb ?? -1.0))) * 0.975;
+      const limAttCoeff = 1 - Math.exp(-5.0 / Math.max(1, limLookSamples));
+      const limRelCoeff = Math.exp(-1 / Math.max(1, (fs * Math.max(10, Number(p.limReleaseMs) || 80)) / 1000));
+
+      let minGateGain = 1;
+      let minDeessGain = 1;
+      let maxCompGr = 0;
+      let minLimGain = 1;
+      const stereoOut = outR !== outL;
+
+      for (let i = 0; i < len; i++) {
+        let l = inL[i] * trimGain;
+        let r = inR[i] * trimGain;
+
+        // 1. Hysteresis downward expander / gate with sidechain key HPF
+        if (p.gateEnabled) {
+          const gsL = gsc.b0 * l + gsc.b1 * gScX1L + gsc.b2 * gScX2L - gsc.a1 * gScY1L - gsc.a2 * gScY2L;
+          gScX2L = gScX1L; gScX1L = l; gScY2L = gScY1L; gScY1L = gsL;
+          const gsR = gsc.b0 * r + gsc.b1 * gScX1R + gsc.b2 * gScX2R - gsc.a1 * gScY1R - gsc.a2 * gScY2R;
+          gScX2R = gScX1R; gScX1R = r; gScY2R = gScY1R; gScY1R = gsR;
+
+          const absMax = Math.max(Math.abs(gsL), Math.abs(gsR));
+          gateEnv = absMax > gateEnv ? absMax : gateEnv * 0.996 + absMax * 0.004;
+          if (gateEnv >= gateOpenThr) {
+            gateOpen = true;
+            gateHoldCtr = gateHoldSamples;
+          } else if (gateHoldCtr > 0) {
+            gateHoldCtr--;
+          } else if (gateEnv < gateCloseThr) {
+            gateOpen = false;
+          }
+          const targetG = gateOpen ? 1 : gateFloor;
+          const cG = targetG > gateGain ? gateAttCoeff : gateRelCoeff;
+          gateGain = cG * gateGain + (1 - cG) * targetG;
+          if (gateGain < minGateGain) minGateGain = gateGain;
+          l *= gateGain;
+          r *= gateGain;
+        }
+
+        // 2. Dynamic split-band / wideband de-esser
+        if (p.deessEnabled && dsMaxCut > 0.05) {
+          const bpL = dc.b0 * l + dc.b1 * dsX1L + dc.b2 * dsX2L - dc.a1 * dsY1L - dc.a2 * dsY2L;
+          dsX2L = dsX1L; dsX1L = l; dsY2L = dsY1L; dsY1L = bpL;
+          const bpR = dc.b0 * r + dc.b1 * dsX1R + dc.b2 * dsX2R - dc.a1 * dsY1R - dc.a2 * dsY2R;
+          dsX2R = dsX1R; dsX1R = r; dsY2R = dsY1R; dsY1R = bpR;
+
+          const sibAbs = Math.max(Math.abs(bpL), Math.abs(bpR));
+          const ec = sibAbs > deessEnv ? dsAttCoeff : dsRelCoeff;
+          deessEnv = ec * deessEnv + (1 - ec) * sibAbs;
+          const sibDb = stripLinToDb(deessEnv);
+          let redDb = 0;
+          if (sibDb > dsThrDb) {
+            redDb = Math.min(dsMaxCut, (sibDb - dsThrDb) * 0.75);
+          }
+          const gTarget = stripDbToLin(-redDb);
+          deessGain = 0.85 * deessGain + 0.15 * gTarget;
+          if (deessGain < minDeessGain) minDeessGain = deessGain;
+
+          if (p.deessWideband) {
+            l *= deessGain;
+            r *= deessGain;
+          } else {
+            l = (l - bpL) + bpL * deessGain;
+            r = (r - bpR) + bpR * deessGain;
+          }
+        }
+
+        // 3. Peak/RMS sidechain-HPF soft-knee compressor
+        if (p.compEnabled) {
+          const scL = sc.b0 * l + sc.b1 * scX1L + sc.b2 * scX2L - sc.a1 * scY1L - sc.a2 * scY2L;
+          scX2L = scX1L; scX1L = l; scY2L = scY1L; scY1L = scL;
+          const scR = sc.b0 * r + sc.b1 * scX1R + sc.b2 * scX2R - sc.a1 * scY1R - sc.a2 * scY2R;
+          scX2R = scX1R; scX1R = r; scY2R = scY1R; scY1R = scR;
+
+          const energy = p.compPeakMode
+            ? Math.max(scL * scL, scR * scR)
+            : 0.5 * (scL * scL + scR * scR);
+          const dcC = energy > compEnvSq ? compAttCoeff : compRelCoeff;
+          compEnvSq = dcC * compEnvSq + (1 - dcC) * energy;
+          const envDb = stripLinToDb(Math.sqrt(Math.max(1e-12, compEnvSq)));
+
+          let targetGrDb = 0;
+          if (compKnee > 0 && Math.abs(envDb - compThr) <= compKnee * 0.5) {
+            const d = envDb - compThr + compKnee * 0.5;
+            targetGrDb = ((1 - 1 / compRatio) * d * d) / (2 * compKnee);
+          } else if (envDb > compThr) {
+            targetGrDb = (envDb - compThr) * (1 - 1 / compRatio);
+          }
+          compGrDb = 0.85 * compGrDb + 0.15 * targetGrDb;
+          if (compGrDb > maxCompGr) maxCompGr = compGrDb;
+
+          const cGain = stripDbToLin(-compGrDb) * compMakeup;
+          l *= cGain;
+          r *= cGain;
+        }
+
+        // 4. Stereo-linked lookahead ITU-R BS.1770-4 4x true-peak limiter
+        if (p.limEnabled) {
+          let readIdx = limWriteIdx - limLookSamples;
+          if (readIdx < 0) readIdx += limMaxDelay;
+          const delL = limDelayL[readIdx];
+          const delR = limDelayR[readIdx];
+          limDelayL[limWriteIdx] = l;
+          limDelayR[limWriteIdx] = r;
+          limWriteIdx = limWriteIdx + 1 === limMaxDelay ? 0 : limWriteIdx + 1;
+
+          limTpRingL[limTpIdx] = l;
+          limTpRingR[limTpIdx] = r;
+          limTpRingL[limTpIdx + 12] = l;
+          limTpRingR[limTpIdx + 12] = r;
+          limTpIdx = limTpIdx === 11 ? 0 : limTpIdx + 1;
+
+          const curDelMax = Math.max(Math.abs(delL), Math.abs(delR));
+          let lookPeak = Math.max(Math.abs(l), Math.abs(r), curDelMax);
+          for (let ph = 0; ph < 4; ph++) {
+            const k = BS1770_PHASES[ph];
+            let accL = 0;
+            let accR = 0;
+            for (let t = 0; t < 12; t++) {
+              const rIdx = limTpIdx + t; // oldest .. newest
+              accL += limTpRingL[rIdx] * k[t];
+              accR += limTpRingR[rIdx] * k[t];
+            }
+            const tL = accL < 0 ? -accL : accL;
+            const tR = accR < 0 ? -accR : accR;
+            if (tL > lookPeak) lookPeak = tL;
+            if (tR > lookPeak) lookPeak = tR;
+          }
+
+          if (lookPeak >= limEnv) {
+            limEnv = lookPeak;
+            limHoldCtr = limLookSamples + 12;
+          } else if (limHoldCtr > 0) {
+            limHoldCtr--;
+          } else {
+            limEnv = limRelCoeff * limEnv + (1 - limRelCoeff) * lookPeak;
+          }
+
+          const reqGain = limEnv > limCeil ? limCeil / limEnv : 1;
+          if (reqGain < limGain) {
+            limGain += (reqGain - limGain) * limAttCoeff;
+          } else {
+            limGain = limRelCoeff * limGain + (1 - limRelCoeff) * reqGain;
+          }
+          if (curDelMax * limGain > limCeil) {
+            limGain = limCeil / curDelMax;
+          }
+          if (limGain < minLimGain) minLimGain = limGain;
+          l = delL * limGain;
+          r = delR * limGain;
+        }
+
+        outL[i] = l;
+        if (stereoOut) outR[i] = r;
+      }
+
+      return {
+        gateGainDb: stripLinToDb(minGateGain),
+        deesserGrDb: stripLinToDb(minDeessGain),
+        compGrDb: -maxCompGr,
+        limiterGrDb: stripLinToDb(minLimGain)
+      };
+    }
+
+    function getLatencySamples() {
+      return p.limEnabled ? limLookSamples : 0;
+    }
+
+    if (initialParams) setParams(initialParams);
+    return { setParams, process, getLatencySamples, getParams: () => Object.assign({}, p) };
+  }
+
+  // Offline render of strip dynamics with the exact live algorithm. Processes in 128-frame blocks like
+  // the AudioWorklet so parameter-free renders are bit-identical to the live console.
+  function processStripDynamicsOffline(left, right, params, sampleRate, blockSize = 128) {
+    const proc = createStripDynamicsProcessor(sampleRate, params);
+    const n = left.length;
+    const inR = right || left;
+    const outL = new Float32Array(n);
+    const outR = right ? new Float32Array(n) : outL;
+    for (let off = 0; off < n; off += blockSize) {
+      const len = Math.min(blockSize, n - off);
+      proc.process(
+        left.subarray(off, off + len),
+        inR.subarray(off, off + len),
+        outL.subarray(off, off + len),
+        outR.subarray(off, off + len),
+        len
+      );
+    }
+    return { left: outL, right: right ? outR : null, latencySamples: proc.getLatencySamples() };
+  }
+
+  // ---- Console strip FX: the live console's exact EQ + dynamics as DAW plugins ------------------
+  // "console_eq" reproduces the live channel/master filters (native BiquadFilterNodes) and
+  // "console_dynamics" runs createStripDynamicsProcessor. mapLiveChannelToStrip / mapLiveMasterToStrip
+  // are the ONE mapping from live console settings to these parameters, used by the live graph and
+  // by the DAW import, so a session starts in the DAW sounding exactly like the broadcast.
+
+  const BIQUAD_IDENTITY = { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 };
+  const BIQUAD_SILENCE = { b0: 0, b1: 0, b2: 0, a1: 0, a2: 0 };
+
+  // Web Audio API BiquadFilterNode coefficients (spec formulas): lowpass/highpass Q is in dB,
+  // shelves use slope S = 1, peaking uses linear Q.
+  function webAudioBiquadCoeffs(type, freqHz, qParam, gainDb, sampleRate) {
+    const fs = Number(sampleRate) || 48000;
+    const nyquist = fs / 2;
+    const f0 = Math.max(0, Math.min(nyquist, Number(freqHz) || 0));
+    const A = Math.pow(10, (Number(gainDb) || 0) / 40);
+    const w0 = (2 * Math.PI * f0) / fs;
+    const cosW0 = Math.cos(w0);
+    const sinW0 = Math.sin(w0);
+
+    if (type === "lowpass" || type === "highpass") {
+      if (f0 >= nyquist) return type === "lowpass" ? BIQUAD_IDENTITY : BIQUAD_SILENCE;
+      if (f0 <= 0) return type === "lowpass" ? BIQUAD_SILENCE : BIQUAD_IDENTITY;
+      const alpha = sinW0 / (2 * Math.pow(10, (Number(qParam) || 0) / 20));
+      const k = type === "lowpass" ? 1 - cosW0 : 1 + cosW0;
+      const b1 = type === "lowpass" ? k : -k;
+      return createBiquad(k / 2, b1, k / 2, 1 + alpha, -2 * cosW0, 1 - alpha);
+    }
+    if (type === "peaking") {
+      const alpha = sinW0 / (2 * Math.max(1e-4, Number(qParam) || 1));
+      return createBiquad(1 + alpha * A, -2 * cosW0, 1 - alpha * A, 1 + alpha / A, -2 * cosW0, 1 - alpha / A);
+    }
+    if (type === "lowshelf" || type === "highshelf") {
+      const alpha = (sinW0 / 2) * Math.SQRT2; // S = 1
+      const sq = 2 * Math.sqrt(A) * alpha;
+      if (type === "lowshelf") {
+        return createBiquad(
+          A * ((A + 1) - (A - 1) * cosW0 + sq),
+          2 * A * ((A - 1) - (A + 1) * cosW0),
+          A * ((A + 1) - (A - 1) * cosW0 - sq),
+          (A + 1) + (A - 1) * cosW0 + sq,
+          -2 * ((A - 1) + (A + 1) * cosW0),
+          (A + 1) + (A - 1) * cosW0 - sq
+        );
+      }
+      return createBiquad(
+        A * ((A + 1) + (A - 1) * cosW0 + sq),
+        -2 * A * ((A - 1) + (A + 1) * cosW0),
+        A * ((A + 1) + (A - 1) * cosW0 - sq),
+        (A + 1) - (A - 1) * cosW0 + sq,
+        2 * ((A - 1) - (A + 1) * cosW0),
+        (A + 1) - (A - 1) * cosW0 - sq
+      );
+    }
+    return BIQUAD_IDENTITY;
+  }
+
+  // Band type codes keep slot params numeric (createDefaultFxSlot stores numbers only).
+  const CONSOLE_EQ_BAND_TYPES = [null, "lowshelf", "peaking", "highshelf"];
+  const CONSOLE_EQ_BANDS = 5;
+  const CONSOLE_EQ_DEFAULTS = (() => {
+    // 0 Hz disables a cut filter (Web Audio treats HPF @ 0 Hz / LPF @ Nyquist as pass-through).
+    const d = { hpfHz: 0, hpf2Hz: 0, lpfHz: 0, filterQdB: 0.707 };
+    for (let b = 1; b <= CONSOLE_EQ_BANDS; b += 1) {
+      d[`b${b}Type`] = 0;
+      d[`b${b}Freq`] = 1000;
+      d[`b${b}Q`] = 1;
+      d[`b${b}Gain`] = 0;
+    }
+    return d;
+  })();
+
+  function buildConsoleEqStages(p, sampleRate) {
+    const stages = [];
+    const q = Number(p.filterQdB ?? 0.707);
+    if (Number(p.hpfHz) > 0) stages.push(webAudioBiquadCoeffs("highpass", p.hpfHz, q, 0, sampleRate));
+    if (Number(p.hpf2Hz) > 0) stages.push(webAudioBiquadCoeffs("highpass", p.hpf2Hz, q, 0, sampleRate));
+    if (Number(p.lpfHz) > 0) stages.push(webAudioBiquadCoeffs("lowpass", p.lpfHz, q, 0, sampleRate));
+    for (let b = 1; b <= CONSOLE_EQ_BANDS; b += 1) {
+      const type = CONSOLE_EQ_BAND_TYPES[Math.round(Number(p[`b${b}Type`]) || 0)];
+      const gain = Number(p[`b${b}Gain`]) || 0;
+      if (!type || gain === 0) continue; // 0 dB shelf/peak is an identity filter
+      stages.push(webAudioBiquadCoeffs(type, p[`b${b}Freq`], p[`b${b}Q`], gain, sampleRate));
+    }
+    return stages;
+  }
+
+  function processConsoleEqOffline(left, right, p, sampleRate) {
+    const outL = new Float32Array(left);
+    const outR = right ? new Float32Array(right) : null;
+    buildConsoleEqStages(p, sampleRate).forEach((c) => {
+      applyBiquadStateful(outL, c, { x1: 0, x2: 0, y1: 0, y2: 0 });
+      if (outR) applyBiquadStateful(outR, c, { x1: 0, x2: 0, y1: 0, y2: 0 });
+    });
+    return { left: outL, right: outR };
+  }
+
+  const CONSOLE_DYNAMICS_DEFAULTS = (() => {
+    const d = {};
+    Object.keys(STRIP_DYNAMICS_DEFAULTS).forEach((k) => {
+      const v = STRIP_DYNAMICS_DEFAULTS[k];
+      d[k] = typeof v === "boolean" ? (v ? 1 : 0) : v;
+    });
+    return d;
+  })();
+
+  function stripLatencySamples(p, sampleRate) {
+    if (!p || !Number(p.limEnabled)) return 0;
+    const fs = sampleRate || 48000;
+    const maxDelay = Math.max(64, Math.ceil(fs * 0.01));
+    return Math.max(1, Math.min(maxDelay - 1, Math.round((fs * (Number(p.limLookaheadMs) || 1.5)) / 1000)));
+  }
+
+  function toNumericParams(obj) {
+    const out = {};
+    Object.keys(obj).forEach((k) => {
+      const v = obj[k];
+      out[k] = typeof v === "boolean" ? (v ? 1 : 0) : v;
+    });
+    return out;
+  }
+
+  // Live channel settings ("vocal" = CH1, "inst" = CH2) -> console strip. Values match the live graph
+  // exactly (applyConfigToGraph uses this same function).
+  function mapLiveChannelToStrip(role, ch) {
+    const c = ch || {};
+    const isVocal = role === "vocal" || role === "ch1";
+    const D = isVocal
+      ? { hpf: 85, lowFreq: 220, midFreq: 3200, midQ: 1.1, midMin: 200, midMax: 8000, highFreq: 9000, gain: 112 }
+      : { hpf: 45, lowFreq: 90, midFreq: 450, midQ: 1.0, midMin: 150, midMax: 6000, highFreq: 4500, gain: 100 };
+    const bypass = Boolean(c.eqBypass);
+    const hpfHz = bypass ? 10 : Math.max(20, Number(c.hpf) || D.hpf);
+    const eq = Object.assign({}, CONSOLE_EQ_DEFAULTS, {
+      hpfHz,
+      hpf2Hz: !bypass && Number(c.hpfSlope) === 24 ? hpfHz : 10,
+      lpfHz: bypass ? 22000 : Math.max(1500, Number(c.lpf) || 20000),
+      filterQdB: 0.707,
+      b1Type: 1,
+      b1Freq: D.lowFreq,
+      b1Q: 1,
+      b1Gain: bypass ? 0 : Number(c.low) || 0,
+      b2Type: 2,
+      b2Freq: Math.max(D.midMin, Math.min(D.midMax, Number(c.midFreq) || D.midFreq)),
+      b2Q: Math.max(0.3, Math.min(8, Number(c.midQ) || D.midQ)),
+      b2Gain: bypass ? 0 : Number(c.mid) || 0,
+      b3Type: 3,
+      b3Freq: D.highFreq,
+      b3Q: 1,
+      b3Gain: bypass ? 0 : Number(c.high) || 0
+    });
+
+    const deessAmount = Math.max(0, Number(c.deesser) || 0);
+    const dynamics = isVocal
+      ? {
+        polarityInvert: false,
+        trimDb: 0,
+        gateEnabled: Boolean(c.gate),
+        gateThresholdDb: Number(c.gateThreshDb ?? -50),
+        gateRangeDb: Number(c.gateRangeDb ?? -14),
+        gateHoldMs: Number(c.gateHoldMs ?? 90),
+        gateScHpfHz: 80,
+        deessEnabled: deessAmount > 0.05,
+        deessFreqHz: Number(c.deessFreq) || 6500,
+        deessQ: Number(c.deessQ) || 3.2,
+        deessThresholdDb: Number(c.deessThreshDb ?? -26),
+        deessReductionDb: deessAmount,
+        deessWideband: Boolean(c.deessWideband),
+        compEnabled: c.comp !== false,
+        compThresholdDb: Number(c.compThreshDb ?? -18),
+        compRatio: Number(c.compRatio ?? 3.5),
+        compAttackMs: Number(c.compAttackMs ?? 8),
+        compReleaseMs: Number(c.compReleaseMs ?? 160),
+        compMakeupDb: Number(c.compMakeupDb ?? 1.5),
+        compPeakMode: Boolean(c.compPeakMode),
+        compScHpfHz: 80,
+        limEnabled: false
+      }
+      : {
+        polarityInvert: false,
+        trimDb: 0,
+        gateEnabled: Boolean(c.gate),
+        gateThresholdDb: Number(c.gateThreshDb ?? -54),
+        gateRangeDb: Number(c.gateRangeDb ?? -12),
+        gateHoldMs: Number(c.gateHoldMs ?? 140),
+        gateScHpfHz: 50,
+        deessEnabled: false,
+        compEnabled: Boolean(c.comp),
+        compThresholdDb: Number(c.compThreshDb ?? -16),
+        compRatio: Number(c.compRatio ?? 2.5),
+        compAttackMs: Number(c.compAttackMs ?? 14),
+        compReleaseMs: Number(c.compReleaseMs ?? 180),
+        compMakeupDb: Number(c.compMakeupDb ?? 0.5),
+        compPeakMode: Boolean(c.compPeakMode),
+        compScHpfHz: 45,
+        limEnabled: false
+      };
+
+    return {
+      eq,
+      dynamics,
+      trimDb: Number(c.trimDb) || 0,
+      polarity: Boolean(c.polarity),
+      gainPct: Number(c.gain ?? D.gain),
+      pan: Number(c.pan) || 0,
+      mute: Boolean(c.mute)
+    };
+  }
+
+  // Live master bus -> console strip (5-band EQ shapes of the live master + glue comp + limiter).
+  function mapLiveMasterToStrip(master) {
+    const m = master || {};
+    const bypass = Boolean(m.bypass);
+    const g = (v) => (bypass ? 0 : Number(v) || 0);
+    const eq = Object.assign({}, CONSOLE_EQ_DEFAULTS, {
+      b1Type: 1, b1Freq: 80, b1Q: 1, b1Gain: g(m.b80),
+      b2Type: 2, b2Freq: 250, b2Q: 1.0, b2Gain: g(m.b250),
+      b3Type: 2, b3Freq: 1000, b3Q: 0.9, b3Gain: g(m.b1k),
+      b4Type: 2, b4Freq: 3500, b4Q: 1.1, b4Gain: g(m.b3k5),
+      b5Type: 3, b5Freq: 10000, b5Q: 1, b5Gain: g(m.b10k)
+    });
+    const dynamics = {
+      gateEnabled: false,
+      deessEnabled: false,
+      compEnabled: m.glueComp !== false,
+      compThresholdDb: -14,
+      compRatio: 2.2,
+      compKneeDb: 12,
+      compAttackMs: 20,
+      compReleaseMs: 250,
+      compMakeupDb: 0,
+      compPeakMode: false,
+      compScHpfHz: 60,
+      limEnabled: m.limiter !== false,
+      limCeilingDb: -1.0,
+      limLookaheadMs: 1.5,
+      limReleaseMs: 80
+    };
+    return { eq, dynamics };
+  }
+
+  // DAW slot params for an imported strip. Trim and polarity are linear, so applying them at the
+  // dynamics input (after EQ) is equivalent to the live trim stage before EQ.
+  function liveStripToConsoleSlots(strip) {
+    const dyn = Object.assign({}, CONSOLE_DYNAMICS_DEFAULTS, toNumericParams(strip.dynamics));
+    if (strip.trimDb != null) dyn.trimDb = Number(strip.trimDb) || 0;
+    return { eqParams: Object.assign({}, strip.eq), dynamicsParams: dyn };
+  }
+
+  FX_CATALOG.console_eq = {
+    type: "console_eq",
+    name: "Console EQ (Live Strip)",
+    shortName: "CON-EQ",
+    defaultParams: CONSOLE_EQ_DEFAULTS,
+    presets: {},
+    controls: [
+      { key: "hpfHz", label: "Low Cut HPF (0 = off)", min: 0, max: 400, step: 5, unit: " Hz" },
+      { key: "hpf2Hz", label: "HPF 2nd Stage (24 dB/oct)", min: 0, max: 400, step: 5, unit: " Hz" },
+      { key: "lpfHz", label: "High Cut LPF (0 = off)", min: 0, max: 22000, step: 250, unit: " Hz" },
+      { key: "b1Gain", label: "Band 1 Gain", min: -15, max: 15, step: 0.5, unit: " dB" },
+      { key: "b1Freq", label: "Band 1 Freq", min: 20, max: 20000, step: 10, unit: " Hz" },
+      { key: "b2Gain", label: "Band 2 Gain", min: -15, max: 15, step: 0.5, unit: " dB" },
+      { key: "b2Freq", label: "Band 2 Freq", min: 20, max: 20000, step: 10, unit: " Hz" },
+      { key: "b2Q", label: "Band 2 Q", min: 0.3, max: 8, step: 0.1, unit: "" },
+      { key: "b3Gain", label: "Band 3 Gain", min: -15, max: 15, step: 0.5, unit: " dB" },
+      { key: "b3Freq", label: "Band 3 Freq", min: 20, max: 20000, step: 10, unit: " Hz" },
+      { key: "b4Gain", label: "Band 4 Gain", min: -15, max: 15, step: 0.5, unit: " dB" },
+      { key: "b5Gain", label: "Band 5 Gain", min: -15, max: 15, step: 0.5, unit: " dB" }
+    ]
+  };
+
+  FX_CATALOG.console_dynamics = {
+    type: "console_dynamics",
+    name: "Console Dynamics (Live Strip)",
+    shortName: "CON-DYN",
+    defaultParams: CONSOLE_DYNAMICS_DEFAULTS,
+    presets: {},
+    controls: [
+      { key: "trimDb", label: "Trim", min: -24, max: 24, step: 0.5, unit: " dB" },
+      { key: "polarityInvert", label: "Polarity Invert", min: 0, max: 1, step: 1, unit: "" },
+      { key: "gateEnabled", label: "Gate On", min: 0, max: 1, step: 1, unit: "" },
+      { key: "gateThresholdDb", label: "Gate Threshold", min: -80, max: -10, step: 1, unit: " dB" },
+      { key: "gateRangeDb", label: "Gate Range", min: -60, max: 0, step: 1, unit: " dB" },
+      { key: "gateHoldMs", label: "Gate Hold", min: 0, max: 500, step: 5, unit: " ms" },
+      { key: "deessEnabled", label: "De-Esser On", min: 0, max: 1, step: 1, unit: "" },
+      { key: "deessFreqHz", label: "De-Ess Freq", min: 3500, max: 11000, step: 100, unit: " Hz" },
+      { key: "deessThresholdDb", label: "De-Ess Threshold", min: -60, max: 0, step: 1, unit: " dB" },
+      { key: "deessReductionDb", label: "De-Ess Max Cut", min: 0, max: 15, step: 0.5, unit: " dB" },
+      { key: "compEnabled", label: "Compressor On", min: 0, max: 1, step: 1, unit: "" },
+      { key: "compThresholdDb", label: "Comp Threshold", min: -60, max: 0, step: 0.5, unit: " dB" },
+      { key: "compRatio", label: "Comp Ratio", min: 1, max: 20, step: 0.1, unit: ":1" },
+      { key: "compKneeDb", label: "Comp Knee", min: 0, max: 24, step: 1, unit: " dB" },
+      { key: "compAttackMs", label: "Comp Attack", min: 0.5, max: 100, step: 0.5, unit: " ms" },
+      { key: "compReleaseMs", label: "Comp Release", min: 10, max: 1000, step: 5, unit: " ms" },
+      { key: "compMakeupDb", label: "Comp Makeup", min: -6, max: 18, step: 0.5, unit: " dB" },
+      { key: "limEnabled", label: "Limiter On", min: 0, max: 1, step: 1, unit: "" },
+      { key: "limCeilingDb", label: "Limiter Ceiling", min: -12, max: 0, step: 0.1, unit: " dBTP" }
+    ]
+  };
+
+  // ---- Clock-domain bridge: jitter buffer + drift compensation ------------------------------------
+  // Audio from the USB interface (via the local bridge) runs on the interface's clock; the AudioContext
+  // runs on the output device's clock. They are never exactly equal, and WebSocket delivery is bursty.
+  // createDriftCompensator keeps a jitter buffer near a target fill and absorbs the clock difference with
+  // a tiny resampling ratio (<= +/-1000 ppm, i.e. < 2 cents) using windowed-sinc interpolation, instead
+  // of inserting silence on underrun or dropping samples on overflow (both are audible clicks and would
+  // end up in the raw stems).
+  const DRIFT_SINC_TAPS = 64; // 32 samples either side of the interpolation point
+  const DRIFT_SINC_PHASES = 1024; // linear interpolation between phases keeps errors below -100 dB
+  const DRIFT_KAISER_BETA = 10; // ~100 dB side lobes; flat to ~0.45 fs (21.5 kHz at 48 kHz)
+  let driftSincTable = null;
+
+  function besselI0(x) {
+    let sum = 1;
+    let term = 1;
+    const half = x / 2;
+    for (let k = 1; k < 50; k++) {
+      term *= (half / k) * (half / k);
+      sum += term;
+      if (term < 1e-12 * sum) break;
+    }
+    return sum;
+  }
+
+  // Row p holds the taps for fractional position p / PHASES; one extra row for linear interpolation.
+  function getDriftSincTable() {
+    if (driftSincTable) return driftSincTable;
+    const T = DRIFT_SINC_TAPS;
+    const P = DRIFT_SINC_PHASES;
+    const table = new Float64Array((P + 1) * T);
+    const i0Beta = besselI0(DRIFT_KAISER_BETA);
+    for (let p = 0; p <= P; p++) {
+      const frac = p / P;
+      let sum = 0;
+      for (let t = 0; t < T; t++) {
+        const x = t - (T / 2 - 1) - frac; // distance from the interpolation point, in samples
+        const sinc = Math.abs(x) < 1e-12 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+        const u = (2 * (x + T / 2)) / T - 1; // -1 .. 1 across the filter span
+        const w = Math.abs(u) >= 1 ? 0 : besselI0(DRIFT_KAISER_BETA * Math.sqrt(1 - u * u)) / i0Beta;
+        const v = sinc * w;
+        table[p * T + t] = v;
+        sum += v;
+      }
+      for (let t = 0; t < T; t++) table[p * T + t] /= sum; // exact unity gain at DC
+    }
+    driftSincTable = table;
+    return table;
+  }
+
+  function createDriftCompensator(opts = {}) {
+    const channels = Math.max(1, opts.channels || 2);
+    const capacity = Math.max(4096, opts.capacity || 96000);
+    const baseTarget = Math.max(256, opts.targetFrames || 3072);
+    const maxTarget = Math.max(baseTarget, opts.maxTargetFrames || 12000);
+    const maxRatio = (opts.maxPpm || 1000) / 1e6;
+    const sampleRate = opts.sampleRate || 48000;
+    // Clock tracking. The interface and browser clocks differ by a near-constant offset (tens of ppm,
+    // moving only with temperature), while WebSocket / main-thread delivery jitters by whole packets and
+    // occasionally stalls. A loop that reacts to the instantaneous fill turns that jitter into pitch flutter
+    // (the end-to-end bridge test measured ratio swings of up to 1500 ppm within a second). So:
+    //  - the fill is read as its low-water mark per ~85 ms window (bursts only ever add frames, so the
+    //    minimum just before the next packet is the stable level); once per second the median of that
+    //    second's minima is the measurement (stalls and burst phase are rejected);
+    //  - a two-state Kalman filter (buffer level, clock offset) turns the measurements into an offset
+    //    estimate whose gain falls as its uncertainty shrinks: it locks within seconds, then barely moves;
+    //  - the ratio is that offset plus a gentle pull of the level back to the target, gliding linearly from
+    //    one second to the next, with a slew-rate cap as the last guard: no steps, no flutter.
+    const T = DRIFT_SINC_TAPS;
+    const HALF = T / 2;
+    const P = DRIFT_SINC_PHASES;
+    const table = getDriftSincTable();
+    const rings = Array.from({ length: channels }, () => new Float32Array(capacity));
+    const windowFrames = Math.max(512, opts.windowFrames || 4096);
+    const windowsPerUpdate = Math.max(1, opts.windowsPerUpdate || 12);
+    const updateFrames = windowFrames * windowsPerUpdate;
+    const levelTauSec = opts.levelTauSec ?? 90; // seconds to pull a level error back to the target
+    const measVar = (opts.measNoiseFrames ?? 300) ** 2; // per 1 s measurement (browser delivery wanders)
+    const levelWalkVar = (opts.levelWalkFrames ?? 10) ** 2; // unexplained level wander, per second
+    const offsetWalkVar = ((opts.offsetWalkPpm ?? 0.2) / 1e6) ** 2; // temperature drift, per second
+    const offsetPriorVar = ((opts.initialOffsetPpm ?? 150) / 1e6) ** 2; // USB / ASIO interfaces: within ~100 ppm
+    // Robust update: a reading further than this many standard deviations from the prediction (a stall while
+    // the page is busy, typically at start-up) moves the estimate only as much as one at that limit would.
+    const innovationClamp = opts.innovationClamp ?? 2;
+    const maxSlew = (opts.maxSlewPpmPerSec ?? 100) / 1e6; // ratio change per second, last guard
+
+    let written = 0; // total frames ever written (absolute index)
+    let readPos = 0; // absolute fractional read position
+    let target = baseTarget;
+    let primed = false;
+    let ratio = 1; // read step per output frame
+    let ratioStep = 0; // glide increment per frame towards the latest control output
+    let glideLeft = 0;
+    // Kalman state: level (frames) and clock offset (ratio - 1), with covariance. The offset estimate and
+    // its uncertainty survive re-primes (the clocks did not change); the level restarts.
+    let kfLevel = 0;
+    let kfOffset = 0;
+    let p00 = 0;
+    let p01 = 0;
+    let p11 = offsetPriorVar;
+    let levelKnown = false;
+    // The low-water mark sits below the mean fill by the delivery pattern (a packet, a render quantum), so
+    // the level is held where it was just after priming (= the target fill), measured the same way: the
+    // median of the first few readings, so a stall right at the start cannot set it too low.
+    let levelRef = target;
+    let refReadings = [];
+    let winMin = Infinity;
+    let winFrames = 0;
+    let updFrames = 0;
+    let updU = 0; // sum of (ratio - 1) * frames since the last update
+    let mins = [];
+    let underruns = 0;
+    let overflows = 0;
+
+    const clampRatio = (v) => Math.max(-maxRatio, Math.min(maxRatio, v));
+
+    function restartLoopWindow() {
+      levelKnown = false;
+      winMin = Infinity;
+      winFrames = 0;
+      updFrames = 0;
+      updU = 0;
+      mins = [];
+      ratio = 1 + clampRatio(kfOffset);
+      ratioStep = 0;
+      glideLeft = 0;
+    }
+
+    function median(values) {
+      const v = values.slice().sort((x, y) => x - y);
+      const m = v.length >> 1;
+      return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+    }
+
+    // One measurement per ~second: Kalman predict (level moves by the rate mismatch) + update.
+    function trackClock() {
+      const dt = updFrames / sampleRate;
+      const uAvg = updFrames > 0 ? updU / updFrames : ratio - 1;
+      const z = median(mins);
+      if (!levelKnown) {
+        kfLevel = z;
+        refReadings = [z];
+        levelRef = Math.min(target, z);
+        p00 = measVar;
+        p01 = 0;
+        levelKnown = true;
+      } else {
+        const a = sampleRate * dt;
+        kfLevel += a * (kfOffset - uAvg);
+        const q00 = p00 + 2 * a * p01 + a * a * p11 + levelWalkVar * dt;
+        const q01 = p01 + a * p11;
+        const q11 = p11 + offsetWalkVar * dt;
+        const sTot = q00 + measVar;
+        const sInv = 1 / sTot;
+        const k0 = q00 * sInv;
+        const k1 = q01 * sInv;
+        const lim = innovationClamp > 0 ? innovationClamp * Math.sqrt(sTot) : Infinity;
+        const innov = Math.max(-lim, Math.min(lim, z - kfLevel));
+        kfLevel += k0 * innov;
+        kfOffset = clampRatio(kfOffset + k1 * innov);
+        p00 = (1 - k0) * q00;
+        p01 = (1 - k0) * q01;
+        p11 = Math.max(0, q11 - k1 * q01);
+        if (refReadings.length < 5) {
+          refReadings.push(z);
+          levelRef = Math.min(target, median(refReadings));
+        }
+      }
+      const wanted = 1 + clampRatio(kfOffset + (kfLevel - levelRef) / (sampleRate * levelTauSec));
+      const maxStep = maxSlew * dt;
+      const next = Math.max(ratio - maxStep, Math.min(ratio + maxStep, wanted));
+      glideLeft = updateFrames;
+      ratioStep = (next - ratio) / updateFrames;
+      updFrames = 0;
+      updU = 0;
+      mins = [];
+    }
+
+    function buffered() {
+      return written - readPos;
+    }
+
+    function push(chArrays, frames) {
+      let n = frames == null ? chArrays[0].length : frames;
+      // A single write larger than the whole ring keeps only its newest part.
+      const skip = Math.max(0, n - capacity);
+      n -= skip;
+      // If this write would overwrite samples the reader (and its filter history) still needs, the
+      // reader fell far behind: drop the oldest audio and resume at the target fill.
+      if (written + n - readPos + HALF > capacity) {
+        overflows++;
+        readPos = written + n - target;
+        restartLoopWindow();
+      }
+      for (let i = 0; i < n; i++) {
+        const idx = (written + i) % capacity;
+        for (let c = 0; c < channels; c++) {
+          const src = chArrays[c] || chArrays[0];
+          rings[c][idx] = src ? src[skip + i] : 0;
+        }
+      }
+      written += n;
+    }
+
+    function sampleAt(c, pos) {
+      const base = Math.floor(pos);
+      const frac = pos - base;
+      const pf = frac * P;
+      const p0 = Math.floor(pf);
+      const pw = pf - p0;
+      const row0 = p0 * T;
+      const row1 = row0 + T;
+      const ring = rings[c];
+      let acc = 0;
+      let idx = (base - (HALF - 1)) % capacity;
+      if (idx < 0) idx += capacity;
+      for (let t = 0; t < T; t++) {
+        const coeff = table[row0 + t] + (table[row1 + t] - table[row0 + t]) * pw;
+        acc += ring[idx] * coeff;
+        idx += 1;
+        if (idx === capacity) idx = 0;
+      }
+      return acc;
+    }
+
+    // Fills outArrays[c][0..frames). Returns true if real audio was produced.
+    function pull(outArrays, frames) {
+      const n = frames == null ? outArrays[0].length : frames;
+      const needed = n * (1 + maxRatio) + HALF + 1;
+      if (!primed) {
+        if (buffered() >= target + HALF) {
+          primed = true;
+          readPos = written - target; // start exactly at the target fill
+          restartLoopWindow(); // the learned clock offset stays valid
+        } else {
+          outArrays.forEach((o) => o && o.fill(0, 0, n));
+          return false;
+        }
+      }
+      if (buffered() < needed) {
+        // Ran dry (delivery stalled longer than the buffer): count it, re-prime with a deeper buffer.
+        underruns++;
+        primed = false;
+        target = Math.min(maxTarget, Math.round(target * 1.5));
+        outArrays.forEach((o) => o && o.fill(0, 0, n));
+        return false;
+      }
+      winMin = Math.min(winMin, buffered());
+      let pos = readPos;
+      const r0 = ratio;
+      for (let i = 0; i < n; i++) {
+        for (let c = 0; c < channels; c++) {
+          const o = outArrays[c];
+          if (o) o[i] = sampleAt(c, pos);
+        }
+        pos += ratio;
+        if (glideLeft > 0) {
+          ratio += ratioStep;
+          glideLeft--;
+        }
+      }
+      readPos = pos;
+      updU += ((r0 + ratio) / 2 - 1) * n;
+      updFrames += n;
+      winFrames += n;
+      if (winFrames >= windowFrames) {
+        mins.push(winMin);
+        winMin = Infinity;
+        winFrames = 0;
+        if (mins.length >= windowsPerUpdate) trackClock();
+      }
+      return true;
+    }
+
+    function reset() {
+      written = 0;
+      readPos = 0;
+      target = baseTarget;
+      primed = false;
+      kfOffset = 0;
+      p11 = offsetPriorVar;
+      underruns = 0;
+      overflows = 0;
+      restartLoopWindow();
+    }
+
+    function stats() {
+      return {
+        bufferedFrames: buffered(),
+        targetFrames: target,
+        driftPpm: (ratio - 1) * 1e6,
+        offsetPpm: kfOffset * 1e6,
+        underruns,
+        overflows,
+        primed
+      };
+    }
+
+    return { push, pull, reset, stats, sampleAt };
+  }
+
   return {
+    createDriftCompensator,
+    BS1770_PHASES,
+    webAudioBiquadCoeffs,
+    buildConsoleEqStages,
+    processConsoleEqOffline,
+    mapLiveChannelToStrip,
+    mapLiveMasterToStrip,
+    liveStripToConsoleSlots,
+    getKWeightingBiquads,
+    STRIP_DYNAMICS_DEFAULTS,
+    createStripDynamicsProcessor,
+    processStripDynamicsOffline,
     DEFAULT_FREQ_POINTS,
     FX_CATALOG,
     HALL_IR_PRESETS,
     DAW_CHAIN_PRESETS,
     createDefaultFxSlot,
+    buildEqStages,
+    resolveDelayTimesMs,
+    stripLatencySamples,
     computeBiquadCoeffs,
     evalBiquadCoeffDb,
     buildLinearPhaseEqKernel,
@@ -2948,6 +4100,8 @@
     measureTruePeakDb,
     applyTruePeakLimiterOffline,
     analyzeLoudnessFull,
+    createLoudnessMeter,
+    createTruePeakLimiter,
     MASTERING_DELIVERY_PROFILES,
     evaluateNormalizationSafety,
     computeRackTailSeconds,
@@ -2955,7 +4109,6 @@
     buildModularFxChain,
     getFxRackLatencySamples,
     buildHallImpulseResponse,
-    buildChannelAndMasterDsp,
     applyNoiseGateOffline,
     measureIntegratedLufs,
     normalizeToTargetLufs,

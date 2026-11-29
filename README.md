@@ -78,6 +78,16 @@ Featuring an **App-First Shell Architecture**, the application delivers a seamle
 ### 🌙 8. Universal Dark & Light Night Mode
 - **Dual Visual Theme System**: Warm saffron/paper daylight palette and low-glare obsidian dark mode with anti-FOUC initialization before first paint.
 
+### 🎚️ 9. Live Studio: Record, Broadcast, Edit & Publish (`/admin/live-stream`)
+- **Two-Channel Capture**: CH1 Vocals and CH2 Instruments from the USB interface, through the local audio bridge (`python scripts/local_asio_bridge.py`) or the browser, with a soundcheck that blocks mono-summed inputs. Sessions are saved to `E:\BhajanPlanner` on the studio laptop (raw stems never leave it).
+- **Live Console & Broadcast**: Per-channel EQ and dynamics plus a mastered bus, streamed to listeners as MP3; the exact broadcast audio is also saved on the laptop for review.
+- **Raw, Bit-Exact, Crash-Safe Recording**: With the bridge running, the bridge records CH1/CH2 itself, bit-exact from the interface, into a visible folder on the laptop (`E:\BhajanPlanner` by default, never OneDrive), fingerprinted as they are written so Stop can prove the files hold exactly what was captured, flushed every second and unaffected by a browser crash. Without the bridge, the browser records raw 24-bit stems in committed segments, recovered after a crash. Raw audio never leaves the laptop.
+- **Starting the bridge**: one-time setup on the studio laptop, per Windows user and without administrator rights: double-click `scriptssetup-bridge-launcher.cmd`. After that the studio's **Start bridge** button starts it (Chrome asks once), Start menu > Bhajan Planner has start / stop / restart / status / logs, and it can start at sign-in. It opens the audio interface only while the studio is using it.
+- **Bridge options**: `--recordings-dir <folder>`, `--allow-origin <your studio site>` (otherwise the laptop asks once), `--hold-device` (keep the interface open all the time), `--test-source` (exact test signal for testing without hardware).
+- **Post-Session DAW**: Opens a session ready to edit: the saved project or the session's own live mix, bhajan markers suggested from the gaps between bhajans and that date's plan, and the live stream copy lined up for A/B. Edit, master, render to WAV, FLAC, MP3, AAC or Opus, and preview; quality checks run on what listeners will hear. Only the final master is uploaded to Cloudflare R2, on demand (an interrupted upload continues where it stopped), and linked to that date's plan with its timestamps.
+- **Mixer Engine**: Preview and export run through the same renderer, so the published file is the mix that was heard: buses, sends, sidechain, automation clips, plugin delay compensation, a live loudness target on the stream (default -16 LUFS), optional VST3 plugins hosted by the bridge (`pip install pedalboard`; whole sessions stream through them on export), and exports that use several cores (the same file, bit for bit).
+- **Docs**: [Architecture](docs/architecture.md) · [Bridge protocol](docs/bridge-protocol.md) · [Refactor plan & status](docs/studio-refactor-plan.md)
+
 ---
 
 ## 🛠️ Tech Stack
