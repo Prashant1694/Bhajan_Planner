@@ -184,7 +184,8 @@ def local_folder_problem(path):
             "stay on this laptop: choose a local folder.",
             "cloud",
         )
-    if os.name == "nt" and not is_fixed_local_drive(path):
+    # (Off Windows this only asks for an absolute path on a disk that is there.)
+    if not is_fixed_local_drive(path):
         return (
             "That drive is not one of this laptop's own disks (a USB stick, a network or a cloud drive). Choose a "
             "folder on the laptop's disk.",
