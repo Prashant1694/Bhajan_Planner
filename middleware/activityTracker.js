@@ -126,12 +126,9 @@ function getActionDetails(req, section, username) {
 
 let activityBuffer = [];
 const presenceMap = new Map();
-let isFlushing = false;
+let inFlightFlush = null;
 
-async function flushActivityBuffer() {
-  if (isFlushing || (activityBuffer.length === 0 && presenceMap.size === 0)) return;
-  isFlushing = true;
-
+async function writeBufferedActivity() {
   const logsToInsert = activityBuffer;
   activityBuffer = [];
   const presencesToUpsert = Array.from(presenceMap.values());
@@ -148,9 +145,19 @@ async function flushActivityBuffer() {
     }
   } catch (err) {
     console.error("Failed to flush activity buffer:", err.message);
-  } finally {
-    isFlushing = false;
   }
+}
+
+// Resolves once everything buffered before the call is in the database. If a flush is already
+// running (e.g. the 5-second timer), it waits for that one and then writes what arrived meanwhile,
+// so the Activity Monitor never reads presence before the current request's update is stored.
+async function flushActivityBuffer() {
+  while (inFlightFlush) await inFlightFlush;
+  if (activityBuffer.length === 0 && presenceMap.size === 0) return;
+  inFlightFlush = writeBufferedActivity().finally(() => {
+    inFlightFlush = null;
+  });
+  await inFlightFlush;
 }
 
 const flushTimer = setInterval(flushActivityBuffer, 5000);
