@@ -9,19 +9,13 @@ const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
 const net = require("node:net");
-const { spawn, spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 
 const BRIDGE = path.join(__dirname, "../scripts/local_asio_bridge.py");
 const RECORDER_PATH = path.join(__dirname, "../public/js/live-stream-recorder.js");
 const Storage = require("../public/js/live-stream-bridge-storage.js");
 
-function findPython() {
-  for (const cmd of ["python", "python3", "py"]) {
-    const r = spawnSync(cmd, ["--version"], { encoding: "utf8" });
-    if (r.status === 0) return cmd;
-  }
-  return null;
-}
+const { bridgePython } = require("./helpers/python");
 
 function freePort() {
   return new Promise((resolve) => {
@@ -68,12 +62,12 @@ async function fileBuffer(file) {
   return Buffer.from(await file.arrayBuffer());
 }
 
-const py = process.platform === "win32" && typeof WebSocket === "function" ? findPython() : null;
+const py = typeof WebSocket === "function" ? bridgePython() : null;
 
 test("bridge recordings folder: handles, recorder default root, bit-exact bridge stems, adopt", { skip: py ? false : "needs Windows + Python + global WebSocket" }, async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bp-bridge-storage-"));
   const port = await freePort();
-  const proc = spawn(py, ["-u", BRIDGE, "--test-source", "--device", "test:source", "--port", String(port), "--recordings-dir", path.join(tmp, "rec"), "--no-origin-prompt"], {
+  const proc = spawn(py, ["-B", "-u", BRIDGE, "--test-source", "--device", "test:source", "--port", String(port), "--recordings-dir", path.join(tmp, "rec"), "--no-origin-prompt"], {
     env: Object.assign({}, process.env, { APPDATA: tmp }),
     stdio: ["ignore", "pipe", "pipe"]
   });

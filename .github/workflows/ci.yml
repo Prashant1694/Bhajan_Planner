@@ -6,20 +6,35 @@ on:
   pull_request:
     branches: [main, develop]
 
+# The job only reads the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces a run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint-and-test:
     name: Lint & Test (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
+      # Finish every Node version so one failure does not hide the others.
+      fail-fast: false
       matrix:
-        node-version: [18.x, 20.x, 22.x]
+        # Node 18 and 20 are end of life; connect-session-sequelize needs >= 22.
+        node-version: [22.x, 24.x]
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: "npm"
@@ -30,7 +45,7 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
+      # npm test = scripts/run-tests.js: NODE_ENV=test, one temp folder per run, and failing tests
+      # reported as annotations on the commit.
       - name: Run test suite
-        env:
-          NODE_ENV: test
-        run: node --test tests/*.test.js
+        run: npm test

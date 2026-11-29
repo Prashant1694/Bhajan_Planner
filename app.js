@@ -4,7 +4,11 @@
 // Enterprise Single-DOM App Shell v6.0
 // ============================================================
 
-require("dotenv").config();
+// Tests never read the real .env: it holds the live R2, VAPID and Google credentials.
+// (node --test sets NODE_TEST_CONTEXT in every test process.)
+if (process.env.NODE_ENV !== "test" && !process.env.NODE_TEST_CONTEXT) {
+  require("dotenv").config();
+}
 process.env.TZ = process.env.TZ || "Asia/Kolkata";
 
 if (

@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const P = require("../public/js/live-stream-bridge-protocol");
+const { bridgePython } = require("./helpers/python");
 
 test("BPAS / BPMC round trip and validation", () => {
   const ch1 = Float32Array.from([0.5, -0.25, 0.125]);
@@ -46,9 +47,9 @@ test("text frames and commands", () => {
 });
 
 test("packets packed by the Python bridge parse identically in JS", (t) => {
-  const py = ["python", "python3", "py"].find((cmd) => spawnSync(cmd, ["--version"]).status === 0);
+  const py = bridgePython();
   if (!py) {
-    t.skip("Python not installed");
+    t.skip("needs Windows and Python 3 (the bridge is Windows software)");
     return;
   }
   const bridge = path.join(__dirname, "../scripts/local_asio_bridge.py").replace(/\\/g, "/");
@@ -60,7 +61,7 @@ test("packets packed by the Python bridge parse identically in JS", (t) => {
     "bpmc = b.pack_bpmc_packet([[0.5, 0.5], [-0.25, -0.25], [0.125, 0.125]], 2)",
     "print(json.dumps({'bpas': base64.b64encode(bpas).decode(), 'bpmc': base64.b64encode(bpmc).decode()}))"
   ].join("\n");
-  const r = spawnSync(py, ["-c", script], { encoding: "utf8", timeout: 60000 });
+  const r = spawnSync(py, ["-B", "-c", script], { encoding: "utf8", stdio: "pipe", timeout: 60000 });
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout.trim().split("\n").pop());
   const toBuf = (b64) => {

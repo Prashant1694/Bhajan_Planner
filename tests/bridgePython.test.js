@@ -4,14 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-
-function findPython() {
-  for (const cmd of ["python", "python3", "py"]) {
-    const r = spawnSync(cmd, ["--version"], { encoding: "utf8" });
-    if (r.status === 0) return cmd;
-  }
-  return null;
-}
+const { findPython } = require("./helpers/python");
 
 test("local audio bridge: CH1/CH2 routing and BPAS/BPMC packet format (Python unittest)", (t) => {
   const py = findPython();
@@ -19,8 +12,9 @@ test("local audio bridge: CH1/CH2 routing and BPAS/BPMC packet format (Python un
     t.skip("Python not installed");
     return;
   }
-  const r = spawnSync(py, ["-m", "unittest", "discover", "-s", path.join(__dirname, "python"), "-v"], {
+  const r = spawnSync(py, ["-B", "-m", "unittest", "discover", "-s", path.join(__dirname, "python"), "-v"], {
     encoding: "utf8",
+    stdio: "pipe",
     timeout: 60000
   });
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);

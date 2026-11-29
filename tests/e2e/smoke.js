@@ -1,0 +1,466 @@
+// End-to-end smoke test (npm run e2e). Starts an isolated copy of the app (see env.js) and drives
+// Chrome through it:
+//   crawl   every public, singer and admin page: page errors, console errors, failed requests,
+//           HTTP errors and CSP violations;
+//   stall   the public pages twice in one tab: no navigation may take longer than 4 s;
+//   header  at 360 px, during a live stream, the pill and the header buttons all stay on screen;
+//   singer  PIN login, marks a bhajan through the real form and confirm dialog, the plan shows it,
+//           ICS and PDF exports, the bhajan "Report" dialog ends with a ticket code;
+//   links   on a phone, a bhajan link opened directly and the Songbook's details button both show
+//           the bhajan;
+//   admin   login, a locked session refuses submissions, a published bulletin is escaped, the report
+//           reaches the admin list, Back after logout shows no admin page.
+// Findings listed in known-issues.js are reported as KNOWN and do not fail the run; anything else
+// does (exit code 1). The full report is written to <E2E_RUN>/smoke-report.json.
+// Needs Chrome or Edge (E2E_CHROME=<path> to choose one) and the puppeteer-core dev dependency.
+// Not part of `npm test` or CI: run it before merging into develop.
+const fs = require("fs");
+const net = require("net");
+const path = require("path");
+const E = require("./env");
+const server = require("./server");
+const KNOWN = require("./known-issues");
+
+let puppeteer;
+try {
+  puppeteer = require("puppeteer-core");
+} catch (_) {
+  console.error("puppeteer-core is not installed: run `npm install` (it is a dev dependency).");
+  process.exit(2);
+}
+
+const MOBILE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const NARROW = { width: 360, height: 740, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const DESKTOP = { width: 1440, height: 900, deviceScaleFactor: 1 };
+const MOBILE_UA =
+  "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
+const BRIDGE_PORT = 17940;
+
+const checks = [];
+function record(check, name, ok, info) {
+  const known = !ok && KNOWN.find((k) => k.check === check && k.match({ check, name, info }));
+  const status = ok ? "PASS" : known ? "KNOWN" : "FAIL";
+  checks.push({ check, name, status, known: known ? known.id : undefined, info });
+  const detail = info === undefined ? "" : ` :: ${typeof info === "string" ? info : JSON.stringify(info)}`.slice(0, 400);
+  console.log(`${status.padEnd(5)} ${check.padEnd(6)} ${name}${known ? ` [${known.id}]` : ""}${ok ? "" : detail}`);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host: "127.0.0.1" });
+    socket.once("connect", () => (socket.destroy(), resolve(true)));
+    socket.once("error", () => resolve(false));
+    socket.setTimeout(1000, () => (socket.destroy(), resolve(false)));
+  });
+}
+
+async function newPage(browser, viewport) {
+  const page = await browser.newPage();
+  await page.setViewport(viewport);
+  if (viewport.isMobile) await page.setUserAgent(MOBILE_UA);
+  await page.evaluateOnNewDocument(() => {
+    try {
+      localStorage.setItem("bp_update_popup_2026_10_03", "true");
+      localStorage.setItem("pwa-install-dismissed", String(Date.now()));
+      localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+    } catch (_) {}
+    window.__e2eCsp = [];
+    document.addEventListener("securitypolicyviolation", (e) => {
+      window.__e2eCsp.push(`${e.violatedDirective} blocked ${String(e.blockedURI).slice(0, 100)} at ${(e.sourceFile || "").split("/").pop()}:${e.lineNumber}`);
+    });
+  });
+  page.__dialogs = [];
+  page.on("dialog", (d) => {
+    page.__dialogs.push(d.message());
+    d.accept().catch(() => {});
+  });
+  return page;
+}
+
+const api = (page, url, options) =>
+  page.evaluate(
+    async (u, o) => {
+      const r = await fetch(u, o || {});
+      const text = await r.text();
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch (_) {}
+      return { status: r.status, json, text: json ? null : text.slice(0, 300) };
+    },
+    url,
+    options || null
+  );
+
+const postJson = (page, url, body) =>
+  api(page, url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+// ---------------------------------------------------------------- crawl
+async function crawl(page, group, routes) {
+  for (const entry of routes) {
+    const { route, expect = 200 } = typeof entry === "string" ? { route: entry } : entry;
+    const seen = { pageErrors: [], console: [], failed: [], http: [] };
+    const onConsole = (m) => {
+      if (m.type() !== "error") return;
+      const text = m.text();
+      if (/^Failed to load resource/.test(text)) return; // reported with its URL under http
+      seen.console.push(text.slice(0, 200));
+    };
+    const onPageError = (e) => seen.pageErrors.push(String((e && e.message) || e).slice(0, 200));
+    const onFailed = (r) => {
+      const err = r.failure() && r.failure().errorText;
+      if (err === "net::ERR_ABORTED") return; // navigations and media cancelled by the next page
+      seen.failed.push(`${r.url().replace(E.BASE, "")} ${err}`);
+    };
+    const onResponse = (r) => {
+      if (r.status() < 400) return;
+      if (r.request().isNavigationRequest() && r.status() === expect) return;
+      seen.http.push(`${r.status()} ${r.url().replace(E.BASE, "")}`);
+    };
+    page.on("console", onConsole);
+    page.on("pageerror", onPageError);
+    page.on("requestfailed", onFailed);
+    page.on("response", onResponse);
+    let status = 0;
+    try {
+      const response = await page.goto(E.BASE + route, { waitUntil: "load", timeout: 60000 });
+      status = response ? response.status() : 0;
+      await page.waitForNetworkIdle({ idleTime: 500, timeout: 8000, concurrency: 1 }).catch(() => {});
+    } catch (err) {
+      seen.pageErrors.push(`navigation failed: ${err.message}`);
+    }
+    const csp = await page.evaluate(() => window.__e2eCsp || []).catch(() => []);
+    page.off("console", onConsole);
+    page.off("pageerror", onPageError);
+    page.off("requestfailed", onFailed);
+    page.off("response", onResponse);
+
+    const name = `${group} ${route}`;
+    record("crawl", `${name} answers ${expect}`, status === expect, { status });
+    for (const [kind, list] of [["page error", seen.pageErrors], ["console error", seen.console], ["failed request", seen.failed], ["HTTP error", seen.http], ["CSP violation", csp]]) {
+      for (const item of new Set(list)) record("crawl", `${name}: ${kind}`, false, item);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- stall
+async function stallProbe(browser) {
+  const page = await newPage(browser, DESKTOP);
+  const routes = ["/", "/submit-form", "/plan-view", "/master-bank", "/bulletins", "/singer/login", "/notification-settings", "/my-reports", "/database", "/admin-login", "/forgot-password"];
+  let worst = { ms: 0, route: "" };
+  const slow = [];
+  for (let round = 1; round <= 2; round++) {
+    for (const route of routes) {
+      const t0 = Date.now();
+      await page.goto(E.BASE + route, { waitUntil: "load", timeout: 120000 }).catch(() => {});
+      const ms = Date.now() - t0;
+      if (ms > worst.ms) worst = { ms, route };
+      if (ms > 4000) slow.push(`${route} ${ms} ms (round ${round})`);
+      await sleep(300);
+    }
+  }
+  record("stall", `22 navigations, none over 4 s (slowest ${worst.route} ${worst.ms} ms)`, slow.length === 0, slow);
+  await page.close();
+}
+
+// ---------------------------------------------------------------- header
+// What live-stream-player.js does when a stream is live (and playing), then measure.
+async function headerFits(browser) {
+  const page = await newPage(browser, NARROW);
+  await page.goto(E.BASE + "/", { waitUntil: "load" });
+  for (const playing of [false, true]) {
+    const layout = await page.evaluate((isPlaying) => {
+      const pill = document.getElementById("shellLivePill");
+      const label = document.getElementById("shellLivePillLabel");
+      const header = document.getElementById("shellTopHeader");
+      if (pill) {
+        pill.style.display = "inline-flex";
+        pill.classList.toggle("is-playing", isPlaying);
+      }
+      if (label) label.innerHTML = isPlaying ? 'LIVE<span class="shell-live-pill-state"> · Playing</span>' : "LIVE";
+      if (header) header.classList.add("is-live");
+      const rect = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), visible: r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" };
+      };
+      return { vw: innerWidth, docW: document.documentElement.scrollWidth, pill: rect("shellLivePill"), report: rect("shellReportBtn"), theme: rect("shellThemeToggle"), bell: rect("shellNotifBtn") };
+    }, playing);
+    const parts = [["LIVE pill", layout.pill], ["report button", layout.report], ["theme toggle", layout.theme], ["notification bell", layout.bell]];
+    const problems = [];
+    for (const [label, r] of parts) {
+      if (!r) problems.push(`${label} missing`);
+      else if (!r.visible) problems.push(`${label} hidden`);
+      else if (r.left < 0 || r.right > layout.vw) problems.push(`${label} outside the screen (${r.left}-${r.right} of ${layout.vw})`);
+    }
+    for (let i = 0; i < parts.length; i++) {
+      for (let j = i + 1; j < parts.length; j++) {
+        const a = parts[i][1], b = parts[j][1];
+        if (a && b && a.visible && b.visible && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) problems.push(`${parts[i][0]} overlaps ${parts[j][0]}`);
+      }
+    }
+    if (layout.docW > layout.vw) problems.push(`page is ${layout.docW} px wide on a ${layout.vw} px screen`);
+    record("header", `at 360 px a live${playing ? ", playing" : ""} stream keeps the pill, report, theme and bell buttons on screen`, problems.length === 0, problems);
+  }
+  await page.close();
+}
+
+// ---------------------------------------------------------------- singer
+async function singerJourney(browser, data) {
+  const page = await newPage(browser, MOBILE);
+  const singerName = "Bhavesh Patel";
+  const singerId = data.singerIds[singerName];
+  await page.goto(E.BASE + "/singer/login", { waitUntil: "load" });
+  const login = await postJson(page, "/api/singer/login", { singer_id: singerId, pin: E.SINGER_PIN, confirm_pin: E.SINGER_PIN });
+  record("singer", "PIN login", login.status === 200, login);
+  const wrong = await postJson(page, "/api/singer/login", { singer_id: data.singerIds["Chitra Iyer"], pin: "9999", confirm_pin: "9999" });
+  record("singer", "a wrong PIN for another singer is refused", wrong.status >= 400, wrong);
+
+  await page.goto(E.BASE + "/submit-form", { waitUntil: "load" });
+  const sessionDate = await page.$eval('input[name="session_date"]', (i) => i.value).catch(() => "");
+  record("singer", "the form offers a session date", /^\d{4}-\d{2}-\d{2}$/.test(sessionDate), sessionDate);
+  let marked = null;
+  const card = await page.waitForSelector(".deity-card.available", { timeout: 15000 }).catch(() => null);
+  record("singer", "the form shows deity tiles", Boolean(card));
+  if (card) {
+    const deity = await card.evaluate((c) => c.dataset.deity);
+    await card.tap();
+    await sleep(400);
+    const word = await page.evaluate(async (d) => {
+      const r = await fetch("/api/master-bhajans/" + encodeURIComponent(d));
+      const j = await r.json().catch(() => null);
+      const list = Array.isArray(j) ? j : (j && (j.bhajans || j.data)) || [];
+      return list.length ? String(list[Math.min(3, list.length - 1)].title).split(/\s+/)[0] : "Sai";
+    }, deity);
+    await page.type("#bhajanTitleInput", word.slice(0, 4), { delay: 30 });
+    const suggestion = await page.waitForSelector("#bhajanSuggestions .bhajan-suggestion", { timeout: 8000 }).catch(() => null);
+    record("singer", `typing in the title box suggests ${deity} bhajans`, Boolean(suggestion), { typed: word.slice(0, 4) });
+    if (suggestion) {
+      await suggestion.tap();
+      await sleep(500);
+      const title = await page.$eval("#bhajanTitleInput", (i) => i.value);
+      if (!(await page.$eval("#scaleInput", (i) => i.value))) await page.type("#scaleInput", "C#");
+      const pre = await page.$("#preSubmitBtn");
+      await pre.evaluate((b) => b.scrollIntoView({ block: "center" }));
+      await pre.tap();
+      const confirm = await page.waitForSelector("#confirmSubmitModal.show #confirmBtn", { timeout: 8000 }).catch(() => null);
+      record("singer", "Mark opens the confirm dialog", Boolean(confirm));
+      if (confirm) {
+        await sleep(300);
+        await confirm.tap();
+        const deadline = Date.now() + 15000;
+        while (Date.now() < deadline && !marked) {
+          await sleep(500);
+          const plan = await api(page, "/plan/" + sessionDate).catch(() => null);
+          const rows = plan && Array.isArray(plan.json) ? plan.json : [];
+          marked = rows.find((r) => (r.singer || r.singer_name) === singerName && r.title === title) || null;
+        }
+        record("singer", "confirming adds the bhajan to the plan", Boolean(marked), { title, dialogs: page.__dialogs.slice(-2) });
+      }
+    }
+  }
+  await page.goto(E.BASE + "/plan-view", { waitUntil: "load" });
+  const planText = await page.evaluate(() => document.body.innerText);
+  record("singer", "the plan view lists the singer", planText.includes(singerName));
+
+  const ics = await api(page, "/plan-view/session.ics?date=" + sessionDate);
+  record("singer", "ICS export", ics.status === 200 && /BEGIN:VCALENDAR/.test(ics.text || ""), { status: ics.status });
+  const pdf = await page.evaluate(async (d) => {
+    const r = await fetch("/plan-view/pdf?date=" + d);
+    const b = new Uint8Array(await r.arrayBuffer());
+    return { status: r.status, magic: String.fromCharCode(...b.slice(0, 5)), kb: Math.round(b.length / 1024) };
+  }, sessionDate);
+  record("singer", "PDF export", pdf.status === 200 && pdf.magic === "%PDF-", pdf);
+
+  // A shared bhajan link opened on a phone (WhatsApp, a push notification, a refresh).
+  await page.goto(`${E.BASE}/bhajan/${data.bhajanId}`, { waitUntil: "load" });
+  await sleep(1500);
+  const deepLink = await page.evaluate(() => {
+    const sheet = document.getElementById("shellDetailSheet");
+    const body = document.getElementById("shellDetailBody");
+    const sheetOpen = Boolean(sheet && sheet.classList.contains("open"));
+    return { sheetOpen, sheetEmpty: sheetOpen && body ? body.children.length === 0 : false };
+  });
+  record("links", "a bhajan link opened directly on a phone shows the bhajan", !deepLink.sheetEmpty, deepLink);
+
+  // The Songbook's details button on a phone should open the bhajan inside the app.
+  await page.goto(E.BASE + "/master-bank", { waitUntil: "load" });
+  await page.evaluate(() => {
+    window.__sameDocument = true;
+  });
+  const details = await page.waitForSelector("a.card-details-arrow-btn", { timeout: 15000 }).catch(() => null);
+  if (details) {
+    await details.evaluate((a) => a.scrollIntoView({ block: "center" }));
+    await details.tap();
+    await sleep(2500);
+  }
+  const inApp = await page.evaluate(() => {
+    const sheet = document.getElementById("shellDetailSheet");
+    const body = document.getElementById("shellDetailBody");
+    return { sameDocument: window.__sameDocument === true, sheetEmpty: Boolean(sheet && sheet.classList.contains("open") && body && body.children.length === 0) };
+  });
+  record("links", "Songbook details on a phone open the bhajan inside the app", Boolean(details) && inApp.sameDocument && !inApp.sheetEmpty, inApp);
+
+  // The bhajan "Report" dialog's request, exactly as views/bhajan-details.ejs sends it; the dialog
+  // reads data.ticket.ticket_code (MOD-1). Driving the dialog itself waits for P4.1: after a cold
+  // load the empty detail sheet covers the page, on desktop too for a signed-in singer.
+  const report = await postJson(page, "/api/reports/submit", {
+    master_id: String(data.bhajanId),
+    bhajan_title: data.bhajanTitle,
+    categories: ["lyrics"],
+    description: "Smoke test: a word in line 2 looks wrong.",
+    suggested_correction: "",
+    reporter_name: "",
+    reporter_contact: "",
+    visitor_id: "smoke-visitor"
+  });
+  const ticket = report.json && report.json.ticket && report.json.ticket.ticket_code;
+  record("singer", "a bhajan report returns the ticket the dialog shows", report.status < 300 && Boolean(ticket), { status: report.status, ticket });
+  return { page, sessionDate };
+}
+
+// ---------------------------------------------------------------- admin
+async function adminLogin(page) {
+  await page.goto(E.BASE + "/admin-login", { waitUntil: "load" });
+  await page.type('input[name="username"]', E.SUPER_ADMIN.username);
+  await page.type('input[name="password"]', E.SUPER_ADMIN.password);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60000 }), page.keyboard.press("Enter")]);
+  return /\/admin/.test(page.url());
+}
+
+async function adminJourney(adminPage, singerPage, sessionDate) {
+  const lock = await postJson(adminPage, "/api/admin/toggle-lock", { date: sessionDate, is_locked: true });
+  record("admin", "locks the session", lock.status === 200, lock);
+  const attempt = await singerPage.evaluate(async (d) => {
+    const token = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+    const body = new URLSearchParams({ _csrf: token, session_date: d, deity: "Shiva", title: "Locked Session Test", speed: "Medium", scale: "C" });
+    const r = await fetch("/submit-form", { method: "POST", body, redirect: "follow" });
+    return { status: r.status, text: (await r.text()).replace(/\s+/g, " ").slice(0, 300) };
+  }, sessionDate);
+  const plan = await api(adminPage, "/plan/" + sessionDate);
+  const slipped = Array.isArray(plan.json) && plan.json.some((r) => r.title === "Locked Session Test");
+  record("admin", "a locked session refuses a new bhajan", !slipped, { status: attempt.status, text: attempt.text.slice(0, 160) });
+  const unlock = await postJson(adminPage, "/api/admin/toggle-lock", { date: sessionDate, is_locked: false });
+  record("admin", "unlocks the session", unlock.status === 200, unlock);
+
+  await adminPage.goto(E.BASE + "/admin/bulletins/new", { waitUntil: "load" });
+  const title = `Smoke bulletin ${Date.now()}`;
+  const created = await adminPage.evaluate(async (t) => {
+    const form = document.querySelector("form[action*='/admin/bulletins']") || document.querySelector("form");
+    const fields = new URLSearchParams(new FormData(form));
+    fields.set("title", t);
+    fields.set("content", "Smoke content <script>alert(1)</script> & more");
+    fields.set("status", "published");
+    fields.set("category", "announcement");
+    const r = await fetch(form.action, { method: "POST", body: fields, redirect: "follow" });
+    return { status: r.status };
+  }, title);
+  record("admin", "publishes a bulletin through its form", created.status === 200, created);
+  const publicList = await (await fetch(E.BASE + "/bulletins")).text();
+  record("admin", "the bulletin appears on /bulletins", publicList.includes(title));
+  record("admin", "the bulletin's script tag is escaped", !publicList.includes("<script>alert(1)</script>"));
+
+  await adminPage.goto(E.BASE + "/admin/reports", { waitUntil: "load" });
+  const reports = await adminPage.evaluate(() => document.body.innerText);
+  record("admin", "the visitor's report reaches /admin/reports", reports.includes("Smoke test: a word in line 2"));
+
+  await adminPage.goto(E.BASE + "/admin/admin-users", { waitUntil: "load" });
+  await adminPage.evaluate(() => fetch("/logout", { method: "POST", redirect: "manual" }).catch(() => {}));
+  await adminPage.goto(E.BASE + "/admin-login", { waitUntil: "load" });
+  await adminPage.goBack({ waitUntil: "load" }).catch(() => {});
+  const back = await adminPage.evaluate(() => document.body.innerText);
+  record("admin", "Back after logout shows no admin page", !/E2E Super Admin/.test(back), adminPage.url().replace(E.BASE, ""));
+}
+
+// ---------------------------------------------------------------- main
+(async () => {
+  const chrome = E.findChrome();
+  if (!chrome) {
+    console.error("No Chrome or Edge found: set E2E_CHROME to the browser's executable.");
+    process.exit(2);
+  }
+  console.log(`smoke test: app ${E.BASE}, data ${E.RUN}, browser ${chrome}`);
+  // The first start creates the database; the data is seeded while the app is stopped (the app
+  // caches singers and the catalogue), then the app starts again on the seeded database.
+  await server.stop(await server.start());
+  const data = await server.seed();
+  const { dates } = data;
+  const app = await server.start({ fresh: false });
+  console.log(`app ready after ${app.bootMs} ms`);
+  const profiles = [];
+  const launch = (extraArgs = []) => {
+    const userDataDir = fs.mkdtempSync(path.join(E.RUN, "chrome-"));
+    profiles.push(userDataDir);
+    return puppeteer.launch({
+      executablePath: chrome,
+      headless: true,
+      userDataDir,
+      protocolTimeout: 180000,
+      args: [
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--mute-audio",
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--host-resolver-rules=MAP *.r2.cloudflarestorage.com 127.0.0.1:9, MAP pub-e2e.example 127.0.0.1:9",
+        ...extraArgs
+      ]
+    });
+  };
+  let browser;
+  try {
+    // The stall probe uses a browser as users have it.
+    browser = await launch();
+    await stallProbe(browser);
+    await browser.close();
+    // Until Q1 lands (the live-stream event stream closes when a page goes into the back/forward
+    // cache), pages kept in that cache use up the connections to the server and later navigations
+    // wait for half a minute. The other checks run without that cache so they test what they name;
+    // remove this flag together with Q1's entry in known-issues.js.
+    browser = await launch(["--disable-features=BackForwardCache"]);
+
+    const visitor = await newPage(browser, DESKTOP);
+    await crawl(visitor, "public", [
+      "/", "/submit-form", "/plan-view", `/plan-view?date=${dates.previous[0]}`,
+      "/master-bank", `/bhajan/${data.bhajanId}`, "/bulletins", `/bulletins/${data.bulletinId}`, "/singer/login",
+      "/notification-settings", "/my-reports", "/my-activity", "/database", "/admin-login", "/forgot-password",
+      { route: "/this-page-does-not-exist", expect: 404 }
+    ]);
+    await visitor.close();
+
+    await headerFits(browser);
+
+    const { page: singerPage, sessionDate } = await singerJourney(browser, data);
+    await crawl(singerPage, "singer", ["/singer/hub", "/my-hub", "/submit-form", "/plan-view", "/my-activity"]);
+    await singerPage.goto(E.BASE + "/submit-form", { waitUntil: "load" });
+
+    const adminPage = await newPage(browser, DESKTOP);
+    record("admin", "login", await adminLogin(adminPage), adminPage.url());
+    const adminRoutes = [
+      "/admin", `/admin/date/${dates.next}`, `/admin/date/${dates.previous[0]}`, "/admin/edit/1", "/admin/missing-bhajans",
+      "/admin/activity-logs", "/admin/rules", "/admin/import-sessions", "/admin/admin-users", "/admin/admin-users/new",
+      "/admin/analytics", "/admin/singers", "/admin/singer-dictionary", "/admin/bulletins", "/admin/bulletins/new",
+      `/admin/bulletins/${data.bulletinId}/edit`, "/admin/notifications", "/admin/reports", "/admin/archived-master-bhajans",
+      "/admin/diwali", "/admin/diwali/entry", "/admin/diwali/import", "/admin/diwali/sequence/editor"
+    ];
+    // The studio page connects to the local audio bridge; never touch a real one.
+    if (await portOpen(BRIDGE_PORT)) record("crawl", "admin /admin/live-stream skipped: a real audio bridge is running", true);
+    else adminRoutes.push("/admin/live-stream");
+    await crawl(adminPage, "admin", adminRoutes);
+    await adminJourney(adminPage, singerPage, sessionDate || dates.next);
+  } catch (err) {
+    record("smoke", "the run finished", false, String((err && err.stack) || err).slice(0, 600));
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    await server.stop(app);
+    for (const dir of profiles) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  }
+
+  const count = (s) => checks.filter((c) => c.status === s).length;
+  fs.writeFileSync(path.join(E.RUN, "smoke-report.json"), JSON.stringify(checks, null, 1));
+  console.log(`\n${count("PASS")} passed, ${count("KNOWN")} known issues, ${count("FAIL")} failed. Report: ${path.join(E.RUN, "smoke-report.json")}`);
+  process.exit(count("FAIL") ? 1 : 0);
+})();

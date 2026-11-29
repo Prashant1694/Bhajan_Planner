@@ -8,14 +8,15 @@
     "dev": "nodemon app.js",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{js,json,css}\"",
-    "test": "node --test",
+    "test": "node scripts/run-tests.js",
+    "e2e": "node tests/e2e/smoke.js",
     "seed:master": "node scripts/seed_master_bhajans.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.0.0"
   },
   "type": "commonjs",
   "dependencies": {
@@ -46,8 +47,10 @@
   },
   "devDependencies": {
     "eslint": "^9.39.5",
+    "globals": "^17.14.0",
     "nodemon": "^3.1.14",
     "prettier": "^3.9.9",
+    "puppeteer-core": "^25.19.0",
     "supertest": "^7.3.1"
   }
 }

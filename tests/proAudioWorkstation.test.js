@@ -6,6 +6,9 @@ const path = require("node:path");
 const request = require("supertest");
 
 const { setupTestDb } = require("./setup");
+const { bridgePython, HARDWARE_TESTS } = require("./helpers/python");
+
+const BRIDGE_PY = bridgePython();
 
 const Dsp = require("../public/js/live-stream-dsp");
 const WavUtils = require("../public/js/live-stream-wav-utils");
@@ -485,7 +488,7 @@ test("StudioProject CRUD API, Auto end_seconds calculation & CSS/CSP guardrails"
   assert.equal(delRes.status, 200);
 });
 
-test("Phase 2: Discrete dual-input AudioWorklet, sample-clock sync, hard preflight block, Resource UI & Python bridge", async () => {
+test("Phase 2: Discrete dual-input AudioWorklet, sample-clock sync, hard preflight block, Resource UI & Python bridge", async (t) => {
   const workletSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-worklet.js"), "utf8");
   const studioSrc = studioSource();
   const recorderSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-recorder.js"), "utf8");
@@ -602,15 +605,19 @@ test("Phase 2: Discrete dual-input AudioWorklet, sample-clock sync, hard preflig
   assert.equal(stopRes.sampleSyncDriftFrames, 0);
   assert.ok(stopRes.hardwareCaptureFormat && stopRes.hardwareCaptureFormat.driver === "ASIO4ALL v2");
 
-  // 5. Python local audio bridge runs --list cleanly with stdlib on this workstation
-  const { execFileSync } = require("node:child_process");
-  const bridgeOut = execFileSync("python", ["scripts/local_asio_bridge.py", "--list"], {
-    cwd: ROOT,
-    encoding: "utf8"
-  });
-  const parsedBridge = JSON.parse(bridgeOut);
-  assert.ok(Array.isArray(parsedBridge.registeredAsioDrivers));
-  assert.ok(Array.isArray(parsedBridge.inputDevices));
+  if (BRIDGE_PY) {
+    // 5. Python local audio bridge runs --list cleanly with stdlib on this workstation
+    const { execFileSync } = require("node:child_process");
+    const bridgeOut = execFileSync(BRIDGE_PY, ["-B", "scripts/local_asio_bridge.py", "--list"], {
+      cwd: ROOT,
+      encoding: "utf8"
+    });
+    const parsedBridge = JSON.parse(bridgeOut);
+    assert.ok(Array.isArray(parsedBridge.registeredAsioDrivers));
+    assert.ok(Array.isArray(parsedBridge.inputDevices));
+  } else {
+    t.diagnostic("skipped the Python bridge part: needs Windows and Python 3");
+  }
 });
 
 test("Phase 3 Live Mixing Engine: channel EQ biquads, Hall presets, AudioWorklets & console contracts", () => {
@@ -1364,7 +1371,7 @@ test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS is
   assert.ok(dawUiSrc.includes("prepareHiDpiCanvas") && dawUiSrc.includes("ls-daw-tracks-corner") && dawUiSrc.includes("ls-fx-cat-tag") && dawUiSrc.includes("data-daw-view-btn"));
 });
 
-test("Phase 9A: Part 14 Full 10-Signal Audio Regression Corpus, THD, Noise Floor, Linear-Phase Latency Alignment, A/B Comparator & Python BPAS Protocol", () => {
+test("Phase 9A: Part 14 Full 10-Signal Audio Regression Corpus, THD, Noise Floor, Linear-Phase Latency Alignment, A/B Comparator & Python BPAS Protocol", (t) => {
   const { execFileSync } = require("node:child_process");
   const {
     runFullAudioQualityBenchmark,
@@ -1422,20 +1429,24 @@ test("Phase 9A: Part 14 Full 10-Signal Audio Regression Corpus, THD, Noise Floor
   assert.ok(Math.abs(cmp.fileBMatched.integratedLufs - cmp.fileA.integratedLufs) <= 0.2);
   assert.ok(cmp.deltasBMinusA.airDb > 1.5, `Expected Air band boost delta > 1.5 dB, got ${cmp.deltasBMinusA.airDb}`);
 
-  // 5. Python local_asio_bridge.py BPAS-v1 binary packet interoperability
-  const pyCmd = [
-    "-c",
-    "import scripts.local_asio_bridge as b, sys; sys.stdout.buffer.write(b.pack_bpas_packet([0.25, -0.5, 0.75], [-0.25, 0.5, -0.75]))"
-  ];
-  const pktBuf = execFileSync("python", pyCmd, { cwd: ROOT });
-  assert.equal(pktBuf.subarray(0, 4).toString("ascii"), "BPAS");
-  const view = new DataView(pktBuf.buffer, pktBuf.byteOffset, pktBuf.byteLength);
-  const frames = view.getUint32(4, true);
-  assert.equal(frames, 3);
-  const ch1 = [view.getFloat32(8, true), view.getFloat32(12, true), view.getFloat32(16, true)];
-  const ch2 = [view.getFloat32(20, true), view.getFloat32(24, true), view.getFloat32(28, true)];
-  assert.deepEqual(ch1, [0.25, -0.5, 0.75]);
-  assert.deepEqual(ch2, [-0.25, 0.5, -0.75]);
+  if (BRIDGE_PY) {
+    // 5. Python local_asio_bridge.py BPAS-v1 binary packet interoperability
+    const pyCmd = [
+      "-c",
+      "import scripts.local_asio_bridge as b, sys; sys.stdout.buffer.write(b.pack_bpas_packet([0.25, -0.5, 0.75], [-0.25, 0.5, -0.75]))"
+    ];
+    const pktBuf = execFileSync(BRIDGE_PY, ["-B", ...pyCmd], { cwd: ROOT });
+    assert.equal(pktBuf.subarray(0, 4).toString("ascii"), "BPAS");
+    const view = new DataView(pktBuf.buffer, pktBuf.byteOffset, pktBuf.byteLength);
+    const frames = view.getUint32(4, true);
+    assert.equal(frames, 3);
+    const ch1 = [view.getFloat32(8, true), view.getFloat32(12, true), view.getFloat32(16, true)];
+    const ch2 = [view.getFloat32(20, true), view.getFloat32(24, true), view.getFloat32(28, true)];
+    assert.deepEqual(ch1, [0.25, -0.5, 0.75]);
+    assert.deepEqual(ch2, [-0.25, 0.5, -0.75]);
+  } else {
+    t.diagnostic("skipped the Python bridge part: needs Windows and Python 3");
+  }
 
   // 6. Part 17 Zero-Cost Local-First Package Audit (no paid audio/cloud-DSP dependencies)
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
@@ -1846,41 +1857,45 @@ test("Default OPFS SSD Vault recording, interrupted WAV header recovery, and scr
   assert.ok(dawUiSrc.includes("hasUnsavedChanges"));
 });
 
-test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge channel catalog & live routing contracts", () => {
+test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge channel catalog & live routing contracts", (t) => {
   const vm = require("node:vm");
   const { execFileSync } = require("node:child_process");
-  const pyScript = [
-    "import json, scripts.local_asio_bridge as b",
-    "clean = b.clean_hardware_name('Microphone (3- USB Audio CODEC ) (08bb:2902)')",
-    "clean_trunc = b.clean_hardware_name('Microphone (3- USB Audio CODEC')",
-    "cat = b.build_audition_channel_catalog(clean, 2)",
-    "r_norm = b.route_channels_frame([[0.25, 0.5], [-0.4, -0.8]], 2, {'ch1': '0', 'ch2': '1'})",
-    "r_swap = b.route_channels_frame([[0.25, 0.5], [-0.4, -0.8]], 2, {'ch1': '1', 'ch2': '0'})",
-    "r_st_none = b.route_channels_frame([[0.6, 0.2], [0.2, 0.6]], 2, {'ch1': 'stereo', 'ch2': 'none'})",
-    "lv = b.compute_raw_channel_levels([[0.5, -0.5], [0.0001, -0.0001]], 2)",
-    "tr = b._RawPinLevelTracker(2)",
-    "tr.update([[0.25, -0.25], [0.0001, 0.0]], 2)",
-    "fl = tr.flush()",
-    "print(json.dumps({'clean': clean, 'clean_trunc': clean_trunc, 'cat': cat, 'r_norm': r_norm, 'r_swap': r_swap, 'r_st_none': r_st_none, 'lv': lv, 'fl': fl}))"
-  ].join("\n");
-  const out = JSON.parse(execFileSync("python", ["-c", pyScript], { cwd: ROOT, encoding: "utf8" }));
+  if (BRIDGE_PY) {
+    const pyScript = [
+      "import json, scripts.local_asio_bridge as b",
+      "clean = b.clean_hardware_name('Microphone (3- USB Audio CODEC ) (08bb:2902)')",
+      "clean_trunc = b.clean_hardware_name('Microphone (3- USB Audio CODEC')",
+      "cat = b.build_audition_channel_catalog(clean, 2)",
+      "r_norm = b.route_channels_frame([[0.25, 0.5], [-0.4, -0.8]], 2, {'ch1': '0', 'ch2': '1'})",
+      "r_swap = b.route_channels_frame([[0.25, 0.5], [-0.4, -0.8]], 2, {'ch1': '1', 'ch2': '0'})",
+      "r_st_none = b.route_channels_frame([[0.6, 0.2], [0.2, 0.6]], 2, {'ch1': 'stereo', 'ch2': 'none'})",
+      "lv = b.compute_raw_channel_levels([[0.5, -0.5], [0.0001, -0.0001]], 2)",
+      "tr = b._RawPinLevelTracker(2)",
+      "tr.update([[0.25, -0.25], [0.0001, 0.0]], 2)",
+      "fl = tr.flush()",
+      "print(json.dumps({'clean': clean, 'clean_trunc': clean_trunc, 'cat': cat, 'r_norm': r_norm, 'r_swap': r_swap, 'r_st_none': r_st_none, 'lv': lv, 'fl': fl}))"
+    ].join("\n");
+    const out = JSON.parse(execFileSync(BRIDGE_PY, ["-B", "-c", pyScript], { cwd: ROOT, encoding: "utf8" }));
 
-  assert.equal(out.clean, "USB Audio CODEC", "Python bridge must strip Chromium USB VID:PID (08bb:2902)");
-  assert.equal(out.clean_trunc, "USB Audio CODEC", "Python bridge must handle truncated WaveIn labels");
-  assert.deepEqual(
-    out.cat.map((x) => x.label),
-    ["[01M] USB Audio CODEC 1", "[02M] USB Audio CODEC 2", "[01S] USB Audio CODEC 1/2"]
-  );
-  assert.deepEqual(out.r_norm[0], [0.25, 0.5]);
-  assert.deepEqual(out.r_norm[1], [-0.4, -0.8]);
-  assert.deepEqual(out.r_swap[0], [-0.4, -0.8]);
-  assert.deepEqual(out.r_swap[1], [0.25, 0.5]);
-  assert.ok(Math.abs(out.r_st_none[0][0] - 0.4) < 1e-6);
-  assert.deepEqual(out.r_st_none[1], [0, 0]);
-  assert.equal(out.lv.channels, 2);
-  assert.deepEqual(out.lv.activePins, [0], "Only pin 0 with loud signal must report active");
-  assert.ok(out.lv.peaksDb[0] > -8 && out.lv.peaksDb[1] < -60);
-  assert.deepEqual(out.fl.activePins, [0]);
+    assert.equal(out.clean, "USB Audio CODEC", "Python bridge must strip Chromium USB VID:PID (08bb:2902)");
+    assert.equal(out.clean_trunc, "USB Audio CODEC", "Python bridge must handle truncated WaveIn labels");
+    assert.deepEqual(
+      out.cat.map((x) => x.label),
+      ["[01M] USB Audio CODEC 1", "[02M] USB Audio CODEC 2", "[01S] USB Audio CODEC 1/2"]
+    );
+    assert.deepEqual(out.r_norm[0], [0.25, 0.5]);
+    assert.deepEqual(out.r_norm[1], [-0.4, -0.8]);
+    assert.deepEqual(out.r_swap[0], [-0.4, -0.8]);
+    assert.deepEqual(out.r_swap[1], [0.25, 0.5]);
+    assert.ok(Math.abs(out.r_st_none[0][0] - 0.4) < 1e-6);
+    assert.deepEqual(out.r_st_none[1], [0, 0]);
+    assert.equal(out.lv.channels, 2);
+    assert.deepEqual(out.lv.activePins, [0], "Only pin 0 with loud signal must report active");
+    assert.ok(out.lv.peaksDb[0] > -8 && out.lv.peaksDb[1] < -60);
+    assert.deepEqual(out.fl.activePins, [0]);
+  } else {
+    t.diagnostic("skipped the Python bridge part: needs Windows and Python 3");
+  }
 
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
@@ -1969,43 +1984,47 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
   );
   assert.ok(studioSrc.includes('"refresh-devices"'));
 
-  // Verify live controller capture across WASAPI Exclusive, COM ASIO (ASIO4ALL / Realtek ASIO) & WinMM
-  // with zero access violation warnings
-  const capCheckScript = [
-    "import json, queue, time, scripts.local_asio_bridge as b",
-    "devs = b.list_audio_devices()",
-    "q = queue.Queue(maxsize=96)",
-    "stats = {'xruns': 0, 'droppedFrames': 0, 'disconnected': False, 'warning': None}",
-    "rt = {'ch1': '0', 'ch2': '1'}",
-    "lt = b._RawPinLevelTracker(2)",
-    "ctrl = b._ActiveCaptureController(devs, devs[0], 48000, 512, q, stats, rt, level_tracker=lt)",
-    "results = []",
-    "for d in devs:",
-    "  while not q.empty(): q.get_nowait()",
-    "  ctrl.switch_device(d['id'])",
-    "  time.sleep(0.25)",
-    "  w = stats.get('warning')",
-    "  pkt_cnt = q.qsize()",
-    "  first_hdr = q.get_nowait()[:4].decode('ascii', 'ignore') if pkt_cnt > 0 else None",
-    "  ctrl.stop()",
-    "  results.append({'id': d['id'], 'backend': d['backend'], 'warning': w, 'packets': pkt_cnt, 'hdr': first_hdr})",
-    "print(json.dumps(results))"
-  ].join("\n");
-  const capRawOut = execFileSync("python", ["-c", capCheckScript], { cwd: ROOT, encoding: "utf8" });
-  const capJsonLine = capRawOut.trim().split(/\r?\n/).filter((l) => l.trim().startsWith("[")).pop();
-  const capResults = JSON.parse(capJsonLine);
-  assert.ok(Array.isArray(capResults) && capResults.length > 0);
-  capResults.forEach((row) => {
-    const w = row.warning ? String(row.warning) : "";
-    assert.equal(w.toLowerCase().includes("access violation"), false, `${row.id} hit access violation: ${w}`);
-    if (!w) {
-      assert.ok(row.packets > 0, `${row.id} produced no BPAS packets`);
-      assert.equal(row.hdr, "BPAS", `${row.id} packet header mismatch`);
-    }
-  });
+  if (BRIDGE_PY && HARDWARE_TESTS) {
+    // Verify live controller capture across WASAPI Exclusive, COM ASIO (ASIO4ALL / Realtek ASIO) & WinMM
+    // with zero access violation warnings
+    const capCheckScript = [
+      "import json, queue, time, scripts.local_asio_bridge as b",
+      "devs = b.list_audio_devices()",
+      "q = queue.Queue(maxsize=96)",
+      "stats = {'xruns': 0, 'droppedFrames': 0, 'disconnected': False, 'warning': None}",
+      "rt = {'ch1': '0', 'ch2': '1'}",
+      "lt = b._RawPinLevelTracker(2)",
+      "ctrl = b._ActiveCaptureController(devs, devs[0], 48000, 512, q, stats, rt, level_tracker=lt)",
+      "results = []",
+      "for d in devs:",
+      "  while not q.empty(): q.get_nowait()",
+      "  ctrl.switch_device(d['id'])",
+      "  time.sleep(0.25)",
+      "  w = stats.get('warning')",
+      "  pkt_cnt = q.qsize()",
+      "  first_hdr = q.get_nowait()[:4].decode('ascii', 'ignore') if pkt_cnt > 0 else None",
+      "  ctrl.stop()",
+      "  results.append({'id': d['id'], 'backend': d['backend'], 'warning': w, 'packets': pkt_cnt, 'hdr': first_hdr})",
+      "print(json.dumps(results))"
+    ].join("\n");
+    const capRawOut = execFileSync(BRIDGE_PY, ["-B", "-c", capCheckScript], { cwd: ROOT, encoding: "utf8" });
+    const capJsonLine = capRawOut.trim().split(/\r?\n/).filter((l) => l.trim().startsWith("[")).pop();
+    const capResults = JSON.parse(capJsonLine);
+    assert.ok(Array.isArray(capResults) && capResults.length > 0);
+    capResults.forEach((row) => {
+      const w = row.warning ? String(row.warning) : "";
+      assert.equal(w.toLowerCase().includes("access violation"), false, `${row.id} hit access violation: ${w}`);
+      if (!w) {
+        assert.ok(row.packets > 0, `${row.id} produced no BPAS packets`);
+        assert.equal(row.hdr, "BPAS", `${row.id} packet header mismatch`);
+      }
+    });
+  } else {
+    t.diagnostic("skipped the capture-device check: set BP_HARDWARE_TESTS=1 on the studio laptop to run it");
+  }
 });
 
-test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor, BPMC, and DAW multitrack I/O", () => {
+test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor, BPMC, and DAW multitrack I/O", (t) => {
   const { execFileSync } = require("child_process");
   const bridgeSrc = fs.readFileSync(path.join(ROOT, "scripts/local_asio_bridge.py"), "utf8");
   const studioSrc = studioSource();
@@ -2021,60 +2040,64 @@ test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor
   assert.ok(bridgeSrc.includes("pack_bpmc_packet") && bridgeSrc.includes("set-multichannel-tap"), "Python bridge must support BPMC multichannel tap");
   assert.ok(bridgeSrc.includes("hotplug_loop"), "Python bridge must run hotplug monitor loop");
 
-  // 2. Python Standby resolution, BPMC packet framing, adaptive noise-floor SNR, and correlated-mono check
-  const unitPy = [
-    "import json, struct, queue, scripts.local_asio_bridge as b",
-    "devs_onboard_only = [",
-    "  {'id': 'wasapi_excl:0', 'name': 'Microphone Array', 'deviceCategory': 'onboard', 'backend': 'wasapi_exclusive', 'isExclusive': True, 'isAsio': False, 'maxInputChannels': 2},",
-    "  {'id': 'asio:0', 'name': 'Onboard ASIO', 'deviceCategory': 'onboard_asio', 'backend': 'asio_com', 'isExclusive': True, 'isAsio': True, 'maxInputChannels': 2},",
-    "]",
-    "res_standby = b.resolve_device_index(devs_onboard_only, '', allow_onboard_fallback=False)",
-    "res_manual = b.resolve_device_index(devs_onboard_only, 'wasapi_excl:0', allow_onboard_fallback=False)",
-    "res_none = b.resolve_device_index(devs_onboard_only, 'none', allow_onboard_fallback=True)",
-    "devs_with_usb = devs_onboard_only + [{'id': 'wasapi_excl:1', 'name': 'USB Audio Interface', 'deviceCategory': 'external_interface', 'backend': 'wasapi_exclusive', 'isExclusive': True, 'isAsio': False, 'maxInputChannels': 2}]",
-    "res_ext = b.resolve_device_index(devs_with_usb, '', allow_onboard_fallback=False)",
-    "ctrl = b._ActiveCaptureController(devs_onboard_only, None, 48000, 512, queue.Queue(maxsize=8), {'xruns':0,'droppedFrames':0,'disconnected':False,'warning':None}, {'ch1':'none','ch2':'none'})",
-    "ctrl.start()",
-    "sw_none = ctrl.switch_device('none')",
-    "pkt = b.pack_bpmc_packet([[0.25, -0.5], [0.1, -0.2], [0.0, 0.5]], 2)",
-    "magic, n_ch, nf = struct.unpack('<4sHH', pkt[:8])",
-    "ch2_f0 = struct.unpack('<f', pkt[24:28])[0]",
-    "tr = b._RawPinLevelTracker(2)",
-    "noise = [0.0063 if (i % 2 == 0) else -0.0063 for i in range(64)]",
-    "for _ in range(4):",
-    "  tr.update([noise, noise], 64)",
-    "  fl_idle = tr.flush()",
-    "loud = [0.125 if (i % 2 == 0) else -0.125 for i in range(64)]",
-    "tr.update([loud, noise], 64)",
-    "fl_sig = tr.flush()",
-    "tr.update([loud, loud], 64)",
-    "fl_dup = tr.flush()",
-    "print(json.dumps({",
-    "  'standby_is_none': res_standby is None,",
-    "  'manual_id': res_manual['id'] if res_manual else None,",
-    "  'none_cmd_is_none': res_none is None,",
-    "  'ext_id': res_ext['id'] if res_ext else None,",
-    "  'ctrl_standby_ok': ctrl.selected is None and sw_none,",
-    "  'bpmc': {'magic': magic.decode('ascii'), 'n_ch': n_ch, 'nf': nf, 'len': len(pkt), 'ch2_f0': round(ch2_f0, 3)},",
-    "  'idle_active': fl_idle['activePins'],",
-    "  'sig_active': fl_sig['activePins'],",
-    "  'dup_mono': fl_dup['duplicatedMono'],",
-    "  'dup_corr': fl_dup['corr01'],",
-    "}))"
-  ].join("\n");
-  const unitRaw = execFileSync("python", ["-c", unitPy], { cwd: ROOT, encoding: "utf8" });
-  const unitJsonLine = unitRaw.trim().split(/\r?\n/).filter((l) => l.trim().startsWith("{")).pop();
-  const unitOut = JSON.parse(unitJsonLine);
-  assert.equal(unitOut.standby_is_none, true, "Bridge must enter Standby when only onboard devices exist");
-  assert.equal(unitOut.manual_id, "wasapi_excl:0", "Bridge must allow manual selection of onboard device");
-  assert.equal(unitOut.none_cmd_is_none, true, "Bridge must treat 'none' as Standby");
-  assert.equal(unitOut.ext_id, "wasapi_excl:1", "Bridge must auto-select external_interface over onboard");
-  assert.equal(unitOut.ctrl_standby_ok, true, "Controller must start cleanly in Standby");
-  assert.deepEqual(unitOut.bpmc, { magic: "BPMC", n_ch: 3, nf: 2, len: 32, ch2_f0: 0.0 });
-  assert.deepEqual(unitOut.idle_active, [], "Stationary -44 dBFS ambient noise must NOT be marked active");
-  assert.deepEqual(unitOut.sig_active, [0], "Loud vocal/instrument signal above noise floor must activate pin 0");
-  assert.equal(unitOut.dup_mono, true, "Identical dual channels must flag duplicatedMono");
-  assert.ok(unitOut.dup_corr > 0.99);
+  if (BRIDGE_PY) {
+    // 2. Python Standby resolution, BPMC packet framing, adaptive noise-floor SNR, and correlated-mono check
+    const unitPy = [
+      "import json, struct, queue, scripts.local_asio_bridge as b",
+      "devs_onboard_only = [",
+      "  {'id': 'wasapi_excl:0', 'name': 'Microphone Array', 'deviceCategory': 'onboard', 'backend': 'wasapi_exclusive', 'isExclusive': True, 'isAsio': False, 'maxInputChannels': 2},",
+      "  {'id': 'asio:0', 'name': 'Onboard ASIO', 'deviceCategory': 'onboard_asio', 'backend': 'asio_com', 'isExclusive': True, 'isAsio': True, 'maxInputChannels': 2},",
+      "]",
+      "res_standby = b.resolve_device_index(devs_onboard_only, '', allow_onboard_fallback=False)",
+      "res_manual = b.resolve_device_index(devs_onboard_only, 'wasapi_excl:0', allow_onboard_fallback=False)",
+      "res_none = b.resolve_device_index(devs_onboard_only, 'none', allow_onboard_fallback=True)",
+      "devs_with_usb = devs_onboard_only + [{'id': 'wasapi_excl:1', 'name': 'USB Audio Interface', 'deviceCategory': 'external_interface', 'backend': 'wasapi_exclusive', 'isExclusive': True, 'isAsio': False, 'maxInputChannels': 2}]",
+      "res_ext = b.resolve_device_index(devs_with_usb, '', allow_onboard_fallback=False)",
+      "ctrl = b._ActiveCaptureController(devs_onboard_only, None, 48000, 512, queue.Queue(maxsize=8), {'xruns':0,'droppedFrames':0,'disconnected':False,'warning':None}, {'ch1':'none','ch2':'none'})",
+      "ctrl.start()",
+      "sw_none = ctrl.switch_device('none')",
+      "pkt = b.pack_bpmc_packet([[0.25, -0.5], [0.1, -0.2], [0.0, 0.5]], 2)",
+      "magic, n_ch, nf = struct.unpack('<4sHH', pkt[:8])",
+      "ch2_f0 = struct.unpack('<f', pkt[24:28])[0]",
+      "tr = b._RawPinLevelTracker(2)",
+      "noise = [0.0063 if (i % 2 == 0) else -0.0063 for i in range(64)]",
+      "for _ in range(4):",
+      "  tr.update([noise, noise], 64)",
+      "  fl_idle = tr.flush()",
+      "loud = [0.125 if (i % 2 == 0) else -0.125 for i in range(64)]",
+      "tr.update([loud, noise], 64)",
+      "fl_sig = tr.flush()",
+      "tr.update([loud, loud], 64)",
+      "fl_dup = tr.flush()",
+      "print(json.dumps({",
+      "  'standby_is_none': res_standby is None,",
+      "  'manual_id': res_manual['id'] if res_manual else None,",
+      "  'none_cmd_is_none': res_none is None,",
+      "  'ext_id': res_ext['id'] if res_ext else None,",
+      "  'ctrl_standby_ok': ctrl.selected is None and sw_none,",
+      "  'bpmc': {'magic': magic.decode('ascii'), 'n_ch': n_ch, 'nf': nf, 'len': len(pkt), 'ch2_f0': round(ch2_f0, 3)},",
+      "  'idle_active': fl_idle['activePins'],",
+      "  'sig_active': fl_sig['activePins'],",
+      "  'dup_mono': fl_dup['duplicatedMono'],",
+      "  'dup_corr': fl_dup['corr01'],",
+      "}))"
+    ].join("\n");
+    const unitRaw = execFileSync(BRIDGE_PY, ["-B", "-c", unitPy], { cwd: ROOT, encoding: "utf8" });
+    const unitJsonLine = unitRaw.trim().split(/\r?\n/).filter((l) => l.trim().startsWith("{")).pop();
+    const unitOut = JSON.parse(unitJsonLine);
+    assert.equal(unitOut.standby_is_none, true, "Bridge must enter Standby when only onboard devices exist");
+    assert.equal(unitOut.manual_id, "wasapi_excl:0", "Bridge must allow manual selection of onboard device");
+    assert.equal(unitOut.none_cmd_is_none, true, "Bridge must treat 'none' as Standby");
+    assert.equal(unitOut.ext_id, "wasapi_excl:1", "Bridge must auto-select external_interface over onboard");
+    assert.equal(unitOut.ctrl_standby_ok, true, "Controller must start cleanly in Standby");
+    assert.deepEqual(unitOut.bpmc, { magic: "BPMC", n_ch: 3, nf: 2, len: 32, ch2_f0: 0.0 });
+    assert.deepEqual(unitOut.idle_active, [], "Stationary -44 dBFS ambient noise must NOT be marked active");
+    assert.deepEqual(unitOut.sig_active, [0], "Loud vocal/instrument signal above noise floor must activate pin 0");
+    assert.equal(unitOut.dup_mono, true, "Identical dual channels must flag duplicatedMono");
+    assert.ok(unitOut.dup_corr > 0.99);
+  } else {
+    t.diagnostic("skipped the Python bridge part: needs Windows and Python 3");
+  }
 
   // 3. DAW Engine track I/O state persistence
   const dawSt = Engine.createInitialState();

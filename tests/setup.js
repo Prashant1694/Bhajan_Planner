@@ -84,7 +84,7 @@ async function setupTestDb() {
 // On Windows an open SQLite file cannot be deleted, so the connection is closed first (after the file's
 // last test); the exit handler is the fallback. Anything an interrupted run still left behind is swept
 // at the start of the next one, so the temp folder cannot fill up (it once reached 2.4 GB).
-const TEMP_DB_PATTERN = /^bhajan-test-d+(-d+)?.db(-wal|-shm|-journal)?$/;
+const TEMP_DB_PATTERN = /^bhajan-test-\d+(-\d+)?\.db(-wal|-shm|-journal)?$/;
 const STALE_AFTER_MS = 15 * 60 * 1000;
 
 function cleanupTempDb() {

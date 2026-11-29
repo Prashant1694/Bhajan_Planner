@@ -2,11 +2,16 @@ const { Sequelize } = require("sequelize");
 const path = require("path");
 const os = require("os");
 
-const storagePath =
-  process.env.DB_PATH ||
-  (process.env.NODE_ENV === "test"
-    ? path.join(os.tmpdir(), `bhajan-test-${process.pid}.db`)
-    : path.join(__dirname, "..", "bhajans.db"));
+// Under test (NODE_ENV=test, or any process started by node --test) the database is always a
+// temporary file: never the project's bhajans.db, even if DB_PATH points at it.
+const PROJECT_DB = path.join(__dirname, "..", "bhajans.db");
+const UNDER_TEST = process.env.NODE_ENV === "test" || Boolean(process.env.NODE_TEST_CONTEXT);
+const TEST_DB = path.join(os.tmpdir(), `bhajan-test-${process.pid}.db`);
+const storagePath = UNDER_TEST
+  ? process.env.DB_PATH && path.resolve(process.env.DB_PATH) !== path.resolve(PROJECT_DB)
+    ? process.env.DB_PATH
+    : TEST_DB
+  : process.env.DB_PATH || PROJECT_DB;
 
 if (process.env.NODE_ENV === "production" && !process.env.DB_PATH) {
   console.warn(
