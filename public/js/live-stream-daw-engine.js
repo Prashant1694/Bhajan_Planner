@@ -224,8 +224,15 @@
     }
   }
 
+  // Every change to the project bumps state.revision: "unsaved changes" and the autosave compare it with the
+  // revision last saved (the undo stack's length cannot tell: it is capped, and undo + edit keeps it).
+  function bumpRevision(state) {
+    state.revision = (Number(state.revision) || 0) + 1;
+  }
+
   function pushUndo(state, label = "Edit") {
     ensureTrackState(state);
+    bumpRevision(state);
     state.undoStack.push({
       label: String(label || "Edit"),
       timestamp: Date.now(),
@@ -1333,6 +1340,7 @@
   function undo(state) {
     if (state.undoStack.length === 0) return false;
     ensureTrackState(state);
+    bumpRevision(state);
     const prev = state.undoStack.pop();
     state.redoStack.push({
       label: prev.label || "Edit",
@@ -1360,6 +1368,7 @@
   function redo(state) {
     if (state.redoStack.length === 0) return false;
     ensureTrackState(state);
+    bumpRevision(state);
     const next = state.redoStack.pop();
     state.undoStack.push({
       label: next.label || "Edit",
@@ -1468,6 +1477,7 @@
     state.timelineConfig = cloneData(manifest.timelineConfig || createDefaultTimelineConfig());
     state.undoStack = [];
     state.redoStack = [];
+    bumpRevision(state);
     ensureTrackState(state);
     return report;
   }

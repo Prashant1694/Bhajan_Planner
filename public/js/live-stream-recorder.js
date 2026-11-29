@@ -41,7 +41,12 @@
     // The bridge's recordings folder (a BridgeDirectoryHandle) while the local audio bridge is connected.
     let bridgeRootHandle = null;
     let bridgeStorageInfo = null;
-    let activeSessionDirHandle = null;
+    // Two separate session folders: a recording writes only into its own (recordingState.targetDir), and
+    // the DAW and the studio's session tools work on the session that is open (dawSession). One shared
+    // handle once let a recording's files land in the session the DAW had open, and the DAW's renders in
+    // the folder being recorded.
+    let dawSession = null; // { sessionDate, sessionUid, dir }
+    let lastRecordedSession = null; // the recording that stopped last: { sessionDate, sessionUid, dir }
     let testOpfsRootOverride = null;
     let persistRequested = false;
     let recordingState = null;
@@ -200,9 +205,16 @@
     // bytes go into numbered part files inside "<filename>.parts/", each closed (= committed to disk)
     // every SEGMENT_SECONDS. finalize stitches header + parts into <filename>; a crash loses at most
     // the open segment, and recoverSegmentedFile() rebuilds the file from the parts on next load.
+    //
+    // A part's bytes stay in memory until its close succeeded. A failed write or close (the disk full for
+    // a moment, the bridge restarting) keeps them for a retry instead of dropping 30 s of one channel, and
+    // the stitch takes them from memory if the disk never accepts them. Every WAV part but the last holds
+    // exactly segmentBytes, so a part lost in a crash becomes silence of exactly its length: the stems
+    // stay sample-aligned.
     const SEGMENT_SECONDS = 30;
     const PARTS_SUFFIX = ".parts";
     const WAV_HEADER_BYTES = 44;
+    const MAX_UNSAVED_BYTES_PER_STEM = 128 * 1024 * 1024; // about 15 minutes of one 24-bit stem
 
     function partName(index) {
       return `${String(index).padStart(6, "0")}.part`;
@@ -215,58 +227,202 @@
       await wr.close();
     }
 
+    function segmentBytesFor(format) {
+      const raw = Math.max(64 * 1024, Math.round((format.bytesPerSecond || 144000) * SEGMENT_SECONDS));
+      if (format.kind !== "wav") return raw;
+      const frameBytes = Math.max(1, ((Number(format.bitDepth) || 24) / 8) * (Number(format.numChannels) || 1));
+      return raw - (raw % frameBytes); // whole frames, so a padded part keeps the channels aligned
+    }
+
     async function createSegmentedWriter(dirHandle, filename, format) {
       const partsDir = await dirHandle.getDirectoryHandle(filename + PARTS_SUFFIX, { create: true });
-      await writeJsonFile(partsDir, "format.json", format);
+      const segmentBytes = segmentBytesFor(format);
+      const fullFormat = Object.assign({}, format, { segmentBytes });
+      await writeJsonFile(partsDir, "format.json", fullFormat);
       return {
         dirHandle,
         filename,
-        format,
+        format: fullFormat,
         partsDir,
         partIndex: 0,
+        open: false, // a part is being filled (its stream may be null: kept in memory only)
         current: null,
+        currentChunks: [],
         currentBytes: 0,
         totalBytes: 0,
-        segmentBytes: Math.max(64 * 1024, Math.round((format.bytesPerSecond || 144000) * SEGMENT_SECONDS))
+        segmentBytes,
+        // parts whose write or close failed: { index, writer, chunks (null once dropped), bytes }
+        unsaved: [],
+        unsavedBytes: 0,
+        lostBytes: 0,
+        errors: 0
       };
     }
 
+    function keepUnsaved(w, seg) {
+      w.unsaved.push(seg);
+      w.unsavedBytes += seg.bytes;
+      // Memory is limited: past the cap the oldest parts keep only their length (silence at the stitch).
+      for (const old of w.unsaved) {
+        if (w.unsavedBytes <= MAX_UNSAVED_BYTES_PER_STEM) break;
+        if (old.chunks) {
+          old.chunks = null;
+          w.unsavedBytes -= old.bytes;
+          w.lostBytes += old.bytes;
+        }
+      }
+    }
+
     async function closeCurrentSegment(w) {
-      if (!w || !w.current) return;
-      const cur = w.current;
+      if (!w || !w.open) return;
+      const seg = { index: w.partIndex, writer: w.current, chunks: w.currentChunks, bytes: w.currentBytes };
+      w.open = false;
       w.current = null;
-      await cur.close();
+      w.currentChunks = [];
+      w.currentBytes = 0;
+      if (!seg.writer) {
+        keepUnsaved(w, seg); // its stream failed earlier: written from memory by the next retry
+        return;
+      }
+      try {
+        await seg.writer.close();
+      } catch (err) {
+        keepUnsaved(w, seg);
+        throw err;
+      }
     }
 
+    // Commits the parts a failure left in memory, oldest first. The same stream is closed again first (a
+    // bridge move that failed can simply be repeated), else the part is written again from memory.
+    async function retryUnsavedParts(w) {
+      while (w.unsaved.length) {
+        const seg = w.unsaved[0];
+        if (!seg.chunks) {
+          w.unsaved.shift(); // only its length is left: the stitch writes silence for it
+          continue;
+        }
+        let ok = false;
+        if (seg.writer) {
+          try {
+            await seg.writer.close();
+            ok = true;
+          } catch (_) {
+            seg.writer = null;
+          }
+        }
+        if (!ok) {
+          const fh = await w.partsDir.getFileHandle(partName(seg.index), { create: true });
+          const wr = await fh.createWritable();
+          for (const c of seg.chunks) await wr.write(c);
+          await wr.close();
+        }
+        w.unsaved.shift();
+        w.unsavedBytes -= seg.bytes;
+      }
+    }
+
+    // Appends bytes to the stem. Parts fill to exactly segmentBytes; a part whose stream cannot be opened
+    // or breaks goes on filling in memory and is written when the disk works again. Throws after the
+    // bytes are safe in memory, so the failure is counted and shown.
     async function segmentedWrite(w, bytes) {
-      if (!w.current) {
-        w.partIndex += 1;
-        const fh = await w.partsDir.getFileHandle(partName(w.partIndex), { create: true });
-        w.current = await fh.createWritable();
-        w.currentBytes = 0;
+      let firstError = null;
+      const note = (err) => {
+        w.errors += 1;
+        if (!firstError) firstError = err;
+      };
+      let off = 0;
+      while (off < bytes.byteLength) {
+        if (!w.open) {
+          if (w.unsaved.length) {
+            try {
+              await retryUnsavedParts(w);
+            } catch (_) { } // still failing: they stay in memory
+          }
+          w.partIndex += 1;
+          w.open = true;
+          w.current = null;
+          w.currentChunks = [];
+          w.currentBytes = 0;
+          try {
+            const fh = await w.partsDir.getFileHandle(partName(w.partIndex), { create: true });
+            w.current = await fh.createWritable();
+          } catch (err) {
+            note(err); // this part is kept in memory only
+          }
+        }
+        const piece = bytes.subarray(off, Math.min(bytes.byteLength, off + (w.segmentBytes - w.currentBytes)));
+        off += piece.byteLength;
+        w.totalBytes += piece.byteLength;
+        w.currentChunks.push(piece);
+        w.currentBytes += piece.byteLength;
+        if (w.current) {
+          try {
+            await w.current.write(piece);
+          } catch (err) {
+            // A stream that failed is broken: the rest of this part waits in memory.
+            const broken = w.current;
+            w.current = null;
+            try {
+              if (typeof broken.abort === "function") await broken.abort();
+            } catch (_) { }
+            note(err);
+          }
+        }
+        if (w.currentBytes >= w.segmentBytes) {
+          try {
+            await closeCurrentSegment(w);
+          } catch (err) {
+            note(err);
+          }
+        }
       }
-      await w.current.write(bytes);
-      w.currentBytes += bytes.byteLength;
-      w.totalBytes += bytes.byteLength;
-      if (w.currentBytes >= w.segmentBytes) {
-        await closeCurrentSegment(w);
-      }
+      if (firstError) throw firstError;
     }
 
-    async function stitchParts(dirHandle, filename, partsDir, format) {
+    function partIndexOf(name) {
+      const m = /^(\d{6})\.part$/.exec(name);
+      return m ? Number(m[1]) : 0;
+    }
+
+    /**
+     * header + parts -> <filename>. `memory` (index -> unsaved part) supplies parts the disk never took.
+     * In a WAV every part but the last must be exactly segmentBytes: a shorter or missing one is padded
+     * with silence (logged), so the audio after it stays in its place.
+     */
+    async function stitchParts(dirHandle, filename, partsDir, format, memory) {
       const entries = await iterDirEntries(partsDir);
-      const partHandles = entries
-        .filter(([n, h]) => h && h.kind === "file" && /^\d{6}\.part$/.test(n))
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([, h]) => h);
-      const partFiles = [];
-      let dataBytes = 0;
-      for (const h of partHandles) {
-        const f = await h.getFile();
-        partFiles.push(f);
-        dataBytes += f.size;
+      const onDisk = new Map();
+      for (const [n, h] of entries) {
+        const idx = h && h.kind === "file" ? partIndexOf(n) : 0;
+        if (idx) onDisk.set(idx, h);
       }
+      const mem = memory || new Map();
+      const last = Math.max(0, ...onDisk.keys(), ...mem.keys());
       const isWav = format && format.kind === "wav";
+      const exact = isWav && Number(format.segmentBytes) > 0 ? Number(format.segmentBytes) : 0;
+      const plan = []; // { file } | { chunks } | { zeros }
+      let dataBytes = 0;
+      let paddedBytes = 0;
+      for (let idx = 1; idx <= last; idx += 1) {
+        let size = 0;
+        const m = mem.get(idx);
+        if (m) {
+          if (m.chunks) plan.push({ chunks: m.chunks });
+          else plan.push({ zeros: m.bytes });
+          size = m.bytes;
+          if (!m.chunks) paddedBytes += m.bytes;
+        } else if (onDisk.has(idx)) {
+          const f = await onDisk.get(idx).getFile();
+          plan.push({ file: f });
+          size = f.size;
+        }
+        if (exact && idx < last && size < exact) {
+          plan.push({ zeros: exact - size });
+          paddedBytes += exact - size;
+          size = exact;
+        }
+        dataBytes += size;
+      }
       const fh = await dirHandle.getFileHandle(filename, { create: true });
       const wr = await fh.createWritable();
       if (isWav) {
@@ -278,12 +434,17 @@
         }));
       }
       // Parts are small (one segment each), so reading them one at a time keeps memory bounded.
-      for (const f of partFiles) {
-        await wr.write(new Uint8Array(await f.arrayBuffer()));
+      for (const step of plan) {
+        if (step.file) await wr.write(new Uint8Array(await step.file.arrayBuffer()));
+        else if (step.chunks) for (const c of step.chunks) await wr.write(c);
+        else for (let left = step.zeros; left > 0; left -= 1 << 20) await wr.write(new Uint8Array(Math.min(left, 1 << 20)));
       }
       await wr.close();
       const out = await fh.getFile();
       const expected = (isWav ? WAV_HEADER_BYTES : 0) + dataBytes;
+      if (paddedBytes > 0) {
+        console.warn(`[LiveRecorder] ${filename}: ${paddedBytes} bytes of audio were lost and are silence in their place.`);
+      }
       if (out && out.size === expected) {
         try {
           await dirHandle.removeEntry(filename + PARTS_SUFFIX, { recursive: true });
@@ -294,8 +455,25 @@
 
     async function finalizeSegmentedWriter(w) {
       if (!w) return null;
-      await closeCurrentSegment(w);
-      return stitchParts(w.dirHandle, w.filename, w.partsDir, w.format);
+      try {
+        await closeCurrentSegment(w);
+      } catch (_) { } // kept in memory, retried below
+      try {
+        await retryUnsavedParts(w);
+      } catch (_) { } // the stitch takes them from memory
+      const memory = new Map(w.unsaved.map((seg) => [seg.index, seg]));
+      return stitchParts(w.dirHandle, w.filename, w.partsDir, w.format, memory);
+    }
+
+    // What the writers of the running recording hold in memory or lost (for the REC pill).
+    function writerHealth(st) {
+      const out = { unsavedBytes: 0, lostBytes: 0 };
+      for (const w of [st && st.ch1Writer, st && st.ch2Writer]) {
+        if (!w) continue;
+        out.unsavedBytes += w.unsavedBytes + (w.current ? 0 : (w.open ? w.currentBytes : 0));
+        out.lostBytes += w.lostBytes;
+      }
+      return out;
     }
 
     function isSessionBeingWritten(sessionUid) {
@@ -303,6 +481,14 @@
         sessionUid &&
         ((recordingState && recordingState.active && recordingState.sessionUid === sessionUid) ||
           (streamCopyState && streamCopyState.active && streamCopyState.sessionUid === sessionUid))
+      );
+    }
+
+    // The stems of this session are being recorded right now (in this page or by the bridge for it).
+    function isSessionBeingRecorded(sessionDate, sessionUid) {
+      const st = recordingState;
+      return Boolean(
+        st && st.active && sessionUid && st.sessionUid === sessionUid && (!sessionDate || st.sessionDate === sessionDate)
       );
     }
 
@@ -315,6 +501,12 @@
       }
       const format = await readVaultJsonSafe(partsDir, "format.json");
       if (!format) return null;
+      // In the bridge's folder the part that was open at a crash is still on disk as a swap file: take it.
+      if (typeof partsDir.adoptSwapFiles === "function") {
+        try {
+          await partsDir.adoptSwapFiles();
+        } catch (_) { }
+      }
       return stitchParts(dirHandle, filename, partsDir, format);
     }
 
@@ -436,8 +628,35 @@
       }
     }
 
-    async function writeFileInSessionDir(filename, content) {
-      const dir = activeSessionDirHandle || selectedDirHandle;
+    // The folder the DAW and the studio's session tools work in: the open session, else the chosen folder.
+    function workDir() {
+      return (dawSession && dawSession.dir) || selectedDirHandle;
+    }
+
+    function sameSession(a, sessionDate, sessionUid) {
+      return Boolean(a && a.sessionUid === sessionUid && (!sessionDate || !a.sessionDate || a.sessionDate === sessionDate));
+    }
+
+    // A session's folder by date and id (never created): the recording's own, the open one, the one just
+    // recorded, else looked up in the recordings folders.
+    async function findSessionDir(sessionDate, sessionUid) {
+      if (!sessionUid) return null;
+      if (recordingState && recordingState.targetDir && sameSession(recordingState, sessionDate, sessionUid)) return recordingState.targetDir;
+      if (dawSession && sameSession(dawSession, sessionDate, sessionUid)) return dawSession.dir;
+      if (lastRecordedSession && lastRecordedSession.dir && sameSession(lastRecordedSession, sessionDate, sessionUid)) return lastRecordedSession.dir;
+      if (!sessionDate) return null;
+      for (const { root } of await getVaultRoots()) {
+        const recDir = await getRecordingsDirFromRoot(root);
+        if (!recDir) continue;
+        try {
+          const dateDir = await recDir.getDirectoryHandle(sessionDate, { create: false });
+          return await dateDir.getDirectoryHandle(sessionUid, { create: false });
+        } catch (_) { }
+      }
+      return null;
+    }
+
+    async function writeFileIn(dir, filename, content) {
       if (!dir || typeof dir.getFileHandle !== "function") return false;
       try {
         const fh = await dir.getFileHandle(filename, { create: true });
@@ -451,16 +670,52 @@
       }
     }
 
+    async function writeFileInSessionDir(filename, content) {
+      return writeFileIn(workDir(), filename, content);
+    }
+
+    /**
+     * The session the DAW works on from now on (its renders, project, journal and caches go there). The
+     * session being recorded cannot be opened: its files are still being written.
+     */
+    async function openSessionForEditing(sessionDate, sessionUid) {
+      if (isSessionBeingRecorded(sessionDate, sessionUid)) {
+        throw new Error("This session is being recorded right now. Open it after Stop Recording.");
+      }
+      const dir = await findSessionDir(sessionDate, sessionUid);
+      if (!dir) throw new Error(`Recording ${sessionDate}/${sessionUid} was not found.`);
+      dawSession = { sessionDate, sessionUid, dir };
+      lastSessionUid = sessionUid;
+      return { sessionDate, sessionUid };
+    }
+
+    function getOpenSession() {
+      return dawSession ? { sessionDate: dawSession.sessionDate, sessionUid: dawSession.sessionUid } : null;
+    }
+
+    // The DAW works on something without a session folder (a recording kept in memory only).
+    function closeSession() {
+      dawSession = null;
+    }
+
     // opts.lazy: read on demand when the folder allows it (the bridge's), as the stems always are.
+    // opts.sessionDate / opts.sessionUid: read from that session instead of the open one.
     async function readFileFromSessionDir(filename, opts = {}) {
-      const dir = activeSessionDirHandle || selectedDirHandle;
+      const dir = opts.sessionUid ? await findSessionDir(opts.sessionDate, opts.sessionUid) : workDir();
       if (!dir || typeof dir.getFileHandle !== "function") return null;
       try {
         const fh = await dir.getFileHandle(filename, { create: false });
         return /^Ch[12]_.*_DRY\.wav$/i.test(filename) || opts.lazy ? await openStemFile(fh) : await fh.getFile();
-      } catch (_) {
-        return null;
+      } catch (_) { }
+      // A later take of a broadcast lives in a folder of its own; the stream copy is in the first take's.
+      if (filename === LIVE_COPY_FILENAME && !opts.noLink) {
+        const manifest = await readVaultJsonSafe(dir, "project.json");
+        const link = manifest && manifest.liveReferenceSession;
+        if (link && link.sessionUid && link.sessionUid !== opts.sessionUid) {
+          return readFileFromSessionDir(filename, { lazy: opts.lazy, sessionDate: link.sessionDate, sessionUid: link.sessionUid, noLink: true });
+        }
       }
+      return null;
     }
 
     /**
@@ -469,7 +724,7 @@
      * there is no session folder. The file appears only on close().
      */
     async function removeArtifactFile(filename) {
-      const dir = activeSessionDirHandle || selectedDirHandle;
+      const dir = workDir();
       if (!dir || typeof dir.removeEntry !== "function") return false;
       try {
         await dir.removeEntry(filename);
@@ -480,7 +735,7 @@
     }
 
     async function openArtifactWriter(filename) {
-      const dir = activeSessionDirHandle || selectedDirHandle;
+      const dir = workDir();
       if (!dir || typeof dir.getFileHandle !== "function") return null;
       const fh = await dir.getFileHandle(filename, { create: true });
       const wr = await fh.createWritable();
@@ -505,7 +760,7 @@
     }
 
     async function saveWaveformCache(cacheKey, cacheObj) {
-      const dir = activeSessionDirHandle || selectedDirHandle;
+      const dir = workDir();
       if (!dir || typeof dir.getDirectoryHandle !== "function") return false;
       try {
         const cacheDir = await dir.getDirectoryHandle("waveform-cache", { create: true });
@@ -521,7 +776,7 @@
     }
 
     async function loadWaveformCache(cacheKey) {
-      const dir = activeSessionDirHandle || selectedDirHandle;
+      const dir = workDir();
       if (!dir || typeof dir.getDirectoryHandle !== "function") return null;
       try {
         const cacheDir = await dir.getDirectoryHandle("waveform-cache", { create: false });
@@ -559,6 +814,7 @@
         ? recordingState.totalFrames / recordingState.sampleRate
         : wallSec;
       const sampleSec = Math.floor(sampleSecExact);
+      const health = writerHealth(recordingState);
       return {
         state: machineState,
         active: recordingState.active,
@@ -577,8 +833,64 @@
         dryCh2Bytes: recordingState.dryCh2Bytes,
         masterBytes: recordingState.masterBytes,
         writeErrorCount: recordingState.writeErrorCount || 0,
-        lastWriteError: recordingState.lastWriteError || null
+        lastWriteError: recordingState.lastWriteError || null,
+        externalStems: Boolean(recordingState.externalStems),
+        // For the REC pill: audio waiting in memory for the disk, audio lost, space, gaps.
+        unsavedBytes: health.unsavedBytes,
+        lostBytes: health.lostBytes,
+        freeBytes: recordingState.freeBytes == null ? null : recordingState.freeBytes,
+        lowSpace: Boolean(recordingState.lowSpace),
+        gapCount: (recordingState.bridgeGaps || []).length,
+        gapFrames: (recordingState.bridgeGaps || []).reduce((n, g) => n + (Number(g.frames) || 0), 0),
+        bridgeState: recordingState.bridgeState || null,
+        bridgeStopReason: recordingState.bridgeStopReason || null
       };
+    }
+
+    /**
+     * The studio's free-space reading while the browser writes the stems (the bridge checks its own disk):
+     * lowSpace below 2 GB; mustStop below 256 MB, so the recording can end cleanly with valid stems.
+     */
+    function noteFreeSpace(freeBytes) {
+      const st = recordingState;
+      if (!st || !st.active || !Number.isFinite(Number(freeBytes))) return { lowSpace: false, mustStop: false };
+      st.freeBytes = Number(freeBytes);
+      st.lowSpace = st.freeBytes < 2 * 1024 * 1024 * 1024;
+      return { lowSpace: st.lowSpace, mustStop: st.freeBytes < 256 * 1024 * 1024 };
+    }
+
+    /**
+     * The folder for the next take. While a live stream copy is written for this date, the first take
+     * records into its folder (stems and stream copy together); every later take gets a folder of its own
+     * that links to the stream copy (a second take once replaced the first one's stems).
+     */
+    function planTake(sessionDate) {
+      const live = streamCopyState && streamCopyState.active && streamCopyState.sessionDate === sessionDate ? streamCopyState : null;
+      if (!live) return { sessionUid: `${sessionDate}_Satsang_${Date.now().toString(36)}`, liveReferenceSession: null };
+      const takes = live.takes || 0;
+      if (takes === 0) return { sessionUid: live.sessionUid, liveReferenceSession: null };
+      return {
+        sessionUid: `${live.sessionUid}_take${takes + 1}`,
+        liveReferenceSession: { sessionDate: live.sessionDate, sessionUid: live.sessionUid }
+      };
+    }
+
+    // Stems (or their parts, or the bridge's manifest) already in the folder: a take is there.
+    async function folderHoldsTake(dir, names) {
+      if (!dir || typeof dir.getFileHandle !== "function") return false;
+      for (const name of names.concat(["bridge-recording.json"])) {
+        try {
+          await dir.getFileHandle(name, { create: false });
+          return true;
+        } catch (_) { }
+      }
+      for (const name of names) {
+        try {
+          await dir.getDirectoryHandle(name + PARTS_SUFFIX, { create: false });
+          return true;
+        } catch (_) { }
+      }
+      return false;
     }
 
     async function startRecording(options = {}) {
@@ -597,14 +909,9 @@
         options.sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(options.sessionDate)
           ? options.sessionDate
           : new Date().toISOString().slice(0, 10);
-      // If a live stream copy is already being written for this date, record the stems into the same
-      // session folder so stems + stream copy stay together.
-      const sharedStreamUid =
-        streamCopyState && streamCopyState.active && streamCopyState.sessionDate === sessionDate
-          ? streamCopyState.sessionUid
-          : null;
-      const sessionUid = options.sessionUid || sharedStreamUid || `${sessionDate}_Satsang_${Date.now().toString(36)}`;
-      lastSessionUid = sessionUid;
+      let take = options.sessionUid
+        ? { sessionUid: String(options.sessionUid), liveReferenceSession: options.liveReferenceSession || null }
+        : planTake(sessionDate);
       const bitDepth = [16, 24, 32].includes(Number(options.bitDepth)) ? Number(options.bitDepth) : 24;
       const sampleRate = Number(options.sampleRate) || 48000;
       const publishBitrateKbps = Number(options.publishBitrateKbps) || 192;
@@ -641,6 +948,27 @@
       const ch1Filename = options.ch1Filename || (rootHandle ? STEM_CH1_FILENAME : `${sessionDate}_${STEM_CH1_FILENAME}`);
       const ch2Filename = options.ch2Filename || (rootHandle ? STEM_CH2_FILENAME : `${sessionDate}_${STEM_CH2_FILENAME}`);
 
+      // The take's folder. A take never replaces another: a planned folder that already holds one moves on
+      // to the next take number, and a folder the caller named is refused. (The bridge's own stems are
+      // already in place when it records them.)
+      let targetDir = null;
+      if (rootHandle) {
+        targetDir = (await resolveSessionDirectory(rootHandle, sessionDate, take.sessionUid)) || rootHandle;
+        for (let n = 2; !externalStems && (await folderHoldsTake(targetDir, [ch1Filename, ch2Filename])); n += 1) {
+          if (options.sessionUid || n > 50) {
+            machineState = "idle";
+            throw new Error("This session folder already holds a recording, so a new take cannot go into it.");
+          }
+          const base = (take.liveReferenceSession && take.liveReferenceSession.sessionUid) || take.sessionUid;
+          const linked = take.liveReferenceSession ||
+            (streamCopyState && streamCopyState.sessionUid === base ? { sessionDate, sessionUid: base } : null);
+          take = { sessionUid: `${base}_take${n}`, liveReferenceSession: linked };
+          targetDir = (await resolveSessionDirectory(rootHandle, sessionDate, take.sessionUid)) || rootHandle;
+        }
+      }
+      const sessionUid = take.sessionUid;
+      lastSessionUid = sessionUid;
+
       const st = {
         active: true,
         storageBackend,
@@ -664,6 +992,7 @@
         recordDryCh2,
         ch1Filename,
         ch2Filename,
+        liveReferenceSession: take.liveReferenceSession || null,
         startedAt: Date.now(),
         clockOriginFrames: null,
         totalFrames: 0,
@@ -682,8 +1011,6 @@
       };
 
       if (rootHandle) {
-        activeSessionDirHandle = await resolveSessionDirectory(rootHandle, sessionDate, sessionUid);
-        const targetDir = activeSessionDirHandle || rootHandle;
         st.targetDir = targetDir;
         const stemFormat = {
           kind: "wav",
@@ -704,6 +1031,10 @@
       recordingState = st;
       machineState = "recording";
       writeChain = Promise.resolve();
+      // Takes made during this broadcast: the next one gets a folder of its own (planTake).
+      if (streamCopyState && streamCopyState.active && streamCopyState.sessionDate === sessionDate) {
+        streamCopyState.takes = (streamCopyState.takes || 0) + 1;
+      }
 
       try {
         if (window.localStorage) {
@@ -724,25 +1055,28 @@
       clearInterval(headerSyncTimer);
       if (rootHandle && (recordDryCh1 || recordDryCh2)) {
         headerSyncTimer = setInterval(() => {
-          if (!recordingState || !recordingState.active) return;
+          if (recordingState !== st || !st.active) return;
           enqueueWrite(async () => {
-            if (!recordingState) return;
-            await writeFileInSessionDir(
+            if (recordingState !== st) return;
+            // Into the recording's own folder, whatever session the DAW has open.
+            await writeFileIn(
+              st.targetDir,
               "project.checkpoint.json",
               JSON.stringify({
-                sessionUid: recordingState.sessionUid,
-                sessionDate: recordingState.sessionDate,
-                storageBackend: recordingState.storageBackend,
-                sampleRate: recordingState.sampleRate,
-                bitDepth: recordingState.bitDepth,
-                hardwareCaptureFormat: recordingState.hardwareCaptureFormat,
-                totalFrames: recordingState.totalFrames,
-                ch1Samples: recordingState.ch1Samples,
-                ch2Samples: recordingState.ch2Samples,
-                sampleSyncDriftFrames: Math.abs((recordingState.ch1Samples || 0) - (recordingState.ch2Samples || 0)),
-                dryCh1Bytes: recordingState.dryCh1Bytes,
-                dryCh2Bytes: recordingState.dryCh2Bytes,
-                masterBytes: recordingState.masterBytes,
+                sessionUid: st.sessionUid,
+                sessionDate: st.sessionDate,
+                storageBackend: st.storageBackend,
+                sampleRate: st.sampleRate,
+                bitDepth: st.bitDepth,
+                hardwareCaptureFormat: st.hardwareCaptureFormat,
+                totalFrames: st.totalFrames,
+                ch1Samples: st.ch1Samples,
+                ch2Samples: st.ch2Samples,
+                sampleSyncDriftFrames: Math.abs((st.ch1Samples || 0) - (st.ch2Samples || 0)),
+                dryCh1Bytes: st.dryCh1Bytes,
+                dryCh2Bytes: st.dryCh2Bytes,
+                masterBytes: st.masterBytes,
+                liveReferenceSession: st.liveReferenceSession || null,
                 savedAt: new Date().toISOString()
               }, null, 2)
             );
@@ -768,6 +1102,11 @@
       st.droppedFrames = Math.max(0, Number(progress.droppedFrames) || 0);
       st.writeErrorCount = Math.max(st.writeErrorCount || 0, Number(progress.writeErrors) || 0);
       if (progress.lastError) st.lastWriteError = String(progress.lastError);
+      if (Array.isArray(progress.gaps)) st.bridgeGaps = progress.gaps.slice(0, 200);
+      if (progress.freeBytes != null) st.freeBytes = Number(progress.freeBytes);
+      if (progress.lowSpace != null) st.lowSpace = Boolean(progress.lowSpace);
+      if (progress.stopReason) st.bridgeStopReason = String(progress.stopReason);
+      if (progress.state) st.bridgeState = String(progress.state);
       if (progress.bitExact != null || progress.sampleRate) {
         st.externalStemInfo = Object.assign({}, st.externalStemInfo || {}, {
           bitExact: progress.bitExact != null ? Boolean(progress.bitExact) : (st.externalStemInfo || {}).bitExact,
@@ -785,7 +1124,7 @@
       const sessionUid = String(info.sessionUid || "");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(sessionDate) || !sessionUid) throw new Error("Unknown bridge recording.");
       const sampleRate = Number(info.sampleRate) || 48000;
-      activeSessionDirHandle = await resolveSessionDirectory(bridgeRootHandle, sessionDate, sessionUid);
+      const targetDir = await resolveSessionDirectory(bridgeRootHandle, sessionDate, sessionUid);
       lastSessionUid = sessionUid;
       recordingState = {
         active: true,
@@ -819,7 +1158,7 @@
         ch2Writer: null,
         fallbackCh1Chunks: [],
         fallbackCh2Chunks: [],
-        targetDir: activeSessionDirHandle
+        targetDir
       };
       updateExternalStemProgress(info);
       machineState = "recording";
@@ -904,7 +1243,8 @@
         targetDir: null,
         fallbackChunks: [],
         chain: Promise.resolve(),
-        writeErrorCount: 0
+        writeErrorCount: 0,
+        takes: sharedRecUid ? 1 : 0 // the recording it joins is the first take in its folder
       };
       if (rootHandle) {
         st.targetDir = await resolveSessionDirectory(rootHandle, sessionDate, sessionUid);
@@ -1045,8 +1385,9 @@
         st.lastWriteError = err.message || String(err);
       }
 
-      if ((activeSessionDirHandle || selectedDirHandle) && Array.isArray(timestamps) && timestamps.length > 0) {
-        await writeFileInSessionDir(
+      if (st.targetDir && Array.isArray(timestamps) && timestamps.length > 0) {
+        await writeFileIn(
+          st.targetDir,
           `${st.sessionDate}_Audition_Markers.csv`,
           WavUtils.formatAuditionMarkersCsv(timestamps)
         );
@@ -1073,6 +1414,8 @@
       const streamCopySharesSession =
         Boolean(masterFile) || Boolean(streamCopyState && streamCopyState.sessionUid === st.sessionUid);
 
+      // Audio the writers had to replace with silence (memory ran out while the disk failed): normally 0.
+      const health = writerHealth(st);
       const v1 = dryCh1File ? await verifyStemFile(dryCh1File) : { valid: !st.recordDryCh1 };
       const v2 = dryCh2File ? await verifyStemFile(dryCh2File) : { valid: !st.recordDryCh2 };
       const verified = Boolean(v1.valid && v2.valid && (st.writeErrorCount || 0) === 0);
@@ -1101,13 +1444,20 @@
         stemsRecordedBy: st.externalStems ? "bridge" : "browser",
         stemsBitExact: st.externalStems ? Boolean((st.externalStemInfo || {}).bitExact) : null,
         droppedFrames: st.droppedFrames || 0,
+        writeErrorCount: st.writeErrorCount || 0,
+        lostAudioBytes: health.lostBytes,
+        bridgeGaps: st.externalStems ? (st.bridgeGaps || []) : undefined,
+        bridgeStopReason: st.externalStems ? (st.bridgeStopReason || null) : undefined,
+        // A later take of a broadcast: the stream copy is in the first take's folder.
+        liveReferenceSession: streamCopySharesSession ? null : (st.liveReferenceSession || null),
         timestamps,
         verification: { ch1: v1, ch2: v2, verified },
         savedAt: new Date().toISOString()
       };
-      if (activeSessionDirHandle || selectedDirHandle) {
-        await writeFileInSessionDir("project.json", JSON.stringify(sessionManifest, null, 2));
+      if (st.targetDir) {
+        await writeFileIn(st.targetDir, "project.json", JSON.stringify(sessionManifest, null, 2));
       }
+      lastRecordedSession = { sessionDate: st.sessionDate, sessionUid: st.sessionUid, dir: st.targetDir || null };
       // The Downloads copy is only for the browser-internal vault, whose files are not visible on disk.
       const offerDownloadsCopy = st.storageBackend === "opfs_vault" || st.storageBackend === "memory";
 
@@ -1184,6 +1534,10 @@
         stemsRecordedBy: st.externalStems ? "bridge" : "browser",
         stemsBitExact: st.externalStems ? Boolean((st.externalStemInfo || {}).bitExact) : null,
         droppedFrames: st.droppedFrames || 0,
+        writeErrorCount: st.writeErrorCount || 0,
+        lastWriteError: st.lastWriteError || null,
+        lostAudioBytes: health.lostBytes,
+        liveReferenceSession: sessionManifest.liveReferenceSession,
         fallbackDownloads
       };
 
@@ -1249,8 +1603,11 @@
       return Array.isArray(manifest.markers) ? manifest.markers : [];
     }
 
-    // ---- Session journal (Phase 8): one store per session folder, shared by the studio and the DAW ----
-    let journalCache = null; // { dir, store, problems, existed }
+    // ---- Session journal (Phase 8): one store per session, shared by the studio and the DAW ----------
+    // Keyed by date and id (not by "the folder that is open"): the studio finishing a recording and the
+    // DAW editing another session each get their own session's journal.
+    const journalCache = new Map(); // "date/uid" -> { store, problems, existed }
+    let lastJournalKey = null;
     function journalIo(dir) {
       const J = window.LiveStreamSessionJournal;
       return {
@@ -1273,34 +1630,47 @@
     }
 
     /**
-     * The journal of the session whose folder is open (a recording just made, or one opened from the
-     * recordings list): a LiveStreamSessionJournal store, or null without a session folder. meta gives the
-     * date and id when the journal is new.
+     * The journal of a session: meta.sessionDate + meta.sessionUid name it (a recording just made), else it
+     * is the session open in the DAW. A LiveStreamSessionJournal store, or null without a session folder.
      */
     async function sessionJournal(meta = {}) {
       const J = window.LiveStreamSessionJournal;
-      const dir = activeSessionDirHandle;
-      if (!J || !dir || typeof dir.getFileHandle !== "function") return null;
-      if (journalCache && journalCache.dir === dir) return journalCache.store;
+      if (!J) return null;
+      let sessionDate = meta.sessionDate || null;
+      let sessionUid = meta.sessionUid || null;
+      let dir = null;
+      if (sessionUid) {
+        dir = await findSessionDir(sessionDate, sessionUid);
+        if (!sessionDate) {
+          const known = [recordingState, dawSession, lastRecordedSession].find((s) => sameSession(s, null, sessionUid));
+          sessionDate = known ? known.sessionDate : null;
+        }
+      } else if (dawSession) {
+        ({ sessionDate, sessionUid, dir } = dawSession);
+      }
+      if (!dir || typeof dir.getFileHandle !== "function") return null;
+      const key = `${sessionDate || ""}/${sessionUid || ""}`;
+      lastJournalKey = key;
+      const hit = journalCache.get(key);
+      if (hit) return hit.store;
       const store = J.createStore(journalIo(dir), {
         onError: (err) => console.warn("[LiveRecorder] Session journal not saved:", err.message)
       });
       let loaded;
       try {
-        loaded = await store.load({
-          sessionDate: meta.sessionDate || (recordingState && recordingState.sessionDate) || null,
-          sessionUid: meta.sessionUid || (recordingState && recordingState.sessionUid) || lastSessionUid
-        });
+        loaded = await store.load({ sessionDate, sessionUid });
       } catch (err) {
         console.warn("[LiveRecorder] Session journal unreadable:", err.message);
         return null;
       }
-      journalCache = { dir, store, problems: loaded.problems, existed: loaded.existed };
+      journalCache.set(key, { store, problems: loaded.problems, existed: loaded.existed });
+      while (journalCache.size > 8) journalCache.delete(journalCache.keys().next().value);
       return store;
     }
 
     function sessionJournalProblems() {
-      return journalCache ? journalCache.problems.slice() : [];
+      const hit = lastJournalKey ? journalCache.get(lastJournalKey) : null;
+      return hit ? hit.problems.slice() : [];
     }
 
     async function readVaultJsonSafe(dirHandle, filename) {
@@ -1452,7 +1822,12 @@
       }
     }
 
-    async function loadVaultSession(sessionDate, sessionUid, overrideRoot) {
+    // opts.open === false: only read it (a download), without making it the session the DAW works on.
+    async function loadVaultSession(sessionDate, sessionUid, overrideRoot, opts = {}) {
+      const open = opts.open !== false;
+      if (open && isSessionBeingRecorded(sessionDate, sessionUid)) {
+        throw new Error("This session is being recorded right now. Open it after Stop Recording.");
+      }
       let sessDir = null;
       let sawRecordings = false;
       for (const { root } of await getVaultRoots(overrideRoot)) {
@@ -1472,8 +1847,10 @@
             : "No recordings directory found in the SSD folder or the default vault."
         );
       }
-      activeSessionDirHandle = sessDir;
-      lastSessionUid = sessionUid;
+      if (open) {
+        dawSession = { sessionDate, sessionUid, dir: sessDir };
+        lastSessionUid = sessionUid;
+      }
       try {
         await recoverSessionFiles(sessDir, sessionUid);
       } catch (_) { }
@@ -1553,31 +1930,81 @@
       };
     }
 
+    async function getBaseDirFromRoot(rootHandle) {
+      if (!rootHandle || typeof rootHandle.getDirectoryHandle !== "function") return null;
+      const rootLower = String(rootHandle.name || "").trim().toLowerCase();
+      return rootLower === "bhajanplanner" ? rootHandle : rootHandle.getDirectoryHandle("BhajanPlanner", { create: false });
+    }
+
+    async function copyDirectoryInto(src, dst) {
+      for (const [name, handle] of await iterDirEntries(src)) {
+        if (!handle) continue;
+        if (handle.kind === "directory") {
+          await copyDirectoryInto(handle, await dst.getDirectoryHandle(name, { create: true }));
+          continue;
+        }
+        const file = await handle.getFile();
+        const out = await dst.getFileHandle(name, { create: true });
+        const wr = await out.createWritable();
+        // piece by piece: a stem is a gigabyte
+        for (let off = 0; off < file.size; off += 8 * 1024 * 1024) {
+          await wr.write(new Uint8Array(await file.slice(off, Math.min(file.size, off + 8 * 1024 * 1024)).arrayBuffer()));
+        }
+        await wr.close();
+        const copied = await out.getFile();
+        if (copied.size !== file.size) throw new Error(`${name} was not copied completely.`);
+      }
+    }
+
+    /**
+     * "Delete" moves the session into BhajanPlanner/Deleted/<date>/<uid> on the same disk: nothing is
+     * erased, and it can be moved back. The session being recorded or streamed is refused. Returns
+     * { movedTo } or false when the session is not found.
+     */
     async function deleteVaultSession(sessionDate, sessionUid, overrideRoot) {
-      let recDir = null;
+      if (isSessionBeingWritten(sessionUid)) {
+        throw new Error("This session is being recorded or streamed right now: it cannot be deleted.");
+      }
+      let found = null;
       for (const { root } of await getVaultRoots(overrideRoot)) {
-        const candidate = await getRecordingsDirFromRoot(root);
-        if (!candidate) continue;
+        const recDir = await getRecordingsDirFromRoot(root);
+        if (!recDir) continue;
         try {
-          await (await candidate.getDirectoryHandle(sessionDate, { create: false })).getDirectoryHandle(sessionUid, { create: false });
-          recDir = candidate;
+          const dateDir = await recDir.getDirectoryHandle(sessionDate, { create: false });
+          const sessDir = await dateDir.getDirectoryHandle(sessionUid, { create: false });
+          found = { root, recDir, dateDir, sessDir };
           break;
         } catch (_) { }
       }
-      if (!recDir) return false;
-      try {
-        const dateDir = await recDir.getDirectoryHandle(sessionDate, { create: false });
-        await dateDir.removeEntry(sessionUid, { recursive: true });
-        try {
-          const remaining = await iterDirEntries(dateDir);
-          if (remaining.length === 0) {
-            await recDir.removeEntry(sessionDate, { recursive: false });
-          }
-        } catch (_) { }
-        return true;
-      } catch (_) {
-        return false;
+      if (!found) return false;
+      if (dawSession && sameSession(dawSession, sessionDate, sessionUid)) dawSession = null;
+      journalCache.delete(`${sessionDate}/${sessionUid}`);
+      // The bridge moves the folder on the laptop's disk in one step.
+      if (found.root.isBridgeStorage && typeof found.root.trashSession === "function") {
+        const res = await found.root.trashSession(sessionDate, sessionUid);
+        return { movedTo: res && Array.isArray(res.path) ? res.path.join("/") : `Deleted/${sessionDate}/${sessionUid}` };
       }
+      const base = await getBaseDirFromRoot(found.root);
+      const deletedDate = await (await base.getDirectoryHandle("Deleted", { create: true })).getDirectoryHandle(sessionDate, { create: true });
+      const taken = new Set((await iterDirEntries(deletedDate)).map(([n]) => n));
+      let name = sessionUid;
+      for (let n = 2; taken.has(name); n += 1) name = `${sessionUid}_${n}`;
+      let moved = false;
+      if (typeof found.sessDir.move === "function") {
+        try {
+          await found.sessDir.move(deletedDate, name);
+          moved = true;
+        } catch (_) { }
+      }
+      if (!moved) {
+        // No move here: copy, check every file's size, and only then remove the original.
+        await copyDirectoryInto(found.sessDir, await deletedDate.getDirectoryHandle(name, { create: true }));
+        await found.dateDir.removeEntry(sessionUid, { recursive: true });
+      }
+      try {
+        if ((await iterDirEntries(found.dateDir)).length === 0) await found.recDir.removeEntry(sessionDate, { recursive: false });
+      } catch (_) { }
+      return { movedTo: `Deleted/${sessionDate}/${name}` };
     }
 
     return {
@@ -1597,6 +2024,11 @@
       buildStructuredR2Key: Uploads.buildStructuredR2Key,
       writeFileInSessionDir,
       saveArtifactFile: writeFileInSessionDir,
+      openSessionForEditing,
+      getOpenSession,
+      closeSession,
+      planTake,
+      noteFreeSpace,
       sessionJournal,
       sessionJournalProblems,
       openArtifactWriter,
@@ -1622,6 +2054,7 @@
       listVaultSessions,
       loadVaultSession,
       deleteVaultSession,
+      isSessionBeingWritten,
       uploadFileToR2AndPublish: Uploads.uploadFileToR2AndPublish,
       retryPendingUploads: Uploads.retryPendingUploads
     };

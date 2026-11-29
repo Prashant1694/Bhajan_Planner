@@ -1899,6 +1899,17 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   white-space: nowrap;
 }
 
+/* A problem with the running take (write errors, audio waiting in memory, gaps, low space): amber. */
+.ls-rec-pill.ls-rec-pill-warn {
+  border-color: var(--studio-gold-border);
+  background: var(--studio-gold-soft);
+  color: var(--studio-gold-text);
+  white-space: normal;
+  height: auto;
+  min-height: 26px;
+  padding: 4px 10px;
+}
+
 .ls-rec-dot {
   display: inline-block;
   flex: none;
@@ -3500,6 +3511,24 @@ details[open] > summary .ls-io-chevron {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* "Delete…" asks in the page first: the recording may be the only copy. */
+.ls-vault-delete-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--studio-danger-border);
+  background: var(--studio-danger-soft);
+  color: var(--studio-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ls-vault-delete-confirm.ls-is-hidden {
+  display: none;
 }
 
 .ls-fallback-links {

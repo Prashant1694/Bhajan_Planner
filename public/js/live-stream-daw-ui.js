@@ -77,8 +77,13 @@
 
   let lastRenderedMp3Url = null;
   let lastRenderedFile = null;
-  let dawExportedClean = false;
-  let lastCleanUndoLen = 0;
+  // P1.15: the project's revision last written to the session folder (autosave, save or render). Edits
+  // are saved there by themselves a few seconds after they stop (local only, never uploaded).
+  let savedRevision = 0;
+  let autosaveTimer = null;
+  let autosaveKey = null; // the session the pending autosave belongs to
+  let lastProjectMeta = null; // localFiles / exportSettings of the last render, kept by the autosaves
+  const AUTOSAVE_DELAY_MS = 4000;
   let isRendering = false;
   let isDraggingSelection = false;
   let isScrubbingPlayhead = false;
@@ -4514,6 +4519,7 @@
 
   function updateAllDawUi() {
     if (!state || !Engine) return;
+    scheduleAutosave();
     refreshEnginePreview();
     // Suggested markers (found from the gaps) wait for the user's confirmation.
     const confirmBtn = $("lsDawConfirmMarkersBtn");
@@ -4914,6 +4920,60 @@
   // gate, suggested markers and the live stream copy as a reference. Logic lives in the modules named at
   // the top of this file; this is the glue to the DAW's state and screens.
 
+  function projectRevision() {
+    return (state && Number(state.revision)) || 0;
+  }
+
+  function openSessionKey() {
+    const rec = window.LiveStudioRecorder;
+    const open = rec && typeof rec.getOpenSession === "function" ? rec.getOpenSession() : null;
+    return open ? `${open.sessionDate}/${open.sessionUid}` : null;
+  }
+
+  function scheduleAutosave() {
+    if (projectRevision() === savedRevision) return;
+    const key = openSessionKey();
+    if (!key) return; // no session folder: the project is saved with Save / Render
+    clearTimeout(autosaveTimer);
+    autosaveKey = key;
+    autosaveTimer = setTimeout(() => {
+      autosaveTimer = null;
+      autosaveNow().catch(() => { });
+    }, AUTOSAVE_DELAY_MS);
+  }
+
+  // Writes daw-project.json into the open session's folder. Never into another session: the pending save
+  // is dropped if a different session was opened meanwhile.
+  async function autosaveNow() {
+    const rec = window.LiveStudioRecorder;
+    const open = rec && typeof rec.getOpenSession === "function" ? rec.getOpenSession() : null;
+    if (!open || `${open.sessionDate}/${open.sessionUid}` !== autosaveKey) return false;
+    if (!state || !Array.isArray(state.clips) || state.clips.length === 0 || !Engine || typeof Engine.exportProjectManifest !== "function") return false;
+    if (isRendering) {
+      scheduleAutosave();
+      return false;
+    }
+    const rev = projectRevision();
+    if (rev === savedRevision) return true;
+    const manifest = Engine.exportProjectManifest(state, Object.assign({}, lastProjectMeta || {}, {
+      sessionDate: open.sessionDate,
+      projectUid: open.sessionUid
+    }));
+    manifest.revision = rev;
+    manifest.autosavedAt = new Date().toISOString();
+    const ok = await rec.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(manifest, null, 2)).catch(() => false);
+    if (ok && openSessionKey() === autosaveKey) savedRevision = Math.max(savedRevision, rev);
+    return ok;
+  }
+
+  // Before another session opens: the current one's edits go to its own folder first.
+  async function flushAutosave() {
+    if (!autosaveTimer) return;
+    clearTimeout(autosaveTimer);
+    autosaveTimer = null;
+    await autosaveNow().catch(() => false);
+  }
+
   async function sessionJournalStore(meta) {
     const rec = window.LiveStudioRecorder;
     if (!Journal || !rec || typeof rec.sessionJournal !== "function") return null;
@@ -5244,6 +5304,31 @@
     if (r.audioEl.paused) r.audioEl.play().catch(() => { });
   }
 
+  // Forget the last render (its preview, download link and the armed Upload) when another session opens:
+  // a render of one session once went up as another's master.
+  function disarmRender() {
+    lastRenderedFile = null;
+    lastProjectMeta = null;
+    if (lastRenderedMp3Url) URL.revokeObjectURL(lastRenderedMp3Url);
+    lastRenderedMp3Url = null;
+    const dlEl = $("lsDawDownloadRenderedBtn");
+    if (dlEl) {
+      dlEl.removeAttribute("href");
+      dlEl.style.display = "none";
+    }
+    const previewEl = $("lsDawRenderPreviewAudio");
+    if (previewEl) {
+      try {
+        previewEl.pause();
+      } catch (_) { }
+      previewEl.removeAttribute("src");
+      previewEl.style.display = "none";
+    }
+    if (window.LiveStudioBridge && typeof window.LiveStudioBridge.setReadyPublishFile === "function") {
+      window.LiveStudioBridge.setReadyPublishFile(null);
+    }
+  }
+
   /**
    * A render already in the session folder: hand it to the Upload button again (after a reload the upload
    * continues with the parts already sent) unless the project changed since.
@@ -5255,12 +5340,15 @@
     const file = await rec.readFileFromSessionDir(j.render.file, { lazy: true }).catch(() => null);
     if (!file || file.size !== j.render.bytes) return false;
     lastRenderedFile = file;
+    const open = rec && typeof rec.getOpenSession === "function" ? rec.getOpenSession() : null;
     if (window.LiveStudioBridge) {
       window.LiveStudioBridge.setReadyPublishFile(file, Math.round(Number(j.render.durationSec) || 0), {
         artifactRole: "final_master",
         gate: j.render.gate || null,
         sha256: j.render.sha256 || null,
-        savedOnDisk: true
+        savedOnDisk: true,
+        sessionDate: (open && open.sessionDate) || j.sessionDate || null,
+        sessionUid: (open && open.sessionUid) || j.sessionUid || null
       });
     }
     const st = Journal.status(j);
@@ -5658,8 +5746,7 @@
       renderQualityGateCard(gate);
 
       lastRenderedFile = outFile;
-      dawExportedClean = true;
-      lastCleanUndoLen = Array.isArray(state.undoStack) ? state.undoStack.length : 0;
+      const renderedRevision = projectRevision();
       if (lastRenderedMp3Url) URL.revokeObjectURL(lastRenderedMp3Url);
       lastRenderedMp3Url = null;
       // A file in the bridge's folder is read on demand; the player gets a copy unless it is very large.
@@ -5717,8 +5804,13 @@
         }
         if (exportManifest) {
           projectSaved = await window.LiveStudioRecorder.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(exportManifest, null, 2)).catch(() => false);
+          lastProjectMeta = { localFiles: exportManifest.localFiles, exportSettings: exportManifest.exportSettings };
         }
       }
+      savedRevision = renderedRevision;
+      const renderSession = window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getOpenSession === "function"
+        ? window.LiveStudioRecorder.getOpenSession()
+        : null;
       if (store) {
         if (projectSaved) await store.update((j, c) => Journal.recordProject(j, { file: DAW_PROJECT_FILENAME, markerCount: state.markers.length }, c));
         await store.update((j, c) => Journal.recordRender(j, {
@@ -5743,7 +5835,10 @@
             projectManifest: exportManifest,
             gate: { pass: gate.pass, summary: gate.summary, failures: gate.failures, warnings: gate.warnings },
             sha256,
-            savedOnDisk
+            savedOnDisk,
+            // Upload refuses it for any other session than the one it was rendered from.
+            sessionDate: renderSession ? renderSession.sessionDate : sDate,
+            sessionUid: renderSession ? renderSession.sessionUid : null
           }
         );
       }
@@ -7322,6 +7417,23 @@
         };
       },
       openFromRecording: async function (recResult) {
+        const rec = window.LiveStudioRecorder;
+        // The session open until now keeps its edits (saved into its own folder before the switch).
+        await flushAutosave();
+        if (recResult && recResult.sessionUid && rec && typeof rec.openSessionForEditing === "function") {
+          try {
+            await rec.openSessionForEditing(recResult.sessionDate, recResult.sessionUid);
+          } catch (err) {
+            if (/being recorded/i.test(String(err && err.message))) {
+              setStatusNotice(err.message, true);
+              return;
+            }
+            // No session folder (kept in memory only): nothing of this DAW may go into the previous one's.
+            if (typeof rec.closeSession === "function") rec.closeSession();
+          }
+        }
+        // A render of the previous session can never be uploaded as this one's master.
+        disarmRender();
         switchStudioTab("daw");
         // Edits publish under the recording's own date (and link to that date's plan), even days later.
         if (recResult && recResult.sessionDate && window.LiveStudioBridge && typeof window.LiveStudioBridge.adoptSessionDate === "function") {
@@ -7331,8 +7443,6 @@
         }
         pullMarkersFromStudioBridge();
         state.clips = [];
-        dawExportedClean = false;
-        lastCleanUndoLen = 0;
         if (referenceTrack && referenceTrack.active) await toggleReferenceAB(false);
         referenceTrack = null;
         if (recResult && (recResult.dryCh1File || recResult.dryCh2File)) {
@@ -7346,6 +7456,8 @@
         } else if (recResult && recResult.masterFile) {
           await loadSingleAudioFile(recResult.masterFile, false, null);
         }
+        // What was just opened (or restored from its daw-project.json) is the saved state.
+        savedRevision = projectRevision();
       },
       // Finish Session pieces for scripts and the coming UI.
       reference: {
@@ -7380,16 +7492,16 @@
         pullMarkersFromStudioBridge();
         drawCanvas();
       },
+      // Changes since the project was last written (autosave, save or render), by revision.
       hasUnsavedChanges: function () {
         if (!state || !Array.isArray(state.clips) || state.clips.length === 0) return false;
-        const undoLen = Array.isArray(state.undoStack) ? state.undoStack.length : 0;
-        if (dawExportedClean && undoLen === lastCleanUndoLen) return false;
-        return undoLen > 0;
+        return projectRevision() !== savedRevision;
       },
       markExportedClean: function () {
-        dawExportedClean = true;
-        lastCleanUndoLen = state && Array.isArray(state.undoStack) ? state.undoStack.length : 0;
+        savedRevision = projectRevision();
       },
+      // Writes the pending autosave now (tests, and before the page closes).
+      flushAutosave: () => flushAutosave(),
       // Scripted project edits until the mixer UI exists (and for tests), e.g. from the console:
       //   LiveStudioDaw.edit((state, m) => m.Mixer.addBus(state, { name: "Reverb" }))
       // fn changes the project with the LiveStreamMixer / LiveStreamDawEngine functions (they keep undo);

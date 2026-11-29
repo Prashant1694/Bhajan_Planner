@@ -1366,7 +1366,14 @@
               <div class="ls-vault-recovery-actions">
                 <button type="button" class="ls-btn ls-btn-mini ls-btn-primary" id="lsVaultRecoverDawBtn">Open in DAW</button>
                 <button type="button" class="ls-btn ls-btn-mini" id="lsVaultDownloadBtn">Save Stems</button>
-                <button type="button" class="ls-btn ls-btn-mini" id="lsVaultDeleteBtn" title="Remove cached stems from Default SSD Vault">Clear Vault</button>
+                <button type="button" class="ls-btn ls-btn-mini" id="lsVaultDeleteBtn" title="Move this recording to the Deleted folder (asks first).">Delete…</button>
+              </div>
+              <div id="lsVaultDeleteConfirm" class="ls-vault-delete-confirm ls-is-hidden" role="alertdialog" aria-labelledby="lsVaultDeleteConfirmText">
+                <span id="lsVaultDeleteConfirmText"></span>
+                <div class="ls-vault-recovery-actions">
+                  <button type="button" class="ls-btn ls-btn-mini ls-btn-stop" id="lsVaultDeleteConfirmBtn">Move to Deleted</button>
+                  <button type="button" class="ls-btn ls-btn-mini" id="lsVaultDeleteCancelBtn">Keep it</button>
+                </div>
               </div>
             </div>
 
@@ -2089,10 +2096,10 @@
 <script src="/js/live-stream-export.js?v=1.2"></script>
 <script src="/js/live-stream-containers.js?v=1.0"></script>
 <script src="/js/live-stream-r2-upload.js?v=1.1"></script>
-<script src="/js/live-stream-bridge-storage.js?v=1.4"></script>
+<script src="/js/live-stream-bridge-storage.js?v=1.5"></script>
 <script src="/js/live-stream-session-journal.js?v=1.0"></script>
-<script src="/js/live-stream-recorder.js?v=6.5"></script>
-<script src="/js/live-stream-daw-engine.js?v=6.3"></script>
+<script src="/js/live-stream-recorder.js?v=6.6"></script>
+<script src="/js/live-stream-daw-engine.js?v=6.4"></script>
 <script src="/js/live-stream-fx-core.js?v=1.2"></script>
 <script src="/js/live-stream-mixer.js?v=1.0"></script>
 <script src="/js/live-stream-mix-engine.js?v=1.2"></script>
@@ -2106,5 +2113,5 @@
 <script src="/js/live-stream-quality-gate.js?v=1.0"></script>
 <script src="/js/live-stream-finish-session.js?v=1.1"></script>
 <script src="/js/live-stream-export-sinks.js?v=1.0"></script>
-<script src="/js/live-stream-daw-ui.js?v=10.1"></script>
-<script src="/js/live-stream-studio.js?v=10.1"></script>
+<script src="/js/live-stream-daw-ui.js?v=10.2"></script>
+<script src="/js/live-stream-studio.js?v=10.2"></script>

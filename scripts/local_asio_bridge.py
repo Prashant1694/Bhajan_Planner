@@ -62,6 +62,7 @@ from bp_bridge.storage import (  # noqa: E402
     RecordingsStore,
     StemRecorder,
     StorageError,
+    default_root,
     load_config,
     resolve_root,
     save_config,
@@ -814,6 +815,24 @@ def _list_hardware_audio_devices(include_loopback=False):
         return sd_out
     except ImportError:
         return []
+
+
+def same_physical_device(devices, cur):
+    """The entry in `devices` for the interface `cur` describes. Matched by its stable endpoint id: list
+    positions (wasapi_excl:{idx}) change when another device is plugged in, e.g. Bluetooth earphones.
+    Backends without an endpoint id are matched by id and name."""
+    if cur is None:
+        return None
+    endpoint = cur.get("endpointId")
+    if endpoint:
+        return next(
+            (d for d in devices if d.get("endpointId") == endpoint and d.get("backend") == cur.get("backend")),
+            None,
+        )
+    return next(
+        (d for d in devices if str(d.get("id", "")) == str(cur.get("id", "")) and d.get("name") == cur.get("name")),
+        None,
+    )
 
 
 def resolve_device_index(devices, requested_name, allow_onboard_fallback=False):
@@ -1992,7 +2011,10 @@ class _ActiveCaptureController:
             self.start()
             return True
 
-    def refresh_devices(self, prefer_external=True, include_loopback=False):
+    def refresh_devices(self, prefer_external=True, include_loopback=False, keep_selected=False):
+        """Re-reads the device list after a hot-plug. keep_selected (stems are being recorded): update the
+        list but never switch, restart or re-route the interface, which would change the stems silently;
+        the full refresh runs when the recording stops."""
         new_devices = list_audio_devices(include_loopback=include_loopback)
         with self._lock:
             old_sig = [(d.get("id"), d.get("name"), d.get("deviceCategory")) for d in self.devices]
@@ -2000,17 +2022,13 @@ class _ActiveCaptureController:
             dev_list_changed = old_sig != new_sig
             self.devices = new_devices
             cur = self.selected
-            cur_id = str(cur.get("id", "")) if cur else ""
             cur_cat = cur.get("deviceCategory", "") if cur else ""
             ext_candidate = resolve_device_index(new_devices, "", allow_onboard_fallback=False)
-            same_dev = (
-                next(
-                    (d for d in new_devices if str(d.get("id", "")) == cur_id and d.get("name") == cur.get("name")),
-                    None,
-                )
-                if cur is not None
-                else None
-            )
+            same_dev = same_physical_device(new_devices, cur)
+            if keep_selected:
+                if same_dev is not None:
+                    self.selected = same_dev  # the same interface under its new list entry
+                return False, dev_list_changed
             if self.stats.get("disconnected"):
                 same_dev = None
             if cur is None:
@@ -2086,7 +2104,13 @@ async def run_bridge(
 
     # Recordings folder (visible, on this laptop), bit-exact stem recorder, and who may connect.
     cfg = load_config()
-    store = RecordingsStore(resolve_root(recordings_dir, cfg))
+    try:
+        store = RecordingsStore(resolve_root(recordings_dir, cfg))
+    except StorageError as err:
+        # A folder chosen earlier that may no longer hold raw stems (a USB drive, a cloud folder, ...):
+        # start on the default folder instead of not at all, and say why.
+        print(f"[BhajanPlanner Audio Bridge] {err} Using {default_root()} instead.")
+        store = RecordingsStore(default_root())
     recorder = StemRecorder()
     # VST3 plugins for the DAW run in worker processes of their own (bp_bridge/vst3_host.py).
     vst3 = Vst3Host(
@@ -2248,6 +2272,41 @@ async def run_bridge(
         )
 
     loop = asyncio.get_running_loop()
+
+    async def tell_everyone():
+        await broadcast_hello()
+        msg = storage_hello()
+        for c in list(storage_clients):
+            try:
+                await send_text_to_client(c, msg)
+            except Exception:
+                pass
+
+    async def refresh_after_recording():
+        await refresh_device_list()
+        await broadcast_hello()
+
+    def recording_finished(summary):
+        """On the event loop after every recording: stopped from the studio, or by itself (the disk nearly
+        full, a writer error)."""
+        reason = summary.get("stopReason")
+        if reason and reason != "stopped":
+            print(f"[BhajanPlanner Audio Bridge] The recording stopped by itself ({reason}) after {summary.get('seconds')} s.")
+        schedule_release()
+        if rec_marks.get("refreshPending"):
+            # Devices changed during the recording; apply it now that nothing is recording.
+            rec_marks["refreshPending"] = False
+            asyncio.ensure_future(refresh_after_recording())
+        asyncio.ensure_future(tell_everyone())
+
+    def on_recording_finished(summary):  # on the writer thread
+        try:
+            loop.call_soon_threadsafe(recording_finished, summary)
+        except RuntimeError:  # the loop is closed: the bridge is shutting down
+            pass
+
+    recorder.on_finish = on_recording_finished
+
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             loop.add_signal_handler(sig, stop_event.set)
@@ -2321,6 +2380,12 @@ async def run_bridge(
             return store.move(path, req.get("to") or [])
         if op == "remove":
             return store.remove(path, bool(req.get("recursive")))
+        if op == "trash":
+            # "Delete" in the studio: the session moves to Deleted/ (never the one being recorded).
+            busy = (recorder.session or {}).get("dir") if recorder.state != "idle" else None
+            return store.trash(path, busy_dir=busy)
+        if op == "adopt-swaps":
+            return store.adopt_swaps(path)
         raise StorageError(f"Unknown storage operation: {op[:40]}")
 
     async def start_stem_recording(req):
@@ -2329,22 +2394,50 @@ async def run_bridge(
             raise StorageError("No audio interface is active in the bridge.", "no_device")
         info = store.info()
         if info.get("freeBytes") is not None and info["freeBytes"] < MIN_FREE_BYTES_TO_RECORD:
-            raise StorageError("Less than 512 MB is free on the recordings drive. Free some space first.", "disk_full")
+            raise StorageError(
+                f"Less than {MIN_FREE_BYTES_TO_RECORD // 1024 ** 3} GB is free on the recordings drive (two hours of "
+                "stems take about 2 GB). Free some space first.",
+                "disk_full",
+            )
         sdate = str(req.get("sessionDate") or "")
         suid = str(req.get("sessionUid") or "")
-        sdir = store.session_dir(sdate, suid, create=True)
+        # The recorder creates the folder, and refuses one that already holds a recording.
+        sdir = store.session_dir(sdate, suid)
         await acquire_device()  # a recording keeps the interface open even if every studio tab closes
         rate = int(cur.get("defaultSampleRate") or sample_rate)
-        bit_exact = cur.get("backend") in ("wasapi_exclusive", "asio_com", "test_source")
+        routing = {"ch1": routing_state["ch1"], "ch2": routing_state["ch2"]}
+        # Bit-exact only from an exclusive backend and with each channel taken from one input pin: a
+        # "stereo" routing averages two pins.
+        single_pins = all(v == "none" or str(v).isdigit() for v in routing.values())
+        bit_exact = cur.get("backend") in ("wasapi_exclusive", "asio_com", "test_source") and single_pins
         meta = {
             "deviceId": cur.get("id"),
             "deviceName": cur.get("name"),
+            "endpointId": cur.get("endpointId"),
             "hostApi": cur.get("hostApi"),
-            "routing": {"ch1": routing_state["ch1"], "ch2": routing_state["ch2"]},
+            "routing": routing,
             "bitExact": bit_exact,
         }
         rec_marks["xruns"] = stats.get("xruns", 0)
-        status = await asyncio.to_thread(recorder.start, sdir, sdate, suid, rate, meta)
+        frames_before = stats.get("framesCaptured", 0)
+        try:
+            status = await asyncio.to_thread(recorder.start, sdir, sdate, suid, rate, meta)
+        except Exception:
+            schedule_release()  # refused (a folder that holds a take, ...): do not keep the interface open
+            raise
+        # The interface must really deliver audio: "recording" while nothing arrives is the worst failure.
+        deadline = time.monotonic() + 1.5
+        while stats.get("framesCaptured", 0) <= frames_before:
+            if time.monotonic() > deadline:
+                await asyncio.to_thread(recorder.stop)
+                await asyncio.to_thread(recorder.discard_if_empty)
+                schedule_release()
+                raise StorageError(
+                    "The audio interface is not delivering any audio (another program may be using it). "
+                    "Nothing was recorded.",
+                    "busy",
+                )
+            await asyncio.sleep(0.05)
         status.update(
             {
                 "path": [RECORDINGS_DIR, sdate, suid],
@@ -2357,11 +2450,12 @@ async def run_bridge(
         return status
 
     async def stop_stem_recording():
+        was_running = recorder.state != "idle"
         summary = await asyncio.to_thread(recorder.stop)
         summary["captureXrunsDuring"] = max(0, stats.get("xruns", 0) - rec_marks["xruns"])
-        if summary.get("sessionUid"):
+        if was_running and summary.get("sessionUid"):
             print(f"[BhajanPlanner Audio Bridge] Recording stopped after {summary.get('seconds')} s")
-        schedule_release()
+        # Releasing the interface and a device refresh that waited: recording_finished().
         return summary
 
     def request_shutdown(client):
@@ -2499,6 +2593,11 @@ async def run_bridge(
                 multichannel_clients.discard(client)
             raw_mc_state["enabled"] = len(multichannel_clients) > 0
         elif ctype == "set-routing":
+            if recorder.state != "idle":
+                # The stems keep the routing they started with; the studio shows the unchanged routing.
+                print("[BhajanPlanner Audio Bridge] Routing change ignored: stems are being recorded.")
+                await broadcast_hello()
+                return
             if "ch1" in cmd and cmd["ch1"] is not None:
                 routing_state["ch1"] = str(cmd["ch1"])
             if "ch2" in cmd and cmd["ch2"] is not None:
@@ -2515,11 +2614,7 @@ async def run_bridge(
                 if switched:
                     await broadcast_hello()
         elif ctype == "refresh-devices":
-            nonlocal devices, asio_drivers
-            async with refresh_lock:
-                await asyncio.to_thread(controller.refresh_devices, True, include_loopback)
-                devices = controller.devices
-                asio_drivers = enumerate_windows_asio_registry()
+            await refresh_device_list()
             await broadcast_hello()
         elif ctype == "open-asio-panel":
             opened = controller.open_asio_panel()
@@ -2621,8 +2716,23 @@ async def run_bridge(
                 except Exception:
                     _discard_client(c)
 
-    async def hotplug_loop():
+    async def refresh_device_list():
+        """Re-reads the devices (a hot-plug, or the studio's refresh). While stems are being recorded the
+        interface, its rate and its routing stay exactly as they are (plugging in Bluetooth earphones
+        once switched the recording to another device); the switch waits until the recording stops."""
         nonlocal devices, asio_drivers
+        recording = recorder.state != "idle"
+        async with refresh_lock:
+            sel_changed, list_changed = await asyncio.to_thread(
+                controller.refresh_devices, True, include_loopback, recording
+            )
+            devices = controller.devices
+            asio_drivers = enumerate_windows_asio_registry()
+        if recording and list_changed:
+            rec_marks["refreshPending"] = True
+        return sel_changed, list_changed
+
+    async def hotplug_loop():
         prev_ids = _get_active_capture_endpoint_ids()
         while not stop_event.is_set():
             await asyncio.sleep(1.5)
@@ -2632,12 +2742,7 @@ async def run_bridge(
                 cur_ids = prev_ids
             if cur_ids != prev_ids or stats.get("disconnected"):
                 prev_ids = cur_ids
-                async with refresh_lock:
-                    sel_changed, list_changed = await asyncio.to_thread(
-                        controller.refresh_devices, True, include_loopback
-                    )
-                    devices = controller.devices
-                    asio_drivers = enumerate_windows_asio_registry()
+                sel_changed, list_changed = await refresh_device_list()
                 if sel_changed or list_changed:
                     await broadcast_hello()
 
@@ -2808,8 +2913,8 @@ async def run_bridge(
     try:
         await serve_websockets()
     finally:
-        if recorder.state == "recording":
-            recorder.stop()
+        if recorder.state != "idle":
+            recorder.stop()  # waits while the writer closes both stems
         _STEM_SINK = None
         vst3.close_all()
         stop_event.set()

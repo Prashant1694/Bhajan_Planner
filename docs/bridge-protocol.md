@@ -131,8 +131,10 @@ counter and publishes `ingest`, `bridge` and `bridgeStats` on `LiveStudioBridge.
 **The folder.** Every session lives in `<root>/Recordings/<YYYY-MM-DD>/<session-uid>/`, where `<root>` is
 `E:\BhajanPlanner` when E: is a fixed local disk (the studio laptop's large "Personal" drive; C: is small), else
 `<home>/Music/BhajanPlanner`, unless `--recordings-dir`, `BP_RECORDINGS_DIR` or the studio's folder button (a
-native folder dialog on the laptop) chose another; the choice is remembered in the bridge config. A folder inside OneDrive is refused:
-raw recordings stay on this laptop. The studio uses this folder by default whenever the bridge runs (no prompt),
+native folder dialog on the laptop) chose another; the choice is remembered in the bridge config. Raw recordings
+stay on this laptop: a network folder (`network`), a folder synced by OneDrive, Dropbox, Google Drive, iCloud or
+Box (`cloud`) and a drive that is not one of the laptop's own disks (a USB stick, a cloud service's virtual drive:
+`not_local`) are refused. A remembered folder that no longer qualifies is replaced by the default at start-up. The studio uses this folder by default whenever the bridge runs (no prompt),
 before a folder picked in the browser and before the browser's private OPFS vault.
 
 **The stems.** In bridge capture mode the studio asks the bridge to record. The bridge writes the routed CH1 /
@@ -146,8 +148,21 @@ CH2 blocks of the capture callback (the same samples that go into the BPAS packe
   loses at most about a second; on start the bridge repairs the header of any stem a crash left behind.
 - **Independent of the browser**: a browser crash does not stop the recording. The reopened studio page sees
   it in the storage hello, takes it over, and Stop Recording finishes it (tested: no samples lost).
-- `bridge-recording.json` next to the stems records the device, routing, frames, drops and `bitExact`
-  (true for WASAPI exclusive, ASIO and the test source; shared-mode capture goes through the Windows mixer).
+- `bridge-recording.json` (schema 2) next to the stems records the device (with its `endpointId`), routing,
+  frames, drops, gaps, `stopReason` and `bitExact` (true for WASAPI exclusive, ASIO and the test source when each
+  channel comes from one input pin; shared-mode capture goes through the Windows mixer, a "stereo" pick averages).
+- **One take per folder**: `record-start` into a folder that already holds stems or a manifest is refused
+  (`exists`) and the files are opened exclusively, so a take can never replace another. The studio starts each
+  take in a folder of its own.
+- **Never silently changed**: CH1 and CH2 are written together or not at all, so they stay sample-aligned. Audio
+  that could not be written (the disk too slow for the queue, a failed write) becomes silence of the same length
+  in its place, so the stems keep real time, and each such stretch is listed in `gaps`
+  (`[{atFrame, frames, reason}]`). A start that receives no audio within 1.5 s is undone (`busy`), and a hot-plug
+  or a routing change never switches the interface during a recording (it is applied after Stop).
+- **Disk space**: refused to start below 3 GB free; while recording, `lowSpace` below 2 GB, and below 256 MB the
+  bridge stops by itself (`stopReason: "disk_full"`) with both stems closed as valid WAVs.
+- **Long takes**: before a stem would pass the 4 GB WAV limit (about 8 hours) both continue in numbered segments
+  (`Ch1_Vocals_DRY.part2.wav`, ...), listed with their frames and fingerprints in `segments`.
 - **Fingerprinted**: the writer keeps a SHA-256 of each stem's PCM as it writes it (`pcmSha256` in
   `bridge-recording.json` and in the `record-stop` answer's `files`). At Stop the studio asks the bridge to
   hash the files on disk (`hash`) and compares: equal means the stems hold exactly what was captured.
@@ -156,7 +171,7 @@ CH2 blocks of the capture callback (the same samples that go into the BPAS packe
 
 **Requests** (text, studio -> bridge): `{"type": "req", "id": n, "op": ..., ...}`, answered by
 `{"type": "res", "id": n, "ok": true|false, ...}` (`error` and `code` when not ok: `not_found`,
-`type_mismatch`, `busy`, `disk_full`, `cloud`, `no_device`, `invalid`, `io`). Paths are lists of names
+`type_mismatch`, `busy`, `exists`, `disk_full`, `cloud`, `network`, `not_local`, `no_device`, `invalid`, `io`). Paths are lists of names
 relative to the root (letters, digits, `space _ . ( ) -`; nothing can leave the root).
 
 | `op` | Fields | Answer |
@@ -168,9 +183,11 @@ relative to the root (letters, digits, `space _ . ( ) -`; nothing can leave the 
 | `copy` / `move` | `path`, `to` | `move` fsyncs, then replaces atomically |
 | `read` | `path`, `offset`, `length` (max 8 MB) | binary `BPFR` frame |
 | `hash` | `path` | `size`, `sha256` (whole file); for a WAV also `pcmSha256`, `pcmBytes` (its data chunk only). Capability `hash`; read in 4 MB pieces, no bytes cross the socket |
-| `record-start` | `sessionDate`, `sessionUid` | `recording {state, frames, bitExact, freeBytes, lowSpace, path}` (refused below 512 MB free) |
-| `record-stop` / `record-status` | | `recording {state, frames, seconds, droppedFrames, writeErrors, files}` |
+| `record-start` | `sessionDate`, `sessionUid` | `recording {state, frames, bitExact, freeBytes, lowSpace, path}` (refused below 3 GB free, or `exists` for a folder that holds a take) |
+| `record-stop` / `record-status` | | `recording {state, frames, seconds, capturedFrames, droppedFrames, unwrittenFrames, writeErrors, lastError, gaps, segment, freeBytes, lowSpace, stopReason, files}`. `stopReason`: `stopped`, `disk_full` or `error`. When a recording ends by itself the bridge sends `bridge-info` and `storage-info` again |
 | `choose-folder` | | opens the folder dialog on the laptop; `changed`, `storage` |
+| `trash` | `path` = `Recordings/<date>/<uid>` | the studio's "Delete": moves the session to `Deleted/<date>/<uid>` (then `_2`, `_3`, ...) in one rename, nothing is erased; `path` of the new place. Never the folder being recorded (`busy`). Capability `trash` |
+| `adopt-swaps` | `path` = a `<stem>.parts` folder | crash recovery of browser-written stems: a `<part>.<random>.bpswap` (a part that was still open when the page died) whose part is missing or shorter becomes the part; `adopted`. Capability `adopt-swaps` |
 | `shutdown` | | the bridge stops (`stopping: true`). Capability `shutdown`; only for a connection **without an Origin header** (a program on this laptop: the launcher), never while it records or a VST3 render runs (`forbidden` / `busy`) |
 
 **Binary frames**: `BPFR` | u32 id | bytes (read reply); `BPFW` | u32 id | u32 json length | `{"path", "offset"}` |

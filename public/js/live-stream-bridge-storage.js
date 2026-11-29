@@ -273,10 +273,12 @@
       if (this._pos > n) this._pos = n;
     }
 
+    // A failed close (the bridge restarting) can be retried: the bytes are still in the swap file.
     async close() {
-      if (this._closed) return;
+      if (this._committed) return;
       this._closed = true;
       await this._c.request("move", { path: this._swap, to: this._target });
+      this._committed = true;
     }
 
     async abort() {
@@ -500,6 +502,24 @@
 
     async requestPermission() {
       return "granted";
+    }
+
+    // Not part of the File System Access API. Crash recovery of a .parts folder: a part that was still a
+    // swap file when the page died becomes the part.
+    async adoptSwapFiles() {
+      return this._c.request("adopt-swaps", { path: this._path });
+    }
+
+    // On the root: "delete" a session by moving it to Deleted/<date>/<uid> on the laptop's disk.
+    async trashSession(sessionDate, sessionUid) {
+      try {
+        return await this._c.request("trash", { path: this._path.concat(["Recordings", checkName(sessionDate), checkName(sessionUid)]) });
+      } catch (err) {
+        if (/Unknown storage operation/i.test(String(err && err.message))) {
+          throw new Error("This audio bridge cannot move recordings to Deleted yet: update and restart it.");
+        }
+        throw err;
+      }
     }
   }
 

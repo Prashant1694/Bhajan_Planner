@@ -169,6 +169,12 @@
   let publishDurationSec = 0;
   let customPublishMeta = {}; // from the DAW render: quality gate, checksum, whether the file is in the session folder
   let recStatsTimer = null;
+  // Stop Recording is running: the bridge reporting "idle" meanwhile is that stop, not one by itself.
+  let stoppingRecording = false;
+  let bridgeAutoStopSeen = false;
+  let lastSpaceCheckAt = 0;
+  // Set by the recording controls below (the telemetry handler is outside their scope).
+  let requestRecordingStop = null;
   // Declared inside wireStudioEvents but needed by top-level code: ending a broadcast stops the
   // recording, and loading settings refreshes the knobs. Calling them by name from there threw.
   let stopRecordingWorkflowImpl = null;
@@ -712,7 +718,20 @@
       const R = window.LiveStudioRecorder;
       if (recStat && R && typeof R.updateExternalStemProgress === "function") {
         const rs = R.getState();
-        if (rs.externalStems && rs.projectUid === recStat.sessionUid) R.updateExternalStemProgress(recStat);
+        if (rs.externalStems && rs.projectUid === recStat.sessionUid) {
+          R.updateExternalStemProgress(recStat);
+          // The bridge ended this take by itself (the drive nearly full, a writer error): finish it here too.
+          if (recStat.state === "idle" && R.isRecording() && !stoppingRecording && !bridgeAutoStopSeen && requestRecordingStop) {
+            bridgeAutoStopSeen = true;
+            const why = recStat.stopReason === "disk_full"
+              ? "the recordings drive is nearly full"
+              : recStat.stopReason === "error"
+                ? `the stem writer failed (${recStat.lastError || "unknown error"})`
+                : "it was stopped outside this page";
+            showStudioMessage(`The audio bridge stopped the recording: ${why}. Both stems are closed and kept.`, true);
+            requestRecordingStop();
+          }
+        }
       }
     }
     if (typeof msg.standby === "boolean") bridgeStandbyMode = msg.standby;
@@ -4043,6 +4062,44 @@
       $("lsLoadDateBhajansBtn").onclick = () => loadPlanForDate($("lsSessionDateInput")?.value || "");
     }
 
+    // Problems of the running take, for the REC pill: shown while recording, not only after Stop.
+    function recordingWarnings(st) {
+      const warn = [];
+      const mb = (n) => (n / (1024 * 1024)).toFixed(n < 10 * 1024 * 1024 ? 1 : 0);
+      if (st.lostBytes > 0) warn.push(`${mb(st.lostBytes)} MB of audio lost`);
+      else if (st.unsavedBytes > 0) warn.push(`the disk is not accepting the stems: ${mb(st.unsavedBytes)} MB waiting in memory`);
+      else if (st.writeErrorCount > 0) warn.push(`${st.writeErrorCount} write error${st.writeErrorCount === 1 ? "" : "s"}`);
+      if (st.gapCount > 0) warn.push(`${st.gapCount} gap${st.gapCount === 1 ? "" : "s"} of silence`);
+      if (st.lowSpace) warn.push(Number.isFinite(st.freeBytes) ? `${(st.freeBytes / 1073741824).toFixed(1)} GB free` : "low disk space");
+      return warn;
+    }
+
+    // While the browser writes the stems (the bridge watches its own disk): free space every 5 s, a warning
+    // below 2 GB, and below 256 MB the take ends cleanly with both stems valid.
+    async function checkRecordingSpace() {
+      const R = window.LiveStudioRecorder;
+      if (!R || !R.isRecording() || stoppingRecording || typeof R.noteFreeSpace !== "function") return;
+      const st = R.getState();
+      if (st.externalStems) return;
+      let free = null;
+      try {
+        if (st.storageBackend === "bridge_folder" && bridgeStorage && bridgeStorage.isOpen()) {
+          const info = await bridgeStorage.refreshInfo();
+          free = info && info.storage ? Number(info.storage.freeBytes) : null;
+        } else if (st.storageBackend === "opfs_vault") {
+          const est = await R.getDiskEstimate();
+          free = est && est.supported ? est.availableBytes : null;
+        }
+      } catch (_) {
+        return;
+      }
+      if (free == null || !Number.isFinite(free)) return;
+      if (R.noteFreeSpace(free).mustStop && !stoppingRecording) {
+        showStudioMessage(`Recording stopped: only ${Math.round(free / 1048576)} MB free for the recordings. Both stems are closed and kept.`, true);
+        stopRecordingWorkflow();
+      }
+    }
+
     function updateRecorderUi() {
       const rec = window.LiveStudioRecorder;
       const recording = Boolean(rec && rec.isRecording());
@@ -4053,11 +4110,31 @@
       if (recording && statsEl) {
         const st = rec.getStats();
         const mb = (st.totalBytes / (1024 * 1024)).toFixed(1);
-        statsEl.textContent = `REC ${formatTsMmSs(st.elapsedSeconds)} · ${mb} MB`;
+        const warn = recordingWarnings(st);
+        statsEl.textContent = `REC ${formatTsMmSs(st.elapsedSeconds)} · ${mb} MB` + (warn.length ? ` · ⚠ ${warn.join(" · ")}` : "");
+        if (pill) {
+          pill.classList.toggle("ls-rec-pill-warn", warn.length > 0);
+          pill.title = warn.length ? `${warn.join("; ")}${st.lastWriteError ? `. Last error: ${st.lastWriteError}` : ""}` : "";
+        }
+        if (Date.now() - lastSpaceCheckAt >= 5000) {
+          lastSpaceCheckAt = Date.now();
+          checkRecordingSpace();
+        }
+      } else if (pill) {
+        pill.classList.remove("ls-rec-pill-warn");
+        pill.title = "";
       }
       if ($("lsStartRecOnlyBtn")) $("lsStartRecOnlyBtn").disabled = recording;
       if ($("lsRecordAndLiveBtn")) $("lsRecordAndLiveBtn").disabled = recording || isLive;
       if ($("lsStopRecBtn")) $("lsStopRecBtn").disabled = !recording;
+      // No deleting a recording while recording or live (the click checks again).
+      const delBtn = $("lsVaultDeleteBtn");
+      if (delBtn) {
+        const busy = recording || isLive || Boolean(rec && rec.isStreamCopyActive && rec.isStreamCopyActive());
+        delBtn.disabled = busy;
+        delBtn.title = busy ? "Not while recording or live." : "Move this recording to the Deleted folder (asks first).";
+        if (busy && $("lsVaultDeleteConfirm")) $("lsVaultDeleteConfirm").classList.add("ls-is-hidden");
+      }
     }
 
     async function startRecordingWorkflow(alsoGoLive) {
@@ -4106,7 +4183,9 @@
         }
         const dlList = $("lsFallbackDownloadsList");
         if (dlList) dlList.innerHTML = "";
-        const d = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
+        const typedDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
+        // The bridge and the browser must agree on the take's folder, so the date is settled here.
+        const d = /^\d{4}-\d{2}-\d{2}$/.test(typedDate) ? typedDate : new Date().toISOString().slice(0, 10);
         const recOptions = {
           sessionDate: d,
           bitDepth: Number($("lsDryBitDepthSelect")?.value || 24),
@@ -4120,11 +4199,41 @@
         // interface clock, unaffected by the browser). If it cannot, the browser records them as before.
         let bridgeStemNote = "";
         if (activeSourceMode === "asio" && bridgeStemsAvailable()) {
-          await window.LiveStudioRecorder.startRecording(Object.assign({}, recOptions, { externalStems: true, bitDepth: 24 }));
-          const uid = window.LiveStudioRecorder.getState().projectUid;
-          try {
-            const started = await bridgeStorage.recordStart(d, uid);
-            window.LiveStudioRecorder.updateExternalStemProgress(started.recording || {});
+          // The bridge starts first, into a folder of this take's own: if it refuses, nothing exists yet
+          // that would need cleaning up (a failed start once deleted the live stream copy's whole folder).
+          const R = window.LiveStudioRecorder;
+          let take = R.planTake(d);
+          let started = null;
+          let bridgeErr = null;
+          for (let attempt = 0; attempt < 3 && !started; attempt += 1) {
+            try {
+              started = await bridgeStorage.recordStart(d, take.sessionUid);
+            } catch (err) {
+              bridgeErr = err;
+              if (!err || err.bridgeCode !== "exists") break; // (a DOMException's own .code is a number)
+              // That folder already holds a take (from before a reload): the next take number.
+              const m = /^(.*)_take(\d+)$/.exec(take.sessionUid);
+              const base = m ? m[1] : take.sessionUid;
+              const live = R.getStreamCopyStats();
+              const link = take.liveReferenceSession ||
+                (live && live.active && live.sessionUid === base ? { sessionDate: d, sessionUid: base } : null);
+              take = { sessionUid: `${base}_take${m ? Number(m[2]) + 1 : 2}`, liveReferenceSession: link };
+            }
+          }
+          if (started) {
+            try {
+              await R.startRecording(Object.assign({}, recOptions, {
+                externalStems: true,
+                bitDepth: 24,
+                sessionUid: take.sessionUid,
+                liveReferenceSession: take.liveReferenceSession
+              }));
+            } catch (err) {
+              // A bridge take nobody would stop: end it (its few seconds of stems stay on disk).
+              await bridgeStorage.recordStop().catch(() => { });
+              throw err;
+            }
+            R.updateExternalStemProgress(started.recording || {});
             bridgeStemNote = started.recording && started.recording.bitExact
               ? " Stems are recorded bit-exact by the audio bridge."
               : " Stems are recorded by the audio bridge.";
@@ -4132,15 +4241,14 @@
               const gb = (Number(started.recording.freeBytes) / 1073741824).toFixed(1);
               bridgeStemNote += ` Only ${gb} GB free on the recordings drive (about 1.2 GB per hour).`;
             }
-          } catch (bridgeErr) {
-            await window.LiveStudioRecorder.stopRecording([]).catch(() => { });
-            await window.LiveStudioRecorder.deleteVaultSession(d, uid).catch(() => { });
-            await window.LiveStudioRecorder.startRecording(recOptions);
-            bridgeStemNote = ` (The bridge could not record the stems: ${bridgeErr.message} The browser records them instead.)`;
+          } else {
+            await R.startRecording(recOptions);
+            bridgeStemNote = ` (The bridge could not record the stems: ${bridgeErr ? bridgeErr.message : "no answer"} The browser records them instead.)`;
           }
         } else {
           await window.LiveStudioRecorder.startRecording(recOptions);
         }
+        bridgeAutoStopSeen = false;
         unexportedRecordingGuard = true;
         if (typeof window.armStudioHistoryGuard === "function") {
           window.armStudioHistoryGuard();
@@ -4170,14 +4278,21 @@
     }
 
 
-    function resolveStructuredR2Key(artifactName) {
-      const sDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-      const sUid =
-        (lastRecordedResult && lastRecordedResult.projectUid) ||
-        (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getState === "function"
-          ? window.LiveStudioRecorder.getState().projectUid
-          : null) ||
-        `session-${sDate || new Date().toISOString().slice(0, 10)}`;
+    // The session an upload belongs to, for the date the studio shows: the session open in the DAW, else
+    // the recording just made, and only when it is from that date (a render of another day's session once
+    // went up as this session's master).
+    function sessionUidForDate(sDate) {
+      const R = window.LiveStudioRecorder;
+      const open = R && typeof R.getOpenSession === "function" ? R.getOpenSession() : null;
+      if (open && open.sessionDate === sDate) return open.sessionUid;
+      if (lastRecordedResult && lastRecordedResult.sessionDate === sDate) return lastRecordedResult.projectUid;
+      return null;
+    }
+
+    function resolveStructuredR2Key(artifactName, meta) {
+      const m = meta || {};
+      const sDate = m.sessionDate || ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
+      const sUid = m.sessionUid || sessionUidForDate(sDate) || `session-${sDate || new Date().toISOString().slice(0, 10)}`;
       if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.buildStructuredR2Key === "function") {
         return window.LiveStudioRecorder.buildStructuredR2Key(sDate, sUid, artifactName);
       }
@@ -4283,8 +4398,19 @@
       }
     }
 
+    // One Stop at a time: the button, the bridge stopping by itself and the free-space check can all ask.
     async function stopRecordingWorkflow() {
-      if (!window.LiveStudioRecorder || !window.LiveStudioRecorder.isRecording()) return;
+      if (!window.LiveStudioRecorder || !window.LiveStudioRecorder.isRecording() || stoppingRecording) return;
+      stoppingRecording = true;
+      try {
+        await finishRecordingWorkflow();
+      } finally {
+        stoppingRecording = false;
+      }
+    }
+    requestRecordingStop = stopRecordingWorkflow;
+
+    async function finishRecordingWorkflow() {
       try {
         clearInterval(recStatsTimer);
         if (nodes && nodes.dryWorkletNode && nodes.dryWorkletNode.port) {
@@ -4319,6 +4445,18 @@
         const integrityIssues = [];
         if (res.droppedFrames > 0 || res.writeErrorCount > 0) {
           integrityIssues.push(`${res.droppedFrames || 0} dropped frames / ${res.writeErrorCount || 0} write errors`);
+        }
+        if (res.lostAudioBytes > 0) {
+          integrityIssues.push(`${(res.lostAudioBytes / 1048576).toFixed(1)} MB of audio could not be written and is silence`);
+        }
+        const gaps = (bridgeStop && Array.isArray(bridgeStop.gaps)) ? bridgeStop.gaps : [];
+        if (gaps.length) {
+          const rate = Number(bridgeStop.sampleRate) || 48000;
+          const sec = gaps.reduce((n, g) => n + (Number(g.frames) || 0), 0) / rate;
+          integrityIssues.push(`${gaps.length} stretch${gaps.length === 1 ? "" : "es"} of silence (${sec.toFixed(1)} s) where audio could not be written`);
+        }
+        if (bridgeStop && bridgeStop.stopReason && bridgeStop.stopReason !== "stopped") {
+          integrityIssues.push(bridgeStop.stopReason === "disk_full" ? "stopped early: the recordings drive was nearly full" : "stopped early by a writer error");
         }
         if (res.dryCh1File && res.dryCh1File.size < 44) integrityIssues.push("Ch1 WAV empty");
         if (res.dryCh2File && res.dryCh2File.size < 44) integrityIssues.push("Ch2 WAV empty");
@@ -4561,6 +4699,19 @@
           showStudioMessage(guardErr.message, true);
           return;
         }
+        // A render carries the session it was made from; it only goes up as that session's master.
+        const typedDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
+        const renderSession = customPublishMeta && customPublishMeta.sessionUid
+          ? { sessionDate: customPublishMeta.sessionDate || null, sessionUid: customPublishMeta.sessionUid }
+          : null;
+        if (renderSession && renderSession.sessionDate && renderSession.sessionDate !== typedDate) {
+          showStudioMessage(
+            `This final mix was rendered from the session of ${renderSession.sessionDate} (${renderSession.sessionUid}), ` +
+            `but the studio is set to ${typedDate || "no date"}. Open that session in the DAW again, or render this session's mix, then upload.`,
+            true
+          );
+          return;
+        }
 
         // The quality gate (from the render) and the markers as they are now: ask before uploading a problem.
         const gate = customPublishMeta && customPublishMeta.gate;
@@ -4604,11 +4755,9 @@
           });
         }
 
-        const recState = window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getState === "function"
-          ? window.LiveStudioRecorder.getState()
-          : {};
-        const sUid = (lastRecordedResult && lastRecordedResult.projectUid) || recState.projectUid || null;
-        const pubDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
+        // (Never "whatever session was used last": that can be another day's.)
+        const sUid = renderSession ? renderSession.sessionUid : sessionUidForDate(typedDate);
+        const pubDate = renderSession && renderSession.sessionDate ? renderSession.sessionDate : typedDate;
         const J = window.LiveStreamSessionJournal;
         const journalStore = J && typeof window.LiveStudioRecorder.sessionJournal === "function"
           ? await window.LiveStudioRecorder.sessionJournal({ sessionDate: pubDate, sessionUid: sUid }).catch(() => null)
@@ -4770,7 +4919,21 @@
         saveTimestampsToLocal();
         renderTimestampsEditor();
       },
+      // file null: disarm Upload (a session was opened in the DAW, or its render is gone). meta carries the
+      // render's session (sessionDate, sessionUid), the quality gate and the checksum.
       setReadyPublishFile: (file, durationSec, meta = {}) => {
+        if (!file) {
+          customPublishFile = null;
+          publishDurationSec = 0;
+          customPublishMeta = {};
+          if ($("lsPublishR2Btn")) $("lsPublishR2Btn").disabled = true;
+          if ($("lsR2KeyInput")) $("lsR2KeyInput").value = "";
+          if ($("lsR2CustomFileInput")) $("lsR2CustomFileInput").value = "";
+          if ($("lsR2SourceLabel")) {
+            $("lsR2SourceLabel").textContent = "No final mix for this session yet: render it in the DAW, preview it, then press Upload.";
+          }
+          return;
+        }
         customPublishFile = file;
         publishDurationSec = Number(durationSec) || 0;
         customPublishMeta = Object.assign({}, meta || {});
@@ -4784,7 +4947,7 @@
               (gate ? `Quality checks: ${gate.summary} ` : "") + "Preview it, then press Upload.";
           }
           if ($("lsR2KeyInput")) {
-            $("lsR2KeyInput").value = resolveStructuredR2Key(artifactName);
+            $("lsR2KeyInput").value = resolveStructuredR2Key(artifactName, customPublishMeta);
           }
           if ($("lsPublishR2Btn")) $("lsPublishR2Btn").disabled = false;
         }
@@ -4799,7 +4962,7 @@
         title: ($("lsR2TitleInput")?.value || $("lsTitleInput")?.value || "Bhajan Session").trim(),
         r2Key: ($("lsR2KeyInput")?.value || "").trim(),
         projectUid:
-          (lastRecordedResult && lastRecordedResult.projectUid) ||
+          sessionUidForDate(($("lsSessionDateInput")?.value || boot.sessionDate || "").trim()) ||
           (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getState === "function"
             ? window.LiveStudioRecorder.getState().projectUid
             : null)
@@ -5403,6 +5566,10 @@
           openBtn.onclick = async () => {
             openBtn.disabled = true;
             try {
+              // The DAW's pending edits go into the session open until now, before it switches.
+              if (window.LiveStudioDaw && typeof window.LiveStudioDaw.flushAutosave === "function") {
+                await window.LiveStudioDaw.flushAutosave();
+              }
               const loaded = await window.LiveStudioRecorder.loadVaultSession(latest.dirNameDate, latest.dirNameUid);
               lastRecordedResult = loaded;
               await adoptSessionDate(loaded.sessionDate);
@@ -5430,7 +5597,8 @@
           dlBtn.onclick = async () => {
             dlBtn.disabled = true;
             try {
-              const loaded = await window.LiveStudioRecorder.loadVaultSession(latest.dirNameDate, latest.dirNameUid);
+              // Read only: saving copies does not change the session the DAW works on.
+              const loaded = await window.LiveStudioRecorder.loadVaultSession(latest.dirNameDate, latest.dirNameUid, undefined, { open: false });
               triggerStemDownloads(loaded.fallbackDownloads || []);
               unexportedRecordingGuard = false;
               showStudioMessage(`Saving ${loaded.fallbackDownloads.length} recovered file(s) from SSD Vault to Downloads...`, false);
@@ -5443,16 +5611,54 @@
         }
 
         if (delBtn) {
-          delBtn.onclick = async () => {
-            delBtn.disabled = true;
-            try {
-              await window.LiveStudioRecorder.deleteVaultSession(latest.dirNameDate, latest.dirNameUid);
-              await refreshVaultRecoveryBanner();
-              showStudioMessage(`Cleared SSD Vault recording (${latest.sessionUid}).`, false);
-            } catch (err) {
-              showStudioMessage("Could not clear SSD Vault entry: " + err.message, true);
-            } finally {
-              delBtn.disabled = false;
+          // Never in one click, never while live or recording, and never erased: the session moves to the
+          // Deleted folder next to Recordings, from where it can be moved back.
+          const R = window.LiveStudioRecorder;
+          const busyNow = () => Boolean(isLive || (R && R.isRecording()) || (R && R.isStreamCopyActive && R.isStreamCopyActive()));
+          delBtn.disabled = busyNow();
+          delBtn.title = delBtn.disabled
+            ? "Not while recording or live."
+            : "Move this recording to the Deleted folder (asks first).";
+          delBtn.onclick = () => {
+            if (busyNow()) {
+              showStudioMessage("A recording cannot be deleted while the studio is recording or live.", true);
+              return;
+            }
+            const box = $("lsVaultDeleteConfirm");
+            const text = $("lsVaultDeleteConfirmText");
+            if (!box || !text) return;
+            const gb = latest.totalBytes / 1073741824;
+            const size = gb >= 1 ? `${gb.toFixed(2)} GB` : `${(latest.totalBytes / 1048576).toFixed(1)} MB`;
+            const where = latest.storage === "opfs_vault" ? "the browser's own storage" : "the recordings folder";
+            text.textContent = `Delete the recording of ${latest.sessionDate} (${latest.sessionUid}, ${formatTsMmSs(latest.durationSeconds)}, ${size})? ` +
+              `These stems may be the only copy. It moves to the Deleted folder in ${where}, from where it can be moved back.`;
+            box.classList.remove("ls-is-hidden");
+            const yes = $("lsVaultDeleteConfirmBtn");
+            const no = $("lsVaultDeleteCancelBtn");
+            if (no) {
+              no.onclick = () => box.classList.add("ls-is-hidden");
+              no.focus();
+            }
+            if (yes) {
+              yes.onclick = async () => {
+                yes.disabled = true;
+                try {
+                  if (busyNow()) throw new Error("the studio started recording or went live.");
+                  const res = await R.deleteVaultSession(latest.dirNameDate, latest.dirNameUid);
+                  box.classList.add("ls-is-hidden");
+                  await refreshVaultRecoveryBanner();
+                  showStudioMessage(
+                    res && res.movedTo
+                      ? `Moved the recording ${latest.sessionUid} to ${res.movedTo}.`
+                      : `The recording ${latest.sessionUid} was not found any more.`,
+                    false
+                  );
+                } catch (err) {
+                  showStudioMessage("The recording was not deleted: " + err.message, true);
+                } finally {
+                  yes.disabled = false;
+                }
+              };
             }
           };
         }

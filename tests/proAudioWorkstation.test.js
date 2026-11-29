@@ -1820,8 +1820,14 @@ test("Default OPFS SSD Vault recording, interrupted WAV header recovery, and scr
     assert.equal(repairedCheck.valid, true, "Crash recovery must repair 44-byte WAV header to match PCM size");
     assert.equal(repairedCheck.dataByteLength, rawPcm.byteLength);
 
-    assert.equal(await LiveStudioRecorder.deleteVaultSession("2026-11-26", "2026-11-26_Satsang_TestVault"), true);
-    assert.equal(await LiveStudioRecorder.deleteVaultSession("2026-11-27", "2026-11-27_Crashed_Session"), true);
+    // "Delete" moves a session into BhajanPlanner/Deleted, it never erases the stems (P1.2).
+    const moved = await LiveStudioRecorder.deleteVaultSession("2026-11-26", "2026-11-26_Satsang_TestVault");
+    assert.equal(moved.movedTo, "Deleted/2026-11-26/2026-11-26_Satsang_TestVault");
+    const baseDir = await mockOpfsRoot.getDirectoryHandle("BhajanPlanner");
+    const keptDir = await (await (await baseDir.getDirectoryHandle("Deleted")).getDirectoryHandle("2026-11-26")).getDirectoryHandle("2026-11-26_Satsang_TestVault");
+    const kept = await (await keptDir.getFileHandle("Ch1_Vocals_DRY.wav")).getFile();
+    assert.equal(kept.size, (await loaded.dryCh1File.arrayBuffer()).byteLength, "the stems are kept whole in Deleted");
+    assert.ok((await LiveStudioRecorder.deleteVaultSession("2026-11-27", "2026-11-27_Crashed_Session")).movedTo);
     assert.equal((await LiveStudioRecorder.listVaultSessions()).length, 0);
   } finally {
     LiveStudioRecorder.setTestOpfsRoot(null);

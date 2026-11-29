@@ -168,6 +168,9 @@ test("bridge recordings folder: handles, recorder default root, bit-exact bridge
     }
     const manifest = JSON.parse(await (await (await (await (await (await root.getDirectoryHandle("Recordings")).getDirectoryHandle("2026-11-03")).getDirectoryHandle(uid)).getFileHandle("project.json")).getFile()).text());
     assert.equal(manifest.stemsRecordedBy, "bridge");
+    // The studio relies on this to move on to the next take number: a folder that holds a take is refused.
+    await assert.rejects(() => storage.recordStart("2026-11-03", uid), (e) => e.bridgeCode === "exists");
+    assert.equal(pcm24(await fileBuffer(await (await (await (await (await root.getDirectoryHandle("Recordings")).getDirectoryHandle("2026-11-03")).getDirectoryHandle(uid)).getFileHandle("Ch1_Vocals_DRY.wav")).getFile())).length, stopped.frames, "the first take is untouched");
   });
 
   await t.test("a new page adopts a recording the bridge kept running (browser crash)", async () => {
@@ -184,6 +187,52 @@ test("bridge recordings folder: handles, recorder default root, bit-exact bridge
     assert.equal(res.sessionUid, "crashed_page_1");
     assert.equal(res.verified, true);
     assert.equal(res.dryCh1File.size, 44 + stopped.frames * 3);
+  });
+
+  await t.test("Phase 1: Delete moves to Deleted/, recovery adopts a part left as a swap, a failed commit is retried", async () => {
+    const recDir = await root.getDirectoryHandle("Recordings");
+    const writeFile = async (dir, name, bytes) => {
+      const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await w.write(bytes);
+      await w.close();
+    };
+
+    // Delete: one rename by the bridge; the stems are kept whole.
+    const doomed = await (await recDir.getDirectoryHandle("2026-11-05", { create: true })).getDirectoryHandle("to_delete", { create: true });
+    await writeFile(doomed, "Ch1_Vocals_DRY.wav", new Uint8Array(100).fill(1));
+    const rec = freshRecorder();
+    rec.setTestOpfsRoot(null);
+    rec.setBridgeStorageRoot(root, info.storage);
+    const moved = await rec.deleteVaultSession("2026-11-05", "to_delete");
+    assert.equal(moved.movedTo, "Deleted/2026-11-05/to_delete");
+    const kept = await (await (await (await root.getDirectoryHandle("Deleted")).getDirectoryHandle("2026-11-05")).getDirectoryHandle("to_delete")).getFileHandle("Ch1_Vocals_DRY.wav");
+    assert.equal((await kept.getFile()).size, 100);
+    await assert.rejects(() => recDir.getDirectoryHandle("2026-11-05"), (e) => e.name === "NotFoundError");
+
+    // Crash recovery: part 2 was still being written (a swap file) when the page died.
+    const sess = await (await recDir.getDirectoryHandle("2026-11-06", { create: true })).getDirectoryHandle("crashed", { create: true });
+    const parts = await sess.getDirectoryHandle("Ch1_Vocals_DRY.wav.parts", { create: true });
+    await writeFile(parts, "format.json", JSON.stringify({ kind: "wav", sampleRate: 8000, bitDepth: 16, numChannels: 1, bytesPerSecond: 16000, segmentBytes: 1000 }));
+    await writeFile(parts, "000001.part", new Uint8Array(1000).fill(5));
+    const open = await (await parts.getFileHandle("000002.part", { create: true })).createWritable();
+    await open.write(new Uint8Array(600).fill(6)); // never closed
+    assert.equal(await rec.recoverSessionFiles(sess, "crashed"), 1);
+    const wav = Buffer.from(await (await (await sess.getFileHandle("Ch1_Vocals_DRY.wav")).getFile()).arrayBuffer());
+    assert.equal(wav.length, 44 + 1600, "the part that was open at the crash is kept");
+    assert.equal(wav.readUInt32LE(40), 1600);
+    assert.ok(wav.subarray(44 + 1000).every((b) => b === 6));
+
+    // A commit that fails because the bridge connection dropped succeeds when retried.
+    const retryDir = await (await recDir.getDirectoryHandle("2026-11-07", { create: true })).getDirectoryHandle("retry", { create: true });
+    const fh = await retryDir.getFileHandle("part.bin", { create: true });
+    const w = await fh.createWritable();
+    await w.write(new Uint8Array(10).fill(3));
+    storage.close();
+    for (let i = 0; i < 100 && storage.isOpen(); i++) await new Promise((r) => setTimeout(r, 20));
+    await assert.rejects(() => w.close());
+    await storage.connect();
+    await w.close();
+    assert.equal((await fh.getFile()).size, 10, "the bytes were in the swap file all along");
   });
 
   storage.close();

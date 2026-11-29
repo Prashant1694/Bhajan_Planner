@@ -195,6 +195,9 @@ class BridgeServerTests(unittest.TestCase):
             self.assertEqual(await c.request(3, "read", path=sess + ["project.json"], offset=0, length=100), body)
             bad = await c.request(4, "read", path=["..", "secret.txt"], offset=0, length=10)
             self.assertFalse(bad["ok"])
+            busy = await c.request(8, "trash", path=sess)
+            self.assertFalse(busy["ok"], "the session being recorded cannot be deleted")
+            self.assertEqual(busy["code"], "busy")
 
             await asyncio.sleep(1.5)
             res = await c.request(5, "record-stop")
@@ -206,6 +209,10 @@ class BridgeServerTests(unittest.TestCase):
             listing = await c.request(6, "list", path=sess)
             names = {e["name"] for e in listing["entries"]}
             self.assertTrue({"Ch1_Vocals_DRY.wav", "Ch2_Instruments_DRY.wav", "bridge-recording.json", "project.json"} <= names)
+            # A second take into the same session folder is refused: the first take stays as it is.
+            again = await c.request(7, "record-start", sessionDate="2026-11-28", sessionUid="itest_1")
+            self.assertFalse(again["ok"])
+            self.assertEqual(again["code"], "exists")
             c.close()
             return rec
 
