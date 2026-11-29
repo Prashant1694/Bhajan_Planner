@@ -114,7 +114,9 @@ class WsClient:
         self.writer.close()
 
 
-@unittest.skipIf(bridge is None, "bridge module not importable on this platform")
+# The bridge is Windows software (WASAPI/ASIO capture); on other hosts the module may import but the
+# server cannot run, so these tests run on Windows only.
+@unittest.skipIf(bridge is None or sys.platform != "win32", "the bridge server runs on Windows only")
 class BridgeServerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

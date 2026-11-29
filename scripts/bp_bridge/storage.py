@@ -1,4 +1,4 @@
-"""Local recordings storage for the studio (documented in docs/bridge-protocol.md, "Storage").
+r"""Local recordings storage for the studio (documented in docs/bridge-protocol.md, "Storage").
 
 - One visible folder on the laptop holds every session: E:\BhajanPlanner\Recordings\<date>\<uid>\ on the
   studio laptop (Music/BhajanPlanner on a computer without a fixed E: drive, or a folder the user chooses). It is never inside OneDrive or another cloud-synced folder: raw
