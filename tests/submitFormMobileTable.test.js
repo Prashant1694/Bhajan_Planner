@@ -123,16 +123,16 @@ test("Cache busting: asset versions synchronized and sw.js revalidates CSS/JS fe
   const swJs = fs.readFileSync(path.join(__dirname, "../public/sw.js"), "utf8");
 
   assert.ok(appShell.includes('/css/style.css?v=6.10"'));
-  assert.ok(appShell.includes("/css/<%= initialPageCss %>?v=6.10"));
-  assert.ok(appShell.includes('/js/app-shell-router.js?v=6.9"'));
+  assert.ok(appShell.includes("/css/<%= initialPageCss %>?v=6.11"));
+  assert.ok(appShell.includes('/js/app-shell-router.js?v=6.10"'));
 
   assert.ok(mainLayout.includes('/css/style.css?v=6.10"'));
-  assert.ok(mainLayout.includes("/css/<%= pageCSS %>?v=6.10"));
+  assert.ok(mainLayout.includes("/css/<%= pageCSS %>?v=6.11"));
 
-  assert.ok(routerJs.includes('const ASSET_VERSION = "6.10";'));
+  assert.ok(routerJs.includes('const ASSET_VERSION = "6.11";'));
 
-  assert.ok(swJs.includes('const CACHE_VERSION = "v6.19";'));
+  assert.ok(swJs.includes('const CACHE_VERSION = "v6.20";'));
   assert.ok(swJs.includes('"/css/style.css?v=6.10"'));
-  assert.ok(swJs.includes('"/js/app-shell-router.js?v=6.9"'));
+  assert.ok(swJs.includes('"/js/app-shell-router.js?v=6.10"'));
   assert.ok(swJs.includes('fetch(request, { cache: "no-cache" })'));
 });

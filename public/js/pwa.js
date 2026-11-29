@@ -32,6 +32,14 @@
     return swRegistrationPromise;
   }
 
+  // The page registers its worker after it has loaded, so the worker's install and precache
+  // downloads never compete with the page's own requests. Push code that needs the worker sooner
+  // goes through BPWaitForServiceWorker, which registers at once.
+  function registerWhenLoaded() {
+    if (document.readyState === "complete") registerServiceWorker();
+    else window.addEventListener("load", registerServiceWorker, { once: true });
+  }
+
   window.BPWaitForServiceWorker = function (timeoutMs) {
     if (!("serviceWorker" in navigator)) {
       return Promise.reject(new Error("Service Worker not supported"));
@@ -51,7 +59,7 @@
     window.matchMedia("(display-mode: standalone)").matches ||
     window.navigator.standalone === true
   ) {
-    registerServiceWorker();
+    registerWhenLoaded();
     window.BPWirePwaButtons = function () {
       const btn = document.getElementById("footerPwaInstallBtn");
       if (!btn) return;
@@ -63,7 +71,7 @@
     return;
   }
 
-  registerServiceWorker();
+  registerWhenLoaded();
 
   // ── Constants ───────────────────────────────────────────────
   const DISMISS_KEY = "pwa-install-dismissed";
@@ -107,9 +115,12 @@
     return /^\/admin\/live-stream(\/|$)/.test(window.location.pathname || "");
   }
 
-  function showBanner(customDelay) {
+  // auto: shown by the app on its own (not after a tap on an install button). It then takes the
+  // session's one prompt (views/partials/whats-new-modal.ejs) and is never shown on a desktop.
+  function showBanner(customDelay, auto) {
     const overlay = document.getElementById("pwaInstallOverlay");
     if (!overlay || isInstallPromptSuppressed()) return;
+    if (auto && !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) return;
 
     getEstimatedSize().then((size) => {
       const el = document.getElementById("pwaBannerSize");
@@ -139,7 +150,9 @@
 
     const delay = typeof customDelay === "number" ? customDelay : BANNER_DELAY;
     setTimeout(() => {
-      if (!isInstallPromptSuppressed()) overlay.classList.add("show");
+      if (isInstallPromptSuppressed()) return;
+      if (auto && (!window.BPInterstitial || !window.BPInterstitial.claim("install"))) return;
+      overlay.classList.add("show");
     }, delay);
   }
 
@@ -216,7 +229,7 @@
     deferredPrompt = e;
 
     if (!wasDismissedRecently()) {
-      showBanner();
+      showBanner(undefined, true);
     }
   });
 
@@ -265,7 +278,7 @@
     });
 
     if (isIOS() && !wasDismissedRecently()) {
-      setTimeout(() => showBanner(), 4000);
+      setTimeout(() => showBanner(undefined, true), 4000);
     }
   });
 

@@ -4733,9 +4733,32 @@
       }
     });
 
+    // The header decorations pause while the studio is busy (on air, recording, DAW playback) or
+    // hidden: see .ls-decor-paused in live-stream-studio.css.
+    function syncDecorPause() {
+      const recording = Boolean(window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording());
+      const dawPlaying = Boolean(
+        window.LiveStudioDaw && typeof window.LiveStudioDaw.isPlaying === "function" && window.LiveStudioDaw.isPlaying()
+      );
+      const busy = isLive || recording || dawPlaying || document.visibilityState === "hidden";
+      const root = document.documentElement;
+      if (root && root.classList) root.classList.toggle("ls-decor-paused", busy);
+    }
+    syncDecorPause();
+    pageLifecycle.setInterval(syncDecorPause, 1000);
+    pageLifecycle.listen(document, "visibilitychange", syncDecorPause);
+
     pageLifecycle.listen(window, "pagehide", () => {
       broadcast.dispose();
       pageLifecycle.dispose();
+      // Release the status event stream too, so a page in the back/forward cache holds no
+      // connection to the server.
+      if (eventSource) {
+        try {
+          eventSource.close();
+        } catch (_) { }
+        eventSource = null;
+      }
     });
 
     window.LiveStudioBridge = {

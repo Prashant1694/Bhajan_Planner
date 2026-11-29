@@ -49,13 +49,10 @@
 
   <title><%= typeof pageTitle !== "undefined" ? pageTitle : "Bhajan Planner" %></title>
 
-  <!-- Google Fonts Direct Preconnect & Non-blocking Preload -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
-  <noscript>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap">
-  </noscript>
+  <!-- Self-hosted fonts (public/css/fonts.css); the two files most pages need load first -->
+  <link rel="preload" href="/fonts/inter-v20-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/fraunces-v38-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/fonts.css?v=1">
 
   <!-- Global CSS (v6.10) -->
   <link rel="stylesheet" href="/css/style.css?v=6.10">
@@ -72,7 +69,7 @@
   <% } %>
 
   <% if (pageCSS && (!(typeof isAdminPage !== "undefined" && isAdminPage) || pageCSS !== "admin.css")) { %>
-    <link rel="stylesheet" href="/css/<%= pageCSS %>?v=6.10<%= typeof pageCSSRev !== "undefined" && pageCSSRev ? "&r=" + pageCSSRev : "" %>">
+    <link rel="stylesheet" href="/css/<%= pageCSS %>?v=6.11<%= typeof pageCSSRev !== "undefined" && pageCSSRev ? "&r=" + pageCSSRev : "" %>">
   <% } %>
 
   <% if (!isEmbed && !isAuthAdmin) { %>
@@ -295,12 +292,12 @@
   <!-- Global JS (v6.6) -->
   <script src="/js/haptics.js?v=6.5"></script>
   <script src="/js/script.js?v=6.7"></script>
-  <script src="/js/native-ui.js?v=6.6"></script>
+  <script src="/js/native-ui.js?v=6.7"></script>
   <% if (!isEmbed) { %>
-    <script src="/js/pwa.js?v=6.8"></script>
-    <script src="/js/notifications.js?v=6.7"></script>
+    <script src="/js/pwa.js?v=6.9"></script>
+    <script src="/js/notifications.js?v=6.8"></script>
     <% if (!isAuthAdmin) { %>
-      <script src="/js/live-stream-player.js?v=1.1"></script>
+      <script src="/js/live-stream-player.js?v=1.2"></script>
     <% } %>
   <% } %>
   <script>
@@ -332,7 +329,7 @@
   </script>
 
   <% if (!isEmbed && typeof showLoader !== "undefined" && showLoader) { %>
-    <script src="/js/loading.js?v=6.5"></script>
+    <script src="/js/loading.js?v=6.6"></script>
   <% } %>
 
   <% if (typeof pageJS !== "undefined" && pageJS) { %>

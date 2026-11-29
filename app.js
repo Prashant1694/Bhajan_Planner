@@ -135,9 +135,9 @@ app.use(
         defaultSrc: ["'self'"],
         mediaSrc: ["'self'", "data:", "blob:", "https:"],
         imgSrc: ["'self'", "data:", "https:"],
-        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
         styleSrcAttr: ["'unsafe-inline'"],
-        fontSrc: ["'self'", "https://fonts.gstatic.com"],
+        fontSrc: ["'self'"],
         scriptSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
         scriptSrcAttr: ["'unsafe-inline'"],
         connectSrc: ["'self'", "ws:", "wss:", "http://127.0.0.1:*", "https://*.r2.cloudflarestorage.com", "https://accounts.google.com", "https://oauth2.googleapis.com"],
@@ -207,6 +207,10 @@ app.use(
         res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         res.setHeader("Pragma", "no-cache");
         res.setHeader("Expires", "0");
+      }
+      // Font files carry their version in the name (public/css/fonts.css): they never change.
+      if (/[\\/]fonts[\\/][^\\/]+\.woff2$/.test(filePath)) {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       }
     }
   })

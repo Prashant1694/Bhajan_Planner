@@ -38,11 +38,10 @@
         </div>
         <div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <h2 style="font-size: 19px; font-weight: 800; color: var(--ink); margin: 0; line-height: 1.2;">What's New in Bhajan Planner</h2>
-            <span style="background: rgba(217, 119, 6, 0.14); color: var(--saffron-dk); font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;">v6.0 Enterprise</span>
+            <h2 style="font-size: 19px; font-weight: 800; color: var(--ink); margin: 0; line-height: 1.2;">What's new in Bhajan Planner</h2>
           </div>
           <p style="font-size: 12.5px; color: var(--muted); margin: 3px 0 0 0;">
-            Executive Single-DOM App Shell &amp; Devotee Portal
+            A few things that make singing and planning easier
           </p>
         </div>
       </div>
@@ -57,10 +56,10 @@
           </div>
           <div>
             <div style="font-size: 13.5px; font-weight: 700; color: var(--ink); margin-bottom: 2px;">
-              Personal Singer Hub
+              Your Singer Hub
             </div>
             <div style="font-size: 12px; color: var(--muted); line-height: 1.45;">
-              Verify your devotee profile with a simple 4-digit PIN (90-day active session). Access upcoming singing dates, song history, statistics, and set your default singing scale.
+              Sign in with your 4-digit PIN and stay signed in for 90 days. See your coming singing dates and the bhajans you have sung, and set your usual scale.
             </div>
           </div>
         </div>
@@ -72,10 +71,10 @@
           </div>
           <div>
             <div style="font-size: 13.5px; font-weight: 700; color: var(--ink); margin-bottom: 2px;">
-              Personal Songbook &amp; Quick Picker
+              Your own songbook
             </div>
             <div style="font-size: 12px; color: var(--muted); line-height: 1.45;">
-              Bookmark your prepared bhajans directly from Master Bank. When submitting a bhajan, tap <strong>"Pick from My Songbook"</strong> to auto-fill title, pitch, and speed!
+              Save the bhajans you have prepared from the Songbook. When you mark a bhajan, tap <strong>"Pick from My Songbook"</strong> and the title, scale and speed are filled in for you.
             </div>
           </div>
         </div>
@@ -87,10 +86,10 @@
           </div>
           <div>
             <div style="font-size: 13.5px; font-weight: 700; color: var(--ink); margin-bottom: 2px;">
-              Bhajan Correction &amp; Report Tracker
+              Report a correction
             </div>
             <div style="font-size: 12px; color: var(--muted); line-height: 1.45;">
-              Spotted a typo or wrong scale? Devotees can report corrections directly from any bhajan card. Track review status and replies from coordinators directly inside My Hub.
+              Spotted a wrong word or scale? Report it from any bhajan, and read the coordinators' reply in your Hub.
             </div>
           </div>
         </div>
@@ -102,10 +101,10 @@
           </div>
           <div>
             <div style="font-size: 13.5px; font-weight: 700; color: var(--ink); margin-bottom: 2px;">
-              End-to-End Security &amp; Native Speed
+              Safer and smoother
             </div>
             <div style="font-size: 12px; color: var(--muted); line-height: 1.45;">
-              Enhanced with brute-force PIN protection, rate limiting, clean deity filters, and instantaneous tab navigation without freezing.
+              Your PIN is better protected against guessing, the deity filters are tidier, and moving between pages is quicker.
             </div>
           </div>
         </div>
@@ -115,10 +114,10 @@
       <!-- Action Buttons -->
       <div class="bp-sticky-actions" style="display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; position: sticky; bottom: -24px; background: var(--surface, #ffffff); padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px)); margin-top: 16px; border-top: 1px solid var(--border, #e2e8f0); z-index: 2;">
         <button type="button" id="whatsNewDismissBtn" class="btn btn-secondary" style="padding: 8px 16px; font-size: 13px; font-weight: 600; border-radius: 6px;">
-          Got It
+          Got it
         </button>
         <a href="/my-hub" id="whatsNewHubBtn" class="btn btn-primary" style="padding: 8px 18px; font-size: 13px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; border-radius: 6px;">
-          Explore My Hub &rarr;
+          Open my Hub &rarr;
         </a>
       </div>
 
@@ -127,6 +126,26 @@
 </div>
 
 <script>
+// One prompt per browser session (What's New, the notification prompt or the install prompt), and
+// only on the home page someone opened themselves: never over a shared link (e.g. /plan-view),
+// never on admin or sign-in pages. pwa.js and notifications.js ask before showing theirs.
+window.BPInterstitial = window.BPInterstitial || (function () {
+  var KEY = "bp_interstitial_shown";
+  return {
+    claim: function (name) {
+      try {
+        if ((window.location.pathname || "/") !== "/") return false;
+        var shown = sessionStorage.getItem(KEY);
+        if (shown && shown !== name) return false;
+        sessionStorage.setItem(KEY, name);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  };
+})();
+
 (function() {
   const path = window.location.pathname || "/";
   if (/^\/(admin|forgot-password|singer\/login)/.test(path)) {
@@ -171,6 +190,7 @@
     const overlay = document.getElementById("whatsNewOverlay");
     const card = document.getElementById("whatsNewCard");
     if (!overlay || !card) return;
+    if (!window.BPInterstitial.claim("whats-new")) return;
 
     overlay.style.display = "flex";
     setTimeout(function() {

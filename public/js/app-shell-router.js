@@ -12,14 +12,14 @@
     window.history.scrollRestoration = "manual";
   }
 
-  const ASSET_VERSION = "6.10";
+  const ASSET_VERSION = "6.11";
   const TAB_KEYS = ["home", "bank", "singer", "plan", "hub"];
   const TAB_DEFAULTS = {
     home: "/",
     bank: "/master-bank",
     singer: "/submit-form",
     plan: "/plan-view",
-    hub: "/my-hub"
+    hub: "/singer/hub"
   };
 
   const TAB_LABELS = {
@@ -78,7 +78,7 @@
   const fragmentCache = new Map();
   const MAX_CACHE_SIZE = 36;
   const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-  const inFlightPrefetches = new Set();
+  const inFlightPrefetches = new Map();
 
   // ── Utility Helpers ──────────────────────────────────────────────────────
   function cleanAssetPath(href) {
@@ -93,6 +93,8 @@
   function normalizeInternalUrl(rawUrl) {
     try {
       const u = new URL(rawUrl || "/", window.location.origin);
+      // /my-hub and /singer/hub render the same page: one URL, so the Hub tab is cached once.
+      if (u.pathname === "/my-hub") u.pathname = "/singer/hub";
       u.searchParams.delete("_embed");
       u.searchParams.delete("embed");
       u.searchParams.delete("_fragment");
@@ -526,17 +528,33 @@
     reportCheckDone = true;
 
     try {
+      // Only a device that has sent a report can have a reply waiting, and once every ten
+      // minutes is enough: the endpoint is rate-limited per IP, and a whole mandir on one Wi-Fi
+      // shares that limit.
       const storedTickets = JSON.parse(localStorage.getItem("bp_my_report_tickets") || "[]");
+      if (storedTickets.length === 0) return;
+      const lastCheck = Number(sessionStorage.getItem("bp_report_check_at") || 0);
+      if (Date.now() - lastCheck < 10 * 60 * 1000) {
+        if (sessionStorage.getItem("bp_report_unread") === "1") {
+          cachedReportUnread = true;
+          ["homeReportDot", "bankReportDot", "unreadReplyDot"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = "block";
+          });
+        }
+        return;
+      }
+      sessionStorage.setItem("bp_report_check_at", String(Date.now()));
       const devId = localStorage.getItem("bp_device_id") || "";
-      if (storedTickets.length === 0 && !devId) return;
 
       const p = [];
-      if (storedTickets.length > 0) p.push("tickets=" + encodeURIComponent(storedTickets.join(",")));
+      p.push("tickets=" + encodeURIComponent(storedTickets.join(",")));
       if (devId) p.push("visitor_id=" + encodeURIComponent(devId));
 
       fetch("/api/reports/my-reports?" + p.join("&"))
         .then((r) => r.json())
         .then((data) => {
+          sessionStorage.setItem("bp_report_unread", data && data.has_unread_reply ? "1" : "0");
           if (data && data.has_unread_reply) {
             cachedReportUnread = true;
             ["homeReportDot", "bankReportDot", "unreadReplyDot"].forEach((id) => {
@@ -637,6 +655,12 @@
     }
 
     const reqKey = stripHash(reqUrl);
+    if (!fetchOptions && opts.method === "GET" && inFlightPrefetches.has(reqKey)) {
+      // The touch-start/hover prefetch of this page is still running: use it rather than asking
+      // the server twice (at most 4 s, then fetch normally).
+      await Promise.race([inFlightPrefetches.get(reqKey), new Promise((r) => setTimeout(r, 4000))]);
+      if (abortSignal && abortSignal.aborted) throw new DOMException("Navigation aborted", "AbortError");
+    }
     const cached = (!fetchOptions && opts.method === "GET") ? fragmentCache.get(reqKey) : null;
     let html;
     let resolvedUrl = url;
@@ -748,7 +772,7 @@
 
     fragmentRoot.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
       const href = link.getAttribute("href") || "";
-      if (href && !href.includes("fonts.googleapis.com")) {
+      if (href) {
         cssPromises.push(ensureStylesheet(href));
       }
       link.remove();
@@ -1281,9 +1305,8 @@
 
     const reqKey = stripHash(normUrl);
     if (fragmentCache.has(reqKey) || inFlightPrefetches.has(reqKey)) return;
-    inFlightPrefetches.add(reqKey);
 
-    fetch(reqKey, {
+    const prefetch = fetch(reqKey, {
       method: "GET",
       credentials: "same-origin",
       headers: { "X-App-Shell": "1", Accept: "text/html" }
@@ -1323,6 +1346,7 @@
       .finally(() => {
         inFlightPrefetches.delete(reqKey);
       });
+    inFlightPrefetches.set(reqKey, prefetch);
   }
 
   function prefetchTab(tabKey) {
@@ -1586,6 +1610,11 @@
       return;
     }
 
+    // Elements with their own onclick (bottom nav, sidebar, brand, singer pill) navigate through
+    // handleNavClick/handleDeepLink, which call preventDefault: dispatching them again here
+    // started a second fragment request and a second history entry for every tap.
+    if (e.defaultPrevented) return;
+
     // 3. Sidebar primary workspace item
     const sideTabItem = e.target && e.target.closest ? e.target.closest(".sidebar-nav-item[data-tab]") : null;
     if (sideTabItem) {
@@ -1651,7 +1680,7 @@
     if (singerPill) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      switchTabInternal("hub", "/my-hub", {});
+      switchTabInternal("hub", "/singer/hub", {});
       return;
     }
 
@@ -1943,10 +1972,15 @@
     return switchTabInternal(tabKey, targetUrl, { replace: Boolean(skipHistory) });
   };
 
+  // Tab buttons (bottom nav, sidebar, desktop nav) pass their tab's root URL; the tab keeps its own
+  // page stack instead, like a native tab bar (a second tap on the active tab goes to its root, see
+  // switchTabInternal). The logo always goes to the home page itself.
   window.handleNavClick = function (tabKey, targetUrl, evt) {
     if (evt && evt.preventDefault) evt.preventDefault();
     closeShellSidebar();
-    return switchTabInternal(tabKey, targetUrl || null, {});
+    const target = evt && evt.target && evt.target.closest ? evt.target : null;
+    const fromLogo = Boolean(target && target.closest(".header-brand-wrap, .shell-sidebar-logo-link"));
+    return switchTabInternal(tabKey, fromLogo ? targetUrl || "/" : null, {});
   };
 
   window.handleDeepLink = function (routePath, tabKey, evt) {

@@ -1045,13 +1045,14 @@
   -webkit-mask-image: linear-gradient(to right, transparent, black 4%, black 96%, transparent);
 }
 
+/* One pass through the quotes, then the ticker rests (its track ends where it started, so it stops
+   without a jump). */
 .zen-quotes-ticker-track {
   display: flex;
   align-items: center;
   white-space: nowrap;
-  animation: zenTickerScroll 50s linear infinite;
+  animation: zenTickerScroll 50s linear 1;
   gap: 36px;
-  will-change: transform;
 }
 
 .zen-quotes-ticker-track:hover {
@@ -1091,6 +1092,13 @@
   }
   100% {
     transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zen-quotes-ticker-track,
+  .zen-beacon-pulse {
+    animation: none;
   }
 }
 

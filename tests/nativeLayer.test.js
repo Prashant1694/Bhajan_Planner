@@ -31,24 +31,49 @@ test("Native Layer: native.css is loaded last in both app-shell and main layouts
   assertNativeIsLastCss(appShell, "views/app-shell.ejs");
 });
 
-test("Native Layer: Google Fonts use non-blocking preload with noscript fallback in both layouts", () => {
-  const mainLayout = fs.readFileSync(path.join(__dirname, "../views/layouts/main.ejs"), "utf8");
-  const appShell = fs.readFileSync(path.join(__dirname, "../views/app-shell.ejs"), "utf8");
+// Q2: Google Fonts failed for every returning visitor (the service worker fetched them under a CSP
+// without the font hosts). The fonts are self-hosted now.
+test("Native Layer: fonts are self-hosted; no page, stylesheet, script or CSP uses Google's font hosts", async () => {
+  const root = path.join(__dirname, "..");
+  const mainLayout = fs.readFileSync(path.join(root, "views/layouts/main.ejs"), "utf8");
+  const appShell = fs.readFileSync(path.join(root, "views/app-shell.ejs"), "utf8");
+  for (const content of [mainLayout, appShell]) {
+    assert.ok(content.includes('<link rel="preload" href="/fonts/inter-v20-latin.woff2" as="font" type="font/woff2" crossorigin>'));
+    assert.ok(content.includes('<link rel="preload" href="/fonts/fraunces-v38-latin.woff2" as="font" type="font/woff2" crossorigin>'));
+    assert.ok(content.includes('<link rel="stylesheet" href="/css/fonts.css?v='));
+  }
 
-  [mainLayout, appShell].forEach((content) => {
-    assert.ok(
-      content.includes('rel="preload" as="style"'),
-      "Should contain non-blocking font preload link"
-    );
-    assert.ok(
-      content.includes("fonts.googleapis.com"),
-      "Should reference Google Fonts"
-    );
-    assert.ok(
-      content.includes("<noscript>"),
-      "Should include noscript fallback for font stylesheet"
-    );
-  });
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+      const p = path.join(dir, d.name);
+      if (d.isDirectory()) return d.name === "vendor" ? [] : walk(p);
+      return /\.(ejs|css|js)$/.test(d.name) ? [p] : [];
+    });
+  for (const file of [...walk(path.join(root, "views")), ...walk(path.join(root, "public")), path.join(root, "app.js")]) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.ok(!/fonts\.(googleapis|gstatic)\.com/.test(text), `${path.relative(root, file)} still refers to Google Fonts`);
+  }
+
+  const fontsCss = fs.readFileSync(path.join(root, "public/css/fonts.css"), "utf8");
+  const faces = fontsCss.match(/@font-face\s*\{[^}]+\}/g) || [];
+  assert.equal(faces.length, 6, "Fraunces, Fraunces italic and Inter, latin and latin-ext");
+  for (const face of faces) {
+    assert.match(face, /font-display: swap;/);
+    const file = (face.match(/url\("\/fonts\/([^"]+)"\)/) || [])[1];
+    const bytes = fs.readFileSync(path.join(root, "public/fonts", file));
+    assert.equal(bytes.subarray(0, 4).toString("latin1"), "wOF2", `${file} is WOFF2`);
+  }
+  for (const license of ["Inter-OFL.txt", "Fraunces-OFL.txt"]) {
+    assert.match(fs.readFileSync(path.join(root, "public/fonts", license), "utf8"), /SIL OPEN FONT LICENSE/i);
+  }
+
+  const res = await request(app).get("/");
+  const csp = res.headers["content-security-policy"] || "";
+  assert.match(csp, /font-src 'self'(;|$)/, "fonts only from this site");
+  const font = await request(app).get("/fonts/inter-v20-latin.woff2");
+  assert.equal(font.status, 200);
+  assert.match(font.headers["content-type"], /font\/woff2/);
+  assert.match(font.headers["cache-control"], /max-age=31536000, immutable/, "versioned font files are cached for good");
 });
 
 test("Native Layer: Service Worker precache list includes native.css and native-ui.js", () => {
@@ -58,7 +83,7 @@ test("Native Layer: Service Worker precache list includes native.css and native-
     "Service Worker should precache native.css"
   );
   assert.ok(
-    swCode.includes('"/js/native-ui.js?v=6.6"'),
+    swCode.includes('"/js/native-ui.js?v=6.7"'),
     "Service Worker should precache native-ui.js"
   );
   assert.ok(

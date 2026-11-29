@@ -1,10 +1,12 @@
 // ============================================================
-// Service Worker — Bhajan Planner PWA v6.2
+// Service Worker — Bhajan Planner PWA
 // Single-DOM App Shell aware:
-// - Cache-first for Google Fonts & Acoustic Tanpura samples
-// - Network-first with cache fallback for CSS & JS (guarantees instant updates)
-// - Cache-first for images & static assets
-// - Network-first for HTML & App Shell fragments (never injects HTML offline page into fragment JSON/pane fetches)
+// - Versioned CSS & JS (?v=): served from the cache at once; a copy older than an hour is
+//   refreshed in the background, so a missed version bump heals itself
+// - Unversioned CSS & JS: network-first with cache fallback
+// - Cache-first for images, the self-hosted fonts and the tanpura samples
+// - Page navigations use navigation preload; App Shell fragments go to the network (never an
+//   HTML offline page inside a fragment)
 // ============================================================
 
 // Query-string variant separates development and production app-shell caches.
@@ -18,30 +20,33 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.19";
+const CACHE_VERSION = "v6.20";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
   "/offline.html",
   "/api/master-bhajans/catalog.json",
+  "/css/fonts.css?v=1",
+  "/fonts/inter-v20-latin.woff2",
+  "/fonts/fraunces-v38-latin.woff2",
   "/css/native.css?v=6.7",
-  "/css/diwali.css?v=7.0",
+  "/css/diwali.css?v=7.2",
   "/css/style.css?v=6.10",
   "/css/app-shell.css?v=6.10",
-  "/css/dashboard-glass.css?v=6.5",
+  "/css/dashboard-glass.css?v=6.6",
   "/css/loading.css?v=6.5",
   "/css/pwa.css?v=6.6",
   "/css/notifications.css?v=6.7",
   "/css/bulletin.css?v=6.5",
   "/css/tanpura.css?v=6.6",
   "/css/session-audio.css?v=6.5",
-  "/js/native-ui.js?v=6.6",
+  "/js/native-ui.js?v=6.7",
   "/js/haptics.js?v=6.5",
-  "/js/app-shell-router.js?v=6.9",
+  "/js/app-shell-router.js?v=6.10",
   "/js/script.js?v=6.7",
-  "/js/loading.js?v=6.5",
-  "/js/pwa.js?v=6.8",
-  "/js/notifications.js?v=6.7",
+  "/js/loading.js?v=6.6",
+  "/js/pwa.js?v=6.9",
+  "/js/notifications.js?v=6.8",
   "/js/diwali.js?v=7.2.1",
   "/js/tanpura.js?v=6.6",
   "/js/session-audio-player.js?v=6.5",
@@ -56,7 +61,9 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url))))
+      .then((cache) =>
+        Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(new Request(url, { cache: "no-cache" }))))
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -72,32 +79,58 @@ self.addEventListener("activate", (event) => {
             .map((key) => caches.delete(key))
         )
       )
+      // Navigation preload: the page request starts while the worker is still waking up.
+      .then(() =>
+        self.registration.navigationPreload
+          ? self.registration.navigationPreload.enable().catch(() => {})
+          : null
+      )
       .then(() => self.clients.claim())
   );
 });
+
+// A versioned asset in the cache older than this is refreshed in the background (the cached
+// copy is still served at once).
+const REVALIDATE_AFTER_MS = 60 * 60 * 1000;
+
+async function cacheWithTime(cache, request, response) {
+  const body = await response.blob();
+  const headers = new Headers(response.headers);
+  headers.set("X-SW-Cached-At", String(Date.now()));
+  await cache.put(
+    request,
+    new Response(body, { status: response.status, statusText: response.statusText, headers })
+  );
+}
+
+function refreshAsset(cache, request) {
+  return fetch(request, { cache: "no-cache" })
+    .then((response) =>
+      response.ok && response.status === 200 ? cacheWithTime(cache, request, response) : null
+    )
+    .catch(() => null);
+}
+
+function offlineAsset(request) {
+  return new Response("/* Offline / asset unavailable */", {
+    status: 200,
+    headers: {
+      "Content-Type": request.destination === "style" ? "text/css" : "application/javascript"
+    }
+  });
+}
+
+// The navigation's network response: the preloaded one when the browser started it.
+async function navigationResponse(event) {
+  const preloaded = await event.preloadResponse;
+  return preloaded || fetch(event.request);
+}
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-
-  // 1. Google Fonts: cache-first
-  if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
-    event.respondWith(
-      caches.open(CACHE_NAME).then((cache) =>
-        cache.match(request).then(
-          (cached) =>
-            cached ||
-            fetch(request).then((response) => {
-              if (response.ok) cache.put(request, response.clone());
-              return response;
-            })
-        )
-      )
-    );
-    return;
-  }
 
   if (url.origin !== self.location.origin) return;
 
@@ -175,7 +208,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         try {
-          const response = await fetch(request);
+          const response = await navigationResponse(event);
           if (response && response.ok && response.status === 200) {
             const inspectClone = response.clone();
             const cacheClone = response.clone();
@@ -210,10 +243,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 4. Document Navigation: network-first with cached route or offline fallback
+  // 4. Document Navigation: network-first (navigation preload) with an offline fallback. Pages are
+  // never served from the cache: they carry the CSRF token and the signed-in state.
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request).catch(async () => {
+      navigationResponse(event).catch(async () => {
         try {
           const cachedFallback = await caches.match("/offline.html");
           if (cachedFallback) return cachedFallback;
@@ -230,7 +264,33 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 5. CSS & Scripts: Network-first with cache fallback (instant style & logic updates)
+  // 5A. Versioned CSS & Scripts (?v=): cache-first; a copy older than an hour is refreshed in the
+  // background. A page load no longer waits for one revalidation per stylesheet and script.
+  if ((request.destination === "style" || request.destination === "script") && url.searchParams.has("v")) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) {
+          const cachedAt = Number(cached.headers.get("X-SW-Cached-At") || 0);
+          if (Date.now() - cachedAt > REVALIDATE_AFTER_MS) event.waitUntil(refreshAsset(cache, request));
+          return cached;
+        }
+        try {
+          const response = await fetch(request, { cache: "no-cache" });
+          if (response.ok && response.status === 200) {
+            event.waitUntil(cacheWithTime(cache, request, response.clone()));
+          }
+          return response;
+        } catch (_) {
+          const fallback = await cache.match(request, { ignoreSearch: true });
+          return fallback || offlineAsset(request);
+        }
+      })
+    );
+    return;
+  }
+
+  // 5B. Unversioned CSS & Scripts: network-first with cache fallback
   if (request.destination === "style" || request.destination === "script") {
     event.respondWith(
       fetch(request, { cache: "no-cache" })

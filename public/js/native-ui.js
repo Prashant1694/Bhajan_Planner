@@ -311,18 +311,9 @@
     }
   }, false);
 
-  // Prevent background touch scrolling through modal backdrop
-  document.addEventListener("touchmove", function (e) {
-    if (e.target && e.target.classList && e.target.classList.contains("modal")) {
-      e.preventDefault();
-    }
-  }, { passive: false });
-
-  document.addEventListener("wheel", function (e) {
-    if (e.target && e.target.classList && e.target.classList.contains("modal")) {
-      e.preventDefault();
-    }
-  }, { passive: false });
+  // No document-level touchmove/wheel listeners: non-passive ones made every scroll wait for the
+  // main thread. native.css locks scrolling while a modal is open (touch-action/overflow on the
+  // open modal, html.bp-sheet-lock and body.modal-open).
 
   // Observer that teleports modals to body, enforces scroll-lock & attaches drag gesture
   var modalLockObserver = typeof MutationObserver !== "undefined"

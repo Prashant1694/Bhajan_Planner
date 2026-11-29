@@ -55,7 +55,9 @@ function serverEnv() {
     CLOUDFLARE_R2_SECRET_ACCESS_KEY: "e2e-secret-key",
     CLOUDFLARE_R2_BUCKET_NAME: "e2e-bucket",
     CLOUDFLARE_R2_PUBLIC_URL: "https://pub-e2e.example",
-    NODE_OPTIONS: `--require "${path.join(__dirname, "fake-r2-preload.js").split(path.sep).join("/")}"`,
+    NODE_OPTIONS: ["fake-r2-preload.js", "request-log-preload.js"]
+      .map((f) => `--require "${path.join(__dirname, f).split(path.sep).join("/")}"`)
+      .join(" "),
     E2E_FAKE_R2_LOG_DIR: RUN
   });
 }

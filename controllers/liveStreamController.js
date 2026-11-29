@@ -118,7 +118,7 @@ exports.showStudio = async (req, res) => {
       page: "live-stream",
       pageCSS: "live-stream-studio.css",
       // the studio stylesheet changes with its markup: its own revision keeps a cached copy from pairing with new markup
-      pageCSSRev: "studio-ui-11",
+      pageCSSRev: "studio-ui-12",
       sessionDate,
       scheduledBhajans: bhajans,
       presets: presetList,
@@ -383,6 +383,23 @@ exports.subscribeEvents = (req, res) => {
   liveStreamService.addSseClient(req, res);
 };
 
+// icy-name carries the stream title for players that show it. HTTP header values must be printable
+// ASCII: Node throws on "–", Gujarati or Devanagari, which turned every listener's request into a 500.
+function icyName(title) {
+  const ascii = String(title || "")
+    .normalize("NFKD")
+    .replace(/[‐-―−]/g, "-")
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[^\x20-\x7E]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s\-:|,.]+|[\s\-:|,.]+$/g, "")
+    .slice(0, 120)
+    .trim();
+  return ascii || "Live Bhajan Stream";
+}
+exports.icyName = icyName;
+
 exports.streamAudio = (req, res) => {
   const status = liveStreamService.getPublicState();
   if (!status.isLive) {
@@ -402,7 +419,7 @@ exports.streamAudio = (req, res) => {
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   res.setHeader("X-Accel-Buffering", "no");
-  res.setHeader("icy-name", status.title || "Live Bhajan Stream");
+  res.setHeader("icy-name", icyName(status.title));
   res.setHeader("icy-br", String(status.bitrateKbps || 320));
   if (typeof res.flushHeaders === "function") {
     res.flushHeaders();

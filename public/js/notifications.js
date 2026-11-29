@@ -65,12 +65,20 @@
   }
 
   function getVapidPublicKey() {
+    if (!cachedVapidPublicKey) {
+      try {
+        cachedVapidPublicKey = sessionStorage.getItem("bp_vapid_public_key") || null;
+      } catch (_) {}
+    }
     if (cachedVapidPublicKey) return Promise.resolve(cachedVapidPublicKey);
     if (!vapidPrefetchPromise) {
       vapidPrefetchPromise = fetch("/api/notifications/vapid-key")
         .then((r) => (r.ok ? r.json() : { publicKey: "" }))
         .then((data) => {
           cachedVapidPublicKey = data && data.publicKey ? String(data.publicKey).trim() : "";
+          try {
+            if (cachedVapidPublicKey) sessionStorage.setItem("bp_vapid_public_key", cachedVapidPublicKey);
+          } catch (_) {}
           return cachedVapidPublicKey;
         })
         .catch(() => "");
@@ -78,8 +86,22 @@
     return vapidPrefetchPromise;
   }
 
-  // Prefetch VAPID key immediately so click handlers don't burn user activation awaiting network
-  getVapidPublicKey();
+  // Start-up work waits until the page has loaded and the browser is idle, so it never competes
+  // with the page's own requests.
+  function whenIdle(fn) {
+    const run = () =>
+      "requestIdleCallback" in window ? window.requestIdleCallback(() => fn(), { timeout: 3000 }) : setTimeout(fn, 1200);
+    if (document.readyState === "complete") run();
+    else window.addEventListener("load", run, { once: true });
+  }
+
+  // The key is needed inside the "Enable notifications" tap (waiting for the network there can
+  // cost the tap its permission to subscribe on iOS), so it is fetched ahead of time: only where
+  // push can work, after the page has loaded, and once per browser session.
+  whenIdle(() => {
+    const info = getPushSupportInfo();
+    if (info.supported && info.permission !== "denied") getVapidPublicKey();
+  });
 
   function getPushSupportInfo() {
     const ua = navigator.userAgent || "";
@@ -360,9 +382,12 @@
       .catch(() => {});
   }
 
-  // Initial count check + periodic refresh
-  updateUnreadCount();
+  // First count once the page is idle, then every minute while visible, and on coming back.
+  whenIdle(updateUnreadCount);
   setInterval(updateUnreadCount, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) updateUnreadCount();
+  });
 
   // ── Time formatting ──────────────────────────────────────
   function timeAgo(dateStr) {
@@ -723,6 +748,8 @@
             }
 
             setTimeout(() => {
+              // One prompt per session, home page only (views/partials/whats-new-modal.ejs).
+              if (!window.BPInterstitial || !window.BPInterstitial.claim("notifications")) return;
               promptOverlay.style.display = "flex";
               setTimeout(() => promptOverlay.classList.add("show"), 10);
             }, 1500);
@@ -886,5 +913,12 @@
 
   window.addEventListener("bp:whatsnew-dismissed", initFirstVisitPrompt);
   initFirstVisitPrompt();
-  autoSyncIfGranted();
+  // Keeping the push subscription in step needs one check per browser session, not per page.
+  whenIdle(() => {
+    try {
+      if (sessionStorage.getItem("bp_push_synced") === "1") return;
+      sessionStorage.setItem("bp_push_synced", "1");
+    } catch (_) {}
+    autoSyncIfGranted();
+  });
 })();

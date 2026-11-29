@@ -20,6 +20,8 @@
   let isPlaying = false;
   let reconnectTimer = null;
   let sse = null;
+  let statusPollTimer = null;
+  const STATUS_POLL_MS = 60000;
 
   function ensureLiveBarDom() {
     if (document.getElementById("stickyLiveStreamBar")) return;
@@ -208,10 +210,12 @@
         isPlaying = true;
         updatePlayButtonUi();
         renderStateUi();
+        syncConnections();
       });
       liveAudio.addEventListener("pause", function () {
         isPlaying = false;
         updatePlayButtonUi();
+        syncConnections();
       });
       liveAudio.addEventListener("error", function () {
         if (isPlaying && currentState.isLive) {
@@ -237,6 +241,7 @@
     isPlaying = true;
     updateMediaSession();
     renderStateUi();
+    syncConnections();
   }
 
   function stopPlayback() {
@@ -251,6 +256,7 @@
     }
     updatePlayButtonUi();
     renderStateUi();
+    syncConnections();
   }
 
   function togglePlay() {
@@ -272,9 +278,12 @@
     }
   }
 
+  // One place for every status update (status fetch, poll, event stream).
   function handleIncomingState(nextState, autoOpenIfRequested) {
     if (!nextState) return;
+    const becameLive = !currentState.isLive && Boolean(nextState.isLive);
     currentState = Object.assign({}, currentState, nextState);
+    if (becameLive) userDismissedBar = false;
     if (currentState.isLive && (autoOpenIfRequested || !userDismissedBar)) {
       showBarDom();
     }
@@ -282,36 +291,84 @@
     if (autoOpenIfRequested && currentState.isLive && !isPlaying) {
       startPlayback();
     }
+    syncConnections();
+  }
+
+  // The event stream stays open only while a stream is live and the page is visible (or the audio
+  // is playing, so the lock screen keeps the singer's name). An event stream on every page, kept
+  // open even in the back/forward cache, used up the browser's six connections to the server and
+  // froze navigation for up to a minute. Otherwise a visible page asks for the status once a minute.
+  function wantEvents() {
+    return Boolean(currentState.isLive) && (document.visibilityState === "visible" || isPlaying);
+  }
+
+  function openEvents() {
+    if (sse || typeof EventSource !== "function") return;
+    sse = new EventSource("/api/live-stream/events");
+    sse.addEventListener("status", function (ev) {
+      try {
+        handleIncomingState(JSON.parse(ev.data), false);
+      } catch (_) {}
+    });
+  }
+
+  function closeEvents() {
+    if (!sse) return;
+    try {
+      sse.close();
+    } catch (_) {}
+    sse = null;
+  }
+
+  function stopStatusPoll() {
+    if (statusPollTimer) clearInterval(statusPollTimer);
+    statusPollTimer = null;
+  }
+
+  function syncConnections() {
+    if (wantEvents()) {
+      stopStatusPoll();
+      openEvents();
+      return;
+    }
+    closeEvents();
+    if (!currentState.isLive && document.visibilityState === "visible") {
+      if (!statusPollTimer) statusPollTimer = setInterval(() => refreshStatus(false), STATUS_POLL_MS);
+    } else {
+      stopStatusPoll();
+    }
+  }
+
+  async function refreshStatus(autoOpen) {
+    try {
+      const res = await fetch("/api/live-stream/status", { credentials: "same-origin" });
+      if (res.ok) {
+        handleIncomingState(await res.json(), autoOpen);
+        return;
+      }
+    } catch (_) {}
+    syncConnections();
   }
 
   async function initLivePlayer() {
     const params = new URLSearchParams(window.location.search || "");
     const wantsAutoLive = params.get("live") === "1";
 
-    try {
-      const res = await fetch("/api/live-stream/status", { credentials: "same-origin" });
-      if (res.ok) {
-        const data = await res.json();
-        handleIncomingState(data, wantsAutoLive);
-      }
-    } catch (_) {}
+    await refreshStatus(wantsAutoLive);
 
-    if (typeof EventSource === "function") {
-      sse = new EventSource("/api/live-stream/events");
-      sse.addEventListener("status", function (ev) {
-        try {
-          const parsed = JSON.parse(ev.data);
-          // Preserve canListen accurately via quick status fetch on transition
-          const becameLive = !currentState.isLive && parsed.isLive;
-          currentState = Object.assign({}, currentState, parsed);
-          if (becameLive) {
-            userDismissedBar = false;
-            showBarDom();
-          }
-          renderStateUi();
-        } catch (_) {}
-      });
-    }
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") refreshStatus(false);
+      else syncConnections();
+    });
+    // Leaving the page (or entering the back/forward cache) releases the connection; coming back
+    // from that cache catches up.
+    window.addEventListener("pagehide", function () {
+      closeEvents();
+      stopStatusPoll();
+    });
+    window.addEventListener("pageshow", function (ev) {
+      if (ev.persisted) refreshStatus(false);
+    });
 
     const pill = document.getElementById("shellLivePill");
     if (pill) {

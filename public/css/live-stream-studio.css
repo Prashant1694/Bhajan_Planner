@@ -625,6 +625,27 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   animation: lsSpinCentered 90s linear infinite;
 }
 
+/* The ring spins as an HTML box (composited); spinning the <svg> itself repainted it every frame. */
+.ls-art-rings > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* While the studio is busy (on air, recording, DAW playback) or hidden, the decorations stop: the
+   level meters then draw every frame, and every decoration animation added style work to each of
+   those frames. (Merely pausing them does not help: Chrome still restyles paused animations every
+   frame.) They start again from the beginning afterwards. live-stream-studio.js sets the class. */
+.ls-decor-paused .ls-sky-stars,
+.ls-decor-paused .ls-art-clouds,
+.ls-decor-paused .ls-art-clouds *,
+.ls-decor-paused .ls-art-rays,
+.ls-decor-paused .ls-art-rings,
+.ls-decor-paused .ls-art-sun,
+.ls-decor-paused .ls-art-spark {
+  animation: none;
+}
+
 /* the portrait: Swami in his real colours, cut out, rising out of the lotus and outlined in glowing gold.
    His head (47.1 % across, 39.2 % down the picture) sits at the centre of the sun halo. */
 .ls-art-portrait {

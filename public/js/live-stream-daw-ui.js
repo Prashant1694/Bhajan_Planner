@@ -7308,6 +7308,8 @@
     }
 
     window.LiveStudioDaw = {
+      // Is the transport playing? (The studio pauses its decorations meanwhile.)
+      isPlaying: () => isPlaying,
       // Which engine is playing / rendered last, for support and tests.
       getEngineStatus: function () {
         return {

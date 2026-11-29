@@ -4,6 +4,10 @@
 //           HTTP errors and CSP violations;
 //   stall   the public pages twice in one tab: no navigation may take longer than 4 s;
 //   header  at 360 px, during a live stream, the pill and the header buttons all stay on screen;
+//   tabs    a bottom-nav tap is one fragment request at most and one history entry (none on the
+//           active tab);
+//   cache   the page renders in its own fonts; a return visit sends no versioned CSS/JS to the server;
+//   live    while a stream is live: the pill and the event stream, listener audio with a Gujarati title;
 //   singer  PIN login, marks a bhajan through the real form and confirm dialog, the plan shows it,
 //           ICS and PDF exports, the bhajan "Report" dialog ends with a ticket code;
 //   links   on a phone, a bhajan link opened directly and the Songbook's details button both show
@@ -208,6 +212,88 @@ async function headerFits(browser) {
   await page.close();
 }
 
+// ---------------------------------------------------------------- tabs
+// Q4: a bottom-nav tap is at most one fragment request and one history entry; tapping the active
+// tab again adds neither.
+async function tabTaps(browser) {
+  const page = await newPage(browser, MOBILE);
+  await page.goto(E.BASE + "/", { waitUntil: "load" });
+  await page.waitForFunction(() => window.AppShell && window.AppShell.isActive, { timeout: 15000 }).catch(() => {});
+  await sleep(1500);
+  let shellRequests = 0;
+  page.on("request", (r) => {
+    if (r.headers()["x-app-shell"] === "1") shellRequests++;
+  });
+  const problems = [];
+  const taps = [];
+  async function tap(id, label, expectHistory) {
+    const before = { requests: shellRequests, history: await page.evaluate(() => history.length) };
+    const el = await page.$(`#${id}`);
+    if (!el) {
+      problems.push(`${label}: no #${id}`);
+      return;
+    }
+    await el.tap();
+    await sleep(1500);
+    const requests = shellRequests - before.requests;
+    const historyDelta = (await page.evaluate(() => history.length)) - before.history;
+    const tab = await page.evaluate(() => (window.AppShell ? window.AppShell.getState().activeTab : null));
+    taps.push(`${label}: ${requests} request(s), history +${historyDelta}, tab ${tab}`);
+    if (requests > 1) problems.push(`${label}: ${requests} fragment requests`);
+    if (historyDelta !== expectHistory) problems.push(`${label}: history +${historyDelta} (expected +${expectHistory})`);
+  }
+  await tap("tab-btn-bank", "Songbook", 1);
+  await tap("tab-btn-bank", "Songbook again", 0);
+  await tap("tab-btn-plan", "Plan", 1);
+  await tap("tab-btn-home", "Home", 1);
+  record("tabs", "bottom nav: one request at most per tap; a new tab adds one history entry, the active tab none", problems.length === 0, problems.length ? problems : taps);
+  await page.close();
+}
+
+// ---------------------------------------------------------------- fonts and cache
+// Q2: the page renders in its own fonts. Q3: once the service worker has the files, a reload sends
+// no versioned stylesheet or script to the server (counted at the server, worker requests included).
+async function fontsAndWarmLoad(browser) {
+  const page = await newPage(browser, DESKTOP);
+  await page.goto(E.BASE + "/", { waitUntil: "load" });
+  const fonts = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const loaded = [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/"/g, "")} ${f.style}`);
+    return { loaded: [...new Set(loaded)], inter: document.fonts.check('600 16px "Inter"'), fraunces: document.fonts.check('700 20px "Fraunces"') };
+  });
+  const familiesLoaded = fonts.loaded.some((f) => f.startsWith("Inter")) && fonts.loaded.some((f) => f.startsWith("Fraunces"));
+  record("cache", "the home page renders in Inter and Fraunces from this site", familiesLoaded && fonts.inter && fonts.fraunces, fonts);
+
+  // What reaches the server is logged by request-log-preload.js (the worker's own requests too).
+  const logFile = path.join(E.RUN, "requests.log");
+  const readLog = () => {
+    try {
+      return fs.readFileSync(logFile, "utf8").split(/\r?\n/).filter(Boolean);
+    } catch (_) {
+      return [];
+    }
+  };
+  const versionedAssets = (lines) =>
+    lines.map((line) => line.split(" ").slice(2).join(" ")).filter((url) => /\.(css|js)\?/.test(url) && /[?&]v=/.test(url));
+  await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, { timeout: 30000 }).catch(() => {});
+  await page.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready);
+  await page.reload({ waitUntil: "load" }); // fills the worker's cache with what the precache lacks
+  await sleep(1500);
+  // A return visit opens a new tab: a reload in the same tab is answered by the tab's in-memory
+  // cache and never reaches the worker, so it cannot tell the old and new behaviour apart.
+  const logged = readLog().length;
+  const returnVisit = await newPage(browser, DESKTOP);
+  await returnVisit.goto(E.BASE + "/", { waitUntil: "load" });
+  await sleep(1500);
+  const warm = versionedAssets(readLog().slice(logged));
+  record("cache", "a return visit sends no versioned stylesheet or script to the server", logged > 0 && warm.length === 0, {
+    requestLog: logged > 0,
+    returnVisit: warm.slice(0, 10)
+  });
+  await returnVisit.close();
+  await page.close();
+}
+
 // ---------------------------------------------------------------- singer
 async function singerJourney(browser, data) {
   const page = await newPage(browser, MOBILE);
@@ -331,6 +417,56 @@ async function adminLogin(page) {
   return /\/admin/.test(page.url());
 }
 
+// Q1 and Q6 while a stream is live: a visitor's page opens the event stream and shows the LIVE
+// pill, listener audio answers 200 although the title is in Gujarati, and when the stream ends the
+// pill goes away.
+async function liveStream(browser, adminPage) {
+  const start = await postJson(adminPage, "/api/admin/live-stream/start", {
+    title: "ભજન સંધ્યા – Smoke Test",
+    bitrate_kbps: 128,
+    access_mode: "public",
+    notify_devotees: false
+  });
+  if (!start.json || !start.json.success) {
+    record("live", "the admin can start a stream", false, start);
+    return;
+  }
+  const page = await newPage(browser, MOBILE);
+  let eventStreams = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("/api/live-stream/events")) eventStreams++;
+  });
+  await page.goto(E.BASE + "/", { waitUntil: "load" });
+  const pillShown = await page
+    .waitForFunction(() => {
+      const pill = document.getElementById("shellLivePill");
+      return pill && getComputedStyle(pill).display !== "none";
+    }, { timeout: 10000 })
+    .then(() => true)
+    .catch(() => false);
+  await sleep(500);
+  record("live", "while a stream is live the page shows the LIVE pill and opens the event stream", pillShown && eventStreams >= 1, { pillShown, eventStreams });
+  const audio = await page.evaluate(async () => {
+    const ctrl = new AbortController();
+    const r = await fetch("/api/live-stream/audio", { signal: ctrl.signal });
+    const result = { status: r.status, icyName: r.headers.get("icy-name") };
+    ctrl.abort();
+    return result;
+  });
+  record("live", "listener audio answers 200 with a Gujarati title", audio.status === 200, audio);
+
+  await postJson(adminPage, "/api/admin/live-stream/stop", {});
+  const pillGone = await page
+    .waitForFunction(() => {
+      const pill = document.getElementById("shellLivePill");
+      return pill && getComputedStyle(pill).display === "none";
+    }, { timeout: 10000 })
+    .then(() => true)
+    .catch(() => false);
+  record("live", "when the stream ends the LIVE pill goes away", pillGone);
+  await page.close();
+}
+
 async function adminJourney(adminPage, singerPage, sessionDate) {
   const lock = await postJson(adminPage, "/api/admin/toggle-lock", { date: sessionDate, is_locked: true });
   record("admin", "locks the session", lock.status === 200, lock);
@@ -412,26 +548,27 @@ async function adminJourney(adminPage, singerPage, sessionDate) {
   };
   let browser;
   try {
-    // The stall probe uses a browser as users have it.
     browser = await launch();
     await stallProbe(browser);
-    await browser.close();
-    // Until Q1 lands (the live-stream event stream closes when a page goes into the back/forward
-    // cache), pages kept in that cache use up the connections to the server and later navigations
-    // wait for half a minute. The other checks run without that cache so they test what they name;
-    // remove this flag together with Q1's entry in known-issues.js.
-    browser = await launch(["--disable-features=BackForwardCache"]);
 
     const visitor = await newPage(browser, DESKTOP);
+    let eventStreams = 0;
+    visitor.on("request", (r) => {
+      if (r.url().includes("/api/live-stream/events")) eventStreams++;
+    });
     await crawl(visitor, "public", [
       "/", "/submit-form", "/plan-view", `/plan-view?date=${dates.previous[0]}`,
       "/master-bank", `/bhajan/${data.bhajanId}`, "/bulletins", `/bulletins/${data.bulletinId}`, "/singer/login",
       "/notification-settings", "/my-reports", "/my-activity", "/database", "/admin-login", "/forgot-password",
       { route: "/this-page-does-not-exist", expect: 404 }
     ]);
+    // Q1: an event stream only while a stream is live (none is during the smoke test).
+    record("stall", "no live-stream event stream is opened while nothing is live", eventStreams === 0, { requests: eventStreams });
     await visitor.close();
 
     await headerFits(browser);
+    await tabTaps(browser);
+    await fontsAndWarmLoad(browser);
 
     const { page: singerPage, sessionDate } = await singerJourney(browser, data);
     await crawl(singerPage, "singer", ["/singer/hub", "/my-hub", "/submit-form", "/plan-view", "/my-activity"]);
@@ -450,6 +587,7 @@ async function adminJourney(adminPage, singerPage, sessionDate) {
     if (await portOpen(BRIDGE_PORT)) record("crawl", "admin /admin/live-stream skipped: a real audio bridge is running", true);
     else adminRoutes.push("/admin/live-stream");
     await crawl(adminPage, "admin", adminRoutes);
+    await liveStream(browser, adminPage);
     await adminJourney(adminPage, singerPage, sessionDate || dates.next);
   } catch (err) {
     record("smoke", "the run finished", false, String((err && err.stack) || err).slice(0, 600));
