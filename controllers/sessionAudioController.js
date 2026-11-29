@@ -1,3 +1,5 @@
+const { Op } = require("sequelize");
+const sequelize = require("../config/database");
 const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const BhajanSubmission = require("../models/BhajanSubmission");
@@ -214,9 +216,6 @@ exports.saveAudioTimestamps = async (req, res) => {
       return res.status(404).json({ error: "No audio recording found for this session. Please link an audio recording first." });
     }
 
-    // Replace all existing timestamps for this audio with the updated set
-    await SessionAudioTimestamp.destroy({ where: { session_audio_id: audio.id } });
-
     const newRows = [];
     for (let i = 0; i < timestamps.length; i++) {
       const t = timestamps[i];
@@ -226,10 +225,11 @@ exports.saveAudioTimestamps = async (req, res) => {
       const endSec = t.end_timestamp != null || t.end_seconds != null
         ? audioStorageService.parseTimestampToSeconds(t.end_timestamp != null ? t.end_timestamp : t.end_seconds)
         : null;
+      const submissionId = Number.parseInt(t.submission_id, 10);
 
       newRows.push({
         session_audio_id: audio.id,
-        submission_id: t.submission_id ? parseInt(t.submission_id, 10) : null,
+        submission_id: Number.isSafeInteger(submissionId) && submissionId > 0 ? submissionId : null,
         bhajan_title: String(t.bhajan_title).trim(),
         singer_name: String(t.singer_name).trim(),
         deity: t.deity ? String(t.deity).trim() : null,
@@ -242,10 +242,31 @@ exports.saveAudioTimestamps = async (req, res) => {
     // Sort by start_seconds
     newRows.sort((a, b) => a.start_seconds - b.start_seconds);
 
-    let createdTimestamps = [];
-    if (newRows.length > 0) {
-      createdTimestamps = await SessionAudioTimestamp.bulkCreate(newRows);
-    }
+    // The old set is replaced in one transaction, so a failed save keeps it. A link to a bhajan
+    // that no longer exists (deleted or re-imported meanwhile) is dropped, keeping the
+    // timestamp: one stale id used to make the insert fail after every timestamp was deleted.
+    let unlinked = 0;
+    const createdTimestamps = await sequelize.transaction(async (transaction) => {
+      const requestedIds = [...new Set(newRows.map((row) => row.submission_id).filter(Boolean))];
+      const existing = requestedIds.length
+        ? await BhajanSubmission.findAll({
+            attributes: ["id"],
+            where: { id: { [Op.in]: requestedIds } },
+            raw: true,
+            transaction
+          })
+        : [];
+      const knownIds = new Set(existing.map((row) => Number(row.id)));
+      for (const row of newRows) {
+        if (row.submission_id && !knownIds.has(row.submission_id)) {
+          row.submission_id = null;
+          unlinked++;
+        }
+      }
+
+      await SessionAudioTimestamp.destroy({ where: { session_audio_id: audio.id }, transaction });
+      return newRows.length > 0 ? SessionAudioTimestamp.bulkCreate(newRows, { transaction }) : [];
+    });
 
     // Log admin activity
     try {
@@ -259,8 +280,13 @@ exports.saveAudioTimestamps = async (req, res) => {
 
     res.json({
       success: true,
-      message: `Saved ${createdTimestamps.length} bhajan timestamps.`,
+      message:
+        `Saved ${createdTimestamps.length} bhajan timestamps.` +
+        (unlinked > 0
+          ? ` ${unlinked} pointed to a bhajan that is no longer in this session's list, so they are kept without that link.`
+          : ""),
       count: createdTimestamps.length,
+      unlinked,
       timestamps: createdTimestamps.map((t) => ({
         id: t.id,
         submission_id: t.submission_id,

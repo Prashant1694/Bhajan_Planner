@@ -160,7 +160,7 @@ test("Admin auth: session cookie has ~90d validity and persists in SQLite Sessio
 
 test("Admin auth & DB hardening: proxy, WAL FULL sync, shutdown checkpoint & busy resilience", () => {
   const appSrc = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
-  const dbSrc = fs.readFileSync(path.join(ROOT, "config", "database.js"), "utf8");
+  // WAL, FULL sync and the busy timeout are checked at runtime in sqliteSettings.test.js.
   const authSrc = fs.readFileSync(path.join(ROOT, "middleware", "auth.js"), "utf8");
   const schedulerSrc = fs.readFileSync(path.join(ROOT, "services", "sessionScheduler.js"), "utf8");
 
@@ -169,9 +169,6 @@ test("Admin auth & DB hardening: proxy, WAL FULL sync, shutdown checkpoint & bus
   assert.match(appSrc, /stopSessionScheduler\(\)/);
   assert.match(appSrc, /closeIdleConnections/);
   assert.match(appSrc, /PRAGMA wal_checkpoint\(TRUNCATE\)/);
-
-  assert.match(dbSrc, /PRAGMA synchronous = FULL/);
-  assert.match(dbSrc, /PRAGMA wal_autocheckpoint/);
 
   assert.match(authSrc, /isTransientLock/);
   assert.match(schedulerSrc, /\.unref\(\)/);

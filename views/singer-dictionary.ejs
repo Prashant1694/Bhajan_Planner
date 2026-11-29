@@ -57,7 +57,7 @@
                     <input type="hidden" name="gender" id="edit-gender-<%= s.id %>" value="<%= s.gender || '' %>">
                     <button type="button" class="btn-table-action btn-table-edit" onclick="editSinger(<%= s.id %>, '<%= s.name.replace(/'/g, "\\'") %>')">Edit</button>
                   </form>
-                  <form action="/api/admin/delete-singer/<%= s.id %>" method="POST" style="margin:0; display:inline;" data-confirm="Delete this singer from the dictionary?">
+                  <form action="/api/admin/delete-singer/<%= s.id %>" method="POST" style="margin:0; display:inline;" data-confirm="Delete this singer from the dictionary? Their saved songbook is removed too; the bhajans they sang stay in the history.">
                     <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
                     <button type="submit" class="btn-table-action btn-table-delete">Delete</button>
                   </form>

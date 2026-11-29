@@ -123,7 +123,12 @@
 
                         <label for="adminRole">Role</label>
 
-                        <select id="adminRole" name="role">
+                        <% const editingSelf = Boolean(admin && typeof currentAdmin !== 'undefined' && currentAdmin && Number(currentAdmin.id) === Number(admin.id)); %>
+                        <% if (editingSelf) { %>
+                            <input type="hidden" name="role" value="<%= admin.role %>">
+                        <% } %>
+
+                        <select id="adminRole" <%= editingSelf ? 'disabled aria-describedby=adminRoleSelfNote' : 'name=role' %>>
 
                             <option value="admin"
                                 <%= admin && admin.role==="admin" ? "selected":"" %>>
@@ -136,6 +141,12 @@
                             </option>
 
                         </select>
+
+                        <% if (editingSelf) { %>
+                            <small id="adminRoleSelfNote">
+                                You cannot change your own role. Another Super Admin can change it for you.
+                            </small>
+                        <% } %>
 
                     </div>
 

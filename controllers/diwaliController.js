@@ -11,41 +11,19 @@ const BhajanSubmission = require("../models/BhajanSubmission");
 const { getMasterCatalog } = require("../services/catalogCache");
 const Singer = require("../models/Singer");
 
-// Pitch-shift calculation matching Thursday Bhajan form
-function femaleFallbackShruti(maleShruti) {
-  const match = String(maleShruti || "")
-    .trim()
-    .match(/^(1|1\.5|2|2\.5|3|4|4\.5|5|5\.5|6|6\.5|7)\s*([pPmM])?$/i);
-  if (!match) return maleShruti || "";
-  const values = ["1", "1.5", "2", "2.5", "3", "4", "4.5", "5", "5.5", "6", "6.5", "7"];
-  let pitch = values.indexOf(match[1]);
-  if (pitch === -1) return maleShruti || "";
-  const suffix = (match[2] || "").toUpperCase();
-  if (suffix === "M") pitch = (pitch + 5) % 12;
-  const femalePitch = (pitch - 5 + 12) % 12;
-  return `${values[femalePitch]}P`;
-}
+// Pitch-shift calculation matching Thursday Bhajan form (shared with the Excel import).
+const { femaleFallbackShruti, calculateScaleForGender } = require("../services/diwaliScale");
 
-function calculateScaleForGender(bhajan, gender) {
-  const isFemale = gender === "Ladies" || gender === "Female";
-  const rawFemale = String(bhajan.shruti_female || "").trim();
-  const rawMale = String(bhajan.shruti || "").trim();
-  const cleanFemale = rawFemale === "#N/A" || !rawFemale ? "" : rawFemale;
-  const cleanMale = rawMale === "#N/A" || !rawMale ? "" : rawMale;
-
-  if (isFemale) {
-    if (cleanFemale) return cleanFemale;
-    if (cleanMale) return femaleFallbackShruti(cleanMale);
-    return "";
-  }
-  return cleanMale;
-}
-
-// Helper to resolve the active/selected event
+// The Diwali year a page shows: the one in the address, else the one last opened in this
+// browser session, else the active year. Only for showing pages: see resolveEventForWrite.
 async function resolveSelectedEvent(req) {
   let event = null;
+  const requestedId = Number(req.query?.eventId);
+  if (Number.isSafeInteger(requestedId) && requestedId > 0) {
+    event = await diwaliService.getEventById(requestedId);
+  }
   const requestedYear = req.query?.year || req.body?.year || req.session?.diwaliYear;
-  if (requestedYear) {
+  if (!event && requestedYear) {
     const all = await diwaliService.getAllEvents();
     event = all.find((e) => e.year === parseInt(requestedYear, 10));
   }
@@ -54,6 +32,30 @@ async function resolveSelectedEvent(req) {
   }
   if (event && req.session) {
     req.session.diwaliYear = event.year;
+  }
+  return event;
+}
+
+// The Diwali year a change applies to must come with the request (eventId, or year). The year
+// remembered in the session belongs to whichever tab was opened last, so a tab still showing
+// 2025 could otherwise change 2026.
+async function resolveEventForWrite(req) {
+  const rawId = req.body?.eventId ?? req.body?.event_id ?? req.query?.eventId;
+  const rawYear = req.body?.year ?? req.query?.year;
+  let event = null;
+  if (rawId !== undefined && rawId !== null && String(rawId).trim() !== "") {
+    const id = Number(rawId);
+    if (Number.isSafeInteger(id) && id > 0) event = await diwaliService.getEventById(id);
+  } else if (rawYear !== undefined && rawYear !== null && String(rawYear).trim() !== "") {
+    const year = parseInt(rawYear, 10);
+    event = (await diwaliService.getAllEvents()).find((e) => e.year === year) || null;
+  }
+  if (!event) {
+    const err = new Error(
+      "This page did not say which Diwali year to change, so nothing was saved. Please reload the page and try again."
+    );
+    err.statusCode = 400;
+    throw err;
   }
   return event;
 }
@@ -119,7 +121,7 @@ exports.showEntryForm = async (req, res) => {
 // 3. Create Participant & Bhajans
 exports.createParticipant = async (req, res) => {
   try {
-    const selectedEvent = await resolveSelectedEvent(req);
+    const selectedEvent = await resolveEventForWrite(req);
     let { lead_name, partner_name, gender, remarks, bhajans } = req.body;
 
     if (typeof bhajans === "string") {
@@ -165,7 +167,7 @@ exports.createParticipant = async (req, res) => {
       gender,
       remarks,
       bhajans
-    }, (await resolveSelectedEvent(req)).id);
+    });
 
     await activityService.log(
       req.session.admin,
@@ -237,7 +239,7 @@ exports.updateParticipant = async (req, res) => {
       }
     }
 
-    const selectedEvent = await resolveSelectedEvent(req);
+    const selectedEvent = await resolveEventForWrite(req);
     const updated = await diwaliService.updateParticipantWithBhajans(req.params.id, {
       lead_name,
       partner_name,
@@ -261,13 +263,15 @@ exports.updateParticipant = async (req, res) => {
 
 // 6. Delete Participant
 exports.deleteParticipant = async (req, res) => {
+  let event = null;
   try {
-    const participant = await diwaliService.getParticipantById(req.params.id, (await resolveSelectedEvent(req)).id);
+    event = await resolveEventForWrite(req);
+    const participant = await diwaliService.getParticipantById(req.params.id, event.id);
     const desc = participant
       ? `'${participant.lead_name}' & '${participant.partner_name}'`
       : `ID ${req.params.id}`;
 
-    await diwaliService.deleteParticipant(req.params.id, (await resolveSelectedEvent(req)).id);
+    await diwaliService.deleteParticipant(req.params.id, event.id);
 
     await activityService.log(
       req.session.admin,
@@ -278,20 +282,21 @@ exports.deleteParticipant = async (req, res) => {
     if (req.xhr || req.headers.accept?.includes("application/json")) {
       return res.json({ success: true });
     }
-    res.redirect("/admin/diwali?success=Participant+deleted+successfully");
+    res.redirect(`/admin/diwali?year=${event.year}&success=Participant+deleted+successfully`);
   } catch (error) {
     console.error("Error deleting participant:", error);
     if (req.xhr || req.headers.accept?.includes("application/json")) {
       return res.status(400).json({ success: false, error: error.message });
     }
-    res.redirect("/admin/diwali?error=" + encodeURIComponent(error.message));
+    const yearParam = event ? `year=${event.year}&` : "";
+    res.redirect(`/admin/diwali?${yearParam}error=${encodeURIComponent(error.message)}`);
   }
 };
 
 // 7. Delete Bhajan
 exports.deleteBhajan = async (req, res) => {
   try {
-    await diwaliService.deleteBhajan(req.params.id, (await resolveSelectedEvent(req)).id);
+    await diwaliService.deleteBhajan(req.params.id, (await resolveEventForWrite(req)).id);
     await activityService.log(
       req.session.admin,
       "DIWALI_BHAJAN_REMOVED",
@@ -360,7 +365,7 @@ exports.previewImport = async (req, res) => {
 // 11. Confirm Import
 exports.confirmImport = async (req, res) => {
   try {
-    const selectedEvent = await resolveSelectedEvent(req);
+    const selectedEvent = await resolveEventForWrite(req);
     const { participants } = req.body;
 
     const result = await diwaliImportService.commitImport(selectedEvent.id, participants);
@@ -422,7 +427,7 @@ exports.exportYearly = async (req, res) => {
 // 13. Make Sequence
 exports.makeSequence = async (req, res) => {
   try {
-    const selectedEvent = await resolveSelectedEvent(req);
+    const selectedEvent = await resolveEventForWrite(req);
     const { numSequences, categories } = req.body;
 
     const result = await diwaliService.generateFairSequences(selectedEvent.id, numSequences, {
@@ -445,7 +450,7 @@ exports.makeSequence = async (req, res) => {
 // Delete one sequence belonging to the currently selected Diwali event.
 exports.deleteSequence = async (req, res) => {
   try {
-    const selectedEvent = await resolveSelectedEvent(req);
+    const selectedEvent = await resolveEventForWrite(req);
     const result = await diwaliService.deleteSequence(selectedEvent.id, req.params.id);
 
     await activityService.log(
@@ -490,7 +495,7 @@ exports.showSequenceEditor = async (req, res) => {
 // Create a separate, manually curated Diwali sequence.
 exports.createManualSequence = async (req, res) => {
   try {
-    const selectedEvent = await resolveSelectedEvent(req);
+    const selectedEvent = await resolveEventForWrite(req);
     const sequence = await diwaliService.createManualSequence(selectedEvent.id);
     await activityService.log(
       req.session.admin,
@@ -510,7 +515,7 @@ exports.addManualBhajans = async (req, res) => {
     const ids = Array.isArray(participantBhajanIds) ? participantBhajanIds : [];
     if (!ids.length) throw new Error("Select at least one bhajan from the pool.");
 
-    const added = await diwaliService.addBhajansToManualSequence(sequenceId, ids, (await resolveSelectedEvent(req)).id);
+    const added = await diwaliService.addBhajansToManualSequence(sequenceId, ids, (await resolveEventForWrite(req)).id);
     await activityService.log(
       req.session.admin,
       "DIWALI_MANUAL_SEQUENCE_EDITED",
@@ -527,7 +532,7 @@ exports.removeManualBhajan = async (req, res) => {
     await diwaliService.removeBhajanFromManualSequence(
       req.body.sequenceId,
       req.body.entryId,
-      (await resolveSelectedEvent(req)).id
+      (await resolveEventForWrite(req)).id
     );
     await activityService.log(
       req.session.admin,
@@ -544,7 +549,7 @@ exports.removeManualBhajan = async (req, res) => {
 exports.saveSequenceOrder = async (req, res) => {
   try {
     const { sequenceId, orderedEntryIds } = req.body;
-    await diwaliService.updateSequenceEntriesOrder(sequenceId, orderedEntryIds, (await resolveSelectedEvent(req)).id);
+    await diwaliService.updateSequenceEntriesOrder(sequenceId, orderedEntryIds, (await resolveEventForWrite(req)).id);
 
     await activityService.log(
       req.session.admin,
@@ -563,7 +568,7 @@ exports.saveSequenceOrder = async (req, res) => {
 exports.moveSequenceEntry = async (req, res) => {
   try {
     const { entryId, targetSequenceId, targetOrder } = req.body;
-    await diwaliService.moveEntryToAnotherSequence(entryId, targetSequenceId, targetOrder, (await resolveSelectedEvent(req)).id);
+    await diwaliService.moveEntryToAnotherSequence(entryId, targetSequenceId, targetOrder, (await resolveEventForWrite(req)).id);
 
     await activityService.log(
       req.session.admin,
@@ -581,7 +586,7 @@ exports.moveSequenceEntry = async (req, res) => {
 exports.assignDate = async (req, res) => {
   try {
     const { sequenceId, assignedDate } = req.body;
-    const seq = await diwaliService.assignSequenceDate(sequenceId, assignedDate, (await resolveSelectedEvent(req)).id);
+    const seq = await diwaliService.assignSequenceDate(sequenceId, assignedDate, (await resolveEventForWrite(req)).id);
     res.json({ success: true, sequence: seq });
   } catch (error) {
     res.status(400).json({ success: false, error: error.message });
@@ -595,7 +600,7 @@ exports.assignSequencePeriod = async (req, res) => {
     const sequence = await diwaliService.assignSequencePeriod(
       sequenceId,
       sessionPeriod,
-      (await resolveSelectedEvent(req)).id
+      (await resolveEventForWrite(req)).id
     );
     res.json({ success: true, sequence });
   } catch (error) {
@@ -611,7 +616,7 @@ exports.assignMusicians = async (req, res) => {
       sequenceId,
       harmoniumPlayer,
       tablaPlayer,
-      (await resolveSelectedEvent(req)).id
+      (await resolveEventForWrite(req)).id
     );
 
     await activityService.log(
@@ -629,11 +634,26 @@ exports.assignMusicians = async (req, res) => {
 // 18. Finalize Sequence
 exports.finalizeSequence = async (req, res) => {
   try {
-    const seq = await diwaliService.finalizeSequence(req.params.id, (await resolveSelectedEvent(req)).id);
+    const seq = await diwaliService.finalizeSequence(req.params.id, (await resolveEventForWrite(req)).id);
     await activityService.log(
       req.session.admin,
       "DIWALI_SEQUENCE_FINALIZED",
       `Finalized sequence ${seq.sequence_number}.`
+    );
+    res.json({ success: true, sequence: seq });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+};
+
+// A finalized sequence is read-only; this makes it editable again.
+exports.unfinalizeSequence = async (req, res) => {
+  try {
+    const seq = await diwaliService.unfinalizeSequence(req.params.id, (await resolveEventForWrite(req)).id);
+    await activityService.log(
+      req.session.admin,
+      "DIWALI_SEQUENCE_UNFINALIZED",
+      `Unfinalized sequence ${seq.sequence_number} so it can be edited again.`
     );
     res.json({ success: true, sequence: seq });
   } catch (error) {
@@ -733,9 +753,15 @@ exports.searchMasterBhajans = async (req, res) => {
         BhajanSubmission.findAll({
           where: {
             [Op.and]: [
-              Sequelize.where(Sequelize.fn("LOWER", Sequelize.col("title")), {
-                [Op.in]: lookupTitles
-              }),
+              {
+                // By catalogue id as well, so sessions from before a title correction count.
+                [Op.or]: [
+                  Sequelize.where(Sequelize.fn("LOWER", Sequelize.col("title")), {
+                    [Op.in]: lookupTitles
+                  }),
+                  { master_id: { [Op.in]: missingScaleItems.map((b) => b.id) } }
+                ]
+              },
               {
                 scale: {
                   [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }, { [Op.ne]: "Not specified" }]
@@ -745,7 +771,7 @@ exports.searchMasterBhajans = async (req, res) => {
             ]
           },
           order: [["created_at", "DESC"]],
-          attributes: ["title", "scale"],
+          attributes: ["title", "scale", "master_id"],
           raw: true
         }),
         DiwaliParticipantBhajan.findAll({
@@ -772,10 +798,15 @@ exports.searchMasterBhajans = async (req, res) => {
       ]);
 
       const subScaleByLower = new Map();
+      const subScaleByMaster = new Map();
       prevSubs.forEach((p) => {
         const k = String(p.title || "").trim().toLowerCase();
         if (k && p.scale && !subScaleByLower.has(k)) {
           subScaleByLower.set(k, p.scale.trim());
+        }
+        const masterId = Number(p.master_id);
+        if (masterId && p.scale && !subScaleByMaster.has(masterId)) {
+          subScaleByMaster.set(masterId, p.scale.trim());
         }
       });
 
@@ -791,6 +822,7 @@ exports.searchMasterBhajans = async (req, res) => {
         const t1 = b.title.toLowerCase();
         const t2 = b.title.replace(/\s*\(\d+\)$/, "").trim().toLowerCase();
         const resolved =
+          subScaleByMaster.get(Number(b.id)) ||
           subScaleByLower.get(t1) ||
           subScaleByLower.get(t2) ||
           diwaliScaleByLower.get(t1) ||

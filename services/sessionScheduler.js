@@ -19,8 +19,11 @@ const REMINDER_HOURS_BEFORE = 6; // Send deadline reminder 6 hours before midnig
 let schedulerTimer = null;
 
 // ── Start the scheduler ──────────────────────────────────────
+// Calling it again while it runs does nothing: each extra call used to add another timer (the
+// old Import Sessions page re-ran the whole start-up on every import).
 function startSessionScheduler() {
   if (process.env.NODE_ENV === "test") return;
+  if (schedulerTimer) return;
   console.log("[Scheduler] Session lifecycle scheduler started (interval: 15 min)");
   // Run immediately on startup to catch anything missed during downtime
   runSchedulerCheck().catch((err) => console.error("[Scheduler] Initial check failed:", err));
@@ -190,9 +193,14 @@ async function triggerSchedulePublished(sessionDate) {
   return result;
 }
 
+function isSessionSchedulerRunning() {
+  return Boolean(schedulerTimer);
+}
+
 module.exports = {
   startSessionScheduler,
   stopSessionScheduler,
+  isSessionSchedulerRunning,
   runSchedulerCheck,
   triggerSchedulePublished
 };

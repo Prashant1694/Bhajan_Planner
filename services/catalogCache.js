@@ -229,11 +229,32 @@ function invalidateSingerCache() {
   singerCacheBuiltAt = 0;
 }
 
+// The active catalogue entry with this title (same title ignoring case, or the same letters and
+// digits), or null.
+function findMasterByTitle(catalog, title) {
+  if (!catalog || !title) return null;
+  return (
+    catalog.byExactLowerTitle.get(String(title).trim().toLowerCase()) ||
+    catalog.byNormTitle.get(normalizeTitleKey(title)) ||
+    null
+  );
+}
+
+// The catalogue entry of a submission: its stored master_id first (still right after the
+// Master Bank corrected the title), then its title.
+function findMasterForSubmission(catalog, submission) {
+  if (!catalog || !submission) return null;
+  const byId = submission.master_id ? catalog.fullById.get(Number(submission.master_id)) : null;
+  return byId || findMasterByTitle(catalog, submission.title);
+}
+
 module.exports = {
   getMasterCatalog,
   invalidateMasterCache,
   getSingersCatalog,
   invalidateSingerCache,
-  normalizeTitleKey
+  normalizeTitleKey,
+  findMasterByTitle,
+  findMasterForSubmission
 };
 

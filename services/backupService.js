@@ -1,94 +1,227 @@
 const path = require("path");
 const fs = require("fs");
 const sequelize = require("../config/database");
+const { getLocalDateStr } = require("./helpers");
 
-const BACKUP_DIR = path.join(__dirname, "..", "backups");
+// A daily backup is taken when the newest one is older than this: at start-up, and checked
+// every hour after that. (A fixed 24 h timer never fired on a service redeployed more often
+// than once a day.) 20 h also means no calendar day is skipped.
+const DAILY_BACKUP_AFTER_MS = 20 * 60 * 60 * 1000;
+const CHECK_EVERY_MS = 60 * 60 * 1000;
+
+// What is kept. Daily copies: the newest of each of the 14 most recent days that have one.
+// Downloads: the 2 newest. Safety copies taken before a destructive action (reset, import): the
+// 20 newest, whatever their age.
+const DAILY_COPIES_KEPT = 14;
+const DOWNLOAD_COPIES_KEPT = 2;
+const SAFETY_COPIES_KEPT = 20;
+const DAILY_PREFIXES = new Set(["daily", "nightly"]); // "nightly" is the old name
+const BACKUP_NAME = /^(.+)_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.sqlite$/;
+
+// Backups live next to the database file. On Railway the database is on the persistent volume
+// (DB_PATH=/data/bhajans.db), so the backups are in /data/backups and survive deploys; the app's
+// own folder is rebuilt on every deploy. BACKUP_DIR overrides the folder.
+function getBackupDir() {
+  if (process.env.BACKUP_DIR) return path.resolve(process.env.BACKUP_DIR);
+  return path.join(path.dirname(path.resolve(sequelize.options.storage)), "backups");
+}
 
 function ensureBackupDir() {
-  if (!fs.existsSync(BACKUP_DIR)) {
-    fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  }
+  const dir = getBackupDir();
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function backupTimestamp(date = new Date()) {
+  return date.toISOString().replace(/[:.]/g, "-");
 }
 
 /**
- * Creates an atomic, consistent SQLite snapshot via VACUUM INTO
+ * Creates a consistent snapshot of the database with VACUUM INTO and returns its path.
+ * The copy is written under a temporary name and renamed when complete, so an interrupted
+ * backup never looks like a finished one.
  */
 async function createBackup(prefix = "backup") {
-  ensureBackupDir();
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const filename = `${prefix}_${timestamp}.sqlite`;
-  const targetPath = path.join(BACKUP_DIR, filename);
-
-  await sequelize.query("VACUUM INTO :target", {
-    replacements: { target: targetPath }
-  });
-
-  return targetPath;
+  const dir = ensureBackupDir();
+  const safePrefix = String(prefix || "backup").replace(/[^a-z0-9_-]/gi, "_") || "backup";
+  const finalPath = path.join(dir, `${safePrefix}_${backupTimestamp()}.sqlite`);
+  const partialPath = `${finalPath}.partial`;
+  fs.rmSync(partialPath, { force: true });
+  try {
+    await sequelize.query("VACUUM INTO :target", {
+      replacements: { target: partialPath }
+    });
+    fs.renameSync(partialPath, finalPath);
+  } catch (err) {
+    fs.rmSync(partialPath, { force: true });
+    throw err;
+  }
+  return finalPath;
 }
 
-/**
- * Prunes backups older than maxAgeDays (default 7 days)
- */
-function pruneOldBackups(maxAgeDays = 7) {
-  try {
-    ensureBackupDir();
-    const now = Date.now();
-    const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
-    const files = fs.readdirSync(BACKUP_DIR);
+/** Lists the finished backups in the backup folder, newest first. */
+function listBackups() {
+  const dir = getBackupDir();
+  if (!fs.existsSync(dir)) return [];
+  const backups = [];
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith(".sqlite")) continue;
+    const fullPath = path.join(dir, name);
+    let stats;
+    try {
+      stats = fs.statSync(fullPath);
+    } catch {
+      continue; // removed meanwhile
+    }
+    if (!stats.isFile()) continue;
+    const match = name.match(BACKUP_NAME);
+    const prefix = match ? match[1] : "backup";
+    // The time in the name is when the backup was taken; copying a file changes its mtime.
+    const time = match
+      ? Date.parse(`${match[2]}T${match[3]}:${match[4]}:${match[5]}.${match[6]}Z`)
+      : stats.mtimeMs;
+    const kind = DAILY_PREFIXES.has(prefix) ? "daily" : prefix === "download" ? "download" : "safety";
+    backups.push({ name, path: fullPath, prefix, kind, time, size: stats.size });
+  }
+  return backups.sort((a, b) => b.time - a.time);
+}
 
-    for (const file of files) {
-      if (!file.endsWith(".sqlite")) continue;
-      const filePath = path.join(BACKUP_DIR, file);
-      const stats = fs.statSync(filePath);
-      if (now - stats.mtimeMs > maxAgeMs) {
-        fs.unlinkSync(filePath);
+/** Applies the retention rules above and returns the names of the deleted files. */
+function pruneOldBackups() {
+  const deleted = [];
+  try {
+    const backups = listBackups();
+    const remove = (backup) => {
+      try {
+        fs.unlinkSync(backup.path);
+        deleted.push(backup.name);
+      } catch (err) {
+        console.error(`Could not delete old backup ${backup.name}:`, err.message);
+      }
+    };
+
+    const keptDays = new Set();
+    for (const backup of backups.filter((b) => b.kind === "daily")) {
+      const day = getLocalDateStr(new Date(backup.time));
+      if (keptDays.has(day) || keptDays.size >= DAILY_COPIES_KEPT) {
+        remove(backup);
+      } else {
+        keptDays.add(day);
+      }
+    }
+    backups
+      .filter((b) => b.kind === "download")
+      .slice(DOWNLOAD_COPIES_KEPT)
+      .forEach(remove);
+    backups
+      .filter((b) => b.kind === "safety")
+      .slice(SAFETY_COPIES_KEPT)
+      .forEach(remove);
+
+    // Left behind by a backup that was interrupted (for example by a deploy).
+    const dir = getBackupDir();
+    if (fs.existsSync(dir)) {
+      for (const name of fs.readdirSync(dir)) {
+        if (!name.endsWith(".sqlite.partial")) continue;
+        const fullPath = path.join(dir, name);
+        try {
+          if (Date.now() - fs.statSync(fullPath).mtimeMs > 24 * 60 * 60 * 1000) {
+            fs.unlinkSync(fullPath);
+            deleted.push(name);
+          }
+        } catch {
+          // removed meanwhile
+        }
       }
     }
   } catch (err) {
     console.error("Failed to prune old backups:", err.message);
   }
+  return deleted;
+}
+
+function newestDailyBackupTime() {
+  const newest = listBackups().find((b) => b.kind === "daily");
+  return newest ? newest.time : null;
+}
+
+let backupInFlight = null;
+
+/**
+ * Takes the daily backup when the newest one is older than maxAgeMs (20 h by default).
+ * Returns the new file's path, or null when a recent backup already exists.
+ */
+function backUpIfDue(maxAgeMs = DAILY_BACKUP_AFTER_MS) {
+  if (backupInFlight) return backupInFlight;
+  const newest = newestDailyBackupTime();
+  if (newest !== null && Date.now() - newest < maxAgeMs) return Promise.resolve(null);
+  backupInFlight = (async () => {
+    try {
+      const file = await createBackup("daily");
+      pruneOldBackups();
+      console.log(`✅ Database backup saved: ${file}`);
+      return file;
+    } finally {
+      backupInFlight = null;
+    }
+  })();
+  return backupInFlight;
 }
 
 /**
- * Gets the latest available backup path
+ * The download is always a new snapshot taken now, never the newest file on disk (which could
+ * be a day old).
  */
 async function getOrGenerateBackup() {
-  ensureBackupDir();
-  const files = fs.readdirSync(BACKUP_DIR).filter((f) => f.endsWith(".sqlite"));
-  if (files.length > 0) {
-    files.sort((a, b) => {
-      return (
-        fs.statSync(path.join(BACKUP_DIR, b)).mtimeMs -
-        fs.statSync(path.join(BACKUP_DIR, a)).mtimeMs
-      );
-    });
-    return path.join(BACKUP_DIR, files[0]);
-  }
-  return await createBackup("download");
+  const file = await createBackup("download");
+  pruneOldBackups();
+  return file;
 }
 
+let backupTimer = null;
+
 /**
- * Initializes nightly backup timer (runs every 24 hours)
+ * Starts the backup schedule: a backup at start-up when the newest is older than 20 h, then an
+ * hourly check. Calling it again while it runs does nothing (it used to add another timer).
+ * Returns the start-up backup's promise, or null.
  */
 function startNightlyBackupScheduler() {
-  if (process.env.NODE_ENV === "test") return;
-  const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
-  const timer = setInterval(async () => {
-    try {
-      await createBackup("nightly");
-      pruneOldBackups(7);
-      console.log("✅ Nightly database backup completed successfully.");
-    } catch (err) {
-      console.error("Nightly database backup failed:", err.message);
-    }
-  }, TWENTY_FOUR_HOURS);
-  if (timer.unref) timer.unref();
+  if (process.env.NODE_ENV === "test") return null;
+  if (backupTimer) return null;
+  backupTimer = setInterval(() => {
+    backUpIfDue().catch((err) => console.error("Daily database backup failed:", err.message));
+  }, CHECK_EVERY_MS);
+  if (backupTimer && typeof backupTimer.unref === "function") backupTimer.unref();
+  return backUpIfDue().catch((err) => {
+    console.error("Start-up database backup failed:", err.message);
+    return null;
+  });
+}
+
+function stopBackupScheduler() {
+  if (backupTimer) {
+    clearInterval(backupTimer);
+    backupTimer = null;
+  }
+}
+
+function isBackupSchedulerRunning() {
+  return Boolean(backupTimer);
 }
 
 module.exports = {
   createBackup,
+  listBackups,
   pruneOldBackups,
+  backUpIfDue,
   getOrGenerateBackup,
+  getBackupDir,
   startNightlyBackupScheduler,
-  BACKUP_DIR
+  startBackupScheduler: startNightlyBackupScheduler,
+  stopBackupScheduler,
+  isBackupSchedulerRunning,
+  DAILY_BACKUP_AFTER_MS,
+  DAILY_COPIES_KEPT,
+  DOWNLOAD_COPIES_KEPT,
+  SAFETY_COPIES_KEPT
 };

@@ -42,6 +42,11 @@ const BhajanSubmission = sequelize.define(
       defaultValue: "Medium"
     },
     list_order: { type: DataTypes.INTEGER, defaultValue: 0 },
+    // The Master Bank entry this submission is (null when the title is not in the catalogue).
+    // History follows the id, so a title corrected in the Master Bank keeps its past sessions.
+    // No foreign key: catalogue rows are archived, never deleted, and a missing link must never
+    // stop a submission from being saved.
+    master_id: { type: DataTypes.INTEGER, allowNull: true },
     raga: { type: DataTypes.STRING, allowNull: true },
     level: { type: DataTypes.STRING, allowNull: true },
     language: { type: DataTypes.STRING, allowNull: true },

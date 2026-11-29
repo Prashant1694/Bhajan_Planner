@@ -80,6 +80,7 @@ router.post("/admin/diwali/sequence/assign-date", requireLogin, diwaliController
 router.post("/admin/diwali/sequence/assign-period", requireLogin, diwaliController.assignSequencePeriod);
 router.post("/admin/diwali/sequence/assign-musicians", requireLogin, diwaliController.assignMusicians);
 router.post("/admin/diwali/sequence/finalize/:id", requireLogin, diwaliController.finalizeSequence);
+router.post("/admin/diwali/sequence/unfinalize/:id", requireLogin, diwaliController.unfinalizeSequence);
 
 // Sequence Export
 router.get("/admin/diwali/export/sequence", requireLogin, diwaliController.exportSequence);

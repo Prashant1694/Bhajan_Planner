@@ -190,7 +190,7 @@ async function getMissingBhajanTitles() {
 
   const [submitted, catalog] = await Promise.all([
     BhajanSubmission.findAll({
-      attributes: [[Sequelize.fn("DISTINCT", Sequelize.col("title")), "title"]],
+      attributes: [[Sequelize.fn("DISTINCT", Sequelize.col("title")), "title"], "master_id"],
       raw: true
     }),
     getMasterCatalog()
@@ -202,6 +202,9 @@ async function getMissingBhajanTitles() {
     const trimmed = (s.title || "").trim();
     const norm = normalizeTitleKey(trimmed);
     if (!norm || catalog.byNormTitle.has(norm) || seenNorm.has(norm)) continue;
+    // Linked to an active Master Bank entry: not missing, even if that entry's title was
+    // corrected since this was sung.
+    if (s.master_id && catalog.fullById.has(Number(s.master_id))) continue;
     seenNorm.add(norm);
     missingTitles.push(trimmed);
   }

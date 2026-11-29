@@ -24,8 +24,9 @@ router.post("/admin/update-rules", requireLogin, adminController.updateRules);
 router.post("/admin/permission", requireApiLogin, adminController.updatePermission);
 router.post("/api/admin/toggle-lock", requireApiLogin, adminController.toggleLock);
 router.post("/api/admin/reorder", requireApiLogin, adminController.reorderBhajans);
-router.get("/admin/import-sessions", requireLogin, adminController.showImportSessions);
-router.post("/admin/import-sessions", requireLogin, adminController.processImportSessions);
+// Importing can replace past sessions' bhajans, so it is for super admins only.
+router.get("/admin/import-sessions", requireSuperAdmin, adminController.showImportSessions);
+router.post("/admin/import-sessions", requireSuperAdmin, adminController.processImportSessions);
 router.post("/admin/copy-session", requireLogin, adminController.copySession);
 router.get(
   "/admin/danger-reset-history",

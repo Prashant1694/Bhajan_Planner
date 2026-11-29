@@ -5,6 +5,7 @@ const {
   DiwaliParticipantBhajan,
   MasterBhajan
 } = require("../models/diwaliModels");
+const { calculateScaleForGender } = require("./diwaliScale");
 
 /**
  * Normalizes header keys
@@ -102,7 +103,7 @@ async function parseExcelBuffer(buffer) {
   await workbook.xlsx.load(buffer);
 
   const allMasterBhajans = await MasterBhajan.findAll({
-    attributes: ["id", "title", "deity", "shruti"]
+    attributes: ["id", "title", "deity", "shruti", "shruti_female"]
   });
 
   const masterLookup = new Map();
@@ -239,12 +240,15 @@ async function parseExcelBuffer(buffer) {
       }
 
       if (rawBhajan) {
+        // A pitch missing from the sheet comes from the Master Bank for this pair's gender
+        // (ladies sing at the ladies' pitch), as on the entry form.
+        const catalogScale = matchedMaster ? calculateScaleForGender(matchedMaster, defaultGender) : "";
         currentParticipantGroup.bhajans.push({
           tempId: `b_${totalRows}`,
           bhajan_title: rawBhajan,
-          scale: scale || matchedMaster?.shruti || "",
+          scale: scale || catalogScale || "",
           tabla: tabla,
-          shruti: shruti || matchedMaster?.shruti || "",
+          shruti: shruti || catalogScale || "",
           deity: deity || matchedMaster?.deity || "",
           remarks: remarks,
           master_bhajan_id: matchedMaster ? matchedMaster.id : null,

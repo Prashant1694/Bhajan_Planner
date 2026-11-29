@@ -432,7 +432,7 @@ exports.reconcileBhajan = async (req, res) => {
       if (toUpdate.length > 0) {
         const ids = toUpdate.map((s) => s.id);
         await BhajanSubmission.update(
-          { title: master.title },
+          { title: master.title, master_id: master.id },
           { where: { id: { [Sequelize.Op.in]: ids } } }
         );
         invalidateMissingCount();

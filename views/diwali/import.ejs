@@ -1,6 +1,8 @@
 <link rel="stylesheet" href="/css/diwali.css">
 
 <div class="container container-xl">
+  <%# Tells diwali.js which year this page shows; every change sends it. %>
+  <div hidden data-diwali-event-id="<%= selectedEvent.id %>" data-diwali-year="<%= selectedEvent.year %>"></div>
 
   <div style="margin-bottom: 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
     <a href="/admin/diwali?year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-secondary">
@@ -89,7 +91,7 @@
 
 </div>
 
-<script src="/js/diwali.js?v=7.2.1"></script>
+<script src="/js/diwali.js?v=7.3"></script>
 <script>
 let globalPreviewData = null;
 

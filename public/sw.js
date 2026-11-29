@@ -47,7 +47,7 @@ const PRECACHE_URLS = [
   "/js/loading.js?v=6.6",
   "/js/pwa.js?v=6.9",
   "/js/notifications.js?v=6.8",
-  "/js/diwali.js?v=7.2.1",
+  "/js/diwali.js?v=7.3",
   "/js/tanpura.js?v=6.6",
   "/js/session-audio-player.js?v=6.5",
   "/images/logo_birthday.png",

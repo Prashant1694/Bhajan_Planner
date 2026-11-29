@@ -1,4 +1,5 @@
 const bcrypt = require("bcrypt");
+const sequelize = require("../config/database");
 const AdminUser = require("../models/AdminUser");
 const adminSafetyService = require("./adminSafetyService");
 const { validatePasswordPolicy } = require("./securityHelpers");
@@ -85,53 +86,67 @@ class AdminUserService {
     });
   }
 
-  async updateAdmin(id, data) {
-    const admin = await this.findById(id);
-
-    let { display_name, title, username, google_email, role } = data;
+  // currentAdminId is the admin making the change: nobody changes their own role, and the last
+  // active super admin cannot be demoted.
+  async updateAdmin(id, data, currentAdminId) {
+    let { display_name, title, username, google_email } = data;
 
     display_name = (display_name || "").trim();
     title = (title || "").trim();
     username = (username || "").trim().toLowerCase();
     google_email = (google_email || "").trim().toLowerCase();
-    role = (role || "admin").trim();
 
     if (!display_name || !username) {
       throw new Error("Please fill all required fields.");
     }
 
-    if (!["admin", "super_admin"].includes(role)) {
-      throw new Error("Invalid role.");
-    }
+    const admin = await sequelize.transaction(async (transaction) => {
+      const admin = await AdminUser.findByPk(id, { transaction });
+      if (!admin) {
+        throw new Error("Admin not found.");
+      }
 
-    const existingUsername = await AdminUser.findOne({
-      where: { username }
-    });
+      // A form that sends no role keeps the current one (it used to fall back to "admin",
+      // which quietly demoted a super admin).
+      const rawRole = data.role === undefined || data.role === null ? "" : String(data.role).trim();
+      const role = rawRole || admin.role;
+      if (!["admin", "super_admin"].includes(role)) {
+        throw new Error("Invalid role.");
+      }
+      await adminSafetyService.canChangeRole(currentAdminId, admin, role, transaction);
 
-    if (existingUsername && existingUsername.id !== admin.id) {
-      throw new Error("Username already exists.");
-    }
-
-    if (google_email) {
-      const existingGoogle = await AdminUser.findOne({
-        where: { google_email }
+      const existingUsername = await AdminUser.findOne({
+        where: { username },
+        transaction
       });
 
-      if (existingGoogle && existingGoogle.id !== admin.id) {
-        throw new Error("Google email already belongs to another admin.");
+      if (existingUsername && existingUsername.id !== admin.id) {
+        throw new Error("Username already exists.");
       }
-    }
 
-    admin.display_name = display_name;
-    admin.title = title;
-    admin.username = username;
-    admin.google_email = google_email || null;
-    admin.role = role;
-    if (typeof data.singer_id !== "undefined") {
-      admin.singer_id = data.singer_id ? Number(data.singer_id) : null;
-    }
+      if (google_email) {
+        const existingGoogle = await AdminUser.findOne({
+          where: { google_email },
+          transaction
+        });
 
-    await admin.save();
+        if (existingGoogle && existingGoogle.id !== admin.id) {
+          throw new Error("Google email already belongs to another admin.");
+        }
+      }
+
+      admin.display_name = display_name;
+      admin.title = title;
+      admin.username = username;
+      admin.google_email = google_email || null;
+      admin.role = role;
+      if (typeof data.singer_id !== "undefined") {
+        admin.singer_id = data.singer_id ? Number(data.singer_id) : null;
+      }
+
+      await admin.save({ transaction });
+      return admin;
+    });
     invalidateAdminCache(admin.id);
 
     return admin;
@@ -148,24 +163,35 @@ class AdminUserService {
   }
 
   async deleteAdmin(currentAdminId, targetAdminId) {
-    const admin = await this.findById(targetAdminId);
+    await sequelize.transaction(async (transaction) => {
+      const admin = await AdminUser.findByPk(targetAdminId, { transaction });
+      if (!admin) {
+        throw new Error("Admin not found.");
+      }
 
-    await adminSafetyService.canDelete(currentAdminId, admin);
+      await adminSafetyService.canDelete(currentAdminId, admin, transaction);
 
-    await admin.destroy();
+      await admin.destroy({ transaction });
+    });
     invalidateAdminCache(targetAdminId);
     await destroyAdminSessions(targetAdminId);
   }
 
   async toggleActive(currentAdminId, targetAdminId) {
-    const admin = await this.findById(targetAdminId);
+    const admin = await sequelize.transaction(async (transaction) => {
+      const admin = await AdminUser.findByPk(targetAdminId, { transaction });
+      if (!admin) {
+        throw new Error("Admin not found.");
+      }
 
-    if (admin.is_active) {
-      await adminSafetyService.canDeactivate(currentAdminId, admin);
-    }
+      if (admin.is_active) {
+        await adminSafetyService.canDeactivate(currentAdminId, admin, transaction);
+      }
 
-    admin.is_active = !admin.is_active;
-    await admin.save();
+      admin.is_active = !admin.is_active;
+      await admin.save({ transaction });
+      return admin;
+    });
 
     invalidateAdminCache(targetAdminId);
     if (!admin.is_active) {

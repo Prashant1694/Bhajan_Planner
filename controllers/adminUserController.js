@@ -87,16 +87,27 @@ exports.showEditForm = async (req, res) => {
 };
 exports.updateAdmin = async (req, res) => {
   try {
-    await adminUserService.updateAdmin(req.params.id, req.body);
+    await adminUserService.updateAdmin(req.params.id, req.body, req.session.adminUserId);
 
     res.redirect("/admin/admin-users");
   } catch (error) {
-    const admin = await adminUserService.findById(req.params.id);
-
-    res.render("admin-user-form", {
-      admin,
-      error: error.message
-    });
+    try {
+      const [admin, singers] = await Promise.all([
+        adminUserService.findById(req.params.id),
+        Singer.findAll({ order: [["name", "ASC"]] }).catch(() => [])
+      ]);
+      res.status(400).render("admin-user-form", {
+        pageTitle: "Edit Administrator",
+        admin,
+        singers,
+        error: error.message,
+        isAdminPage: true,
+        pageCSS: "admin.css",
+        page: "admin-users"
+      });
+    } catch (loadError) {
+      res.status(404).send(loadError.message);
+    }
   }
 };
 exports.deleteAdmin = async (req, res) => {

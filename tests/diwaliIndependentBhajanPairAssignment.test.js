@@ -15,7 +15,8 @@ test("each Diwali bhajan can be assigned to an event-scoped singer pair", () => 
   const update = service.slice(start, end);
   assert.match(update, /b\.participant_id/);
   assert.match(update, /where: \{ id: \{ \[Op\.in\]: targetIds \}, event_id: participant\.event_id \}/);
-  assert.match(update, /Object\.assign\(existingRecord, values\)/);
+  // updated in place, so the bhajan keeps its id and its sequence entry
+  assert.match(update, /Object\.assign\(savedRecord, values\)/);
 });
 
 test("empty pairs remain available after their bhajans are moved", () => {

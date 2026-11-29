@@ -1,6 +1,13 @@
 <link rel="stylesheet" href="/css/diwali.css">
 
 <div class="container container-xl">
+  <% const autoSequences = (sequences || []).filter((s) => s.sequence_type !== 'Manual'); %>
+  <%# Tells diwali.js which year this page shows; every change sends it. %>
+  <div hidden
+    data-diwali-event-id="<%= selectedEvent.id %>"
+    data-diwali-year="<%= selectedEvent.year %>"
+    data-auto-sequences="<%= autoSequences.length %>"
+    data-finalized-auto="<%= autoSequences.filter((s) => s.status === 'Finalized').map((s) => s.sequence_number).join(', ') %>"></div>
 
   <!-- Header Banner & Event Selector -->
   <div class="diwali-header-banner">
@@ -72,16 +79,16 @@
 
   <!-- Action Bar -->
   <div class="diwali-action-bar">
-    <a href="/admin/diwali/entry" class="btn-diwali btn-diwali-primary">
+    <a href="/admin/diwali/entry?year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-primary">
       Add Diwali Entry
     </a>
 
-    <a href="/admin/diwali/import" class="btn-diwali btn-diwali-secondary">
+    <a href="/admin/diwali/import?year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-secondary">
       Import Excel
     </a>
 
     <!-- Direct 1-Click Yearly Data Download -->
-    <a href="/admin/diwali/export/yearly?format=excel&category=Both" class="btn-diwali btn-diwali-secondary" title="Download Complete Yearly Audition Data in Excel (.xlsx)">
+    <a href="/admin/diwali/export/yearly?format=excel&category=Both&year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-secondary" title="Download Complete Yearly Audition Data in Excel (.xlsx)">
       Download Yearly Data (.xlsx)
     </a>
 
@@ -93,11 +100,11 @@
       Make Sequence
     </button>
 
-    <a href="/admin/diwali/sequence/editor" class="btn-diwali btn-diwali-secondary">
+    <a href="/admin/diwali/sequence/editor?year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-secondary">
       Sequence Editor / Manual Builder
     </a>
     <% if (stats.generatedSequences > 0) { %>
-      <a href="/admin/diwali/export/sequence?format=pdf&category=Both" class="btn-diwali btn-diwali-secondary" style="border-color:var(--diwali-maroon); color:var(--diwali-maroon); font-weight:700;" title="Print Sequence PDF directly">
+      <a href="/admin/diwali/export/sequence?format=pdf&category=Both&year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-secondary" style="border-color:var(--diwali-maroon); color:var(--diwali-maroon); font-weight:700;" title="Print Sequence PDF directly">
         Print Sequence (PDF)
       </a>
       <button type="button" class="btn-diwali btn-diwali-secondary" onclick="diwaliOpenModal('modalExportSequence')">
@@ -194,6 +201,7 @@
                         Edit
                       </button>
                       <form action="/admin/diwali/participant/delete/<%= b.participant.id %>" method="POST" style="display:inline; margin:0;" data-confirm="Delete participant pair <%= b.participant.lead_name %> &amp; <%= b.participant.partner_name %> and all their bhajans?">
+                        <input type="hidden" name="eventId" value="<%= selectedEvent.id %>">
                         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                         <button type="submit" class="btn-diwali btn-diwali-secondary" style="padding:4px 8px; font-size:12px; color:var(--danger);" title="Delete Pair">
                           Delete
@@ -259,6 +267,7 @@
                         Edit
                       </button>
                       <form action="/admin/diwali/participant/delete/<%= b.participant.id %>" method="POST" style="display:inline; margin:0;" data-confirm="Delete participant pair <%= b.participant.lead_name %> &amp; <%= b.participant.partner_name %> and all their bhajans?">
+                        <input type="hidden" name="eventId" value="<%= selectedEvent.id %>">
                         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                         <button type="submit" class="btn-diwali btn-diwali-secondary" style="padding:4px 8px; font-size:12px; color:var(--danger);" title="Delete Pair">
                           Delete
@@ -303,6 +312,7 @@
                   <td style="text-align:right; white-space:nowrap;">
                     <button type="button" class="btn-diwali btn-diwali-secondary" style="padding:4px 8px; font-size:12px;" onclick="openEditParticipantModal(<%= pair.id %>)">Edit Pair / Assign Bhajans</button>
                     <form action="/admin/diwali/participant/delete/<%= pair.id %>" method="POST" style="display:inline; margin:0;" data-confirm="Delete singer pair <%= pair.lead_name %> &amp; <%= pair.partner_name %> and any bhajans currently assigned to it?">
+                        <input type="hidden" name="eventId" value="<%= selectedEvent.id %>">
                       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                       <button type="submit" class="btn-diwali btn-diwali-secondary" style="padding:4px 8px; font-size:12px; color:var(--danger);" title="Delete Pair">Delete</button>
                     </form>
@@ -334,7 +344,7 @@
           <%= sequences.length %> Generated Sequences (<%= selectedEvent.name %>)
         </h3>
         <div style="display:flex; gap:10px;">
-          <a href="/admin/diwali/sequence/editor" class="btn-diwali btn-diwali-primary">
+          <a href="/admin/diwali/sequence/editor?year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-primary">
             Open Interactive Sequence Editor
           </a>
           <button type="button" class="btn-diwali btn-diwali-secondary" onclick="diwaliOpenModal('modalExportSequence')">
@@ -505,7 +515,7 @@
     </div>
     <div class="diwali-modal-footer">
       <button type="button" class="btn-diwali btn-diwali-secondary" onclick="diwaliCloseModal('modalFairnessSummary'); window.location.reload();">Done</button>
-      <a href="/admin/diwali/sequence/editor" class="btn-diwali btn-diwali-primary">Open Sequence Editor</a>
+      <a href="/admin/diwali/sequence/editor?year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-primary">Open Sequence Editor</a>
     </div>
   </div>
 </div>
@@ -648,7 +658,7 @@
   </div>
 </div>
 
-<script src="/js/diwali.js?v=7.2.1"></script>
+<script src="/js/diwali.js?v=7.3"></script>
 <script>
 async function deleteDiwaliSequence(sequenceId, sequenceType, sequenceNumber) {
   const label = sequenceType === "Manual" ? "manual" : "automatically generated";

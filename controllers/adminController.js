@@ -30,9 +30,18 @@ const {
   getMissingBhajanTitles,
   invalidateMissingCount
 } = require("../services/helpers");
-const { getMasterCatalog, normalizeTitleKey } = require("../services/catalogCache");
+const {
+  getMasterCatalog,
+  normalizeTitleKey,
+  findMasterByTitle,
+  findMasterForSubmission
+} = require("../services/catalogCache");
 const { escapeHtml } = require("../templates");
-const { parseBatchSessions } = require("../scripts/import_sessions");
+const {
+  previewSessionImport,
+  commitSessionImport,
+  ImportChangedError
+} = require("../services/sessionImportService");
 
 exports.dashboard = async (req, res) => {
   try {
@@ -324,14 +333,11 @@ exports.sessionView = async (req, res) => {
 
     const enrichedSubmissions = sorted.map((sub, idx) => {
       const plain = sub.get ? sub.get({ plain: true }) : { ...sub };
-      const lowerTitle = String(plain.title || "").trim().toLowerCase();
-      const matched =
-        catalog.byExactLowerTitle.get(lowerTitle) ||
-        catalog.byNormTitle.get(normalizeTitleKey(plain.title));
-      if (matched) {
-        plain.sheet_filename = matched.sheet_filename || null;
-        plain.master_id = matched.id;
-      }
+      const matched = findMasterForSubmission(catalog, plain);
+      if (matched) plain.sheet_filename = matched.sheet_filename || null;
+      // The lyrics link only for an entry that is in the catalogue now: a stored id of an archived
+      // bhajan would link to a page that says it has been archived.
+      plain.master_id = matched ? matched.id : null;
       plain.displayOrder = idx + 1;
       plain.westernScale = getWesternScale(plain.scale);
       plain.deityIcon = getDeityIcon(plain.deity);
@@ -437,7 +443,7 @@ exports.sessionView = async (req, res) => {
     try {
       const [priorRows, allSingers] = await Promise.all([
         BhajanSubmission.findAll({
-          attributes: ["session_date", "title"],
+          attributes: ["session_date", "title", "master_id"],
           where: { session_date: { [Sequelize.Op.lt]: date } },
           order: [["session_date", "DESC"]],
           limit: 60,
@@ -452,6 +458,7 @@ exports.sessionView = async (req, res) => {
 
       const priorDates = [];
       const priorTitleToDate = new Map();
+      const priorMasterToDate = new Map();
       priorRows.forEach((r) => {
         if (!priorDates.includes(r.session_date) && priorDates.length < 2) {
           priorDates.push(r.session_date);
@@ -461,15 +468,22 @@ exports.sessionView = async (req, res) => {
           if (norm && !priorTitleToDate.has(norm)) {
             priorTitleToDate.set(norm, r.session_date);
           }
+          if (r.master_id && !priorMasterToDate.has(Number(r.master_id))) {
+            priorMasterToDate.set(Number(r.master_id), r.session_date);
+          }
         }
       });
 
       enrichedSubmissions.forEach((s) => {
         const norm = normalizeTitleKey(s.title || "");
-        if (norm && priorTitleToDate.has(norm)) {
+        // By catalogue id first: the same bhajan counts even if its title was corrected since.
+        const lastSungDate =
+          (s.master_id && priorMasterToDate.get(Number(s.master_id))) ||
+          (norm && priorTitleToDate.get(norm));
+        if (lastSungDate) {
           recentRepeatTitles.push({
             title: s.title,
-            lastSungDate: priorTitleToDate.get(norm)
+            lastSungDate
           });
         }
       });
@@ -625,7 +639,13 @@ exports.updateSubmission = async (req, res) => {
       });
     }
 
-    await submission.update(validation.data);
+    const changes = { ...validation.data };
+    // A new title is a different bhajan: link it to its catalogue entry, or to none.
+    if (String(changes.title || "").trim() !== String(submission.title || "").trim()) {
+      const master = findMasterByTitle(await getMasterCatalog(), changes.title);
+      changes.master_id = master ? master.id : null;
+    }
+    await submission.update(changes);
     invalidateMissingCount();
     res.redirect(`/admin/date/${validation.data.session_date}`);
   } catch (error) {
@@ -912,44 +932,83 @@ exports.downloadBackup = async (req, res) => {
   }
 };
 
-exports.showImportSessions = (req, res) => {
-  res.render("admin-import-sessions", {
-    resultInfo: null,
+function renderImportSessions(res, status, locals = {}) {
+  return res.status(status).render("admin-import-sessions", {
+    rawText: "",
+    dateFormat: "auto",
+    preview: null,
+    result: null,
+    error: null,
+    notice: null,
+    ...locals,
+    page: "import-sessions",
     pageTitle: "Import Past Sessions"
   });
+}
+
+exports.showImportSessions = (req, res) => {
+  renderImportSessions(res, 200);
 };
 
+// Two steps: "preview" reads the text and shows what would be imported (nothing is written);
+// "confirm" writes exactly what the preview showed, after a backup.
 exports.processImportSessions = async (req, res) => {
+  const rawText = typeof req.body.raw_text === "string" ? req.body.raw_text : "";
+  const dateFormat = ["dmy", "mdy"].includes(req.body.date_format) ? req.body.date_format : "auto";
+  const step = req.body.step === "confirm" ? "confirm" : "preview";
+
+  if (!rawText.trim()) {
+    return renderImportSessions(res, 400, {
+      error: "Please paste the WhatsApp plan (or other session text) first."
+    });
+  }
+
   try {
-    const rawText = req.body.raw_text;
-    if (!rawText || !rawText.trim()) {
-      return res.render("admin-import-sessions", {
-        resultInfo: { error: "No text provided. Please paste session data." },
-        pageTitle: "Import Past Sessions"
+    if (step === "preview") {
+      const preview = await previewSessionImport(rawText, { dateFormat });
+      return renderImportSessions(res, 200, {
+        rawText,
+        dateFormat,
+        preview,
+        error:
+          preview.totals.sessions === 0
+            ? "No sessions were found. Each plan needs a date, such as 22/10/2026, 2026-10-22 or Oct 22, 2026, followed by numbered bhajans."
+            : null
       });
     }
 
-    const result = await parseBatchSessions(rawText);
-    if (!result || result.totalSessions === 0) {
-      return res.render("admin-import-sessions", {
-        resultInfo: {
-          error:
-            "No valid dates found in the text. Make sure dates are formatted as DD/MM/YYYY or 'Bhajan Plan – YYYY-MM-DD'."
-        },
-        pageTitle: "Import Past Sessions"
-      });
-    }
+    const replaceDates =
+      req.body.replace_existing === "1"
+        ? String(req.body.replace_dates || "")
+            .split(",")
+            .map((d) => d.trim())
+            .filter((d) => isValidCalendarDate(d))
+        : [];
+    const result = await commitSessionImport(rawText, {
+      dateFormat,
+      replaceDates,
+      fingerprint: String(req.body.fingerprint || "")
+    });
     invalidateMissingCount();
-
-    res.render("admin-import-sessions", {
-      resultInfo: result,
-      pageTitle: "Import Past Sessions"
-    });
+    await activityService.log(
+      req.session.admin,
+      "SESSIONS_IMPORTED",
+      `Imported ${result.totals.imported} past session(s) with ${result.totals.bhajans} bhajan(s); ` +
+        `${result.totals.skipped} skipped, ${result.totals.failed} failed. Backup: ${path.basename(result.backupFile)}.`
+    );
+    return renderImportSessions(res, 200, { result });
   } catch (error) {
-    res.render("admin-import-sessions", {
-      resultInfo: { error: error.message },
-      pageTitle: "Import Past Sessions"
-    });
+    if (error instanceof ImportChangedError) {
+      try {
+        const preview = await previewSessionImport(rawText, { dateFormat });
+        return renderImportSessions(res, 409, { rawText, dateFormat, preview, notice: error.message });
+      } catch {
+        // Shown as a plain error below.
+      }
+    }
+    const status = error.statusCode || 500;
+    if (status >= 500) console.error(`[Req ${req.id || ""}] processImportSessions error:`, error);
+    return renderImportSessions(res, status, { rawText, dateFormat, error: error.message });
   }
 };
 

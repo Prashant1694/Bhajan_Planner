@@ -25,7 +25,8 @@ const {
   getMasterCatalog,
   getSingersCatalog,
   invalidateSingerCache,
-  normalizeTitleKey
+  findMasterByTitle,
+  findMasterForSubmission
 } = require("../services/catalogCache");
 const {
   normalizeBhajanTitle,
@@ -433,6 +434,7 @@ exports.submitForm = async (req, res) => {
           gender: resolvedGender,
           partner_name: partner_name ? partner_name.trim() : null,
           title,
+          master_id: masterBhajan.id,
           deity,
           scale: (scale && scale.trim()) || masterBhajan.shruti || "Not specified",
           speed: (speed && speed.trim()) || masterBhajan.tempo || "Medium",
@@ -711,10 +713,7 @@ async function buildPlanViewData(rawDateInput) {
 
   sorted.forEach((item, index) => {
     const stepNum = index + 1;
-    const lowerTitle = String(item.title || "").trim().toLowerCase();
-    const matchedMaster =
-      catalog.byExactLowerTitle.get(lowerTitle) ||
-      catalog.byNormTitle.get(normalizeTitleKey(item.title));
+    const matchedMaster = findMasterForSubmission(catalog, item);
     const sheetFilename = matchedMaster ? matchedMaster.sheet_filename : null;
     const raga = matchedMaster && matchedMaster.raga ? matchedMaster.raga : "";
     const westernKey = getWesternScale(item.scale);
@@ -960,15 +959,18 @@ exports.submitApi = async (req, res) => {
       });
     }
 
+    const catalog = await getMasterCatalog();
     await sequelize.transaction(async (t) => {
       for (const bhajan of bhajans) {
         if (!bhajan.title || !bhajan.deity) continue;
+        const master = findMasterByTitle(catalog, bhajan.title);
         await BhajanSubmission.create(
           {
             session_date,
             singer_name,
             partner_name: partner_name ? partner_name.trim() : null,
             title: bhajan.title.trim(),
+            master_id: master ? master.id : null,
             deity: bhajan.deity.trim(),
             scale: bhajan.scale || null,
             speed: bhajan.speed || null

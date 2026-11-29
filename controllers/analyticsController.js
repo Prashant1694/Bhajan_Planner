@@ -88,7 +88,11 @@ exports.showDatabase = async (req, res) => {
       if (stemmed && !stemmedMap.has(stemmed)) stemmedMap.set(stemmed, mb);
     });
 
-    const findMaster = (title) => {
+    // The stored link comes first: it still holds after the Master Bank corrected a title.
+    const findMaster = (submission) => {
+      const linked = submission.master_id ? catalog.fullById.get(Number(submission.master_id)) : null;
+      if (linked) return linked;
+      const title = submission.title;
       if (!title) return null;
       const lower = String(title).trim().toLowerCase();
       if (exactMap.has(lower)) return exactMap.get(lower);
@@ -100,7 +104,7 @@ exports.showDatabase = async (req, res) => {
     const sessionsMap = new Map();
 
     rawSubmissions.forEach((s) => {
-      const match = findMaster(s.title);
+      const match = findMaster(s);
       s.master_id = match ? match.id : null;
       s.sheet_filename = match ? match.sheet_filename || null : null;
 

@@ -49,6 +49,31 @@ function getCurrentGender(scopeElement) {
   return "Gents";
 }
 
+// The Diwali year this page shows (an element with data-diwali-event-id, set by the page).
+// Every change sends it, so the server never takes the year from whichever tab was opened last.
+function diwaliPageContext() {
+  const el = document.querySelector("[data-diwali-event-id]");
+  return {
+    eventId: el ? el.getAttribute("data-diwali-event-id") || "" : "",
+    year: el ? el.getAttribute("data-diwali-year") || "" : "",
+    autoSequences: el ? Number(el.getAttribute("data-auto-sequences") || 0) : 0,
+    finalizedAuto: el ? el.getAttribute("data-finalized-auto") || "" : ""
+  };
+}
+
+function withDiwaliEvent(url) {
+  const { eventId } = diwaliPageContext();
+  if (!eventId) return url;
+  const target = new URL(url, window.location.origin);
+  if (!target.searchParams.has("eventId")) target.searchParams.set("eventId", eventId);
+  return target.pathname + target.search;
+}
+
+function diwaliYearQuery() {
+  const { year } = diwaliPageContext();
+  return year ? `&year=${encodeURIComponent(year)}` : "";
+}
+
 // Diwali-only POST helper: refresh an expired CSRF token and retry once.
 let diwaliCsrfToken = document.querySelector('meta[name="csrf-token"]')?.content || window.csrfToken || "";
 
@@ -56,7 +81,7 @@ async function diwaliPost(url, payload, options = {}) {
   const makeRequest = (token) => {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 45000);
-    return fetch(url, {
+    return fetch(withDiwaliEvent(url), {
       method: "POST",
       credentials: "same-origin",
       signal: controller.signal,
@@ -502,12 +527,12 @@ function triggerYearlyExport() {
   diwaliCloseModal("modalExportYearly");
 
   if (format === "both") {
-    window.location.href = `/admin/diwali/export/yearly?format=excel&category=${category}`;
+    window.location.href = `/admin/diwali/export/yearly?format=excel&category=${category}${diwaliYearQuery()}`;
     setTimeout(() => {
-      window.location.href = `/admin/diwali/export/yearly?format=pdf&category=${category}`;
+      window.location.href = `/admin/diwali/export/yearly?format=pdf&category=${category}${diwaliYearQuery()}`;
     }, 1500);
   } else {
-    window.location.href = `/admin/diwali/export/yearly?format=${format}&category=${category}`;
+    window.location.href = `/admin/diwali/export/yearly?format=${format}&category=${category}${diwaliYearQuery()}`;
   }
 }
 
@@ -530,6 +555,25 @@ async function triggerGenerateSequences() {
   if (categories.length === 0) {
     alert("Please select at least one category (Gents or Ladies).");
     return;
+  }
+
+  // Regenerating rebuilds every automatic sequence, so say what happens before doing it.
+  const context = diwaliPageContext();
+  if (context.finalizedAuto) {
+    alert(
+      `Finalized automatic sequences: ${context.finalizedAuto}. The sequences cannot be regenerated ` +
+        "while any of them is finalized; unfinalize them in the Sequence Editor first if they really " +
+        "need to be rebuilt. Nothing was changed."
+    );
+    return;
+  }
+  if (context.autoSequences > 0) {
+    const message =
+      `This replaces the ${context.autoSequences} automatic sequence(s) with ${numSequences} new one(s) ` +
+      "and rebuilds their bhajan lists. Dates, session times and musicians stay with each sequence " +
+      "number, and manual sequences are not touched. Continue?";
+    const ok = window.BPSheet ? await window.BPSheet.confirm(message) : window.confirm(message);
+    if (!ok) return;
   }
 
   const btn = document.getElementById("btnConfirmGenerate");
@@ -621,14 +665,14 @@ function triggerSequenceExport() {
 
   diwaliCloseModal("modalExportSequence");
 
-  const url = `/admin/diwali/export/sequence?format=${format}&category=${category}`;
+  const url = `/admin/diwali/export/sequence?format=${format}&category=${category}${diwaliYearQuery()}`;
   window.location.href = url;
 }
 
 // Edit Participant Modal
 async function openEditParticipantModal(participantId) {
   try {
-    const res = await fetch(`/admin/diwali/participant/${participantId}`);
+    const res = await fetch(withDiwaliEvent(`/admin/diwali/participant/${participantId}`));
     const data = await res.json();
     if (!data.success) {
       alert("Failed to load participant: " + data.error);
@@ -680,6 +724,7 @@ function renderEditBhajanCard(b = {}, idx = 0, defaultPairId = null) {
           <input type="text" class="diwali-input-text bhajan-autocomplete-input edit-bhajan-title" value="${escapeHtml(b.bhajan_title || "")}" placeholder="Search Master Bhajan bank or type title..." required autocomplete="off">
           <input type="hidden" class="bhajan-master-id edit-master-id" value="${b.master_bhajan_id || ""}">
           <input type="hidden" class="edit-bhajan-id" value="${b.id || ""}">
+          <input type="hidden" class="edit-bhajan-shruti" value="${escapeHtml(b.shruti || "")}">
           <div class="autocomplete-dropdown"></div>
         </div>
       </div>
@@ -771,6 +816,8 @@ async function saveParticipantEdits() {
         master_bhajan_id: (masterIdVal && masterIdVal !== "null" && masterIdVal !== "undefined") ? parseInt(masterIdVal, 10) : null,
         scale: c.querySelector(".edit-bhajan-scale")?.value.trim() || "",
         tabla: c.querySelector(".edit-bhajan-tabla")?.value.trim() || "",
+        // Not shown in the form, but sent back so saving does not erase it.
+        shruti: c.querySelector(".edit-bhajan-shruti")?.value.trim() || "",
         deity: c.querySelector(".edit-bhajan-deity")?.value.trim() || "",
         remarks: c.querySelector(".edit-bhajan-remarks")?.value.trim() || ""
       });

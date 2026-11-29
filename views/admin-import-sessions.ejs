@@ -1,48 +1,180 @@
+<%
+  const importText = typeof rawText === 'string' ? rawText : '';
+  const chosenFormat = typeof dateFormat === 'string' ? dateFormat : 'auto';
+  const pv = typeof preview !== 'undefined' ? preview : null;
+  const done = typeof result !== 'undefined' ? result : null;
+  const readySessions = pv ? pv.sessions.filter((s) => s.status === 'ready') : [];
+  const datesWithBhajans = readySessions.filter((s) => s.existingCount > 0);
+  const statusStyle = {
+    ready: 'background:#e8f5e9; color:#1b5e20;',
+    skipped: 'background:#fff8e1; color:#8a5a00;',
+    error: 'background:#ffebee; color:#b71c1c;'
+  };
+  const statusLabel = { ready: 'Ready to import', skipped: 'Will be skipped', error: 'Cannot be imported' };
+%>
 <div class="container container-xl">
   <div class="header">
     <h1>Import Past Sessions</h1>
-    <p>Bulk add historical bhajan records into the database</p>
+    <p>Add the bhajan lists of past sessions from WhatsApp plans. You see a preview first; nothing is saved until you confirm.</p>
   </div>
-  
+
   <div style="margin-bottom: 24px; display:flex; gap:10px; flex-wrap:wrap;">
     <a href="/admin" class="button secondary">Dashboard</a>
     <a href="/database" class="button secondary">View Archives</a>
     <a href="/plan-view" class="button secondary">View Plans</a>
   </div>
 
-  <% if (resultInfo) { %>
-    <% if (resultInfo.error) { %>
-      <div style="background:#ffebee; border:1px solid #ffcdd2; color:#c62828; padding:16px; border-radius:12px; margin-bottom:24px;">
-        <strong>Error importing sessions:</strong> <%= resultInfo.error %>
+  <% if (typeof error !== 'undefined' && error) { %>
+    <div role="alert" style="background:#ffebee; border:1px solid #ffcdd2; color:#b71c1c; padding:16px; border-radius:12px; margin-bottom:24px;">
+      <strong>Could not import:</strong> <%= error %>
+    </div>
+  <% } %>
+  <% if (typeof notice !== 'undefined' && notice) { %>
+    <div role="status" style="background:#fff8e1; border:1px solid #ffe082; color:#8a5a00; padding:16px; border-radius:12px; margin-bottom:24px;">
+      <%= notice %>
+    </div>
+  <% } %>
+
+  <% if (done) { %>
+    <div role="status" style="background:#e8f5e9; border:1px solid #c8e6c9; color:#1b5e20; padding:18px; border-radius:12px; margin-bottom:24px;">
+      <h3 style="margin:0 0 8px 0;">Import finished</h3>
+      <p style="margin:0 0 10px 0;">
+        Imported <strong><%= done.totals.imported %> session(s)</strong> with <strong><%= done.totals.bhajans %> bhajan(s)</strong>.
+        <% if (done.totals.skipped) { %> <%= done.totals.skipped %> skipped.<% } %>
+        <% if (done.totals.failed) { %> <strong><%= done.totals.failed %> could not be imported.</strong><% } %>
+        <% if (done.singersAdded) { %> <%= done.singersAdded %> new singer(s) added to the Singers Directory.<% } %>
+      </p>
+      <ul style="margin:0; padding-left:20px; font-size:14px;">
+        <% done.results.forEach((r) => { %>
+          <li>
+            <strong><%= r.dateLabel || r.date %></strong>:
+            <% if (r.status === 'imported') { %><%= r.count %> bhajan(s) imported.<% } %>
+            <%= r.message || '' %>
+          </li>
+        <% }) %>
+      </ul>
+      <p style="margin:12px 0 0 0; font-size:13px;">A backup of the database was saved before anything changed: <code><%= done.backupFile ? done.backupFile.split(/[\\/]/).pop() : '' %></code></p>
+      <div style="margin-top:14px;">
+        <a href="/database" class="button" style="padding:6px 16px; font-size:13px; text-decoration:none;">View in Archives</a>
       </div>
-    <% } else { %>
-      <div style="background:#e8f5e9; border:1px solid #c8e6c9; color:#2e7d32; padding:18px; border-radius:12px; margin-bottom:24px;">
-        <h3 style="margin:0 0 8px 0; color:#1b5e20;">Import Successful</h3>
-        <p style="margin:0 0 10px 0;">Successfully processed <strong><%= resultInfo.totalSessions %> session(s)</strong> and <strong><%= resultInfo.totalBhajans %> bhajan(s)</strong>.</p>
-        <ul style="margin:0; padding-left:20px; font-size:14px;">
-          <% (resultInfo.sessionSummary || []).forEach(s => { %>
-            <li><strong><%= s.date %></strong>: <%= s.count %> bhajans</li>
-          <% }) %>
-        </ul>
-        <div style="margin-top:14px;">
-          <a href="/database" class="button" style="padding:6px 16px; font-size:13px; text-decoration:none;">View in Archives</a>
+    </div>
+  <% } %>
+
+  <% if (pv && pv.sessions.length > 0) { %>
+    <div class="card" style="padding:24px; margin-bottom:24px;" id="importPreview">
+      <h2 style="margin:0 0 6px 0; font-size:20px; color:var(--ink);">Preview</h2>
+      <p style="margin:0 0 16px 0; color:var(--ink-soft);">
+        <strong><%= pv.totals.ready %> session(s)</strong> with <strong><%= pv.totals.bhajans %> bhajan(s)</strong> are ready.
+        <% if (pv.totals.problems) { %>
+          <strong><%= pv.totals.problems %></strong> need attention and will not be imported; fix the text below and check again if you want them.
+        <% } %>
+      </p>
+      <% if (pv.newSingers.length) { %>
+        <p style="margin:0 0 16px 0; color:var(--ink-soft);">
+          New singers who will be added to the Singers Directory: <%= pv.newSingers.join(', ') %>.
+        </p>
+      <% } %>
+
+      <% pv.sessions.forEach((s) => { %>
+        <div style="border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-bottom:14px;">
+          <div style="display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:center;">
+            <strong style="font-size:15px; color:var(--ink);">
+              Session <%= s.number %>: <%= s.dateLabel || 'no date' %>
+              <% if (s.dateText) { %><span style="font-weight:400; color:var(--ink-soft);">(from "<%= s.dateText %>")</span><% } %>
+            </strong>
+            <span style="padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; <%= statusStyle[s.status] %>"><%= statusLabel[s.status] %></span>
+          </div>
+          <% if (s.status === 'ready' && s.existingCount > 0) { %>
+            <p style="margin:8px 0 0 0; color:#8a5a00;">
+              This date already has <%= s.existingCount %> bhajan(s) saved. They stay as they are unless you choose to replace them below.
+            </p>
+          <% } %>
+          <% s.problems.forEach((p) => { %><p style="margin:8px 0 0 0; color:#b71c1c;"><%= p %></p><% }) %>
+          <% s.warnings.forEach((w) => { %><p style="margin:8px 0 0 0; color:#8a5a00;"><%= w %></p><% }) %>
+          <% if (s.bhajans.length) { %>
+            <div style="overflow-x:auto; margin-top:10px;">
+              <table style="width:100%; border-collapse:collapse; font-size:13px;">
+                <thead>
+                  <tr style="text-align:left; color:var(--ink-soft);">
+                    <th style="padding:4px 6px;">#</th><th style="padding:4px 6px;">Deity</th><th style="padding:4px 6px;">Bhajan</th>
+                    <th style="padding:4px 6px;">Singer</th><th style="padding:4px 6px;">Pitch</th><th style="padding:4px 6px;">Tempo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% s.bhajans.forEach((b) => { %>
+                    <tr style="border-top:1px solid var(--border);">
+                      <td style="padding:4px 6px;"><%= b.list_order %></td>
+                      <td style="padding:4px 6px;"><%= b.deity %></td>
+                      <td style="padding:4px 6px;">
+                        <%= b.title %>
+                        <% if (b.master_id) { %><span style="font-size:11px; color:#2e7d32;" title="Linked to <%= b.master_title %>"> ✓ Master Bank</span><% } else { %><span style="font-size:11px; color:var(--ink-soft);"> (not in Master Bank)</span><% } %>
+                      </td>
+                      <td style="padding:4px 6px;"><%= b.singer_name %><%= b.partner_name ? ' & ' + b.partner_name : '' %></td>
+                      <td style="padding:4px 6px;"><%= b.scale %></td>
+                      <td style="padding:4px 6px;"><%= b.speed %></td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
         </div>
-      </div>
-    <% } %>
+      <% }) %>
+
+      <% if (readySessions.length) { %>
+        <form action="/admin/import-sessions" method="POST" style="margin-top:18px;">
+          <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+          <input type="hidden" name="step" value="confirm">
+          <input type="hidden" name="date_format" value="<%= chosenFormat %>">
+          <input type="hidden" name="fingerprint" value="<%= pv.fingerprint %>">
+          <input type="hidden" name="replace_dates" value="<%= datesWithBhajans.map((s) => s.date).join(',') %>">
+          <textarea name="raw_text" hidden aria-hidden="true"><%= importText %></textarea>
+          <% if (datesWithBhajans.length) { %>
+            <label style="display:flex; gap:10px; align-items:flex-start; margin-bottom:10px; color:var(--ink);">
+              <input type="checkbox" name="replace_existing" value="1" style="margin-top:3px;">
+              <span>
+                Replace the bhajans already saved on <%= datesWithBhajans.length === 1 ? 'this date' : 'these ' + datesWithBhajans.length + ' dates' %>
+                (<%= datesWithBhajans.map((s) => s.dateLabel).join('; ') %>).
+                If you leave this unticked, those dates are skipped.
+              </span>
+            </label>
+          <% } %>
+          <p style="margin:0 0 12px 0; font-size:13px; color:var(--ink-soft);">A backup of the database is saved before anything is written.</p>
+          <button type="submit" class="button button-success" style="padding:12px 28px; font-weight:700; font-size:15px; cursor:pointer;">
+            Import <%= readySessions.length %> session(s)
+          </button>
+        </form>
+      <% } %>
+    </div>
   <% } %>
 
   <div class="card" style="padding:24px; margin-bottom:24px;">
     <form action="/admin/import-sessions" method="POST">
       <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+      <input type="hidden" name="step" value="preview">
       <div style="margin-bottom:16px;">
         <label for="rawSessionText" style="display:block; font-weight:700; font-size:15px; margin-bottom:8px; color:var(--ink);">
           Paste Session Text / WhatsApp Plan Data below:
         </label>
-        <textarea id="rawSessionText" name="raw_text" required rows="14" placeholder="Paste your session export or plan text here...&#10;&#10;Example (WhatsApp Session Export):&#10;*SRI SATHYA SAI SEVA ORGANISATION*&#10;*BHAJAN PROGRAM – Thursday, Oct 22, 2026*&#10;Total Bhajans: 2&#10;--------------------------------------------------&#10;&#10;1. [Ganesha] Tum Ho Vighna Vinasha Ganesha&#10;   Singer: Prashant Bhatt (with Nisarg Chaudhry)&#10;   Pitch: F# | Tempo: Medium&#10;&#10;2. [Mata] Omkara Roopini Janani Ma&#10;   Singer: Gopinadhan Kalon&#10;   Pitch: 1P | Tempo: Medium&#10;&#10;--------------------------------------------------&#10;Sai Ram to all Accompanists &amp; Devotees&#10;Live Plan: https://bhajanplanner.typhoone.xyz/plan-view?session_date=2026-10-22" class="filter-input" style="width:100%; padding:14px; font-family:monospace; font-size:13.5px; line-height:1.5; resize:vertical; box-sizing:border-box;"></textarea>
+        <textarea id="rawSessionText" name="raw_text" required rows="14" placeholder="Paste your session export or plan text here...&#10;&#10;Example (WhatsApp Session Export):&#10;*SRI SATHYA SAI SEVA ORGANISATION*&#10;*BHAJAN PROGRAM – Thursday, Oct 22, 2026*&#10;Total Bhajans: 2&#10;--------------------------------------------------&#10;&#10;1. [Ganesha] Tum Ho Vighna Vinasha Ganesha&#10;   Singer: Prashant Bhatt (with Nisarg Chaudhry)&#10;   Pitch: F# | Tempo: Medium&#10;&#10;2. [Mata] Omkara Roopini Janani Ma&#10;   Singer: Gopinadhan Kalon&#10;   Pitch: 1P | Tempo: Medium&#10;&#10;--------------------------------------------------&#10;Sai Ram to all Accompanists &amp; Devotees&#10;Live Plan: https://bhajanplanner.typhoone.xyz/plan-view?session_date=2026-10-22" class="filter-input" style="width:100%; padding:14px; font-family:monospace; font-size:13.5px; line-height:1.5; resize:vertical; box-sizing:border-box;"><%= importText %></textarea>
       </div>
 
+      <fieldset style="border:1px solid <%= pv && pv.ambiguousDates ? '#f9a825' : 'var(--border)' %>; border-radius:10px; padding:12px 14px; margin:0 0 16px 0;">
+        <legend style="font-weight:700; font-size:14px; color:var(--ink); padding:0 6px;">How to read dates like 05/06/2026</legend>
+        <% if (pv && pv.ambiguousDates) { %>
+          <p style="margin:0 0 8px 0; color:#8a5a00; font-size:13px;">Some dates in this text can be read two ways. Choose how they are written, then check again.</p>
+        <% } %>
+        <label style="display:block; margin-bottom:6px;"><input type="radio" name="date_format" value="auto" <%= chosenFormat === 'auto' ? 'checked' : '' %>> Work it out from the text (weekday names and other dates)</label>
+        <label style="display:block; margin-bottom:6px;"><input type="radio" name="date_format" value="dmy" <%= chosenFormat === 'dmy' ? 'checked' : '' %>> Day first: DD/MM/YYYY (05/06/2026 is 5 June)</label>
+        <label style="display:block;"><input type="radio" name="date_format" value="mdy" <%= chosenFormat === 'mdy' ? 'checked' : '' %>> Month first: MM/DD/YYYY (05/06/2026 is 6 May)</label>
+      </fieldset>
+
+      <p style="margin:0 0 14px 0; font-size:13px; color:var(--ink-soft);">
+        Only past sessions can be imported: today's and future sessions are filled in through the submission form.
+      </p>
+
       <button type="submit" class="button button-success" style="padding:12px 28px; font-weight:700; font-size:15px; cursor:pointer;">
-        Import Sessions to Database
+        <%= pv ? 'Check Again' : 'Preview Import' %>
       </button>
     </form>
   </div>

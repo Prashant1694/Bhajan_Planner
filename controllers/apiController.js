@@ -3,7 +3,19 @@ const BhajanSubmission = require("../models/BhajanSubmission");
 const DeityRule = require("../models/DeityRule");
 const UserPresence = require("../models/UserPresence");
 const { getSectionName, resolveVisitorId } = require("../middleware/activityTracker");
-const { getMasterCatalog, getSingersCatalog } = require("../services/catalogCache");
+const {
+  getMasterCatalog,
+  getSingersCatalog,
+  findMasterByTitle
+} = require("../services/catalogCache");
+
+// Matches the submissions of one bhajan: by its catalogue id when the title is in the Master
+// Bank (so sessions from before a title correction still count), and always by title.
+async function sameBhajanCondition(title) {
+  const titleMatch = { title: { [Sequelize.Op.like]: title } };
+  const master = findMasterByTitle(await getMasterCatalog(), title);
+  return master ? { [Sequelize.Op.or]: [titleMatch, { master_id: master.id }] } : titleMatch;
+}
 
 const {
   DEITY_ALIASES,
@@ -83,8 +95,10 @@ exports.checkCooldown = async (req, res) => {
 
     const recentSubmission = await BhajanSubmission.findOne({
       where: {
-        title: { [Sequelize.Op.like]: title },
-        session_date: { [Sequelize.Op.gte]: thirtyDaysAgo.toISOString().split("T")[0] }
+        [Sequelize.Op.and]: [
+          await sameBhajanCondition(title),
+          { session_date: { [Sequelize.Op.gte]: thirtyDaysAgo.toISOString().split("T")[0] } }
+        ]
       },
       order: [["session_date", "DESC"]],
       raw: true
@@ -106,6 +120,7 @@ exports.getScaleSuggestions = async (req, res) => {
 
     const cleanTitle = title.trim();
     const singersCatalog = await getSingersCatalog();
+    const sameBhajan = await sameBhajanCondition(cleanTitle);
 
     let targetGender = gender ? gender.trim() : null;
     if (!targetGender && singer_name && singer_name.trim()) {
@@ -127,9 +142,13 @@ exports.getScaleSuggestions = async (req, res) => {
       singer_name && singer_name.trim()
         ? BhajanSubmission.findOne({
             where: {
-              title: { [Sequelize.Op.like]: cleanTitle },
-              singer_name: { [Sequelize.Op.like]: singer_name.trim() },
-              scale: validScaleCondition
+              [Sequelize.Op.and]: [
+                sameBhajan,
+                {
+                  singer_name: { [Sequelize.Op.like]: singer_name.trim() },
+                  scale: validScaleCondition
+                }
+              ]
             },
             order: [
               ["created_at", "DESC"],
@@ -149,14 +168,18 @@ exports.getScaleSuggestions = async (req, res) => {
 
       genderSubPromise = BhajanSubmission.findAll({
         where: {
-          title: { [Sequelize.Op.like]: cleanTitle },
-          [Sequelize.Op.or]: [
-            { gender: targetGender },
-            ...(singerNamesList.length > 0
-              ? [{ singer_name: { [Sequelize.Op.in]: singerNamesList } }]
-              : [])
-          ],
-          scale: validScaleCondition
+          [Sequelize.Op.and]: [
+            sameBhajan,
+            {
+              [Sequelize.Op.or]: [
+                { gender: targetGender },
+                ...(singerNamesList.length > 0
+                  ? [{ singer_name: { [Sequelize.Op.in]: singerNamesList } }]
+                  : [])
+              ],
+              scale: validScaleCondition
+            }
+          ]
         },
         attributes: ["scale"],
         raw: true

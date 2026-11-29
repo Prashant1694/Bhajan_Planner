@@ -2,7 +2,7 @@ const bcrypt = require("bcrypt");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { Op } = require("sequelize");
+const { Op, QueryTypes } = require("sequelize");
 
 const sequelize = require("../config/database");
 const { decodeHtmlEntities } = require("./securityHelpers");
@@ -29,40 +29,75 @@ const LiveStream = require("../models/LiveStream");
 const LiveStreamPreset = require("../models/LiveStreamPreset");
 const StudioProject = require("../models/StudioProject");
 
+// WAL lets pages keep reading while one request writes. The mode is stored in the database file
+// itself, so switching once at start-up covers every connection opened later.
+async function ensureWalMode() {
+  try {
+    const rows = await sequelize.query("PRAGMA journal_mode = WAL", { type: QueryTypes.SELECT });
+    const mode = String((rows && rows[0] && rows[0].journal_mode) || "").toLowerCase();
+    if (mode === "wal") {
+      console.log("✅ SQLite journal mode: WAL.");
+    } else {
+      console.warn(
+        `⚠️ SQLite journal mode is "${mode || "unknown"}", not WAL: saving still works, but pages wait while someone saves.`
+      );
+    }
+    return mode;
+  } catch (err) {
+    console.error("Could not switch SQLite to WAL mode:", err.message);
+    return null;
+  }
+}
+
+// Start-up guarantee: at least one active super admin exists. When none does, the account named
+// by SUPER_ADMIN_USER becomes a super admin again if it exists, and is created otherwise.
+// (Creating it while that username still existed, e.g. after it had been demoted, broke the
+// UNIQUE constraint and every start-up failed.)
 async function initializeSuperAdmin() {
-  const superAdminCount = await AdminUser.count({
-    where: { role: "super_admin" }
+  const activeSuperAdmins = await AdminUser.count({
+    where: { role: "super_admin", is_active: true }
   });
+  if (activeSuperAdmins > 0) return;
 
-  if (superAdminCount > 0) return;
-
-  const username = process.env.SUPER_ADMIN_USER;
-  const password = process.env.SUPER_ADMIN_PASS;
-  const displayName = process.env.SUPER_ADMIN_DISPLAY_NAME || "Super Admin";
+  let username = process.env.SUPER_ADMIN_USER;
+  let password = process.env.SUPER_ADMIN_PASS;
+  let displayName = process.env.SUPER_ADMIN_DISPLAY_NAME || "Super Admin";
+  let googleEmail = process.env.SUPER_ADMIN_GOOGLE_EMAIL
+    ? process.env.SUPER_ADMIN_GOOGLE_EMAIL.trim().toLowerCase()
+    : null;
 
   if (!username || !password) {
-    if (process.env.NODE_ENV === "test") {
-      const testHash = await bcrypt.hash("testadmin123", 10);
-      await AdminUser.create({
-        username: "testadmin",
-        display_name: "Test Admin",
-        password_hash: testHash,
-        role: "super_admin",
-        is_active: true
-      });
-      console.log("✅ Test super admin account created.");
-      return;
+    if (process.env.NODE_ENV !== "test") {
+      throw new Error("SUPER_ADMIN_USER and SUPER_ADMIN_PASS must be configured.");
     }
-    throw new Error("SUPER_ADMIN_USER and SUPER_ADMIN_PASS must be configured.");
+    username = "testadmin";
+    password = "testadmin123";
+    displayName = "Test Admin";
+    googleEmail = null;
   }
 
-  const passwordHash = await bcrypt.hash(password, 12);
+  const cleanUsername = username.trim().toLowerCase();
+  const existing = await AdminUser.findOne({ where: { username: cleanUsername } });
+  if (existing) {
+    // The password stays as it is: nobody's password changes behind their back.
+    await existing.update({ role: "super_admin", is_active: true });
+    console.warn(
+      `⚠️ No active super admin was found; "${cleanUsername}" (SUPER_ADMIN_USER) is a super admin again.`
+    );
+    return;
+  }
 
+  if (googleEmail && (await AdminUser.count({ where: { google_email: googleEmail } })) > 0) {
+    console.warn(
+      "⚠️ SUPER_ADMIN_GOOGLE_EMAIL already belongs to another admin; the new super admin is created without Google sign-in."
+    );
+    googleEmail = null;
+  }
+
+  const passwordHash = await bcrypt.hash(password, process.env.NODE_ENV === "test" ? 10 : 12);
   await AdminUser.create({
-    username: username.trim().toLowerCase(),
-    google_email: process.env.SUPER_ADMIN_GOOGLE_EMAIL
-      ? process.env.SUPER_ADMIN_GOOGLE_EMAIL.trim().toLowerCase()
-      : null,
+    username: cleanUsername,
+    google_email: googleEmail,
     display_name: displayName.trim(),
     password_hash: passwordHash,
     role: "super_admin",
@@ -70,6 +105,110 @@ async function initializeSuperAdmin() {
   });
 
   console.log("✅ Initial super admin account created.");
+}
+
+// Submissions carry the id of their catalogue entry (master_id), so correcting a bhajan's title
+// in the Master Bank does not cut it off from its history.
+async function ensureSubmissionMasterLink() {
+  try {
+    const [columns] = await sequelize.query("PRAGMA table_info(bhajans_submitted_v2)");
+    if (columns && columns.length > 0 && !columns.some((col) => col.name === "master_id")) {
+      await sequelize.query("ALTER TABLE bhajans_submitted_v2 ADD COLUMN master_id INTEGER");
+    }
+    await sequelize.query(
+      "CREATE INDEX IF NOT EXISTS idx_sub_master_id ON bhajans_submitted_v2(master_id)"
+    );
+  } catch (err) {
+    console.error("Submission master_id column check failed:", err.message);
+  }
+}
+
+const SUBMISSION_BACKFILL_KEY = "submission_master_id_backfill";
+
+// Runs once per database: links the submissions saved before master_id existed to their
+// catalogue entry. A title links when it is the same ignoring case and spacing, or failing that
+// the same letters and digits (the key the app uses everywhere else). A title that could belong
+// to two different catalogue entries stays unlinked rather than risk a wrong link.
+// Plain SQL on purpose: Model.update silently skips a column the model does not define, which
+// would mark the work done without linking anything.
+async function backfillSubmissionMasterIds() {
+  try {
+    await sequelize.query(
+      "CREATE TABLE IF NOT EXISTS _app_meta (key VARCHAR(100) PRIMARY KEY, value TEXT)"
+    );
+    const [doneRows] = await sequelize.query(
+      "SELECT value FROM _app_meta WHERE key = :key LIMIT 1",
+      { replacements: { key: SUBMISSION_BACKFILL_KEY } }
+    );
+    if (doneRows && doneRows[0]) return null;
+
+    const { normalizeTitleKey } = require("./catalogCache");
+    const { normalizeBhajanTitle } = require("./plannerService");
+
+    // Active rows first, then the oldest id: that row wins when the same title exists twice.
+    const [masters] = await sequelize.query(
+      "SELECT id, title FROM master_bhajans ORDER BY is_active DESC, id ASC"
+    );
+    const byExact = new Map();
+    const byKey = new Map();
+    const titlesByKey = new Map();
+    for (const master of masters) {
+      const exact = normalizeBhajanTitle(master.title);
+      if (exact && !byExact.has(exact)) byExact.set(exact, master.id);
+      const key = normalizeTitleKey(master.title);
+      if (!key) continue;
+      if (!byKey.has(key)) byKey.set(key, master.id);
+      if (!titlesByKey.has(key)) titlesByKey.set(key, new Set());
+      titlesByKey.get(key).add(exact);
+    }
+
+    const [submissions] = await sequelize.query(
+      "SELECT id, title FROM bhajans_submitted_v2 WHERE master_id IS NULL"
+    );
+    const idsByMaster = new Map();
+    let linked = 0;
+    for (const row of submissions) {
+      let masterId = byExact.get(normalizeBhajanTitle(row.title));
+      if (!masterId) {
+        const key = normalizeTitleKey(row.title);
+        // Two differently written catalogue titles share this key: do not guess between them.
+        if (key && titlesByKey.has(key) && titlesByKey.get(key).size === 1) {
+          masterId = byKey.get(key);
+        }
+      }
+      if (!masterId) continue;
+      if (!idsByMaster.has(masterId)) idsByMaster.set(masterId, []);
+      idsByMaster.get(masterId).push(row.id);
+      linked++;
+    }
+
+    await sequelize.transaction(async (transaction) => {
+      for (const [masterId, ids] of idsByMaster) {
+        for (let i = 0; i < ids.length; i += 500) {
+          await sequelize.query(
+            "UPDATE bhajans_submitted_v2 SET master_id = :masterId WHERE master_id IS NULL AND id IN (:ids)",
+            { replacements: { masterId, ids: ids.slice(i, i + 500) }, transaction }
+          );
+        }
+      }
+      await sequelize.query(
+        "INSERT INTO _app_meta (key, value) VALUES (:key, :value) ON CONFLICT(key) DO UPDATE SET value = :value",
+        {
+          replacements: { key: SUBMISSION_BACKFILL_KEY, value: new Date().toISOString() },
+          transaction
+        }
+      );
+    });
+    if (submissions.length > 0) {
+      console.log(
+        `🔗 Linked ${linked} of ${submissions.length} earlier submissions to their Master Bank entry.`
+      );
+    }
+    return { linked, unlinked: submissions.length - linked };
+  } catch (err) {
+    console.error("Linking earlier submissions to the Master Bank failed:", err.message);
+    return null;
+  }
 }
 
 async function ensureMasterBhajanSchema() {
@@ -664,9 +803,14 @@ async function repairEscapedBulletinTitles() {
   }
 }
 
+// Start-up only. It also marks live streams as ended and starts the timers, so it must never
+// run from a request.
 async function initializeDatabase() {
   try {
+    await ensureWalMode();
     await sequelize.sync();
+    // Before anything reads submissions: the model selects this column.
+    await ensureSubmissionMasterLink();
     await LiveStream.update(
       { status: "offline", ended_at: new Date(), updated_at: new Date() },
       { where: { status: "live" } }
@@ -687,6 +831,7 @@ async function initializeDatabase() {
     await initializeSuperAdmin();
     await migrateLegacySubmissions();
     await syncMasterBhajans();
+    await backfillSubmissionMasterIds();
     await initDeityRules();
     await normalizeDeityNames();
     await repairEscapedBulletinTitles();
@@ -708,7 +853,11 @@ async function initializeDatabase() {
 
 module.exports = {
   initializeDatabase,
+  initializeSuperAdmin,
+  ensureWalMode,
   repairEscapedBulletinTitles,
   ensureMasterBhajanSchema,
+  ensureSubmissionMasterLink,
+  backfillSubmissionMasterIds,
   syncMasterBhajans
 };

@@ -78,6 +78,43 @@ async function normalizeSequenceOrder(sequenceId, transaction) {
   }
 }
 
+function sequenceLabel(sequence) {
+  return `${sequence.sequence_type === "Manual" ? "Manual sequence" : "Sequence"} ${sequence.sequence_number}`;
+}
+
+// A finalized sequence is read-only until someone unfinalizes it.
+function assertSequenceEditable(sequence) {
+  if (sequence && sequence.status === "Finalized") {
+    throw new Error(
+      `${sequenceLabel(sequence)} is finalized. Unfinalize it first if it needs to change.`
+    );
+  }
+}
+
+// Removing (or changing) a bhajan would also change the sequence it is in.
+async function assertBhajansNotInFinalizedSequence(bhajanIds, transaction, action = "removing") {
+  if (!bhajanIds.length) return;
+  const locked = await DiwaliSequenceEntry.findOne({
+    where: { participant_bhajan_id: { [Op.in]: bhajanIds } },
+    include: [
+      {
+        model: DiwaliSequence,
+        as: "sequence",
+        where: { status: "Finalized" },
+        attributes: ["sequence_number", "sequence_type", "status"]
+      },
+      { model: DiwaliParticipantBhajan, as: "participantBhajan", attributes: ["bhajan_title"] }
+    ],
+    transaction
+  });
+  if (locked) {
+    const title = locked.participantBhajan ? locked.participantBhajan.bhajan_title : "This bhajan";
+    throw new Error(
+      `"${title}" is in ${sequenceLabel(locked.sequence)}, which is finalized. Unfinalize that sequence before ${action} it.`
+    );
+  }
+}
+
 async function normalizeSequencesAfterBhajanRemoval(bhajanIds, transaction) {
   if (!bhajanIds.length) return;
   const assignments = await DiwaliSequenceEntry.findAll({
@@ -194,10 +231,8 @@ async function createParticipantWithBhajans({
     resolvedEventId = defaultEvent.id;
   } else {
     const ev = await DiwaliEvent.findByPk(resolvedEventId);
-    if (!ev) {
-      const defaultEvent = await getOrCreateDefaultEvent();
-      resolvedEventId = defaultEvent.id;
-    }
+    // Never fall back to another year: the entry belongs to the year the form showed.
+    if (!ev) throw new Error("That Diwali year no longer exists. Please reload the page.");
   }
 
   const t = await sequelize.transaction();
@@ -348,11 +383,12 @@ async function updateParticipantWithBhajans(
       throw new Error("One or more selected singer pairs do not belong to this Diwali event. Reload and try again.");
     }
 
-    participant.lead_name = cleanLead;
-    participant.partner_name = cleanPartner;
-    participant.gender = cleanGender;
-    participant.remarks = (remarks || "").trim();
-    await participant.save({ transaction: t });
+    // The pair's names show in every sequence its bhajans are in.
+    const same = (a, b) => String(a || "").trim() === String(b || "").trim();
+    const pairNamesChanged =
+      !same(participant.lead_name, cleanLead) ||
+      !same(participant.partner_name, cleanPartner) ||
+      !same(participant.gender, cleanGender);
 
     // Continue order numbers within each destination pair. Existing bhajan IDs
     // are preserved so any sequence entry remains linked to the same bhajan.
@@ -372,6 +408,10 @@ async function updateParticipantWithBhajans(
       ));
     });
 
+    // First work out every change, then check it, then write: a finalized sequence is read-only, so
+    // this form must not change what one shows either (a bhajan's title, pitch, deity, remarks or
+    // pair, or its pair's names). New bhajans and bhajans in draft sequences can still be edited.
+    const planned = [];
     for (const b of validBhajans) {
       const title = (b.bhajan_title || "").trim();
       const assignedPairId = b.participant_id === undefined || b.participant_id === null || b.participant_id === ""
@@ -403,26 +443,54 @@ async function updateParticipantWithBhajans(
       const nextOrder = (nextOrderByPair.get(assignedPairId) || 0) + 1;
       nextOrderByPair.set(assignedPairId, nextOrder);
       const bhajanId = b.id ? requirePositiveId(b.id, "bhajan") : null;
+      const savedRecord = bhajanId ? existingMap.get(bhajanId) : null;
+      // A field the form did not send keeps its saved value. (The edit form had no Shruti
+      // field, so every edit used to erase it.)
+      const field = (name) =>
+        b[name] === undefined && savedRecord ? savedRecord[name] || "" : String(b[name] || "").trim();
       const values = {
         participant_id: assignedPairId,
         event_id: participant.event_id,
         master_bhajan_id: masterId,
         bhajan_title: title,
-        scale: (b.scale || "").trim(),
-        tabla: (b.tabla || "").trim(),
-        shruti: (b.shruti || "").trim(),
-        deity: (b.deity || "").trim(),
-        remarks: (b.remarks || "").trim(),
+        scale: field("scale"),
+        tabla: field("tabla"),
+        shruti: field("shruti"),
+        deity: field("deity"),
+        remarks: field("remarks"),
         original_order: nextOrder
       };
+      if (bhajanId && !savedRecord) {
+        throw new Error("One or more selected bhajans no longer belong to this pair. Reload and try again.");
+      }
+      planned.push({ bhajanId, savedRecord, values });
+    }
 
+    const shownFields = ["bhajan_title", "scale", "tabla", "shruti", "deity", "remarks"];
+    const changedIds = planned
+      .filter(({ savedRecord, values }) =>
+        savedRecord && (
+          pairNamesChanged ||
+          Number(savedRecord.participant_id) !== Number(values.participant_id) ||
+          shownFields.some((name) => !same(savedRecord[name], values[name]))
+        ))
+      .map(({ bhajanId }) => bhajanId);
+    if (pairNamesChanged) {
+      // Also the pair's bhajans left out of this form: their sequences show the names too.
+      for (const id of existingMap.keys()) if (!changedIds.includes(id)) changedIds.push(id);
+    }
+    await assertBhajansNotInFinalizedSequence(changedIds, t, "changing");
+
+    participant.lead_name = cleanLead;
+    participant.partner_name = cleanPartner;
+    participant.gender = cleanGender;
+    participant.remarks = (remarks || "").trim();
+    await participant.save({ transaction: t });
+
+    for (const { bhajanId, savedRecord, values } of planned) {
       if (bhajanId) {
-        const existingRecord = existingMap.get(bhajanId);
-        if (!existingRecord) {
-          throw new Error("One or more selected bhajans no longer belong to this pair. Reload and try again.");
-        }
-        Object.assign(existingRecord, values);
-        await existingRecord.save({ transaction: t });
+        Object.assign(savedRecord, values);
+        await savedRecord.save({ transaction: t });
         existingMap.delete(bhajanId);
       } else {
         await DiwaliParticipantBhajan.create(values, { transaction: t });
@@ -434,6 +502,7 @@ async function updateParticipantWithBhajans(
     // deleted, and their sequence links are cleaned up transactionally.
     const removedIds = [...existingMap.keys()];
     if (removedIds.length) {
+      await assertBhajansNotInFinalizedSequence(removedIds, t);
       await normalizeSequencesAfterBhajanRemoval(removedIds, t);
       await DiwaliParticipantBhajan.destroy({
         where: { id: { [Op.in]: removedIds } },
@@ -465,6 +534,7 @@ async function deleteParticipant(id, eventId) {
       transaction
     });
     const bhajanIds = bhajans.map((bhajan) => bhajan.id);
+    await assertBhajansNotInFinalizedSequence(bhajanIds, transaction);
     await normalizeSequencesAfterBhajanRemoval(bhajanIds, transaction);
     if (bhajanIds.length) {
       await DiwaliParticipantBhajan.destroy({
@@ -492,6 +562,7 @@ async function deleteBhajan(bhajanId, eventId) {
     if (!bhajan) throw new Error("Bhajan not found for the selected Diwali event.");
 
     // Pairs are independent records and may legitimately have no bhajans.
+    await assertBhajansNotInFinalizedSequence([id], transaction);
     await normalizeSequencesAfterBhajanRemoval([id], transaction);
     await bhajan.destroy({ transaction });
     await transaction.commit();
@@ -634,6 +705,22 @@ async function getStats(eventId) {
 // 3. FAIR DISTRIBUTION SEQUENCE GENERATOR
 // ============================================================
 
+// Regenerating rebuilds every automatic sequence, so it waits until none of them is finalized.
+async function assertNoFinalizedAutoSequences(eventId, transaction) {
+  const finalized = await DiwaliSequence.findAll({
+    where: { event_id: eventId, sequence_type: "Auto", status: "Finalized" },
+    attributes: ["sequence_number"],
+    order: [["sequence_number", "ASC"]],
+    transaction
+  });
+  if (finalized.length) {
+    const many = finalized.length > 1;
+    throw new Error(
+      `Sequence${many ? "s" : ""} ${finalized.map((s) => s.sequence_number).join(", ")} ${many ? "are" : "is"} finalized, so nothing was regenerated. Unfinalize ${many ? "them" : "it"} first if the sequences really need to be rebuilt.`
+    );
+  }
+}
+
 /**
  * Distributes selected bhajans into numSequences using a balanced, fair algorithm:
  * - Every selected bhajan appears exactly once. No duplicates, none lost.
@@ -664,6 +751,7 @@ async function generateFairSequences(eventId, numSequences, options = {}) {
 
   const event = await DiwaliEvent.findByPk(eventId);
   if (!event) throw new Error("Diwali event not found.");
+  await assertNoFinalizedAutoSequences(eventId);
 
   // Bhajans already placed in a manual sequence must not be reintroduced
   // when automatic sequences are generated or regenerated.
@@ -799,12 +887,34 @@ async function generateFairSequences(eventId, numSequences, options = {}) {
 
   const transaction = await sequelize.transaction();
   try {
+    // Checked again inside the transaction: someone may have finalized one meanwhile.
+    await assertNoFinalizedAutoSequences(eventId, transaction);
     const previousSequences = await DiwaliSequence.findAll({
       where: { event_id: eventId, sequence_type: "Auto" },
-      attributes: ["id", "sequence_number"],
+      attributes: [
+        "id",
+        "sequence_number",
+        "assigned_date",
+        "session_period",
+        "harmonium_player",
+        "tabla_player"
+      ],
       transaction
     });
     const previousIds = previousSequences.map((sequence) => sequence.id);
+    // Date, morning/evening and musicians belong to the session slot, not to its bhajans:
+    // the new sequence N keeps what sequence N had.
+    const slotSettings = new Map(
+      previousSequences.map((sequence) => [
+        Number(sequence.sequence_number),
+        {
+          assigned_date: sequence.assigned_date || null,
+          session_period: sequence.session_period || "Morning",
+          harmonium_player: sequence.harmonium_player || null,
+          tabla_player: sequence.tabla_player || null
+        }
+      ])
+    );
 
     // Regenerating one category must not silently erase the other category.
     const untouchedCategories = ["Gents", "Ladies"].filter((category) => !categories.includes(category));
@@ -850,6 +960,7 @@ async function generateFairSequences(eventId, numSequences, options = {}) {
     const createdSequences = [];
     for (const bucket of sequenceBuckets) {
       const sequence = await DiwaliSequence.create({
+        ...(slotSettings.get(bucket.sequenceNumber) || {}),
         event_id: eventId,
         sequence_number: bucket.sequenceNumber,
         sequence_type: "Auto",
@@ -913,6 +1024,7 @@ async function deleteSequence(eventId, sequenceId) {
       transaction: t
     });
     if (!sequence) throw new Error("Sequence not found for the selected Diwali event.");
+    assertSequenceEditable(sequence);
 
     await DiwaliSequenceEntry.destroy({
       where: { sequence_id: sequence.id },
@@ -1002,6 +1114,7 @@ async function updateSequenceEntriesOrder(sequenceId, orderedEntryIds, eventId) 
       transaction
     });
     if (!sequence) throw new Error("Sequence not found for the selected Diwali event.");
+    assertSequenceEditable(sequence);
     await persistSequenceOrder(id, orderedEntryIds, transaction);
     await transaction.commit();
     return true;
@@ -1028,6 +1141,8 @@ async function moveEntryToAnotherSequence(entryId, targetSequenceId, targetOrder
       Number(targetSequence.event_id) !== Number(eventId))) {
       throw new Error("Sequences can only be edited within the selected Diwali event.");
     }
+    assertSequenceEditable(sourceSequence);
+    assertSequenceEditable(targetSequence);
     // Automatic and manual sequences share one event-wide bhajan assignment pool.
     // Moving the existing entry changes its sequence; it never creates a duplicate.
     const duplicateAssignment = await DiwaliSequenceEntry.findOne({
@@ -1151,6 +1266,7 @@ async function addBhajansToManualSequence(sequenceId, participantBhajanIds, even
       transaction
     });
     if (!sequence) throw new Error("Manual sequence not found for the selected Diwali event.");
+    assertSequenceEditable(sequence);
 
     const bhajans = await DiwaliParticipantBhajan.findAll({
       where: { id: { [Op.in]: ids }, event_id: sequence.event_id },
@@ -1205,6 +1321,7 @@ async function removeBhajanFromManualSequence(sequenceId, entryId, eventId) {
       transaction
     });
     if (!sequence) throw new Error("Manual sequence not found for the selected Diwali event.");
+    assertSequenceEditable(sequence);
     const entry = await DiwaliSequenceEntry.findOne({
       where: { id: rowId, sequence_id: id },
       transaction
@@ -1235,6 +1352,7 @@ async function assignSequenceDate(sequenceId, assignedDate, eventId) {
     where: { id, ...(eventId ? { event_id: requirePositiveId(eventId, "event") } : {}) }
   });
   if (!seq) throw new Error("Sequence not found for the selected Diwali event.");
+  assertSequenceEditable(seq);
   seq.assigned_date = date || null;
   await seq.save();
   return seq;
@@ -1250,6 +1368,7 @@ async function assignSequencePeriod(sequenceId, sessionPeriod, eventId) {
     where: { id, ...(eventId ? { event_id: requirePositiveId(eventId, "event") } : {}) }
   });
   if (!seq) throw new Error("Sequence not found for the selected Diwali event.");
+  assertSequenceEditable(seq);
   seq.session_period = period;
   await seq.save();
   return seq;
@@ -1261,6 +1380,7 @@ async function assignSequenceMusicians(sequenceId, harmoniumPlayer, tablaPlayer,
     where: { id, ...(eventId ? { event_id: requirePositiveId(eventId, "event") } : {}) }
   });
   if (!seq) throw new Error("Sequence not found for the selected Diwali event.");
+  assertSequenceEditable(seq);
 
   const harmonium = String(harmoniumPlayer || "").trim();
   const tabla = String(tablaPlayer || "").trim();
@@ -1283,11 +1403,26 @@ async function finalizeSequence(sequenceId, eventId) {
     where: { id, ...(eventId ? { event_id: requirePositiveId(eventId, "event") } : {}) }
   });
   if (!seq) throw new Error("Sequence not found for the selected Diwali event.");
+  if (seq.status === "Finalized") return seq;
   if (!String(seq.harmonium_player || "").trim() || !String(seq.tabla_player || "").trim()) {
     throw new Error("Assign both a harmonium player and a tabla player before finalizing this session.");
   }
   seq.status = "Finalized";
   seq.finalized_at = new Date();
+  await seq.save();
+  return seq;
+}
+
+// Makes a finalized sequence editable again (back to Draft).
+async function unfinalizeSequence(sequenceId, eventId) {
+  const id = requirePositiveId(sequenceId, "sequence");
+  const seq = await DiwaliSequence.findOne({
+    where: { id, ...(eventId ? { event_id: requirePositiveId(eventId, "event") } : {}) }
+  });
+  if (!seq) throw new Error("Sequence not found for the selected Diwali event.");
+  if (seq.status !== "Finalized") return seq;
+  seq.status = "Draft";
+  seq.finalized_at = null;
   await seq.save();
   return seq;
 }
@@ -1319,5 +1454,6 @@ module.exports = {
   assignSequenceDate,
   assignSequencePeriod,
   assignSequenceMusicians,
-  finalizeSequence
+  finalizeSequence,
+  unfinalizeSequence
 };

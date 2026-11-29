@@ -60,12 +60,12 @@ test("Diwali request helper loads before inline editor actions and is cache-bust
 
   assert.ok(script.indexOf("window.diwaliPost = diwaliPost;") < script.indexOf("function initDiwaliModule()"));
   for (const view of [sequenceEditor, dashboard, entry, importView]) {
-    assert.match(view, /\/js\/diwali\.js\?v=7\.2\.1/);
+    assert.match(view, /\/js\/diwali\.js\?v=7\.3"/);
   }
   const cacheMatch = serviceWorker.match(/CACHE_VERSION = "v(\d+)\.(\d+)"/);
   assert.ok(cacheMatch, "Service Worker must define semantic CACHE_VERSION");
   const major = Number(cacheMatch[1]);
   const minor = Number(cacheMatch[2]);
   assert.ok(major > 6 || (major === 6 && minor >= 13), "CACHE_VERSION must be >= v6.13");
-  assert.match(serviceWorker, /\/js\/diwali\.js\?v=7\.2\.1/);
+  assert.match(serviceWorker, /\/js\/diwali\.js\?v=7\.3"/);
 });

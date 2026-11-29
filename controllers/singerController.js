@@ -1,9 +1,25 @@
-const { Sequelize } = require("sequelize");
+const { Sequelize, Op } = require("sequelize");
 const bcrypt = require("bcrypt");
+const sequelize = require("../config/database");
 const Singer = require("../models/Singer");
 const BhajanSubmission = require("../models/BhajanSubmission");
-const { timeSince, formatDateHuman } = require("../services/helpers");
+const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
+const SingerBookmark = require("../models/SingerBookmark");
+const { timeSince, formatDateHuman, normalizeName } = require("../services/helpers");
 const { invalidateSingerCache } = require("../services/catalogCache");
+
+// Rows whose column holds this name, ignoring case and surrounding spaces (how the Singers page
+// already matches history to people).
+function sameNameIn(column, name) {
+  return {
+    [Op.and]: [
+      sequelize.where(
+        sequelize.fn("lower", sequelize.fn("trim", sequelize.col(column))),
+        String(name).trim().toLowerCase()
+      )
+    ]
+  };
+}
 
 exports.showSingers = async (req, res) => {
   try {
@@ -135,16 +151,55 @@ exports.addSinger = async (req, res) => {
   }
 };
 
+// A rename also renames the singer in their past and planned bhajans (as lead or partner) and
+// in the session recordings' bhajan list, all in one step. Only the directory entry used to
+// change, which cut the singer off from their history.
 exports.editSinger = async (req, res) => {
   try {
     const { name, gender } = req.body;
-    if (name && name.trim()) {
-      await Singer.update(
-        { name: name.trim(), gender: gender || null },
-        { where: { id: req.params.id } }
-      );
-      invalidateSingerCache();
+    const newName = String(name || "").trim();
+    if (!newName) return res.redirect("/admin/singers");
+
+    const id = Number(req.params.id);
+    const outcome = await sequelize.transaction(async (transaction) => {
+      const singer = await Singer.findByPk(id, { transaction });
+      if (!singer) return { error: "Singer not found." };
+      const oldName = singer.name;
+
+      if (normalizeName(oldName) !== normalizeName(newName)) {
+        const clash = await Singer.findOne({
+          where: { [Op.and]: [{ id: { [Op.ne]: id } }, sameNameIn("name", newName)] },
+          transaction
+        });
+        if (clash) {
+          return {
+            error: `"${clash.name}" is already in the Singers Directory. Choose another name, or delete one of the two entries.`
+          };
+        }
+      }
+
+      await singer.update({ name: newName, gender: gender || null }, { transaction });
+      if (oldName !== newName) {
+        await BhajanSubmission.update(
+          { singer_name: newName },
+          { where: sameNameIn("singer_name", oldName), transaction }
+        );
+        await BhajanSubmission.update(
+          { partner_name: newName },
+          { where: sameNameIn("partner_name", oldName), transaction }
+        );
+        await SessionAudioTimestamp.update(
+          { singer_name: newName },
+          { where: sameNameIn("singer_name", oldName), transaction }
+        );
+      }
+      return {};
+    });
+
+    if (outcome.error) {
+      return res.redirect(`/admin/singers?error=${encodeURIComponent(outcome.error)}`);
     }
+    invalidateSingerCache();
     res.redirect("/admin/singers");
   } catch (error) {
     console.error(`[Req ${req.id || ""}] editSinger error:`, error);
@@ -156,9 +211,17 @@ exports.editSinger = async (req, res) => {
   }
 };
 
+// The singer's songbook entries go first: they point at the singer, and the database refused
+// to delete a singer who had any. Past bhajans keep the name and stay in the history.
 exports.deleteSinger = async (req, res) => {
   try {
-    await Singer.destroy({ where: { id: req.params.id } });
+    const id = Number(req.params.id);
+    await sequelize.transaction(async (transaction) => {
+      const singer = await Singer.findByPk(id, { transaction });
+      if (!singer) return;
+      await SingerBookmark.destroy({ where: { singer_id: id }, transaction });
+      await singer.destroy({ transaction });
+    });
     invalidateSingerCache();
     res.redirect("/admin/singers");
   } catch (error) {
