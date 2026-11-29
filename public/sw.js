@@ -18,7 +18,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.18";
+const CACHE_VERSION = "v6.19";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -27,7 +27,7 @@ const PRECACHE_URLS = [
   "/css/native.css?v=6.7",
   "/css/diwali.css?v=7.0",
   "/css/style.css?v=6.10",
-  "/css/app-shell.css?v=6.9",
+  "/css/app-shell.css?v=6.10",
   "/css/dashboard-glass.css?v=6.5",
   "/css/loading.css?v=6.5",
   "/css/pwa.css?v=6.6",
@@ -35,7 +35,7 @@ const PRECACHE_URLS = [
   "/css/bulletin.css?v=6.5",
   "/css/tanpura.css?v=6.6",
   "/css/session-audio.css?v=6.5",
-  "/js/native-ui.js?v=6.5",
+  "/js/native-ui.js?v=6.6",
   "/js/haptics.js?v=6.5",
   "/js/app-shell-router.js?v=6.9",
   "/js/script.js?v=6.7",

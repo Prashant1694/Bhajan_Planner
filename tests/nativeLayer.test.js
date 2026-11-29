@@ -58,7 +58,7 @@ test("Native Layer: Service Worker precache list includes native.css and native-
     "Service Worker should precache native.css"
   );
   assert.ok(
-    swCode.includes('"/js/native-ui.js?v=6.5"'),
+    swCode.includes('"/js/native-ui.js?v=6.6"'),
     "Service Worker should precache native-ui.js"
   );
   assert.ok(

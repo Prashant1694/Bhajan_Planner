@@ -132,9 +132,13 @@
       pill.style.display = currentState.isLive ? "inline-flex" : "none";
       const pillLabel = document.getElementById("shellLivePillLabel");
       if (pillLabel) {
-        pillLabel.textContent = isPlaying ? "LIVE · Playing" : "LIVE";
+        // Static markup only; narrow screens hide the state part (app-shell.css).
+        pillLabel.innerHTML = isPlaying ? 'LIVE<span class="shell-live-pill-state"> · Playing</span>' : "LIVE";
       }
     }
+    // Lets the header make room for the pill on narrow screens (app-shell.css).
+    const header = document.getElementById("shellTopHeader");
+    if (header) header.classList.toggle("is-live", Boolean(currentState.isLive));
 
     if (!currentState.isLive) {
       if (isPlaying) stopPlayback();

@@ -1417,6 +1417,15 @@ html, body {
     flex-shrink: 0 !important;
   }
 
+  /* The brand gives way before the header buttons do: the page title truncates instead of pushing
+     the buttons off screen. While a live stream adds the LIVE pill, a narrow phone shows only the
+     logo on the left (pill, report, theme and bell need about 200 px). */
+  .header-left,
+  .header-brand-wrap {
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+  }
+
   .header-icon-btn,
   #shellNotifBtn,
   .circular-theme-toggle,
@@ -1648,6 +1657,18 @@ html, body {
   [data-theme="dark"] #capsuleTrack .capsule-pill.active svg,
   .dark #capsuleTrack .capsule-pill.active svg {
     stroke: #fbbf24 !important;
+  }
+}
+
+/* Narrow phones during a live stream: logo only on the left, and the pill drops " · Playing"
+   (its solid red style already shows that the stream is playing). is-live is set by
+   live-stream-player.js. */
+@media screen and (max-width: 439.98px) {
+  .shell-top-header.is-live .header-titles-box {
+    display: none !important;
+  }
+  .shell-live-pill-state {
+    display: none;
   }
 }
 
