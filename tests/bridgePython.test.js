@@ -17,5 +17,10 @@ test("local audio bridge: CH1/CH2 routing and BPAS/BPMC packet format (Python un
     stdio: "pipe",
     timeout: 60000
   });
-  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  if (r.status !== 0) {
+    // unittest prints one "=====" block per failure after the run; report those, not the full log.
+    const out = `${r.stdout || ""}\n${r.stderr || ""}`;
+    const firstFailure = out.indexOf("\n======");
+    assert.fail(`Python unit tests failed (exit ${r.status}, ${r.signal || "no signal"}):\n${firstFailure >= 0 ? out.slice(firstFailure) : out.slice(-4000)}`);
+  }
 });

@@ -27,6 +27,8 @@ module.exports = async function* githubAnnotations(source) {
     if (file) props.push(`file=${escapeProperty(relativeFile(file))}`);
     if (line) props.push(`line=${line}`);
     props.push(`title=${escapeProperty(name)}`);
-    yield `::error ${props.join(",")}::${escapeData(message.slice(0, 4000))}\n`;
+    // GitHub keeps about 4,000 characters of an annotation; failure details usually come last.
+    const shown = message.length > 4000 ? `${message.slice(0, 700)}\n…\n${message.slice(-3200)}` : message;
+    yield `::error ${props.join(",")}::${escapeData(shown)}\n`;
   }
 };
