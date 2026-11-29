@@ -162,6 +162,9 @@ class Vst3Session:
     def kill(self):
         try:
             self._proc.kill()
+            # Wait for the exit so `alive` is false as soon as kill() returns (on Linux the
+            # process is reaped a moment after the signal).
+            self._proc.wait(timeout=2)
         except Exception:
             pass
 
