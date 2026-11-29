@@ -3198,7 +3198,7 @@
     pane.innerHTML = "";
 
     if (!track || !slot || !Dsp || !Dsp.FX_CATALOG[slot.type]) {
-      pane.innerHTML = `<div class="ls-hero-sub">No effect selected for <strong>${track ? track.name : "Track"}</strong>. Pick a plugin in <strong>+ Add Effect</strong> to shape this track's sound.</div>`;
+      pane.innerHTML = `<div class="ls-hero-sub">No effect selected for <strong>${escapeText(track ? track.name : "Track")}</strong>. Pick a plugin in <strong>+ Add Effect</strong> to shape this track's sound.</div>`;
       return;
     }
 
@@ -3208,7 +3208,7 @@
     head.className = "ls-channel-head";
     head.innerHTML = `
       <div>
-        <div class="ls-channel-name">${def.name} · ${track.name}</div>
+        <div class="ls-channel-name">${escapeText(def.name)} · ${escapeText(track.name)}</div>
         <div class="ls-channel-tag">${isSlotActive ? "Active in track insert chain" : "Plugin bypassed (A/B compare)"}</div>
       </div>
     `;
@@ -3931,7 +3931,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ls-daw-history-item is-redo";
-      btn.innerHTML = `<span>↷ Redo: ${item.label}</span><span>#${idx + 1}</span>`;
+      btn.innerHTML = `<span>↷ Redo: ${escapeText(item.label)}</span><span>#${idx + 1}</span>`;
       btn.onclick = () => {
         Engine.jumpToHistoryStep(state, "redo", idx + 1);
         historyMenuOpen = false;
@@ -3946,7 +3946,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ls-daw-history-item";
-      btn.innerHTML = `<span>↶ Undo: ${item.label}</span><span>-${idx + 1}</span>`;
+      btn.innerHTML = `<span>↶ Undo: ${escapeText(item.label)}</span><span>-${idx + 1}</span>`;
       btn.onclick = () => {
         Engine.jumpToHistoryStep(state, "undo", idx + 1);
         historyMenuOpen = false;
@@ -4493,7 +4493,7 @@
       fxList.innerHTML = "";
       const rack = tr.fxRack || [];
       if (rack.length === 0) {
-        fxList.innerHTML = `<div class="ls-au-empty-note">No FX inserted on ${tr.name}.</div>`;
+        fxList.innerHTML = `<div class="ls-au-empty-note">No FX inserted on ${escapeText(tr.name)}.</div>`;
       } else {
         rack.forEach((slot) => {
           const isOn = slot.enabled !== false;

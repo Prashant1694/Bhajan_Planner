@@ -51,6 +51,22 @@ WAV_MAX_DATA_BYTES = 4_000_000_000 - (4_000_000_000 % 3)
 
 SAFE_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.()\-]{0,127}$")
 WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
+# Names a page may never create or use in the recordings folder (audit P2.9): plugins (a VST3 bundle is
+# a folder named *.vst3) and programs, so nothing written here can become code this laptop runs.
+BLOCKED_SUFFIXES = (
+    ".vst3", ".vst", ".clap", ".aaxplugin", ".component", ".bundle", ".dll", ".so", ".dylib", ".sys",
+    ".exe", ".com", ".scr", ".pif", ".msi", ".msp", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse",
+    ".wsf", ".wsh", ".hta", ".cpl", ".lnk", ".url", ".jar", ".py", ".pyw", ".app",
+)
+# And the files a page writes are only the kinds the studio makes (audio, its JSON and CSV files, the
+# crash-safe ".part" segments), or the swap file of one of them: anything else is refused, so the list
+# of blocked names above cannot miss a kind Windows would run or open (audit P2.9 review).
+WRITABLE_FILE_SUFFIXES = (".wav", ".mp3", ".flac", ".m4a", ".aac", ".opus", ".ogg", ".json", ".csv", ".txt", ".part")
+SWAP_OF = re.compile(r"^(.+)\.[0-9a-z]{1,16}\.bpswap$")
+# Browser writes: no file larger than this, no write past the end (no holes), and never so much that the
+# recordings drive is left with less than MIN_FREE_AFTER_WRITE.
+MAX_FILE_BYTES = 16 * 1024 * 1024 * 1024
+MIN_FREE_AFTER_WRITE = 1024 * 1024 * 1024
 SAFE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SAFE_UID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,95}$")
 
@@ -61,6 +77,19 @@ class StorageError(Exception):
     def __init__(self, message, code="invalid"):
         super().__init__(message)
         self.code = code
+
+
+def _byte_count(value, what):
+    """A whole, non-negative number of bytes from a request, or StorageError."""
+    if isinstance(value, bool):
+        raise StorageError(f"Invalid {what}.")
+    try:
+        n = int(value or 0)
+    except (TypeError, ValueError, OverflowError):
+        raise StorageError(f"Invalid {what}.") from None
+    if n < 0:
+        raise StorageError(f"Invalid {what}.")
+    return n
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -483,6 +512,38 @@ class StemRecorder:
         self._session_dir = None
         self._dir_created = False
 
+    def _active_dir(self):
+        d = self._session_dir if self.state != "idle" else None
+        return os.path.normcase(os.path.realpath(str(d))) if d is not None else None
+
+    def protects(self, path):
+        """True for a file of the take being recorded (its stems, every segment, the manifest) or a name it
+        will use for one: nothing else may write, truncate, copy over, move or delete it (audit P2.9)."""
+        active = self._active_dir()
+        if active is None:
+            return False
+        try:
+            p = os.path.normcase(os.path.realpath(str(path)))
+        except Exception:
+            return True
+        if os.path.dirname(p) != active:
+            return False
+        name = os.path.basename(p)
+        if name.startswith(os.path.normcase(RECORDING_MANIFEST)):
+            return True
+        return any(name.startswith(os.path.normcase(os.path.splitext(stem)[0])) for stem in (STEM_CH1, STEM_CH2))
+
+    def records_under(self, path):
+        """True when the take being recorded is in this folder (or is this folder)."""
+        active = self._active_dir()
+        if active is None:
+            return False
+        try:
+            p = os.path.normcase(os.path.realpath(str(path)))
+        except Exception:
+            return True
+        return active == p or active.startswith(p.rstrip(os.sep) + os.sep)
+
     def start(self, session_dir, session_date, session_uid, sample_rate, meta=None):
         with self._lock:
             if self.state != "idle":
@@ -874,8 +935,10 @@ class StemRecorder:
 # The store: path checks + file operations for the browser
 # ---------------------------------------------------------------------------------------------------
 class RecordingsStore:
-    def __init__(self, root):
+    def __init__(self, root, recorder=None):
         self.set_root(root)
+        # The bridge's StemRecorder: the take it is recording cannot be changed through the store.
+        self.recorder = recorder
 
     def set_root(self, root):
         root = normalize_root(root)
@@ -902,6 +965,8 @@ class RecordingsStore:
             seg = str(seg)
             if not SAFE_SEGMENT.match(seg) or seg.endswith((".", " ")) or WINDOWS_RESERVED.match(seg):
                 raise StorageError(f"Invalid name: {seg[:40]!r}")
+            if seg.lower().endswith(BLOCKED_SUFFIXES):
+                raise StorageError(f"Plugins and programs cannot be kept in the recordings folder: {seg[:40]!r}", "forbidden")
             p = p / seg
         real = os.path.normcase(os.path.realpath(str(p)))
         if real != self._root_norm and not real.startswith(self._root_norm + os.sep):
@@ -943,8 +1008,28 @@ class RecordingsStore:
             entries.append({"name": name, "kind": "directory" if is_dir else "file", "size": 0 if is_dir else st.st_size, "mtime": int(st.st_mtime * 1000)})
         return entries
 
+    @staticmethod
+    def _refuse_unwritable_kind(path):
+        name = Path(path).name
+        swap = SWAP_OF.match(name)
+        if not (swap.group(1) if swap else name).lower().endswith(WRITABLE_FILE_SUFFIXES):
+            raise StorageError(f"Only audio, JSON, CSV and text files can be written here: {name[:40]!r}", "forbidden")
+
+    def _refuse_active_take(self, path):
+        if self.recorder is not None and self.recorder.protects(path):
+            raise StorageError("This file belongs to the take being recorded: it cannot be changed now.", "busy")
+
+    def _refuse_low_space(self, extra_bytes):
+        try:
+            free = shutil.disk_usage(str(self.root)).free
+        except OSError:
+            return
+        if free - extra_bytes < MIN_FREE_AFTER_WRITE:
+            raise StorageError("The recordings drive is almost full. Free some space first.", "no_space")
+
     def mkdir(self, parts):
         p = self.resolve(parts)
+        self._refuse_active_take(p)
         if p.exists() and not p.is_dir():
             raise StorageError("A file with that name exists.", "type_mismatch")
         p.mkdir(parents=True, exist_ok=True)
@@ -961,14 +1046,27 @@ class RecordingsStore:
             return f.read(length)
 
     def write(self, parts, offset, data):
+        """Writes `data` at `offset`, which is at most the file's current size (a write cannot leave a hole,
+        so one request cannot claim gigabytes of disk), up to MAX_FILE_BYTES."""
         p = self.resolve(parts)
+        self._refuse_unwritable_kind(p)
+        self._refuse_active_take(p)
         if not p.parent.is_dir():
             raise StorageError("Folder not found.", "not_found")
         if p.exists() and not p.is_file():
             raise StorageError("A folder with that name exists.", "type_mismatch")
+        offset = _byte_count(offset, "offset")
+        current = p.stat().st_size if p.exists() else 0
+        if offset > current:
+            raise StorageError("A write cannot start past the end of the file.")
+        end = offset + len(data)
+        if end > MAX_FILE_BYTES:
+            raise StorageError("A file in the recordings folder can be at most 16 GB.", "too_large")
+        if end > current:
+            self._refuse_low_space(end - current)
         mode = "r+b" if p.exists() else "w+b"
         with open(p, mode) as f:
-            f.seek(max(0, int(offset or 0)))
+            f.seek(offset)
             f.write(data)
             f.seek(0, os.SEEK_END)
             size = f.tell()
@@ -1018,23 +1116,43 @@ class RecordingsStore:
         return out
 
     def truncate(self, parts, size):
+        """Shortens a file (or makes an empty one). Growing a file this way is refused: it would claim disk
+        space without writing anything."""
         p = self.resolve(parts)
+        self._refuse_unwritable_kind(p)
+        self._refuse_active_take(p)
         if not p.parent.is_dir():
             raise StorageError("Folder not found.", "not_found")
+        if p.exists() and not p.is_file():
+            raise StorageError("A folder with that name exists.", "type_mismatch")
+        size = _byte_count(size, "size")
+        current = p.stat().st_size if p.exists() else 0
+        if size > current:
+            raise StorageError("A file can only be shortened.")
         with open(p, "r+b" if p.exists() else "w+b") as f:
-            f.truncate(max(0, int(size or 0)))
-        return {"size": max(0, int(size or 0))}
+            f.truncate(size)
+        return {"size": size}
 
     def copy(self, parts, to_parts):
         src, dst = self.resolve(parts), self.resolve(to_parts)
+        self._refuse_unwritable_kind(dst)
+        self._refuse_active_take(dst)
         if not src.is_file():
             raise StorageError("File not found.", "not_found")
+        if dst.exists() and not dst.is_file():
+            raise StorageError("A folder with that name exists.", "type_mismatch")
+        grows = src.stat().st_size - (dst.stat().st_size if dst.exists() else 0)
+        if grows > 0:
+            self._refuse_low_space(grows)
         shutil.copyfile(src, dst)
         return {"size": dst.stat().st_size}
 
     def move(self, parts, to_parts):
         """Atomic replace (commits a .bpswap write). The data is fsynced before the rename."""
         src, dst = self.resolve(parts), self.resolve(to_parts)
+        self._refuse_unwritable_kind(dst)
+        self._refuse_active_take(src)
+        self._refuse_active_take(dst)
         if not src.is_file():
             raise StorageError("File not found.", "not_found")
         with open(src, "r+b") as f:
@@ -1046,6 +1164,9 @@ class RecordingsStore:
         if len(parts) < 2:
             raise StorageError("The recordings folder itself cannot be removed.")
         p = self.resolve(parts)
+        self._refuse_active_take(p)
+        if self.recorder is not None and self.recorder.records_under(p):
+            raise StorageError("This folder holds the take being recorded: it cannot be removed now.", "busy")
         if p.is_dir():
             if recursive:
                 shutil.rmtree(p)

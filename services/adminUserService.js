@@ -101,7 +101,7 @@ class AdminUserService {
     }
 
     const admin = await sequelize.transaction(async (transaction) => {
-      const admin = await AdminUser.findByPk(id, { transaction });
+      const admin = await AdminUser.scope("withSecrets").findByPk(id, { transaction });
       if (!admin) {
         throw new Error("Admin not found.");
       }
@@ -138,6 +138,10 @@ class AdminUserService {
       admin.display_name = display_name;
       admin.title = title;
       admin.username = username;
+      // A new (or no) Google email unlinks the Google account that signed in before (audit P2.10).
+      if ((admin.google_email || "").toLowerCase() !== google_email) {
+        admin.google_sub = null;
+      }
       admin.google_email = google_email || null;
       admin.role = role;
       if (typeof data.singer_id !== "undefined") {

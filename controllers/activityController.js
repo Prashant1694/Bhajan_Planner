@@ -4,6 +4,7 @@ const AdminUser = require("../models/AdminUser");
 const Singer = require("../models/Singer");
 const { Sequelize, Op } = require("sequelize");
 const { flushActivityBuffer } = require("../middleware/activityTracker");
+const { recordAudit, recentAudit } = require("../services/auditLog");
 
 exports.showActivityLogs = async (req, res) => {
   try {
@@ -153,9 +154,28 @@ exports.purgeOldLogs = async (req, res) => {
       }
     });
 
+    await recordAudit(req, "ACTIVITY_LOG_PURGE", "activity log", `${deletedLogs} entries older than 30 days`);
     res.json({ success: true, message: `Purged ${deletedLogs} logs older than 30 days.` });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+};
+
+// The audit log (audit P2.8): super admins only; read-only, newest first.
+exports.showAuditLog = async (req, res) => {
+  try {
+    const entries = await recentAudit(300);
+    res.set("Cache-Control", "no-store");
+    res.render("admin-audit-log", {
+      entries,
+      page: "audit",
+      pageTitle: "Audit Log",
+      isAdminPage: true,
+      pageCSS: "admin.css"
+    });
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] showAuditLog error:`, error);
+    res.status(500).send("Failed to load the audit log.");
   }
 };
 

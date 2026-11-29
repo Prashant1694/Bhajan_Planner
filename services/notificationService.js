@@ -28,6 +28,51 @@ function isVapidConfigured() {
   return vapidConfigured;
 }
 
+// A notification link is a page on this site and nothing else. A stored "javascript:…" or
+// "https://elsewhere" link ran or opened from every visitor's bell and push notification (audit
+// P2.2). Returns the cleaned path, or null when the link is not one.
+const LINK_ORIGIN = "https://bhajan-planner.invalid";
+function cleanNotificationLink(link) {
+  if (typeof link !== "string") return null;
+  const raw = link.trim();
+  if (!raw || raw.length > 500 || !raw.startsWith("/") || raw.startsWith("//")) return null;
+  for (const ch of raw) {
+    const code = ch.charCodeAt(0);
+    if (code <= 32 || code === 127 || ch === "\\") return null; // spaces, controls, backslashes
+  }
+  let url;
+  try {
+    url = new URL(raw, LINK_ORIGIN);
+  } catch (_) {
+    return null;
+  }
+  if (url.origin !== LINK_ORIGIN) return null;
+  return url.pathname + url.search + url.hash;
+}
+
+function safeLink(link, fallback = "/") {
+  return cleanNotificationLink(link) || fallback;
+}
+
+// Browsers' push services. A subscription's endpoint is a URL the server POSTs to, so any other address
+// is refused (it made the server a way to reach other hosts: audit P2.12).
+const PUSH_HOSTS = new Set(["fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"]);
+const PUSH_HOST_SUFFIXES = [".notify.windows.com", ".push.services.mozilla.com", ".push.apple.com"];
+
+function isAllowedPushEndpoint(endpoint) {
+  const raw = String(endpoint || "");
+  if (raw.length > 2048) return false;
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return false;
+  const host = url.hostname.toLowerCase();
+  return PUSH_HOSTS.has(host) || PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
 function isNativePushSubscription(sub) {
   return Boolean(
     sub &&
@@ -43,7 +88,7 @@ function buildPushPayload(notification) {
   return JSON.stringify({
     title: notification.title,
     body: notification.body,
-    url: notification.link || "/",
+    url: safeLink(notification.link),
     icon: pwaIcon,
     badge: pwaIcon,
     tag: notification.event_key || `bp-notif-${notification.id || Date.now()}`,
@@ -68,7 +113,7 @@ async function createNotification({
         type,
         title,
         body,
-        link: link || null,
+        link: link ? safeLink(link) : null,
         target_singer_id: targetSingerId,
         metadata: metadata ? JSON.stringify(metadata) : null
       }
@@ -143,6 +188,10 @@ async function sendPushToSinger(singerId, notification) {
 async function sendPush(sub, payload) {
   if (!isNativePushSubscription(sub)) {
     return { status: "in_app_only" };
+  }
+  if (!isAllowedPushEndpoint(sub.endpoint)) {
+    console.error(`[Push] Not sending to subscription ${sub.id}: its address is not a browser push service.`);
+    return { status: "failed", statusCode: null, error: "not a push service" };
   }
   try {
     await webpush.sendNotification(
@@ -235,7 +284,7 @@ async function getNotificationsForDevice(deviceId, singerId = null, limit = 30) 
       type: n.type,
       title: n.title,
       body: n.body,
-      link: n.link,
+      link: n.link ? safeLink(n.link) : null, // also for rows saved before the check
       isRead: readSet.has(n.id),
       createdAt: n.created_at,
       metadata: parsedMeta
@@ -376,8 +425,10 @@ module.exports = {
   sendPushToSinger,
   sendPushToDevice,
   buildPushPayload,
+  cleanNotificationLink,
   isVapidConfigured,
   isNativePushSubscription,
+  isAllowedPushEndpoint,
   getNotificationsForDevice,
   getUnreadCount,
   markRead,

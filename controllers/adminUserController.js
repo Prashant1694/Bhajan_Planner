@@ -3,6 +3,9 @@ const AdminUser = require("../models/AdminUser");
 const adminUserService = require("../services/adminUserService");
 
 const Singer = require("../models/Singer");
+const { recordAudit } = require("../services/auditLog");
+
+const who = (req) => `admin ${String(req.params.id || "").slice(0, 12)}`;
 
 exports.listAdmins = async (req, res) => {
   try {
@@ -12,6 +15,13 @@ exports.listAdmins = async (req, res) => {
         ["role", "ASC"],
         ["display_name", "ASC"]
       ]
+    });
+    // Whether a Google account is linked, without handing the account id to the page (audit P2.10:
+    // the hidden google_sub made the list always say "0 linked").
+    const linked = await AdminUser.scope("withSecrets").findAll({ attributes: ["id", "google_sub"], raw: true });
+    const linkedIds = new Set(linked.filter((a) => a.google_sub).map((a) => a.id));
+    admins.forEach((a) => {
+      a.has_google = linkedIds.has(a.id);
     });
 
     res.render("admin-users", {
@@ -53,6 +63,7 @@ exports.showCreateForm = async (req, res) => {
 exports.createAdmin = async (req, res) => {
   try {
     await adminUserService.createAdmin(req.body);
+    await recordAudit(req, "ADMIN_CREATE", `admin ${String(req.body.username || "").slice(0, 60)}`, `role ${req.body.role || "admin"}`);
     res.redirect("/admin/admin-users");
   } catch (error) {
     const singers = await Singer.findAll({ order: [["name", "ASC"]] }).catch(() => []);
@@ -88,7 +99,7 @@ exports.showEditForm = async (req, res) => {
 exports.updateAdmin = async (req, res) => {
   try {
     await adminUserService.updateAdmin(req.params.id, req.body, req.session.adminUserId);
-
+    await recordAudit(req, "ADMIN_UPDATE", who(req), req.body.role ? `role ${req.body.role}` : null);
     res.redirect("/admin/admin-users");
   } catch (error) {
     try {
@@ -117,7 +128,7 @@ exports.deleteAdmin = async (req, res) => {
 
       req.params.id
     );
-
+    await recordAudit(req, "ADMIN_DELETE", who(req), null);
     res.redirect("/admin/admin-users");
   } catch (error) {
     res.status(400).send(error.message);
@@ -126,7 +137,7 @@ exports.deleteAdmin = async (req, res) => {
 exports.toggleActive = async (req, res) => {
   try {
     await adminUserService.toggleActive(req.session.adminUserId, req.params.id);
-
+    await recordAudit(req, "ADMIN_TOGGLE_ACTIVE", who(req), null);
     res.redirect("/admin/admin-users");
   } catch (error) {
     res.status(400).send(error.message);
@@ -151,7 +162,7 @@ exports.showResetPasswordForm = async (req, res) => {
 exports.resetPassword = async (req, res) => {
   try {
     await adminUserService.resetPassword(req.params.id, req.body.password);
-
+    await recordAudit(req, "ADMIN_PASSWORD_RESET", who(req), null);
     res.redirect("/admin/admin-users");
   } catch (error) {
     const admin = await adminUserService.findById(req.params.id);

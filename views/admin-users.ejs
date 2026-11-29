@@ -6,7 +6,7 @@
     const standardCount = totalCount - superCount;
     const activeCount = admins.filter(a => a.is_active).length;
     const disabledCount = totalCount - activeCount;
-    const googleCount = admins.filter(a => a.google_sub).length;
+    const googleCount = admins.filter(a => a.has_google).length;
   %>
 
   <!-- Featured Banner Header -->
@@ -149,7 +149,7 @@
               class="admin-table-row"
               data-role="<%= roleKey %>"
               data-status="<%= statusKey %>"
-              data-google="<%= admin.google_sub ? 'google' : 'none' %>"
+              data-google="<%= admin.has_google ? 'google' : 'none' %>"
               data-search="<%= ((admin.display_name||'') + ' ' + (admin.username||'') + ' ' + (admin.title||'') + ' ' + (admin.singer ? admin.singer.name : '')).toLowerCase() %>"
               style="border-bottom: 1px solid var(--border-subtle); background: <%= idx % 2 === 1 ? '#fafbfc' : '#ffffff' %>;"
             >
@@ -207,7 +207,7 @@
 
               <!-- Google SSO -->
               <td style="padding: 10px 16px;">
-                <% if (admin.google_sub) { %>
+                <% if (admin.has_google) { %>
                   <span style="font-size: 11px; font-weight: 600; color: #059669; display: inline-flex; align-items: center; gap: 4px;" title="<%= admin.google_email || 'Google SSO linked' %>">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                     Linked

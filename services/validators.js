@@ -328,6 +328,43 @@ function validateAdminSubmissionEdit(body) {
   };
 }
 
+// The Master Bank's fields as pages use them (audit P2.3): every text has a length limit, and the
+// ones that go into class names, data attributes or the tanpura (tempo, level, pitches, deity) take
+// only the characters real entries use. A field that is not sent is left out.
+const MASTER_FIELD_RULES = {
+  title: { label: "Title", max: 200 },
+  deity: { label: "Deity", max: 120, pattern: /^[\p{L}\p{N} ,;&/().'-]*$/u },
+  tempo: { label: "Tempo", max: 40, pattern: /^[\p{L}\p{N} /-]*$/u },
+  level: { label: "Level", max: 30, pattern: /^[\p{L} -]*$/u },
+  shruti: { label: "Male pitch", max: 20, pattern: /^[0-9A-Za-z#.+/ ()-]*$/ },
+  shruti_female: { label: "Female pitch", max: 20, pattern: /^[0-9A-Za-z#.+/ ()-]*$/ },
+  raga: { label: "Raga", max: 120 },
+  raga_notes: { label: "Raga notes", max: 4000 },
+  language: { label: "Language", max: 80 },
+  lyrics: { label: "Lyrics", max: 30000 },
+  // no path separators or markup characters ("…" and the like are fine: real files use them)
+  sheet_filename: { label: "Sheet file", max: 200, pattern: /^[\p{L}\p{N} _.()&,'…!?+-]*$/u }
+};
+
+function validateMasterBhajanFields(body, { requireTitle = false } = {}) {
+  const errors = [];
+  const data = {};
+  for (const [field, rule] of Object.entries(MASTER_FIELD_RULES)) {
+    const raw = body ? body[field] : undefined;
+    if (raw === undefined) continue;
+    const value = raw === null ? "" : String(raw).trim();
+    if (value.length > rule.max) {
+      errors.push(`${rule.label} must not exceed ${rule.max} characters.`);
+    } else if (rule.pattern && !rule.pattern.test(value)) {
+      errors.push(`${rule.label} contains characters that are not allowed.`);
+    }
+    data[field] = value;
+  }
+  if (requireTitle && !data.title) errors.push("Title is required.");
+  if (data.title === "") errors.push("Title is required.");
+  return { valid: errors.length === 0, errors, data };
+}
+
 module.exports = {
   isValidCalendarDate,
   validateSubmitForm,
@@ -335,5 +372,6 @@ module.exports = {
   validateUpdatePermission,
   validateReorder,
   validateToggleLock,
-  validateAdminSubmissionEdit
+  validateAdminSubmissionEdit,
+  validateMasterBhajanFields
 };

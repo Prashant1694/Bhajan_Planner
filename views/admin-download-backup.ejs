@@ -1,0 +1,31 @@
+<div class="admin-form-wrapper" style="max-width: 600px; margin: 30px auto;">
+  <div class="admin-page-header">
+    <div>
+      <h1>Download a backup</h1>
+      <p>A copy of the database taken now, to keep somewhere safe.</p>
+    </div>
+    <a class="back-btn" href="/admin">Back to dashboard</a>
+  </div>
+
+  <% if (typeof error !== 'undefined' && error) { %>
+    <div class="admin-error" role="alert" style="margin-bottom: 20px; background: #ffe3e3; color: #c92a2a; border-left: 4px solid #c92a2a; padding: 12px 16px; border-radius: 6px;">
+      <%= error %>
+    </div>
+  <% } %>
+
+  <div style="margin-bottom: 22px; padding: 14px 18px; background: var(--bg-card, #f8f9fa); border-radius: 8px; border: 1px solid var(--border-color, #e9ecef); font-size: 13.5px; line-height: 1.55;">
+    The copy holds every session, singer, bulletin and admin account. To keep it safe outside the server it
+    leaves out sign-in sessions, singers' PINs and setup codes, and visitors' IP addresses. After restoring
+    from it, give singers setup codes for new PINs. The backups kept on the server itself are complete.
+  </div>
+
+  <form method="POST" action="/admin/download-backup">
+    <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+    <div style="margin-bottom: 18px;">
+      <label for="admin_password" style="display: block; font-weight: 600; margin-bottom: 6px;">Your password, to confirm it is you</label>
+      <input type="password" id="admin_password" name="admin_password" required autocomplete="current-password"
+             style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border, #ced4da);">
+    </div>
+    <button type="submit" class="primary-btn" style="padding: 10px 18px; font-weight: 600;">Download backup (.sqlite)</button>
+  </form>
+</div>

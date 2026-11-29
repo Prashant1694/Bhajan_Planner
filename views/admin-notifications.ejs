@@ -5,16 +5,20 @@
   </div>
 </div>
 
+<% /* A notification to every device (custom or test) is for super admins: audit P2.8. */ %>
+<% const canBroadcast = typeof isSuperAdmin !== 'undefined' && isSuperAdmin; %>
 <!-- Quick Actions -->
 <div style="display:flex; gap:12px; margin-bottom:20px; flex-wrap:wrap; align-items:center;">
   <button type="button" id="btnToggleCustomNotif" onclick="toggleCustomForm()"
     style="padding:9px 18px; border:none; border-radius:8px; background:var(--primary); color:#fff; font-weight:600; cursor:pointer; font-size:13.5px; display:inline-flex; align-items:center; gap:6px;">
     Send Custom Notification
   </button>
+  <% if (canBroadcast) { %>
   <button type="button" onclick="sendTestNotification()" class="button secondary"
     style="padding:9px 16px; font-size:13px;">
     Send Quick Test
   </button>
+  <% } %>
   <% const isVapidActive = typeof vapidConfigured !== 'undefined' ? vapidConfigured : false; %>
   <span class="admin-bulletin-status <%= isVapidActive ? 'published' : 'draft' %>" style="font-size:12px;">
     <%= isVapidActive ? 'Web Push Active' : 'VAPID Keys Not Configured' %>
@@ -62,19 +66,24 @@
       <label style="display:block; font-size:13px; font-weight:600; color:var(--ink-soft); margin-bottom:8px;">Target
         Audience</label>
       <div style="display:flex; gap:18px; align-items:center; margin-bottom:10px;">
+        <% if (canBroadcast) { %>
         <label style="display:inline-flex; align-items:center; gap:6px; font-size:13.5px; cursor:pointer;">
           <input type="radio" name="custTarget" value="all" checked onchange="handleTargetChange()">
           <span>All Devotees (Broadcast)</span>
         </label>
+        <% } %>
         <label style="display:inline-flex; align-items:center; gap:6px; font-size:13.5px; cursor:pointer;">
-          <input type="radio" name="custTarget" value="singer" onchange="handleTargetChange()">
+          <input type="radio" name="custTarget" value="singer" <%= canBroadcast ? '' : 'checked' %> onchange="handleTargetChange()">
           <span>Specific Singer</span>
         </label>
       </div>
+      <% if (!canBroadcast) { %>
+        <p style="margin:0 0 8px; font-size:12px; color:var(--muted);">A notification to every device is sent by a super admin.</p>
+      <% } %>
 
-      <div id="singerSelectWrap" style="display:none; margin-top:8px;">
+      <div id="singerSelectWrap" style="display:<%= canBroadcast ? 'none' : 'block' %>; margin-top:8px;">
         <label for="custSingerId" class="sr-only">Choose a Singer</label>
-        <select id="custSingerId" class="filter-input" style="width:100%; box-sizing:border-box;">
+        <select id="custSingerId" class="filter-input" style="width:100%; box-sizing:border-box;" <%= canBroadcast ? '' : 'required' %>>
           <option value="">-- Choose a Singer --</option>
           <% if (typeof allSingers !=='undefined' && allSingers) { %>
             <% allSingers.forEach(function(s) { %>

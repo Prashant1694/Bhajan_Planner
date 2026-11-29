@@ -6,7 +6,8 @@ const { Op } = require("sequelize");
 const { resolveSingerForAdmin } = require("../middleware/singerAuth");
 const {
   safeJsonStringify,
-  validatePasswordPolicy
+  validatePasswordPolicy,
+  DUMMY_ADMIN_BCRYPT_HASH
 } = require("../services/securityHelpers");
 const { destroyAdminSessions } = require("../services/sessionManager");
 const { invalidateAdminCache, ADMIN_IDLE_MAX_MS } = require("../middleware/auth");
@@ -39,6 +40,7 @@ async function createAdminSession(req, admin) {
       const now = Date.now();
       req.session.adminUserId = admin.id;
       req.session.adminLastActive = now;
+      req.session.adminSignedInAt = now; // the 30-day limit and "signed in recently" count from here
 
       req.session.admin = {
         id: admin.id,
@@ -124,6 +126,9 @@ exports.login = async (req, res) => {
     });
 
     if (!admin || !admin.is_active) {
+      // The same bcrypt work as a wrong password, so the answer's timing does not tell which usernames
+      // exist (audit P2.15).
+      await bcrypt.compare(password, DUMMY_ADMIN_BCRYPT_HASH);
       return res.status(401).render("admin-login", {
         error: "Invalid username or password.",
         username,
@@ -189,6 +194,14 @@ async function verifyGoogleCredential(credential) {
   return payload;
 }
 
+// A Google account opens an admin account only while it is that admin's Google email and Google has
+// verified it (audit P2.10). Changing the email on the admin's page so ends the old account's access.
+function googleMatchesAdmin(payload, admin) {
+  const email = String((payload && payload.email) || "").trim().toLowerCase();
+  const expected = String((admin && admin.google_email) || "").trim().toLowerCase();
+  return Boolean(payload && payload.email_verified === true && email && expected && email === expected);
+}
+
 exports.googleLogin = async (req, res) => {
   try {
     const credential = req.body.credential;
@@ -244,7 +257,7 @@ exports.googleLogin = async (req, res) => {
       admin = pendingAdmin;
     }
 
-    if (!admin.is_active) {
+    if (!admin.is_active || !googleMatchesAdmin(payload, admin)) {
       return res.status(403).json({
         success: false,
         error: "This Google account is not authorized."
@@ -347,27 +360,17 @@ exports.showForgotPassword = (req, res) => {
   });
 };
 
+// Every username gets the same next step (audit P2.15): the page no longer tells whether an account
+// exists or has Google linked, nor names the super admin. Only the right Google account gets further.
 exports.checkForgotPassword = async (req, res) => {
-  const username = (req.body.username || "").trim().toLowerCase();
+  const username = (req.body.username || "").trim().toLowerCase().slice(0, 100);
 
-  const admin = await AdminUser.scope("withSecrets").findOne({
-    where: { username, is_active: true }
-  });
+  const admin = username
+    ? await AdminUser.scope("withSecrets").findOne({ where: { username, is_active: true } })
+    : null;
 
-  if (!admin || !admin.google_sub) {
-    const superAdmin = await AdminUser.findOne({
-      where: {
-        role: "super_admin",
-        is_active: true
-      }
-    });
-
-    return res.render("forgot-password-contact", {
-      superAdmin
-    });
-  }
-
-  req.session.recoveryAdminId = admin.id;
+  req.session.recoveryAdminId = admin && admin.google_sub ? admin.id : 0;
+  req.session.recoveryUsername = username;
   req.session.recoveryExpires = Date.now() + 10 * 60 * 1000;
 
   req.session.save(() => {
@@ -379,17 +382,12 @@ exports.showGoogleRecovery = async (req, res) => {
   const recoveryAdminId = req.session?.recoveryAdminId;
   const expires = req.session?.recoveryExpires;
 
-  if (!recoveryAdminId || !expires || Date.now() > expires) {
-    return res.redirect("/forgot-password");
-  }
-
-  const admin = await AdminUser.findByPk(recoveryAdminId);
-  if (!admin || !admin.is_active) {
+  if (recoveryAdminId === undefined || !expires || Date.now() > expires) {
     return res.redirect("/forgot-password");
   }
 
   res.render("forgot-password-google", {
-    admin,
+    recoveryUsername: req.session.recoveryUsername || "",
     googleClientId: process.env.GOOGLE_CLIENT_ID
   });
 };
@@ -399,7 +397,7 @@ exports.googleRecovery = async (req, res) => {
     const recoveryAdminId = req.session?.recoveryAdminId;
     const expires = req.session?.recoveryExpires;
 
-    if (!recoveryAdminId || !expires || Date.now() > expires) {
+    if (recoveryAdminId === undefined || !expires || Date.now() > expires) {
       return res.status(401).json({
         success: false,
         error: "Recovery session expired. Please start over."
@@ -409,18 +407,18 @@ exports.googleRecovery = async (req, res) => {
     const { credential } = req.body;
     const payload = await verifyGoogleCredential(credential);
 
-    const admin = await AdminUser.scope("withSecrets").findByPk(recoveryAdminId);
-    if (!admin || !admin.is_active) {
+    // One answer for "no such account", "no Google linked" and "another Google account" (audit P2.15).
+    const admin = recoveryAdminId ? await AdminUser.scope("withSecrets").findByPk(recoveryAdminId) : null;
+    if (
+      !admin ||
+      !admin.is_active ||
+      !admin.google_sub ||
+      payload.sub !== admin.google_sub ||
+      !googleMatchesAdmin(payload, admin)
+    ) {
       return res.status(403).json({
         success: false,
-        error: "Account recovery not available."
-      });
-    }
-
-    if (!admin.google_sub || payload.sub !== admin.google_sub) {
-      return res.status(403).json({
-        success: false,
-        error: "Incorrect Google account."
+        error: "That Google account cannot recover this admin account. Ask a super admin to reset your password."
       });
     }
 

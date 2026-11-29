@@ -9,6 +9,7 @@ const {
   normalizeTitleKey
 } = require("../services/catalogCache");
 const ExcelJS = require("exceljs");
+const { validateMasterBhajanFields } = require("../services/validators");
 
 exports.showMasterBank = async (req, res) => {
   try {
@@ -95,8 +96,12 @@ function normalizeDeityString(str) {
 
 exports.addMasterBhajan = async (req, res) => {
   try {
+    const checked = validateMasterBhajanFields(req.body, { requireTitle: true });
+    if (!checked.valid) {
+      return res.status(400).json({ success: false, error: checked.errors.join(" ") });
+    }
     const {
-      title,
+      title: cleanTitle,
       deity,
       raga,
       raga_notes,
@@ -107,11 +112,7 @@ exports.addMasterBhajan = async (req, res) => {
       language,
       lyrics,
       sheet_filename
-    } = req.body;
-    const cleanTitle = typeof title === "string" ? title.trim() : "";
-    if (!cleanTitle) {
-      return res.status(400).json({ success: false, error: "Title is required." });
-    }
+    } = checked.data;
     const cleanDeity = normalizeDeityString(deity);
     const created = await MasterBhajan.create({
       title: cleanTitle,
@@ -139,6 +140,10 @@ exports.addMasterBhajan = async (req, res) => {
 
 exports.updateMasterBhajan = async (req, res) => {
   try {
+    const checked = validateMasterBhajanFields(req.body);
+    if (!checked.valid) {
+      return res.status(400).json({ success: false, error: checked.errors.join(" ") });
+    }
     const {
       title,
       deity,
@@ -151,7 +156,7 @@ exports.updateMasterBhajan = async (req, res) => {
       language,
       lyrics,
       sheet_filename
-    } = req.body;
+    } = checked.data;
 
     const updateFields = {
       title,

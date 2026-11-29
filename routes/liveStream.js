@@ -2,8 +2,8 @@ const express = require("express");
 const router = express.Router();
 
 const liveStreamController = require("../controllers/liveStreamController");
-const { requireLogin, requireApiLogin } = require("../middleware/auth");
-const { r2PresignLimit, r2UploadLimit } = require("../middleware/security");
+const { requireLogin, requireApiLogin, requireApiSuperAdmin } = require("../middleware/auth");
+const { r2PresignLimit, r2UploadLimit, sanitizeInputs } = require("../middleware/security");
 
 
 // Admin Live Broadcast Studio & Controls
@@ -27,8 +27,16 @@ router.post("/api/admin/live-stream/r2/publish", requireApiLogin, r2UploadLimit,
 // Admin DAW Studio Project Persistence
 router.get("/api/admin/live-stream/projects", requireApiLogin, liveStreamController.listStudioProjects);
 router.get("/api/admin/live-stream/projects/:idOrDate", requireApiLogin, liveStreamController.getStudioProject);
-router.post("/api/admin/live-stream/projects", requireApiLogin, liveStreamController.saveStudioProject);
-router.delete("/api/admin/live-stream/projects/:id", requireApiLogin, liveStreamController.deleteStudioProject);
+// The project's JSON (up to 2 MB) is read only once the admin is known (audit P2.13; see app.js).
+router.post(
+  "/api/admin/live-stream/projects",
+  requireApiLogin,
+  express.json({ limit: "2mb" }),
+  sanitizeInputs,
+  liveStreamController.saveStudioProject
+);
+// Deleting a studio project loses its edits for everyone: super admins only (audit P2.8).
+router.delete("/api/admin/live-stream/projects/:id", requireApiSuperAdmin, liveStreamController.deleteStudioProject);
 
 // Public / Devotee Listener Endpoints
 router.get("/api/live-stream/status", liveStreamController.getStatus);

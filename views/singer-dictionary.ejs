@@ -42,10 +42,12 @@
                 <td>
                   <% if (s.pin) { %>
                     <span class="badge-pin badge-pin-protected">Protected</span>
-                    <form action="/api/admin/reset-singer-pin/<%= s.id %>" method="POST" style="margin:0; display:inline; margin-left:6px;" data-confirm="Reset the 4-digit PIN for <%= s.name.replace(/"/g, '&quot;') %>? The singer will be able to set a new PIN on their next visit.">
+                    <% if (typeof isSuperAdmin !== 'undefined' && isSuperAdmin) { %>
+                    <form action="/api/admin/reset-singer-pin/<%= s.id %>" method="POST" style="margin:0; display:inline; margin-left:6px;" data-confirm="Reset the PIN of <%= s.name.replace(/"/g, '&quot;') %>? It stops working at once and their devices are signed out. You get a setup code to give them for their new PIN.">
                       <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
                       <button type="submit" class="btn-pin-reset" title="Reset PIN">Reset</button>
                     </form>
+                    <% } %>
                   <% } else { %>
                     <span class="badge-pin badge-pin-unset">Not Set</span>
                   <% } %>
@@ -55,12 +57,14 @@
                     <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
                     <input type="hidden" name="name" id="edit-input-<%= s.id %>" value="<%= s.name %>">
                     <input type="hidden" name="gender" id="edit-gender-<%= s.id %>" value="<%= s.gender || '' %>">
-                    <button type="button" class="btn-table-action btn-table-edit" onclick="editSinger(<%= s.id %>, '<%= s.name.replace(/'/g, "\\'") %>')">Edit</button>
+                    <button type="button" class="btn-table-action btn-table-edit" data-id="<%= s.id %>" data-name="<%= s.name %>" onclick="editSinger(this.dataset.id, this.dataset.name)">Edit</button>
                   </form>
+                  <% if (typeof isSuperAdmin !== 'undefined' && isSuperAdmin) { %>
                   <form action="/api/admin/delete-singer/<%= s.id %>" method="POST" style="margin:0; display:inline;" data-confirm="Delete this singer from the dictionary? Their saved songbook is removed too; the bhajans they sang stay in the history.">
                     <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
                     <button type="submit" class="btn-table-action btn-table-delete">Delete</button>
                   </form>
+                  <% } %>
                 </td>
               </tr>
             <% }) %>

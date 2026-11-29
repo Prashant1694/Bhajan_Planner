@@ -181,12 +181,10 @@ test("retention keeps 14 daily copies, the 2 newest downloads and 20 safety copi
   touch(`nightly_${stamp(25 * DAY)}.sqlite`); // old name, same rules
   for (let i = 1; i <= 3; i++) touch(`download_${stamp(i * 60 * 1000)}.sqlite`);
   for (let i = 1; i <= 22; i++) touch(`before_import_${stamp(i * 90 * DAY)}.sqlite`);
-  touch(`daily_${stamp(3 * DAY)}.sqlite.partial`);
-  fs.utimesSync(
-    path.join(backupDir, `daily_${stamp(3 * DAY)}.sqlite.partial`),
-    new Date(Date.now() - 2 * DAY),
-    new Date(Date.now() - 2 * DAY)
-  );
+  // (The name is built once: two stamp() calls can fall in different milliseconds.)
+  const partial = `daily_${stamp(3 * DAY)}.sqlite.partial`;
+  touch(partial);
+  fs.utimesSync(path.join(backupDir, partial), new Date(Date.now() - 2 * DAY), new Date(Date.now() - 2 * DAY));
 
   backupService.pruneOldBackups();
 
@@ -214,7 +212,20 @@ test("the download is a snapshot taken now, not the newest file on disk", async 
   });
 
   const agent = await loginAsSuperAdmin();
-  const res = await agent.get("/admin/download-backup").buffer(true).parse(binary);
+  // P2.11: the link opens a page that asks for the password again; only the POST sends the file.
+  const page = await agent.get("/admin/download-backup");
+  assert.equal(page.status, 200);
+  assert.match(page.text, /name="admin_password"/);
+  assert.ok(!String(page.headers["content-disposition"] || "").includes("attachment"));
+  const csrf = extractCsrf(page.text);
+  const download = (password) =>
+    agent.post("/admin/download-backup").type("form").send({ _csrf: csrf, admin_password: password }).buffer(true).parse(binary);
+  for (const wrong of ["", "not-the-password"]) {
+    const refused = await download(wrong);
+    assert.equal(refused.status, 403, `password ${JSON.stringify(wrong)}`);
+    assert.ok(!String(refused.headers["content-disposition"] || "").includes("attachment"));
+  }
+  const res = await download(process.env.SUPER_ADMIN_PASS);
   assert.equal(res.status, 200);
   assert.match(String(res.headers["content-disposition"]), /download_.*\.sqlite/);
   const downloaded = path.join(backupDir, "downloaded-copy.sqlite.check");
@@ -224,6 +235,49 @@ test("the download is a snapshot taken now, not the newest file on disk", async 
     "SELECT title FROM bhajans_submitted_v2 WHERE title = 'Download Probe Bhajan'"
   );
   assert.equal(rows.length, 1);
+});
+
+test("P2.11: a downloaded copy carries no sign-in sessions, singer PINs, setup codes or visitor addresses", async () => {
+  emptyBackupDir();
+  const Singer = require("../models/Singer");
+  const ActivityLog = require("../models/ActivityLog");
+  await Singer.update({ setup_code_hash: "x".repeat(64), trusted_device_hash: "y".repeat(64) }, { where: { id: 1 } });
+  await ActivityLog.create({ session_id: "sess_probe", username: "Guest", action: "VIEW_PAGE", page_url: "/", ip_address: "203.0.113.9", user_agent: "ProbeBrowser/1.0" });
+  const PushSubscription = require("../models/PushSubscription");
+  const BhajanReport = require("../models/BhajanReport");
+  await PushSubscription.create({ singer_id: 1, device_id: "dev_backup_probe_1", endpoint: "https://fcm.googleapis.com/fcm/send/probe-endpoint-secret", p256dh: "B".repeat(87), auth: "A".repeat(22), enabled: true });
+  await BhajanReport.create({ ticket_code: "REP-BACKUP01", report_type: "general", bhajan_title: "x", categories: "[]", description: "x", reporter_name: "R", reporter_contact: "98765 99999", visitor_id: "dev_backup_visitor_1", status: "open" });
+  const agent = await loginAsSuperAdmin(); // its session is in the Sessions table now
+  const [[{ live }]] = await sequelize.query("SELECT COUNT(*) AS live FROM Sessions");
+  assert.ok(live > 0);
+  const page = await agent.get("/admin/download-backup");
+  const res = await agent
+    .post("/admin/download-backup")
+    .type("form")
+    .send({ _csrf: extractCsrf(page.text), admin_password: process.env.SUPER_ADMIN_PASS })
+    .buffer(true)
+    .parse(binary);
+  assert.equal(res.status, 200);
+  const file = path.join(backupDir, "scrubbed-copy.sqlite.check");
+  fs.writeFileSync(file, res.body);
+  assert.equal((await queryFile(file, "SELECT COUNT(*) AS n FROM Sessions"))[0].n, 0, "no sign-in sessions");
+  const secrets = await queryFile(file, "SELECT COUNT(*) AS n FROM singer_dictionary WHERE pin IS NOT NULL OR setup_code_hash IS NOT NULL OR trusted_device_hash IS NOT NULL");
+  assert.equal(secrets[0].n, 0, "no PIN hashes, setup codes or device marks");
+  assert.ok((await queryFile(file, "SELECT COUNT(*) AS n FROM singer_dictionary"))[0].n > 0, "the singers themselves are there");
+  const visits = await queryFile(file, "SELECT COUNT(*) AS n FROM activity_logs WHERE ip_address IS NOT NULL OR user_agent IS NOT NULL OR session_id <> ''");
+  assert.equal(visits[0].n, 0, "no visitor ids, addresses or browsers");
+  const pushes = await queryFile(file, "SELECT COUNT(*) AS n FROM push_subscriptions WHERE endpoint NOT LIKE 'in_app_%' OR p256dh <> '' OR auth <> ''");
+  assert.equal(pushes[0].n, 0, "no push addresses (they prove a device's ownership)");
+  const contacts = await queryFile(file, "SELECT COUNT(*) AS n FROM bhajan_reports WHERE reporter_contact IS NOT NULL OR visitor_id IS NOT NULL");
+  assert.equal(contacts[0].n, 0, "no reporters' contact details or device ids");
+  assert.ok(!res.body.includes(Buffer.from("probe-endpoint-secret")) && !res.body.includes(Buffer.from("98765 99999")));
+  const admins = await queryFile(file, "SELECT COUNT(*) AS n FROM admin_users WHERE password_hash LIKE '$2%'");
+  assert.ok(admins[0].n > 0, "admin passwords stay, so the copy can be restored");
+  assert.ok(!res.body.includes(Buffer.from("203.0.113.9")) && !res.body.includes(Buffer.from("ProbeBrowser")));
+  // Deleted rows linger in a file's free pages until it is rebuilt: the sessions' data is not there either.
+  assert.ok(!res.body.includes(Buffer.from('"adminLastActive"')), "not even in free pages");
+  // The live database is untouched.
+  assert.ok((await Singer.scope("withSecrets").findByPk(1)).pin);
 });
 
 test("the backup taken before Reset History goes to the same folder", async () => {

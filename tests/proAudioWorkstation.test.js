@@ -9,6 +9,17 @@ const { setupTestDb } = require("./setup");
 const { bridgePython, HARDWARE_TESTS } = require("./helpers/python");
 
 const BRIDGE_PY = bridgePython();
+// A recording's address must be in the bucket's public address (audit P2.18): these tests use this one.
+function useCdnPublicUrl(t) {
+  const saved = process.env.CLOUDFLARE_R2_PUBLIC_URL;
+  process.env.CLOUDFLARE_R2_PUBLIC_URL = "https://cdn.example.com";
+  t.after(() => {
+    if (saved === undefined) delete process.env.CLOUDFLARE_R2_PUBLIC_URL;
+    else process.env.CLOUDFLARE_R2_PUBLIC_URL = saved;
+  });
+}
+// Publishing over a session's recording is a super admin's action (audit P2.8).
+const SUPER_ADMIN_SESSION = { adminUserId: 1, admin: { id: 1, username: "testadmin", display_name: "Test Super Admin", role: "super_admin" } };
 
 const Dsp = require("../public/js/live-stream-dsp");
 const WavUtils = require("../public/js/live-stream-wav-utils");
@@ -1103,7 +1114,8 @@ test("Phase 6: Mastering Engine & Offline Rendering — 9-stage master chain, 7-
   assert.equal((cssSrc.match(/!important/g) || []).length, 0);
 });
 
-test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestamp parsing, idempotent republish & revision history, manifest validation & UI contracts", async () => {
+test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestamp parsing, idempotent republish & revision history, manifest validation & UI contracts", async (testCtx) => {
+  useCdnPublicUrl(testCtx);
   // 1. Decimal-safe timestamp parsing
   assert.equal(audioStorageService.parseTimestampToSeconds("125.75"), 125);
   assert.equal(audioStorageService.parseTimestampToSeconds("02:05.8"), 125);
@@ -1186,6 +1198,7 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   const liveRefRejectRes = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
+    session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-26",
       storage_key: "recordings/2026-11-26/proj-phase7-test/live-ref.mp3",
@@ -1198,6 +1211,7 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   const pub1Res = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
+    session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-26",
       project_uid: "proj-phase7-test",
@@ -1223,6 +1237,7 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   const retryRes = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
+    session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-26",
       project_uid: "proj-phase7-test",
@@ -1244,6 +1259,7 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   const pub2Res = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
+    session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-26",
       project_uid: "proj-phase7-test",
@@ -1456,7 +1472,8 @@ test("Phase 9A: Part 14 Full 10-Signal Audio Regression Corpus, THD, Noise Floor
   });
 });
 
-test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundcheck -> Untouched 24-bit Dry Stems -> Timestamps -> DAW Ripple Edit, Presets & Automation -> Master WAV & LAME MP3 -> R2 Presign & SessionAudio Republish -> Reopen Roundtrip", async () => {
+test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundcheck -> Untouched 24-bit Dry Stems -> Timestamps -> DAW Ripple Edit, Presets & Automation -> Master WAV & LAME MP3 -> R2 Presign & SessionAudio Republish -> Reopen Roundtrip", async (testCtx) => {
+  useCdnPublicUrl(testCtx);
   const crypto = require("node:crypto");
   const { generateReferenceCorpus, decodeWavBufferToFloat32 } = require("../scripts/verify_audio_workstation");
   const sr = 48000;
@@ -1603,6 +1620,7 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
   const pubLiveRes = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
+    session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-27",
       project_uid: "proj-phase9-e2e",
@@ -1621,6 +1639,7 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
   const pubFinalRes = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
+    session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-27",
       project_uid: "proj-phase9-e2e",

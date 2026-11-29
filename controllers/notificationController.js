@@ -1,6 +1,36 @@
 const Singer = require("../models/Singer");
 const PushSubscription = require("../models/PushSubscription");
 const notificationService = require("../services/notificationService");
+const { recordAudit, isSuperAdmin } = require("../services/auditLog");
+
+// ── Which device a request may act for (audit P2.12) ─────────────────────────────────────────────────
+// A device id lives in the browser and travels with ordinary requests, so on its own it proves nothing.
+// A request may change, test or remove a device's subscription when it shows the subscription's push
+// address (only that browser and its push service know it), when the device was registered in this same
+// session, or when the subscription belongs to the singer signed in.
+const DEVICE_ID = /^[A-Za-z0-9_-]{8,100}$/;
+const PUSH_KEY = /^[A-Za-z0-9_-]{8,200}={0,2}$/;
+const MAX_BOUND_DEVICES = 10;
+
+function boundDevices(req) {
+  return req.session && Array.isArray(req.session.pushDevices) ? req.session.pushDevices : [];
+}
+
+function bindDevice(req, deviceId) {
+  if (!req.session) return;
+  const list = boundDevices(req).filter((d) => d !== deviceId);
+  list.push(deviceId);
+  req.session.pushDevices = list.slice(-MAX_BOUND_DEVICES);
+}
+
+function mayActForDevice(req, sub, shownEndpoints) {
+  if (!sub) return false;
+  if (boundDevices(req).includes(sub.device_id)) return true;
+  const singerId = req.session && req.session.singer && req.session.singer.id;
+  if (singerId && Number(sub.singer_id) === Number(singerId)) return true;
+  if (!notificationService.isNativePushSubscription(sub)) return false;
+  return (shownEndpoints || []).some((e) => typeof e === "string" && e.trim() !== "" && e.trim() === sub.endpoint);
+}
 
 // ── API: Get notifications for device/singer ─────────────────
 exports.getNotifications = async (req, res) => {
@@ -81,13 +111,13 @@ exports.getSingerPinStatus = async (req, res) => {
       return res.status(400).json({ error: "Missing singer_id" });
     }
 
-    const singer = await Singer.scope("withSecrets").findByPk(singer_id);
+    const singer = await Singer.findByPk(singer_id);
     if (!singer) {
       return res.status(404).json({ error: "Singer not found" });
     }
 
+    // Whether the name has a PIN is no longer public (audit P2.6): a first PIN needs a setup code.
     res.json({
-      hasPin: Boolean(singer.pin),
       singer_id: singer.id,
       singer_name: singer.name
     });
@@ -102,9 +132,9 @@ exports.getSingerPinStatus = async (req, res) => {
 // device subscription when upgrading/refreshing Web Push keys.
 exports.subscribe = async (req, res) => {
   try {
-    const { device_id, subscription } = req.body;
+    const { device_id, subscription, previous_endpoint } = req.body;
 
-    if (!device_id) {
+    if (!device_id || !DEVICE_ID.test(String(device_id))) {
       return res.status(400).json({ error: "Missing required device_id" });
     }
 
@@ -122,6 +152,12 @@ exports.subscribe = async (req, res) => {
     const hasValidPushKeys = Boolean(
       incomingEndpoint && !incomingEndpoint.startsWith("in_app_") && incomingP256dh && incomingAuth
     );
+    if (
+      hasValidPushKeys &&
+      (!notificationService.isAllowedPushEndpoint(incomingEndpoint) || !PUSH_KEY.test(incomingP256dh) || !PUSH_KEY.test(incomingAuth))
+    ) {
+      return res.status(400).json({ error: "This browser's push address is not one Bhajan Planner sends notifications to." });
+    }
 
     const lookupOr = [{ device_id }];
     if (hasValidPushKeys) {
@@ -134,9 +170,13 @@ exports.subscribe = async (req, res) => {
       }
     });
 
+    // The push address the browser had before (when it changed) proves it is the same browser too.
+    const shown = [incomingEndpoint, typeof previous_endpoint === "string" ? previous_endpoint : ""];
+    const proven = !existing || mayActForDevice(req, existing, shown);
     let singer_id = req.session?.singer?.id || null;
     if (!singer_id) {
-      if (existing && existing.device_id === device_id && hasValidPushKeys) {
+      // Nobody signed in: only the same browser may refresh its own subscription.
+      if (existing && existing.device_id === device_id && hasValidPushKeys && proven) {
         singer_id = existing.singer_id;
       } else {
         return res.status(401).json({
@@ -144,6 +184,10 @@ exports.subscribe = async (req, res) => {
             "Active singer session required to register for notifications. Please sign in via Singer Hub."
         });
       }
+    } else if (existing && !proven && notificationService.isNativePushSubscription(existing)) {
+      return res.status(403).json({
+        error: "These notifications belong to another device. Turn them on from this device's own browser, or sign in there."
+      });
     }
 
     const singer = await Singer.findByPk(singer_id);
@@ -169,6 +213,8 @@ exports.subscribe = async (req, res) => {
       : hasValidPushKeys
         ? incomingAuth
         : "";
+
+    if (req.session?.singer?.id) bindDevice(req, device_id); // this session may manage the device later
 
     if (existing) {
       await existing.update({
@@ -211,10 +257,15 @@ exports.subscribe = async (req, res) => {
 // ── API: Unsubscribe from push notifications ─────────────────
 exports.unsubscribe = async (req, res) => {
   try {
-    const { device_id } = req.body;
+    const { device_id, endpoint } = req.body;
     if (!device_id) return res.status(400).json({ error: "Missing device_id" });
 
-    await PushSubscription.destroy({ where: { device_id } });
+    const sub = await PushSubscription.findOne({ where: { device_id: String(device_id) } });
+    if (!sub) return res.json({ success: true });
+    if (!mayActForDevice(req, sub, [endpoint])) {
+      return res.status(403).json({ error: "Turn notifications off from the device itself, or sign in as its singer." });
+    }
+    await sub.destroy();
     res.json({ success: true });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Unsubscribe error:`, error);
@@ -276,10 +327,11 @@ exports.sendTestToDevice = async (req, res) => {
       return res.status(400).json({ success: false, error: "Missing required device_id." });
     }
 
-    const sub = await PushSubscription.findOne({ where: { device_id: deviceId } });
-    const hasAuth = Boolean(req.session?.singer?.id || req.session?.admin);
-    if (!hasAuth && (!sub || !notificationService.isNativePushSubscription(sub))) {
-      return res.status(401).json({
+    // Only to the device that asks (it shows its push address, registered it in this session, or is
+    // signed in as its singer): a device id alone once sent test pushes to anyone's phone (audit P2.12).
+    const sub = await PushSubscription.findOne({ where: { device_id: String(deviceId) } });
+    if (!sub || !mayActForDevice(req, sub, [req.body?.endpoint])) {
+      return res.status(403).json({
         success: false,
         error: "Please enable notifications on this device first."
       });
@@ -302,11 +354,18 @@ exports.sendTestToDevice = async (req, res) => {
       });
     }
 
+    // Our own words, never the push service's answer (that echoed whatever an address replied).
+    const TEST_FAILURE = {
+      vapid_unconfigured: "Push notifications are not configured on the server.",
+      not_subscribed: "No subscription found for this device.",
+      in_app_only: "This device only has in-app notifications (no browser push keys).",
+      gone: "This device's push address has expired. Turn notifications on again."
+    };
     return res.status(result.status === "vapid_unconfigured" ? 503 : 400).json({
       success: false,
       status: result.status,
       vapidConfigured: result.vapidConfigured,
-      error: result.error || "Could not deliver native push notification to this device."
+      error: TEST_FAILURE[result.status] || "The browser's push service did not accept the test notification."
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] sendTestToDevice error:`, error);
@@ -367,7 +426,11 @@ exports.sendCustomNotification = async (req, res) => {
     const eventKey = `custom:${Date.now()}`;
     const cleanTitle = title.trim();
     const cleanBody = body.trim();
-    const cleanLink = link && link.trim() ? link.trim() : "/";
+    // Only a page on this site (a link to elsewhere, or javascript:, reached every bell: P2.2).
+    const cleanLink = link && String(link).trim() ? notificationService.cleanNotificationLink(String(link)) : "/";
+    if (!cleanLink) {
+      return res.status(400).json({ error: "The link must be a page on this site, for example /plan-view or /bulletins." });
+    }
 
     let result;
     if (target_type === "singer" && singer_id) {
@@ -385,7 +448,12 @@ exports.sendCustomNotification = async (req, res) => {
         eventKey,
         singerId: singerIdNum
       });
+      await recordAudit(req, "NOTIFY_ONE_SINGER", `singer ${singer.id} (${singer.name})`, `${cleanTitle}: ${cleanBody} -> ${cleanLink}`);
     } else {
+      // Every device in the samiti: super admins only (audit P2.8).
+      if (!isSuperAdmin(req)) {
+        return res.status(403).json({ error: "Only a super admin can send a notification to every device. Choose one singer instead." });
+      }
       result = await notificationService.createAndBroadcast({
         type: "custom",
         title: cleanTitle,
@@ -393,6 +461,7 @@ exports.sendCustomNotification = async (req, res) => {
         link: cleanLink,
         eventKey
       });
+      await recordAudit(req, "NOTIFY_ALL_DEVICES", "all devices", `${cleanTitle}: ${cleanBody} -> ${cleanLink}`);
     }
 
     const ps = result.pushSummary || {};
@@ -428,6 +497,7 @@ exports.sendTestNotification = async (req, res) => {
       link: "/",
       eventKey
     });
+    await recordAudit(req, "NOTIFY_ALL_DEVICES", "all devices", "Test notification");
     const ps = result.pushSummary || {};
     let message = "Test notification sent!";
     if (!notificationService.isVapidConfigured()) {
@@ -448,6 +518,7 @@ exports.sendTestNotification = async (req, res) => {
 exports.deleteNotification = async (req, res) => {
   try {
     await notificationService.deleteNotification(req.params.id);
+    await recordAudit(req, "NOTIFICATION_DELETE", `notification ${String(req.params.id).slice(0, 20)}`, null);
     res.json({ success: true });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] deleteNotification error:`, error);

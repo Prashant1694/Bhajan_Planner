@@ -14,17 +14,23 @@ const Singer = sequelize.define(
     auth_token: { type: DataTypes.STRING, allowNull: true },
     failed_attempts: { type: DataTypes.INTEGER, defaultValue: 0, allowNull: false },
     locked_until: { type: DataTypes.DATE, allowNull: true },
-    unavailable_dates: { type: DataTypes.TEXT, allowNull: true }
+    unavailable_dates: { type: DataTypes.TEXT, allowNull: true },
+    // PIN safety (audit P2.6, services/singerPinService.js)
+    pin_version: { type: DataTypes.INTEGER, defaultValue: 0, allowNull: false }, // bumped on change / reset
+    pin_failed_at: { type: DataTypes.DATE, allowNull: true }, // the last failed attempt
+    setup_code_hash: { type: DataTypes.STRING, allowNull: true }, // one-time code for the first PIN
+    setup_code_expires_at: { type: DataTypes.DATE, allowNull: true },
+    trusted_device_hash: { type: DataTypes.STRING, allowNull: true } // the device of the last sign-in
   },
   {
     tableName: "singer_dictionary",
     timestamps: false,
     defaultScope: {
-      attributes: { exclude: ["pin", "auth_token"] }
+      attributes: { exclude: ["pin", "auth_token", "setup_code_hash", "trusted_device_hash"] }
     },
     scopes: {
       withSecrets: {
-        attributes: { include: ["pin", "auth_token"] }
+        attributes: { include: ["pin", "auth_token", "setup_code_hash", "trusted_device_hash"] }
       }
     }
   }

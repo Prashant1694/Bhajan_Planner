@@ -2,7 +2,7 @@
 <div class="container" data-singer-login-root id="<%= uid %>_root" style="max-width: 520px; margin: 40px auto; padding: 24px 20px 32px 20px;">
 
   <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 32px 28px; box-shadow: var(--shadow); position: relative; overflow: hidden;">
-    
+
     <!-- Top Accent Bar -->
     <div style="position: absolute; top: 0; left: 0; right: 0; height: 5px; background: linear-gradient(90deg, #ea580c 0%, #f59e0b 100%);"></div>
 
@@ -42,7 +42,7 @@
         >
           <option value="">— Search or Select Singer —</option>
           <% singers.forEach(function(s) { %>
-            <option value="<%= s.id %>" data-has-pin="<%= s.hasPin ? '1' : '0' %>" data-gender="<%= s.gender || '' %>">
+            <option value="<%= s.id %>" data-gender="<%= s.gender || '' %>">
               <%= s.name %> <%= s.gender ? `(${s.gender})` : '' %>
             </option>
           <% }); %>
@@ -63,8 +63,29 @@
           </div>
         </div>
 
+        <!-- First sign-in only: the one-time setup code from a coordinator -->
+        <div id="<%= uid %>_setupGroup" data-role="setup-group" style="display: none; margin-bottom: 14px;">
+          <label for="<%= uid %>_setupCode" style="display: block; font-weight: 700; font-size: 13px; color: var(--ink); margin-bottom: 6px;">
+            Setup Code from Your Coordinator <span style="color: #ef4444;">*</span>
+          </label>
+          <input
+            type="text"
+            id="<%= uid %>_setupCode"
+            data-role="setup-code"
+            autocomplete="one-time-code"
+            autocapitalize="characters"
+            spellcheck="false"
+            maxlength="12"
+            placeholder="XXXX-XXXX"
+            style="width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 18px; letter-spacing: 3px; text-align: center; font-family: monospace; font-weight: 800; text-transform: uppercase; background: var(--surface); color: var(--ink);"
+          >
+          <small style="color: var(--ink-soft); font-size: 11.5px; margin-top: 4px; display: block;">
+            A coordinator gives each singer this code once, so that nobody else can create a PIN for your name.
+          </small>
+        </div>
+
         <div class="form-group" style="margin-bottom: 14px;">
-          <label for="<%= uid %>_singerPin" style="display: block; font-weight: 700; font-size: 13px; color: var(--ink); margin-bottom: 6px;">
+          <label for="<%= uid %>_singerPin" data-role="pin-label" style="display: block; font-weight: 700; font-size: 13px; color: var(--ink); margin-bottom: 6px;">
             4-Digit PIN <span style="color: #ef4444;">*</span>
           </label>
           <div style="position: relative;">
@@ -99,9 +120,13 @@
             style="width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 20px; letter-spacing: 8px; text-align: center; font-family: monospace; font-weight: 800; background: var(--surface); color: var(--ink);"
           >
           <small style="color: #16a34a; font-size: 11.5px; margin-top: 4px; display: block;">
-            Remember this PIN. You will use it whenever submitting bhajans or opening your Singer Hub.
+            Remember this PIN. You will use it whenever submitting bhajans or opening your Singer Hub. Easy guesses such as 1234 or 1111 are not accepted.
           </small>
         </div>
+
+        <button type="button" data-role="setup-toggle" style="background: none; border: none; padding: 0; margin: 0 0 14px 0; color: #ea580c; font-weight: 700; font-size: 12.5px; cursor: pointer; text-align: left;">
+          First time here? I have a setup code
+        </button>
 
         <!-- 90-day badge reminder -->
         <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); background: var(--paper); border: 1px solid var(--border-soft); padding: 8px 12px; border-radius: 8px;">
@@ -125,9 +150,9 @@
 
     <!-- Footer Help -->
     <div style="margin-top: 24px; text-align: center; font-size: 12.5px; color: var(--ink-soft); border-top: 1px solid var(--border); padding-top: 16px;">
-      Forgot your PIN or don't see your name?
+      Forgot your PIN, need a setup code, or don't see your name?
       <div style="margin-top: 4px; font-weight: 600; color: #ea580c;">
-        Please speak to the Bhajan Coordinator or Admin to reset or register your name.
+        Please speak to the Bhajan Coordinator or Admin.
       </div>
     </div>
 
@@ -143,7 +168,9 @@
   if (!root || root.hasAttribute('data-initialized')) return;
   root.setAttribute('data-initialized', 'true');
 
-  let currentSingerHasPin = false;
+  // Whether a name has a PIN is not sent to the page (audit P2.6). The page asks for the PIN; the
+  // first sign-in uses the one-time setup code from a coordinator ("First time here?").
+  let setupMode = false;
 
   const alertBox = root.querySelector('[data-role="login-alert-box"]');
   const form = root.querySelector('[data-role="singer-login-form"]');
@@ -155,6 +182,9 @@
   const pinInput = root.querySelector('[data-role="singer-pin"]');
   const confirmGroup = root.querySelector('[data-role="confirm-pin-group"]');
   const confirmInput = root.querySelector('[data-role="confirm-pin"]');
+  const setupGroup = root.querySelector('[data-role="setup-group"]');
+  const setupInput = root.querySelector('[data-role="setup-code"]');
+  const setupToggle = root.querySelector('[data-role="setup-toggle"]');
   const btn = root.querySelector('[data-role="login-submit-btn"]');
 
   function showAlert(msg, type) {
@@ -172,6 +202,37 @@
     }
   }
 
+  function selectedName() {
+    const opt = singerSelect ? singerSelect.options[singerSelect.selectedIndex] : null;
+    return opt && opt.value ? opt.text.split('(')[0].trim() : '';
+  }
+
+  function submitLabel() {
+    return setupMode ? 'Create PIN & Enter' : 'Verify PIN & Enter';
+  }
+
+  function applyMode() {
+    const name = selectedName();
+    if (setupMode) {
+      if (pinTitle) pinTitle.textContent = 'Create Your 4-Digit PIN';
+      if (pinSubtitle) pinSubtitle.textContent = 'Enter the setup code your coordinator gave you, then choose a 4-digit PIN you will remember' + (name ? ' for ' + name : '') + '.';
+      if (setupGroup) setupGroup.style.display = 'block';
+      if (setupInput) setupInput.setAttribute('required', 'required');
+      if (confirmGroup) confirmGroup.style.display = 'block';
+      if (confirmInput) confirmInput.setAttribute('required', 'required');
+      if (setupToggle) setupToggle.textContent = 'I already have a PIN';
+    } else {
+      if (pinTitle) pinTitle.textContent = 'Enter Your 4-Digit PIN';
+      if (pinSubtitle) pinSubtitle.textContent = 'Please enter your 4-digit PIN' + (name ? ' for ' + name : '') + '.';
+      if (setupGroup) setupGroup.style.display = 'none';
+      if (setupInput) setupInput.removeAttribute('required');
+      if (confirmGroup) confirmGroup.style.display = 'none';
+      if (confirmInput) confirmInput.removeAttribute('required');
+      if (setupToggle) setupToggle.textContent = 'First time here? I have a setup code';
+    }
+    if (btn && !btn.disabled) btn.textContent = submitLabel();
+  }
+
   function onSingerSelected(singerId) {
     if (alertBox) alertBox.style.display = 'none';
 
@@ -184,27 +245,13 @@
       return;
     }
 
-    const selectedOption = singerSelect ? singerSelect.options[singerSelect.selectedIndex] : null;
-    currentSingerHasPin = selectedOption ? selectedOption.getAttribute('data-has-pin') === '1' : false;
-
     if (pinSection) pinSection.style.display = 'block';
     if (btn) btn.disabled = false;
     if (pinInput) pinInput.value = '';
     if (confirmInput) confirmInput.value = '';
-
-    if (currentSingerHasPin) {
-      if (pinTitle) pinTitle.textContent = 'Enter Your 4-Digit PIN';
-      if (pinSubtitle) pinSubtitle.textContent = 'Please enter your registered 4-digit PIN for ' + (selectedOption ? selectedOption.text.split('(')[0].trim() : '') + '.';
-      if (confirmGroup) confirmGroup.style.display = 'none';
-      if (confirmInput) confirmInput.removeAttribute('required');
-      if (btn) btn.textContent = 'Verify PIN & Enter';
-    } else {
-      if (pinTitle) pinTitle.textContent = 'Create Your 4-Digit PIN';
-      if (pinSubtitle) pinSubtitle.textContent = 'Welcome! This name does not have a PIN yet. Choose any 4-digit PIN you can easily remember to secure your Singer Hub.';
-      if (confirmGroup) confirmGroup.style.display = 'block';
-      if (confirmInput) confirmInput.setAttribute('required', 'required');
-      if (btn) btn.textContent = 'Create PIN & Enter';
-    }
+    if (setupInput) setupInput.value = '';
+    setupMode = false;
+    applyMode();
 
     if (pinInput) setTimeout(() => pinInput.focus(), 100);
   }
@@ -216,6 +263,7 @@
     const singerId = singerSelect ? singerSelect.value : '';
     const pin = pinInput ? pinInput.value.trim() : '';
     const confirmPinVal = confirmInput ? confirmInput.value.trim() : '';
+    const setupCode = setupInput ? setupInput.value.trim() : '';
     const redirect = redirectInput ? redirectInput.value : '';
 
     if (!singerId) {
@@ -224,11 +272,16 @@
     }
 
     if (!/^\d{4}$/.test(pin)) {
-      showAlert('PIN must be exactly 4 digits (e.g. 1234).', 'error');
+      showAlert('PIN must be exactly 4 digits.', 'error');
       return;
     }
 
-    if (!currentSingerHasPin && pin !== confirmPinVal) {
+    if (setupMode && !setupCode) {
+      showAlert('Please enter the setup code from your coordinator.', 'error');
+      return;
+    }
+
+    if (setupMode && pin !== confirmPinVal) {
       showAlert('PINs do not match. Please verify both entries.', 'error');
       return;
     }
@@ -239,21 +292,26 @@
         btn.textContent = 'Verifying...';
       }
 
+      const body = { singer_id: singerId, pin: pin, redirect: redirect };
+      if (setupMode) {
+        body.setup_code = setupCode;
+        body.confirm_pin = confirmPinVal;
+      }
       const res = await fetch('/api/singer/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          singer_id: singerId,
-          pin: pin,
-          confirm_pin: confirmPinVal || pin,
-          redirect: redirect
-        })
+        body: JSON.stringify(body)
       });
 
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data.error || 'Verification failed');
+        // A name without a PIN yet: switch to creating it with the setup code.
+        if (data && data.needsSetupCode && !setupMode) {
+          setupMode = true;
+          applyMode();
+        }
+        throw new Error((data && data.error) || 'Verification failed');
       }
 
       // Save singer name in localStorage & sync Single-DOM AppShell
@@ -281,7 +339,7 @@
       showAlert(err.message, 'error');
       if (btn) {
         btn.disabled = false;
-        btn.textContent = currentSingerHasPin ? 'Verify PIN & Enter' : 'Create PIN & Enter';
+        btn.textContent = submitLabel();
       }
     }
   }
@@ -289,6 +347,16 @@
   if (singerSelect) {
     singerSelect.addEventListener('change', function() {
       onSingerSelected(this.value);
+    });
+  }
+
+  if (setupToggle) {
+    setupToggle.addEventListener('click', function() {
+      setupMode = !setupMode;
+      if (alertBox) alertBox.style.display = 'none';
+      applyMode();
+      const focusTarget = setupMode ? setupInput : pinInput;
+      if (focusTarget) setTimeout(() => focusTarget.focus(), 50);
     });
   }
 

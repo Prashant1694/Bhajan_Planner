@@ -37,6 +37,7 @@ const {
   findMasterForSubmission
 } = require("../services/catalogCache");
 const { escapeHtml } = require("../templates");
+const { recordAudit } = require("../services/auditLog");
 const {
   previewSessionImport,
   commitSessionImport,
@@ -905,6 +906,7 @@ exports.dangerResetHistory = async (req, res) => {
       await SessionMeta.destroy({ where: {}, truncate: true, transaction: t });
     });
     invalidateMissingCount();
+    await recordAudit(req, "HISTORY_RESET", "all session history", "every bhajan submission and session note deleted (a backup was made first)");
 
     try {
       await sequelize.query("DROP TABLE IF EXISTS bhajan_submissions");
@@ -922,9 +924,32 @@ exports.dangerResetHistory = async (req, res) => {
   }
 };
 
+function renderDownloadBackup(res, status, error) {
+  return res.status(status).render("admin-download-backup", {
+    page: "backup",
+    pageTitle: "Download Backup",
+    isAdminPage: true,
+    pageCSS: "admin.css",
+    error: error || null
+  });
+}
+
+// The copy holds every admin's account and the whole history, so the password is asked again
+// (audit P2.11); a link or a stolen session alone no longer downloads it.
+exports.showDownloadBackup = (req, res) => renderDownloadBackup(res, 200, null);
+
 exports.downloadBackup = async (req, res) => {
   try {
+    const adminId = req.session?.adminUserId || req.session?.admin?.id;
+    const admin = adminId ? await AdminUser.scope("withSecrets").findByPk(adminId) : null;
+    const password = typeof req.body?.admin_password === "string" ? req.body.admin_password : "";
+    const ok = Boolean(admin && admin.password_hash && password && (await bcrypt.compare(password, admin.password_hash)));
+    if (!ok) {
+      await recordAudit(req, "BACKUP_DOWNLOAD_REFUSED", "database backup", "wrong password");
+      return renderDownloadBackup(res, 403, "That password is not right.");
+    }
     const backupPath = await getOrGenerateBackup();
+    await recordAudit(req, "BACKUP_DOWNLOAD", path.basename(backupPath), null);
     res.download(backupPath, path.basename(backupPath));
   } catch (err) {
     console.error("downloadBackup error:", err);
@@ -990,6 +1015,12 @@ exports.processImportSessions = async (req, res) => {
       fingerprint: String(req.body.fingerprint || "")
     });
     invalidateMissingCount();
+    await recordAudit(
+      req,
+      "SESSIONS_IMPORT",
+      `${result.totals.imported} session(s)`,
+      `${result.totals.bhajans} bhajan(s); ${result.totals.skipped} skipped, ${result.totals.failed} failed; replaced dates: ${replaceDates.join(", ") || "none"}`
+    );
     await activityService.log(
       req.session.admin,
       "SESSIONS_IMPORTED",

@@ -56,12 +56,22 @@ test("presign: only final audio under recordings/, valid multipart part numbers 
   rejects400(() => r2.presignUpload({ key: "recordings/2026-11-27/s/final-master.mp3", uploadId: "bad id;", partNumber: 1 }), /upload id/);
   rejects400(() => r2.presignUpload({ key: "recordings/2026-11-27/s/final-master.mp3", method: "DELETE" }), /PUT/);
 
-  const single = r2.presignUpload({ key: "recordings/2026-11-27/s1/final-master.mp3" });
+  // P2.18: the size (and a whole file's audio type) is signed into the URL; keys stay in their date's folder.
+  const key = "recordings/2026-11-27/s1/final-master.mp3";
+  rejects400(() => r2.presignUpload({ key, content_type: "audio/mpeg" }), /content_length/);
+  rejects400(() => r2.presignUpload({ key, content_type: "audio/mpeg", content_length: 65 * 1024 * 1024 }), /64 MB/);
+  rejects400(() => r2.presignUpload({ key, content_type: "text/html", content_length: 10 }), /audio/);
+  rejects400(() => r2.presignUpload({ key, session_date: "2026-11-28", content_type: "audio/mpeg", content_length: 10 }), /date/);
+  rejects400(() => r2.presignUpload({ key: "recordings/2026-11-27/../x/final-master.mp3", content_type: "audio/mpeg", content_length: 10 }), /recordings\//);
+
+  const single = r2.presignUpload({ key, session_date: "2026-11-27", content_type: "audio/mpeg", content_length: 4096 });
   assert.equal(single.method, "PUT");
   assert.match(single.url, /final-master\.mp3/);
-  const part = r2.presignUpload({ key: "recordings/2026-11-27/s1/final-master.wav", uploadId: "mp-100", partNumber: 7 });
+  assert.match(single.url, /X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost/);
+  const part = r2.presignUpload({ key: "recordings/2026-11-27/s1/final-master.wav", uploadId: "mp-100", partNumber: 7, content_length: 8 * 1024 * 1024 });
   assert.match(part.url, /partNumber=7/);
   assert.match(part.url, /uploadId=mp-100/);
+  assert.match(part.url, /X-Amz-SignedHeaders=content-length%3Bhost/);
 }));
 
 test("complete: parts must be ascending, unique and carry ETags", async () => {

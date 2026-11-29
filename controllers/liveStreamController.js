@@ -6,6 +6,7 @@ const audioStorageService = require("../services/audioStorageService");
 const liveStreamService = require("../services/liveStreamService");
 const notificationService = require("../services/notificationService");
 const { getLocalDateStr } = require("../services/helpers");
+const { recordAudit, isSuperAdmin } = require("../services/auditLog");
 // Versioned console-settings / DAW-project formats shared with the browser (public/js, UMD).
 const StudioSchema = require("../public/js/live-stream-schema");
 
@@ -365,8 +366,11 @@ exports.getStatus = (req, res) => {
   const isAuthenticated = Boolean(req.session?.singer?.id || req.session?.admin);
   const canListen = status.accessMode !== "singers_only" || isAuthenticated;
   res.setHeader("Cache-Control", "no-store");
+  // Which admin is broadcasting is for admins (audit P2.15).
+  const { startedByName, ...publicStatus } = status;
   res.json({
-    ...status,
+    ...publicStatus,
+    ...(req.session?.admin ? { startedByName } : {}),
     canListen
   });
 };
@@ -436,11 +440,20 @@ exports.getR2Status = (req, res) => {
   });
 };
 
+// Only a super admin may replace a session's published recording (audit P2.8).
+function uploadCtx(req) {
+  return { ip: req.ip, canReplace: isSuperAdmin(req) };
+}
+
 exports.r2InitUpload = (req, res) =>
-  respondWithUpload(res, "r2InitUpload", "Failed to initialize Cloudflare R2 upload.", () => r2Upload.initUpload(req.body));
+  respondWithUpload(res, "r2InitUpload", "Failed to initialize Cloudflare R2 upload.", () =>
+    r2Upload.initUpload(req.body, uploadCtx(req))
+  );
 
 exports.r2CompleteUpload = (req, res) =>
-  respondWithUpload(res, "r2CompleteUpload", "Failed to complete Cloudflare R2 upload.", () => r2Upload.completeUpload(req.body));
+  respondWithUpload(res, "r2CompleteUpload", "Failed to complete Cloudflare R2 upload.", () =>
+    r2Upload.completeUpload(req.body, uploadCtx(req))
+  );
 
 exports.r2AbortUpload = async (req, res) => {
   await r2Upload.abortUpload(req.body).catch(() => { });
@@ -448,12 +461,24 @@ exports.r2AbortUpload = async (req, res) => {
 };
 
 exports.r2PublishSession = (req, res) =>
-  respondWithUpload(res, "r2PublishSession", "Failed to publish session recording.", () =>
-    r2Upload.publishSessionAudio(req.body, { ip: req.ip })
-  );
+  respondWithUpload(res, "r2PublishSession", "Failed to publish session recording.", async () => {
+    const result = await r2Upload.publishSessionAudio(req.body, uploadCtx(req));
+    if (!result.idempotentRetry) {
+      const a = result.audio || {};
+      await recordAudit(
+        req,
+        result.replaced ? "RECORDING_REPLACE" : "RECORDING_PUBLISH",
+        `session ${a.session_date}`,
+        `"${a.title}" ${a.storage_key || a.audio_url}${result.pushSummary ? " (devotees notified)" : ""}`
+      );
+    }
+    return result;
+  });
 
 exports.r2PresignUpload = (req, res) =>
-  respondWithUpload(res, "r2PresignUpload", "Failed to generate direct R2 upload URL.", () => r2Upload.presignUpload(req.body));
+  respondWithUpload(res, "r2PresignUpload", "Failed to generate direct R2 upload URL.", () =>
+    r2Upload.presignUploadFor(req.body, uploadCtx(req))
+  );
 
 exports.listStudioProjects = async (req, res) => {
   try {
@@ -645,10 +670,12 @@ exports.deleteStudioProject = async (req, res) => {
       return res.status(400).json({ success: false, error: "Invalid project ID." });
     }
     const where = /^\d+$/.test(param) ? { id: Number(param) } : { project_uid: param };
-    const deleted = await StudioProject.destroy({ where });
+    const project = await StudioProject.findOne({ where, attributes: ["id", "project_uid", "session_date", "title"] });
+    const deleted = project ? await StudioProject.destroy({ where: { id: project.id } }) : 0;
     if (!deleted) {
       return res.status(404).json({ success: false, error: "Project not found." });
     }
+    await recordAudit(req, "STUDIO_PROJECT_DELETE", `project ${project.project_uid}`, `"${project.title}" (session ${project.session_date})`);
     return res.json({ success: true });
   } catch (err) {
     console.error("deleteStudioProject error:", err);

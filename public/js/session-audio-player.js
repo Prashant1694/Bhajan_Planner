@@ -214,16 +214,6 @@
     }
   }
 
-  function escapeHtml(str) {
-    if (!str) return "";
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
   function ensureMarkersModalDom() {
     if (document.getElementById("audioMarkersModal")) return;
 
@@ -305,7 +295,7 @@
 
     if (btnEl) btnEl.style.display = "inline-flex";
 
-    var listHtml = [];
+    var items = [];
     timestamps.forEach(function (t, idx) {
       if (selectEl) {
         var opt = document.createElement("option");
@@ -324,58 +314,48 @@
         titleLower.indexOf("aarthi") !== -1;
       var indexChipText = isAarti ? "Aarthi" : "#" + (idx + 1);
 
-      listHtml.push(
-        '<div class="marker-item' +
-          (isAarti ? " marker-item-aarti" : "") +
-          '" id="markerItem_' +
-          t.start_seconds +
-          '" data-seconds="' +
-          t.start_seconds +
-          '" data-search="' +
-          escapeHtml((t.bhajan_title + " " + t.singer_name + " " + (t.deity || "")).toLowerCase()) +
-          '" onclick="window.SessionAudioPlayer.onMarkerClick(' +
-          t.start_seconds +
-          ", '" +
-          escapeHtml(t.bhajan_title).replace(/'/g, "\\'") +
-          "', '" +
-          escapeHtml(t.singer_name).replace(/'/g, "\\'") +
-          "')\">" +
-          '  <span class="marker-index-chip' +
-          (isAarti ? " marker-chip-aarti" : "") +
-          '">' +
-          indexChipText +
-          "</span>" +
-          '  <span class="marker-time-badge">' +
-          formatTime(t.start_seconds) +
-          "</span>" +
-          '  <div class="marker-info">' +
-          '    <div class="marker-title">' +
-          escapeHtml(t.bhajan_title) +
-          "</div>" +
-          '    <div class="marker-sub">' +
-          '      <span class="marker-singer">' +
-          escapeHtml(t.singer_name) +
-          "</span>" +
-          (t.deity
-            ? '      <span class="marker-deity-pill' +
-              (isAarti ? " marker-pill-aarti" : "") +
-              '">' +
-              escapeHtml(t.deity) +
-              "</span>"
-            : "") +
-          "    </div>" +
-          "  </div>" +
-          '  <div class="marker-action-wrap">' +
-          '    <svg class="marker-play-chevron" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>' +
-          '    <div class="marker-equalizer-bars"><span></span><span></span><span></span></div>' +
-          "  </div>" +
-          "</div>"
+      // Built with DOM calls: a title, singer or deity is text, never markup or script (audit P2.3).
+      var seconds = Number(t.start_seconds) || 0;
+      var item = el("div", "marker-item" + (isAarti ? " marker-item-aarti" : ""));
+      item.id = "markerItem_" + seconds;
+      item.setAttribute("data-seconds", String(seconds));
+      item.setAttribute(
+        "data-search",
+        ((t.bhajan_title || "") + " " + (t.singer_name || "") + " " + (t.deity || "")).toLowerCase()
       );
+      item.addEventListener("click", function () {
+        PlayerController.onMarkerClick(seconds, t.bhajan_title || "", t.singer_name || "");
+      });
+      item.appendChild(el("span", "marker-index-chip" + (isAarti ? " marker-chip-aarti" : ""), indexChipText));
+      item.appendChild(el("span", "marker-time-badge", formatTime(seconds)));
+      var info = el("div", "marker-info");
+      info.appendChild(el("div", "marker-title", t.bhajan_title || ""));
+      var sub = el("div", "marker-sub");
+      sub.appendChild(el("span", "marker-singer", t.singer_name || ""));
+      if (t.deity) sub.appendChild(el("span", "marker-deity-pill" + (isAarti ? " marker-pill-aarti" : ""), t.deity));
+      info.appendChild(sub);
+      item.appendChild(info);
+      var action = el("div", "marker-action-wrap");
+      action.innerHTML =
+        '<svg class="marker-play-chevron" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>' +
+        '<div class="marker-equalizer-bars"><span></span><span></span><span></span></div>'; // fixed markup
+      item.appendChild(action);
+      items.push(item);
     });
 
     if (listEl) {
-      listEl.innerHTML = listHtml.join("\n");
+      listEl.textContent = "";
+      items.forEach(function (item) {
+        listEl.appendChild(item);
+      });
     }
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = String(text);
+    return node;
   }
 
   function applySessionMetadata(data) {

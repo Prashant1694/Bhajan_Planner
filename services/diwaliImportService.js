@@ -91,6 +91,96 @@ function validateUploadBuffer(buffer) {
   if (!isZip) {
     throw new Error("Invalid file format. Please upload a genuine Excel workbook (.xlsx).");
   }
+  // A small file can unpack to gigabytes (a "zip bomb"). The sizes the zip declares are checked first,
+  // then every entry is really unpacked with a hard ceiling (declared sizes can lie), all before the
+  // workbook is opened (audit P2.17).
+  const { entries, total } = zipDirectoryTotals(buffer);
+  if (entries > MAX_ZIP_ENTRIES || total > MAX_UNPACKED_BYTES || zipUnpackedBytes(buffer, MAX_UNPACKED_BYTES) > MAX_UNPACKED_BYTES) {
+    throw new Error("This workbook unpacks to more than 60 MB, which no Diwali sheet needs. Please upload the sheet itself.");
+  }
+}
+
+const MAX_ZIP_ENTRIES = 2000;
+const MAX_UNPACKED_BYTES = 60 * 1024 * 1024;
+const zipInvalid = () => new Error("Invalid file format. Please upload a genuine Excel workbook (.xlsx).");
+
+function zipDirectory(buffer) {
+  let eocd = -1;
+  for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 65557); i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw zipInvalid();
+  const entries = buffer.readUInt16LE(eocd + 10);
+  const dirSize = buffer.readUInt32LE(eocd + 12);
+  const dirOffset = buffer.readUInt32LE(eocd + 16);
+  if (entries === 0xffff || dirOffset === 0xffffffff || dirOffset + dirSize > buffer.length) {
+    throw zipInvalid(); // ZIP64 or a broken directory: no Excel sheet of ours is either
+  }
+  return { entries, dirOffset };
+}
+
+// What the entries really unpack to (stops counting just past `limit`).
+function zipUnpackedBytes(buffer, limit) {
+  const zlib = require("zlib");
+  const { entries, dirOffset } = zipDirectory(buffer);
+  let pos = dirOffset;
+  let total = 0;
+  for (let n = 0; n < entries; n++) {
+    if (pos + 46 > buffer.length || buffer.readUInt32LE(pos) !== 0x02014b50) throw zipInvalid();
+    const method = buffer.readUInt16LE(pos + 10);
+    const packed = buffer.readUInt32LE(pos + 20);
+    const local = buffer.readUInt32LE(pos + 42);
+    if (local + 30 > buffer.length || buffer.readUInt32LE(local) !== 0x04034b50) throw zipInvalid();
+    const start = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
+    const data = buffer.subarray(start, Math.min(buffer.length, start + packed));
+    if (method === 0) {
+      total += data.length;
+    } else if (method === 8) {
+      try {
+        total += zlib.inflateRawSync(data, { maxOutputLength: Math.max(1, limit - total + 1) }).length;
+      } catch (err) {
+        if (err && (err.code === "ERR_BUFFER_TOO_LARGE" || err instanceof RangeError)) return limit + 1;
+        throw zipInvalid();
+      }
+    } else {
+      throw zipInvalid();
+    }
+    if (total > limit) return total;
+    pos += 46 + buffer.readUInt16LE(pos + 28) + buffer.readUInt16LE(pos + 30) + buffer.readUInt16LE(pos + 32);
+  }
+  return total;
+}
+
+// Entries and their total unpacked size, as the zip's central directory declares them.
+function zipDirectoryTotals(buffer) {
+  const invalid = zipInvalid;
+  let eocd = -1;
+  for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 65557); i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw invalid();
+  const entries = buffer.readUInt16LE(eocd + 10);
+  const dirSize = buffer.readUInt32LE(eocd + 12);
+  const dirOffset = buffer.readUInt32LE(eocd + 16);
+  if (entries === 0xffff || dirOffset === 0xffffffff || dirOffset + dirSize > buffer.length) {
+    throw invalid(); // ZIP64 or a broken directory: no Excel sheet of ours is either
+  }
+  let pos = dirOffset;
+  let total = 0;
+  for (let n = 0; n < entries; n++) {
+    if (pos + 46 > buffer.length || buffer.readUInt32LE(pos) !== 0x02014b50) throw invalid();
+    const unpacked = buffer.readUInt32LE(pos + 24);
+    if (unpacked === 0xffffffff) return { entries, total: Infinity };
+    total += unpacked;
+    pos += 46 + buffer.readUInt16LE(pos + 28) + buffer.readUInt16LE(pos + 30) + buffer.readUInt16LE(pos + 32);
+  }
+  return { entries, total };
 }
 
 /**

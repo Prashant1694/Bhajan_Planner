@@ -46,6 +46,10 @@ the server stay in `local_asio_bridge.py` (ASIO workers re-launch that file by p
 Pages from this laptop (`localhost`, `127.0.0.1`) may connect. Any other site (the deployed studio) needs one
 "Allow" in a dialog on the laptop, remembered in `%APPDATA%\BhajanPlanner\bridge-config.json`; other sites get
 HTTP 403. The bridge hears the interface and can read the recordings, so a random web page must not reach it.
+The dialog cannot be used against the bridge: allowed sites are decided at once, the dialog has a thread of
+its own (recording and storage never wait for it), it shows one site at a time (a second site is refused
+meanwhile), at most 3 dialogs in 10 minutes, and **No** is the default button; a No holds until the bridge
+restarts. The bridge listens on `127.0.0.1` only: `--host` with any other address is refused at start-up.
 
 ## Bridge -> studio (text frames, JSON)
 
@@ -195,6 +199,15 @@ bytes (write, answered with `res`). The studio's folder handles (`live-stream-br
 `<name>.<random>.bpswap` file and `move` it into place on close, the same commit-on-close behaviour as the
 browser's own file streams.
 
+**Limits on what a page can write** (error `code` in brackets):
+- no name of a plugin or a program anywhere in a path: `.vst3` (a VST3 bundle is a folder), `.dll`, `.exe`,
+  `.bat`, `.ps1`, `.js` and the like (`forbidden`);
+- a write starts at most at the file's current end (no holes), files are at most 16 GB (`too_large`), and a
+  write that would leave less than 1 GB free on the recordings drive is refused (`no_space`);
+- `truncate` only shortens a file (or makes an empty one);
+- while a take records, its stems (every segment, and the names the next segments will use), its manifest
+  and the folders that hold it cannot be written, truncated, copied over, moved or removed (`busy`).
+
 **Test source** (`--test-source`): CH1 = 1 kHz triangle at -6 dBFS (48-sample period), CH2 = xorshift32 noise
 (seed 0x2545F491) at about -18 dBFS, exact 16-bit values paced in real time. Tests regenerate it and compare
 every recorded sample.
@@ -210,8 +223,11 @@ plugins are unavailable.
   recording carry on. At most 8 sessions; one idle for 5 minutes is closed.
 - **Which files may load.** Only `.vst3` plugins inside the standard folders
   (`%CommonProgramFiles%\VST3`, `%LOCALAPPDATA%\Programs\Common\VST3`) or a folder added with
-  `vst3-add-folder`, which opens a folder dialog on the laptop and is remembered in the bridge config
-  (`vst3Dirs`). A page cannot name an arbitrary file.
+  `vst3-add-folder`, which opens a folder dialog of its own on the laptop and is remembered in the bridge
+  config (`vst3Dirs`). A page cannot name an arbitrary file. A plugin folder never overlaps the recordings
+  folder (which pages can write to): such a folder is refused, an older one that came to overlap it is left
+  out, no plugin inside the recordings folder ever loads, and a recordings folder that overlaps a plugin
+  folder is refused too.
 - **State.** `state` is the plugin's complete saved state, base64; `params` is `{parameter id: 0..1}`
   applied on top. The DAW stores both in the rack slot, so a project reopens with the plugin as it was.
 

@@ -14,8 +14,8 @@ test("GET /healthz returns 200 with healthy status and database status", async (
   assert.strictEqual(res.status, 200);
   assert.strictEqual(res.body.status, "healthy");
   assert.strictEqual(res.body.database, "connected");
-  assert.ok(typeof res.body.uptimeSeconds === "number");
-  assert.ok(res.body.memory && typeof res.body.memory.rssMb === "number");
+  // Nothing more (audit P2.15): memory and uptime told anyone how the server was doing.
+  assert.deepStrictEqual(Object.keys(res.body).sort(), ["database", "status"]);
 });
 
 test("GET /non-existent-route returns 404 with friendly custom HTML", async () => {

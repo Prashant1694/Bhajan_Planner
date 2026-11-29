@@ -1,37 +1,51 @@
-const crypto = require("crypto");
-
-function securityHeaders(req, res, next) {
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "SAMEORIGIN");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
-  // Google Identity completes sign-in in a popup and must be able to message
-  // its opener. `same-origin` blocks that callback and leaves the popup blank.
-  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
-  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-  res.setHeader("X-DNS-Prefetch-Control", "off");
-  // Inline scripts/styles are still used by the existing templates; restrict
-  // every other source while preserving their current functionality.
-  res.setHeader(
-    "Content-Security-Policy",
-    "default-src 'self'; media-src 'self' data: blob: https:; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.tailwindcss.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline' https://accounts.google.com https://cdn.tailwindcss.com https://unpkg.com; connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com; frame-src 'self' https://accounts.google.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
-  );
-  if (process.env.NODE_ENV === "production") {
-    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-  }
-  next();
-}
+// (The security headers and Content Security Policy are set by helmet in app.js.)
 
 /**
- * Memory-safe rate limiter with periodic cleanup
+ * Memory-safe rate limiter with periodic cleanup.
+ *
+ * A mandir's singers share one Wi-Fi (one public address), and phones on mobile data share carrier
+ * addresses, so limits are not simply "per address" (audit P2.13): sign-in limits count failures only
+ * and are kept per address and name, a device's own polling is counted per device, submissions per
+ * signed-in singer, and an IPv6 address counts as its /64 (one home or phone, not one of billions).
  */
+
+// The client's address as limits see it: an IPv4-mapped IPv6 address as IPv4, IPv6 by its /64.
+function ipKey(req) {
+  let ip = String((req && (req.ip || (req.socket && req.socket.remoteAddress))) || "unknown");
+  if (ip.startsWith("::ffff:") && ip.includes(".")) ip = ip.slice(7);
+  if (!ip.includes(":")) return ip;
+  const head = ip.split("%")[0].toLowerCase();
+  const [left, right = ""] = head.split("::");
+  const l = left ? left.split(":") : [];
+  const r = right ? right.split(":") : [];
+  const groups = head.includes("::") ? [...l, ...Array(Math.max(0, 8 - l.length - r.length)).fill("0"), ...r] : l;
+  return `${groups.slice(0, 4).map((g) => g || "0").join(":")}::/64`;
+}
+
+// One device: the visitor cookie the server set on it (a cookie it does not send just counts as the address).
+function deviceRateKey(req) {
+  const vid = req.cookies && req.cookies.bp_vid;
+  return /^sess_[a-f0-9]{16}$/.test(String(vid || "")) ? `${ipKey(req)}|${vid}` : ipKey(req);
+}
+
 function adminRateKey(req) {
   const s = req.session || {};
   const adminId = s.adminUserId || (s.admin && s.admin.id);
-  return adminId ? `admin:${adminId}` : req.ip || (req.socket && req.socket.remoteAddress) || "unknown";
+  return adminId ? `admin:${adminId}` : ipKey(req);
 }
 
-function rateLimit({ windowMs, max, message, keyGenerator }) {
+function singerOrIpKey(req) {
+  const singerId = req.session && req.session.singer && req.session.singer.id;
+  return singerId ? `singer:${singerId}` : deviceRateKey(req);
+}
+
+// Sign-in limits give the slot back for a success (or an answer the handler marks as not a guess, such as
+// "this name has no PIN yet"): a successful sign-in is no reason to slow anyone.
+const succeeded = (req, res) => res.statusCode < 400 || (res.locals && res.locals.rateLimitRefund === true);
+
+// Every request takes its slot when it arrives, so a burst of parallel requests is counted at once (a
+// count made only when answers went out let all of them through); `refundIf` gives the slot back.
+function rateLimit({ windowMs, max, message, keyGenerator, refundIf }) {
   const hits = new Map();
 
   // Prune expired records every 5 minutes to prevent memory leaks
@@ -48,18 +62,22 @@ function rateLimit({ windowMs, max, message, keyGenerator }) {
   );
   if (timer.unref) timer.unref();
 
-  return (req, res, next) => {
-    const key = keyGenerator ? keyGenerator(req) : req.ip || req.socket?.remoteAddress || "unknown";
-    const now = Date.now();
-    const record = hits.get(key);
-    const current =
-      !record || now - record.startedAt > windowMs
-        ? { startedAt: now, count: 1 }
-        : { ...record, count: record.count + 1 };
-    hits.set(key, current);
+  const recordFor = (key, now) => {
+    let record = hits.get(key);
+    if (!record || now - record.startedAt > windowMs) {
+      record = { startedAt: now, count: 0 };
+      hits.set(key, record);
+    }
+    return record;
+  };
 
-    if (current.count > max) {
-      res.setHeader("Retry-After", Math.ceil((windowMs - (now - current.startedAt)) / 1000));
+  return (req, res, next) => {
+    const key = keyGenerator ? keyGenerator(req) : ipKey(req);
+    const now = Date.now();
+    const record = recordFor(key, now);
+
+    if (record.count >= max) {
+      res.setHeader("Retry-After", Math.ceil((windowMs - (now - record.startedAt)) / 1000));
       const isJson =
         req.xhr ||
         (req.headers.accept && req.headers.accept.includes("json")) ||
@@ -70,6 +88,12 @@ function rateLimit({ windowMs, max, message, keyGenerator }) {
         return res.status(429).json({ error: errMsg });
       }
       return res.status(429).send(errMsg);
+    }
+    record.count += 1;
+    if (refundIf) {
+      res.on("finish", () => {
+        if (refundIf(req, res) && hits.get(key) === record) record.count = Math.max(0, record.count - 1);
+      });
     }
     next();
   };
@@ -131,40 +155,73 @@ function sanitizeInputs(req, res, next) {
   next();
 }
 
+// Both limits in turn (a per-device one and a looser per-address one, say).
+function both(first, second) {
+  return (req, res, next) => first(req, res, (err) => (err ? next(err) : second(req, res, next)));
+}
+
+const MIN15 = 15 * 60 * 1000;
+
 module.exports = {
-  securityHeaders,
+  ipKey,
+  rateLimit,
   blockCrossSiteWrites,
   sanitizeInputs,
-  generalWriteLimit: rateLimit({ windowMs: 15 * 60 * 1000, max: 1500 }),
+  generalWriteLimit: rateLimit({ windowMs: MIN15, max: 1500 }),
+  // Admin sign-in: failed attempts only, per address.
   authLimit: rateLimit({
-    windowMs: 15 * 60 * 1000,
+    windowMs: MIN15,
     max: 20,
-    message: "Too many sign-in attempts. Please wait 15 minutes."
+    message: "Too many sign-in attempts. Please wait 15 minutes.",
+    refundIf: succeeded
   }),
-  singerLoginLimit: rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 15,
-    message: "Too many PIN attempts. Please wait 15 minutes."
-  }),
+  // Singer sign-in: failed attempts only, per address and name (the id as the handler reads it), and a
+  // looser cap per address (one Wi-Fi can carry the whole samiti). The names themselves pause after
+  // repeated mistakes (P2.6).
+  singerLoginLimit: both(
+    rateLimit({
+      windowMs: MIN15,
+      max: 10,
+      message: "Too many PIN attempts. Please wait 15 minutes.",
+      refundIf: succeeded,
+      keyGenerator: (req) => `${ipKey(req)}|${parseInt(req.body && req.body.singer_id, 10) || 0}`
+    }),
+    rateLimit({
+      windowMs: MIN15,
+      max: 60,
+      message: "Too many PIN attempts from this network. Please wait 15 minutes.",
+      refundIf: succeeded
+    })
+  ),
   singerPinChangeLimit: rateLimit({
-    windowMs: 15 * 60 * 1000,
+    windowMs: MIN15,
     max: 10,
-    message: "Too many PIN change attempts. Please wait 15 minutes."
+    message: "Too many PIN change attempts. Please wait 15 minutes.",
+    keyGenerator: singerOrIpKey
   }),
-  reportSubmitLimit: rateLimit({
-    windowMs: 30 * 60 * 1000,
-    max: 25,
-    message: "Too many reports submitted. Please wait before submitting more."
-  }),
-  ticketRateLimit: rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 60,
-    message: "Too many ticket requests. Please wait a moment."
-  }),
+  reportSubmitLimit: both(
+    rateLimit({
+      windowMs: 30 * 60 * 1000,
+      max: 25,
+      message: "Too many reports submitted. Please wait before submitting more.",
+      keyGenerator: deviceRateKey
+    }),
+    rateLimit({ windowMs: 30 * 60 * 1000, max: 250, message: "Too many reports from this network. Please wait a while." })
+  ),
+  ticketRateLimit: both(
+    rateLimit({
+      windowMs: MIN15,
+      max: 60,
+      message: "Too many ticket requests. Please wait a moment.",
+      keyGenerator: deviceRateKey
+    }),
+    rateLimit({ windowMs: MIN15, max: 900, message: "Too many ticket requests from this network. Please wait a moment." })
+  ),
   bhajanSubmitLimit: rateLimit({
     windowMs: 5 * 60 * 1000,
     max: 30,
-    message: "Too many bhajan submissions in a short period. Please wait a moment."
+    message: "Too many bhajan submissions in a short period. Please wait a moment.",
+    keyGenerator: singerOrIpKey
   }),
   recoveryLimit: rateLimit({
     windowMs: 60 * 60 * 1000,
@@ -174,7 +231,25 @@ module.exports = {
   activityLimit: rateLimit({
     windowMs: 1 * 60 * 1000,
     max: 60,
-    message: "Too many activity pings."
+    message: "Too many activity pings.",
+    keyGenerator: deviceRateKey
+  }),
+  // Pages that cost real work to build (audit P2.13): per address, with room for a full hall.
+  heavyPageLimit: rateLimit({
+    windowMs: 5 * 60 * 1000,
+    max: 300,
+    message: "Too many requests for this page from this network. Please wait a moment."
+  }),
+  // The submit form checks a bhajan's cooldown as the singer types: counted per device, with a looser
+  // cap for the whole network.
+  cooldownCheckLimit: both(
+    rateLimit({ windowMs: 5 * 60 * 1000, max: 300, message: "Too many checks. Please wait a moment.", keyGenerator: deviceRateKey }),
+    rateLimit({ windowMs: 5 * 60 * 1000, max: 3000, message: "Too many checks from this network. Please wait a moment." })
+  ),
+  planPdfLimit: rateLimit({
+    windowMs: 5 * 60 * 1000,
+    max: 60,
+    message: "Too many PDF requests from this network. Please wait a moment."
   }),
   // Cloudflare uploads (admin only, keyed by admin session). A 2-hour 24-bit stereo WAV master is about
   // 250 multipart parts, each needing one presigned URL, so presign has its own generous budget and is
@@ -189,6 +264,19 @@ module.exports = {
     windowMs: 15 * 60 * 1000,
     max: 120,
     message: "Too many upload requests. Wait a few minutes and try again.",
+    keyGenerator: adminRateKey
+  }),
+  // A test push goes to the asking device only (audit P2.12); a few per address are plenty.
+  testPushLimit: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: "Too many test notifications. Please wait a few minutes."
+  }),
+  // Downloading a backup asks for the password again (audit P2.11): a few tries per admin.
+  backupDownloadLimit: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: "Too many backup download attempts. Please wait 15 minutes.",
     keyGenerator: adminRateKey
   })
 };

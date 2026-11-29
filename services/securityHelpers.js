@@ -1,16 +1,26 @@
 /**
- * Validates and normalizes redirect URLs to prevent open redirect vulnerabilities.
- * Strictly permits only relative URLs beginning with a single forward slash
- * (not followed by another slash or backslash).
+ * A redirect target that stays on this site, or `fallback`. Only a path ("/..."): no "//", no backslash
+ * and no control character or space anywhere (browsers drop a tab or new line, so "/\t/evil.example"
+ * became "//evil.example": audit P2.16), and it must still resolve to this site.
  */
+const REDIRECT_ORIGIN = "https://bhajan-planner.invalid";
+
 function safeRedirect(url, fallback = "/") {
   if (typeof url !== "string") return fallback;
   const trimmed = url.trim();
-  const regex = /^\/(?!\/|\\)[^\r\n]*$/;
-  if (regex.test(trimmed)) {
-    return trimmed;
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.length > 2048) return fallback;
+  for (const ch of trimmed) {
+    const code = ch.charCodeAt(0);
+    if (code <= 32 || code === 127 || ch === "\\") return fallback;
   }
-  return fallback;
+  let parsed;
+  try {
+    parsed = new URL(trimmed, REDIRECT_ORIGIN);
+  } catch {
+    return fallback;
+  }
+  if (parsed.origin !== REDIRECT_ORIGIN) return fallback;
+  return parsed.pathname + parsed.search + parsed.hash;
 }
 
 /**
@@ -82,9 +92,12 @@ function validatePasswordPolicy(password, username = "") {
 }
 
 /**
- * Valid 60-character bcrypt hash (cost 10) for constant-time comparisons when accounts are missing
+ * Valid 60-character bcrypt hash (cost 10, like singer PINs) for constant-time comparisons when accounts are missing
  */
 const DUMMY_BCRYPT_HASH = "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+// The same for admin sign-in: admin passwords are hashed at cost 12, so an unknown username must cost as
+// much as a wrong password (audit P2.15).
+const DUMMY_ADMIN_BCRYPT_HASH = "$2b$12$eK0V5sLEoBmxS9oxfZqksuG8Gpg0TKVXPJvXNCaX7p/MxO/WRmZCa";
 
 module.exports = {
   safeRedirect,
@@ -92,5 +105,6 @@ module.exports = {
   decodeHtmlEntities,
   safeJsonStringify,
   validatePasswordPolicy,
-  DUMMY_BCRYPT_HASH
+  DUMMY_BCRYPT_HASH,
+  DUMMY_ADMIN_BCRYPT_HASH
 };

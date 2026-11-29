@@ -10,13 +10,17 @@
  */
 
 function cleanAndStemBhajanTitle(title) {
-  let str = String(title || "").trim();
+  // A title is short; the cap keeps every pattern below fast on any input (a crafted title took
+  // seconds per row of the public archive: audit P2.5).
+  let str = String(title || "").trim().slice(0, 300);
 
   // 1. Remove parenthetical repetitions: (2), (3), (x2), [2], etc.
-  str = str.replace(/[\(\[\{]\s*(?:x?\d+|\d+x?)\s*[\)\]\}]/gi, "");
+  str = str.replace(/[([{]\s*(?:x?\d+|\d+x?)\s*[)\]}]/gi, "");
 
   // 2. Remove trailing ellipsis and scale/raga metadata like "... G#m Darbari", "... D Bilawal"
-  str = str.replace(/\s*\.{2,}.*$/gi, "");
+  //    (from the first ".." on: an index, not "\s*\.{2,}.*$", which backtracks over long spaces)
+  const dots = str.indexOf("..");
+  if (dots !== -1) str = str.slice(0, dots);
 
   // 3. Lowercase & strip punctuation
   str = str

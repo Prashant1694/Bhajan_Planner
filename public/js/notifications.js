@@ -256,7 +256,15 @@
       },
       body: JSON.stringify({
         device_id: deviceId,
-        subscription: subscription || null
+        subscription: subscription || null,
+        // The address this browser had before: proves it is the same browser when it changed (P2.12).
+        previous_endpoint: (() => {
+          try {
+            return localStorage.getItem("bp_last_push_endpoint") || "";
+          } catch (_) {
+            return "";
+          }
+        })()
       })
     });
     const data = await res.json().catch(() => ({}));
@@ -464,22 +472,33 @@
           return;
         }
 
-        panelBody.innerHTML = notifications
-          .map(
-            (n) => `
-          <a class="notif-item" 
-             href="${n.link || "#"}"
-             data-id="${n.id}">
-            <div class="notif-item-icon">${getTypeIcon(n.type)}</div>
-            <div class="notif-item-content">
-              <div class="notif-item-title">${escapeHtml(n.title)}</div>
-              <div class="notif-item-body">${escapeHtml(n.body)}</div>
-              <div class="notif-item-time">${timeAgo(n.createdAt)}</div>
-            </div>
-          </a>
-        `
-          )
-          .join("");
+        // Built with DOM calls: a stored link or text never becomes markup (audit P2.2).
+        const list = document.createDocumentFragment();
+        notifications.forEach((n) => {
+          const item = document.createElement("a");
+          item.className = "notif-item";
+          item.setAttribute("href", sameSitePath(n.link) || "#");
+          item.dataset.id = String(n.id);
+          const icon = document.createElement("div");
+          icon.className = "notif-item-icon";
+          icon.innerHTML = getTypeIcon(n.type); // fixed SVG markup for each type
+          const content = document.createElement("div");
+          content.className = "notif-item-content";
+          [
+            ["notif-item-title", n.title],
+            ["notif-item-body", n.body],
+            ["notif-item-time", timeAgo(n.createdAt)]
+          ].forEach(([className, text]) => {
+            const line = document.createElement("div");
+            line.className = className;
+            line.textContent = text || "";
+            content.appendChild(line);
+          });
+          item.append(icon, content);
+          list.appendChild(item);
+        });
+        panelBody.textContent = "";
+        panelBody.appendChild(list);
       })
       .catch(() => {
         panelBody.innerHTML = '<div class="notif-loading">Failed to load notifications</div>';
@@ -496,13 +515,17 @@
     });
   }
 
-  // ── Escape HTML for safe rendering ───────────────────────
-  function escapeHtml(str) {
-    if (!str) return "";
-    const div = document.createElement("div");
-    div.textContent = str;
-    return div.innerHTML;
+  // A path on this site, or null ("javascript:", "//elsewhere", "/\\elsewhere" are not).
+  function sameSitePath(link) {
+    if (typeof link !== "string" || !link.startsWith("/") || link.startsWith("//") || /[\\\s]/.test(link)) return null;
+    try {
+      const url = new URL(link, window.location.origin);
+      return url.origin === window.location.origin ? url.pathname + url.search + url.hash : null;
+    } catch (_) {
+      return null;
+    }
   }
+
 
   // ── Mark notification as read ────────────────────────────
   window._notifMarkRead = function (notificationId) {
@@ -758,7 +781,17 @@
       })
       .catch(() => {});
 
-    singerSelect.addEventListener("change", async () => {
+    function closePrompt() {
+      promptOverlay.classList.remove("show");
+      setTimeout(() => (promptOverlay.style.display = "none"), 300);
+    }
+
+    // A link to the sign-in page (where a first PIN is created) also closes the prompt.
+    promptOverlay.addEventListener("click", (e) => {
+      if (e.target && e.target.closest && e.target.closest('a[href^="/singer/login"]')) closePrompt();
+    });
+
+    singerSelect.addEventListener("change", () => {
       const singerId = singerSelect.value;
       if (pinError) {
         pinError.style.display = "none";
@@ -775,38 +808,20 @@
         return;
       }
 
-      try {
-        const res = await fetch(
-          `/api/notifications/singer-pin-status?singer_id=${encodeURIComponent(singerId)}`
-        );
-        const data = await res.json();
-
-        if (pinSection) pinSection.style.display = "block";
-
-        if (data.hasPin) {
-          if (pinNotice) pinNotice.classList.add("existing");
-          if (pinLabel) pinLabel.textContent = `Enter your 4-Digit PIN for ${data.singer_name}:`;
-          if (pinDesc)
-            pinDesc.textContent = `Enter the 4-digit security PIN previously created for ${data.singer_name} to connect this device.`;
-          if (pinReminder)
-            pinReminder.innerHTML = `<strong>Forgot your PIN?</strong> Contact the Samiti coordinator / admin for a quick reset.`;
-          if (pinHelp) pinHelp.textContent = "Enter your 4-digit PIN";
-        } else {
-          if (pinNotice) pinNotice.classList.remove("existing");
-          if (pinLabel)
-            pinLabel.textContent = `Create a 4-Digit Security PIN for ${data.singer_name}:`;
-          if (pinDesc)
-            pinDesc.textContent = `This 4-digit PIN secures your profile and prevents anyone else from claiming your name and receiving your partner notifications.`;
-          if (pinReminder)
-            pinReminder.innerHTML = `<strong>Important:</strong> Please remember this PIN for signing in on other devices. If you ever forget it, contact the coordinator / admin for a reset.`;
-          if (pinHelp) pinHelp.textContent = "Choose any 4 digits you will remember (e.g. 1234)";
-        }
-
-        enableBtn.disabled = !pinInput || pinInput.value.length !== 4;
-      } catch (err) {
-        if (pinSection) pinSection.style.display = "block";
-        enableBtn.disabled = true;
+      // Whether a name has a PIN is not public (audit P2.6), so this always asks for the PIN.
+      // A first PIN is created on the sign-in page with a setup code from a coordinator.
+      const option = singerSelect.options[singerSelect.selectedIndex];
+      const name = option ? option.textContent : "";
+      if (pinSection) pinSection.style.display = "block";
+      if (pinNotice) pinNotice.classList.add("existing");
+      if (pinLabel) pinLabel.textContent = `Enter your 4-Digit PIN for ${name}:`;
+      if (pinDesc) pinDesc.textContent = `Enter the 4-digit PIN of ${name} to connect this device.`;
+      if (pinReminder) {
+        pinReminder.innerHTML =
+          '<strong>No PIN yet?</strong> Ask a coordinator for a setup code, then create your PIN on the <a href="/singer/login">Singer sign-in page</a>. <strong>Forgot your PIN?</strong> A coordinator can reset it.';
       }
+      if (pinHelp) pinHelp.textContent = "Enter your 4-digit PIN";
+      enableBtn.disabled = !pinInput || pinInput.value.length !== 4;
     });
 
     if (pinInput) {
@@ -854,8 +869,7 @@
           },
           body: JSON.stringify({
             singer_id: parseInt(singerId, 10),
-            pin: pin,
-            confirm_pin: pin
+            pin: pin
           })
         });
         const loginData = await loginRes.json();
@@ -864,7 +878,17 @@
           enableBtn.disabled = false;
           enableBtn.textContent = "Enable Notifications";
           if (pinError) {
-            pinError.textContent = loginData.error || "Failed to verify PIN.";
+            if (loginData.needsSetupCode) {
+              // No PIN yet: it is created on the sign-in page with a coordinator's setup code.
+              pinError.textContent = "This name has no PIN yet. Ask a coordinator for a setup code, then create your PIN on the ";
+              const link = document.createElement("a");
+              link.href = "/singer/login";
+              link.textContent = "Singer sign-in page";
+              pinError.appendChild(link);
+              pinError.appendChild(document.createTextNode("."));
+            } else {
+              pinError.textContent = loginData.error || "Failed to verify PIN.";
+            }
             pinError.style.display = "block";
           }
           if (pinInput) pinInput.classList.add("is-invalid");
@@ -888,8 +912,7 @@
         const data = subResult.data || {};
         if (subResult.ok) {
           localStorage.setItem(PROMPT_KEY, "enabled");
-          promptOverlay.classList.remove("show");
-          setTimeout(() => (promptOverlay.style.display = "none"), 300);
+          closePrompt();
           updateUnreadCount();
         } else {
           enableBtn.disabled = false;

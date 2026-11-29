@@ -189,7 +189,11 @@
                         var aName = localStorage.getItem('bp_admin_name');
                         var name = sName || aName;
                         if (bar && txt && name) {
-                          txt.innerHTML = 'Sai Ram, <strong>' + name + '</strong>';
+                          // the name is text, never markup (audit P2.3)
+                          var strong = document.createElement('strong');
+                          strong.textContent = name;
+                          txt.textContent = 'Sai Ram, ';
+                          txt.appendChild(strong);
                           if (av) av.textContent = name.charAt(0).toUpperCase();
                           bar.style.display = 'inline-flex';
                         }

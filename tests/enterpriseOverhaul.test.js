@@ -9,17 +9,30 @@ test.before(async () => {
 
 const { app } = require("../app");
 const Singer = require("../models/Singer");
+const PinRules = require("../services/singerPinService");
+
+// A first PIN needs the one-time setup code a coordinator issues (audit P2.6).
+async function issueSetupCode(singerId) {
+  const issued = PinRules.newSetupCode();
+  await Singer.update(
+    { setup_code_hash: issued.hash, setup_code_expires_at: issued.expiresAt },
+    { where: { id: singerId } }
+  );
+  return issued.code;
+}
 
 test("First-login PIN: rejects mismatched confirm_pin", async () => {
   const agent = request.agent(app);
   const getRes = await agent.get("/singer/login");
   const csrfMatch = getRes.text.match(/name="csrf-token" content="([^"]+)"/);
   const csrfToken = csrfMatch ? csrfMatch[1] : "";
+  const setupCode = await issueSetupCode(2);
 
   // Unclaimed Singer (id: 2) has pin: null
   const res = await agent.post("/api/singer/login").set("X-CSRF-Token", csrfToken).send({
     singer_id: 2,
-    pin: "5555",
+    setup_code: setupCode,
+    pin: "5823",
     confirm_pin: "9999"
   });
 
@@ -33,10 +46,20 @@ test("First-login PIN: successfully creates PIN on first login and authenticates
   const csrfMatch = getRes.text.match(/name="csrf-token" content="([^"]+)"/);
   const csrfToken = csrfMatch ? csrfMatch[1] : "";
 
+  // Without the setup code the name cannot be claimed.
+  const unclaimed = await agent.post("/api/singer/login").set("X-CSRF-Token", csrfToken).send({
+    singer_id: 2,
+    pin: "5823",
+    confirm_pin: "5823"
+  });
+  assert.strictEqual(unclaimed.status, 403);
+  assert.strictEqual(unclaimed.body.needsSetupCode, true);
+
   const res = await agent.post("/api/singer/login").set("X-CSRF-Token", csrfToken).send({
     singer_id: 2,
-    pin: "5555",
-    confirm_pin: "5555"
+    setup_code: await issueSetupCode(2),
+    pin: "5823",
+    confirm_pin: "5823"
   });
 
   assert.strictEqual(res.status, 200);
@@ -52,7 +75,7 @@ test("First-login PIN: successfully creates PIN on first login and authenticates
   // Subsequent login with same PIN succeeds
   const loginRes = await agent.post("/api/singer/login").set("X-CSRF-Token", csrfToken).send({
     singer_id: 2,
-    pin: "5555"
+    pin: "5823"
   });
   assert.strictEqual(loginRes.status, 200);
   assert.strictEqual(loginRes.body.success, true);

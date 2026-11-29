@@ -180,10 +180,41 @@ function resolveVisitorId(req, res) {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    secure: process.env.NODE_ENV === "production",
+    secure: Boolean(req.secure) || process.env.NODE_ENV === "production",
     maxAge: 30 * 24 * 60 * 60 * 1000
   });
   return newVid;
+}
+
+// Stored text has a length limit: the log is shown to admins and kept for weeks.
+function capText(value, max) {
+  let text = "";
+  for (const ch of String(value == null ? "" : value)) {
+    const code = ch.charCodeAt(0);
+    text += code < 32 || code === 127 ? " " : ch; // control characters (new lines, tabs, ...) become spaces
+  }
+  text = text.replace(/ {2,}/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+// Query strings carry device and visitor ids, ticket codes and the like, which the log (read by admins,
+// kept for weeks) must not collect: only a few harmless parameters stay (audit P2.12).
+const LOGGED_QUERY_PARAMS = new Set(["session_date", "date", "tab", "deity", "page", "type"]);
+
+function loggedUrl(rawUrl) {
+  const raw = String(rawUrl || "/");
+  const q = raw.indexOf("?");
+  if (q === -1) return raw;
+  const kept = new URLSearchParams();
+  try {
+    for (const [key, value] of new URLSearchParams(raw.slice(q + 1))) {
+      if (LOGGED_QUERY_PARAMS.has(key)) kept.append(key, value);
+    }
+  } catch (_) {
+    // an unreadable query string is left out
+  }
+  const rest = kept.toString();
+  return raw.slice(0, q) + (rest ? `?${rest}` : "");
 }
 
 const trackActivity = async (req, res, next) => {
@@ -228,18 +259,20 @@ const trackActivity = async (req, res, next) => {
     } else if (req.session && req.session.singer && req.session.singer.name) {
       userType = "singer";
       username = req.session.singer.name;
-    } else if (
-      req.body &&
-      req.body.singer_name &&
-      typeof req.body.singer_name === "string" &&
-      req.body.singer_name.trim().length > 1
-    ) {
-      userType = "singer";
-      username = req.body.singer_name.trim();
     }
+    // Who someone is comes from their session only. A name typed into a form (anyone can POST any
+    // text, no sign-in needed) used to become the visitor's identity in the Activity Monitor; it
+    // now only appears, shortened, in the action's details (audit P2.1).
+    username = capText(username, 100);
 
     const section = getSectionName(path);
-    const { action, details } = getActionDetails(req, section, username);
+    const { action, details: rawDetails } = getActionDetails(req, section, username);
+    const typedName =
+      userType === "guest" && req.body && typeof req.body.singer_name === "string"
+        ? capText(req.body.singer_name, 60)
+        : "";
+    const details = capText(typedName ? `${rawDetails} (name given: ${typedName})` : rawDetails, 500);
+    const pageUrl = capText(loggedUrl(req.originalUrl || path), 500);
     const ip = req.ip || req.socket?.remoteAddress || "127.0.0.1";
 
     presenceMap.set(sessionId, {
@@ -247,7 +280,7 @@ const trackActivity = async (req, res, next) => {
       admin_id: adminId,
       username,
       user_type: userType,
-      current_page: req.originalUrl || path,
+      current_page: pageUrl,
       last_section: section,
       ip_address: ip,
       last_seen_at: new Date()
@@ -260,7 +293,7 @@ const trackActivity = async (req, res, next) => {
       username,
       action,
       section,
-      page_url: req.originalUrl || path,
+      page_url: pageUrl,
       method: req.method,
       ip_address: ip,
       user_agent: userAgent,
@@ -281,5 +314,6 @@ module.exports = {
   trackActivity,
   getSectionName,
   flushActivityBuffer,
-  resolveVisitorId
+  resolveVisitorId,
+  loggedUrl
 };

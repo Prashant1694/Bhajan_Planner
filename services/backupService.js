@@ -172,8 +172,66 @@ function backUpIfDue(maxAgeMs = DAILY_BACKUP_AFTER_MS) {
  * The download is always a new snapshot taken now, never the newest file on disk (which could
  * be a day old).
  */
+// A downloaded copy leaves the server, so it carries no sign-in sessions, no singer PIN hashes (a 4-digit
+// PIN is found from its hash in minutes), setup codes or device marks, no visitors' ids, IP addresses or
+// browsers, no reporters' contact details, and no push addresses (they prove a device's ownership): audit
+// P2.11. Admin passwords stay (bcrypt), so the copy can still be restored; singers then get setup codes for
+// new PINs and devices turn notifications on again. The backups kept on the server stay complete.
+// Each rule: "delete" the rows, or {column: SQL value} for the columns the table has.
+const DOWNLOAD_SCRUB = {
+  Sessions: "delete",
+  singer_dictionary: {
+    pin: "NULL",
+    pin_set_at: "NULL",
+    setup_code_hash: "NULL",
+    setup_code_expires_at: "NULL",
+    trusted_device_hash: "NULL"
+  },
+  activity_logs: { ip_address: "NULL", user_agent: "NULL", session_id: "''" },
+  user_presence: { ip_address: "NULL", user_agent: "NULL", session_id: "''" },
+  admin_audit_log: { ip_address: "NULL" },
+  bhajan_reports: { reporter_contact: "NULL", visitor_id: "NULL" },
+  push_subscriptions: { endpoint: "'in_app_' || device_id", p256dh: "''", auth: "''" }
+};
+
+function sqliteCall(db, method, sql) {
+  return new Promise((resolve, reject) => db[method](sql, (err, rows) => (err ? reject(err) : resolve(rows))));
+}
+
+async function scrubForDownload(file) {
+  const sqlite3 = require("sqlite3");
+  const db = await new Promise((resolve, reject) => {
+    const handle = new sqlite3.Database(file, sqlite3.OPEN_READWRITE, (err) => (err ? reject(err) : resolve(handle)));
+  });
+  try {
+    for (const [table, rule] of Object.entries(DOWNLOAD_SCRUB)) {
+      const columns = (await sqliteCall(db, "all", `PRAGMA table_info("${table}")`)).map((c) => c.name);
+      if (columns.length === 0) continue; // a table this database does not have
+      if (rule === "delete") {
+        await sqliteCall(db, "run", `DELETE FROM "${table}"`);
+      } else {
+        const set = Object.entries(rule)
+          .filter(([column]) => columns.includes(column))
+          .map(([column, value]) => `"${column}" = ${value}`);
+        if (set.length) await sqliteCall(db, "run", `UPDATE "${table}" SET ${set.join(", ")}`);
+      }
+    }
+    // Deleted rows stay in the file's free pages until it is rebuilt.
+    await sqliteCall(db, "run", "VACUUM");
+  } finally {
+    await new Promise((resolve) => db.close(() => resolve()));
+  }
+}
+
+// A fresh snapshot for the download, scrubbed as above (the newest file on disk may be hours old).
 async function getOrGenerateBackup() {
   const file = await createBackup("download");
+  try {
+    await scrubForDownload(file);
+  } catch (err) {
+    fs.rmSync(file, { force: true });
+    throw err;
+  }
   pruneOldBackups();
   return file;
 }

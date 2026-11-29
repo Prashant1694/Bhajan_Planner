@@ -201,7 +201,10 @@ async function getSingersCatalog(forceRefresh = false) {
   if (!forceRefresh && singerCachePromise) {
     return singerCachePromise;
   }
-  singerCachePromise = Singer.findAll({
+  // A load that was already running when the cache was invalidated (a PIN just changed, say) is not
+  // kept: its rows may be from before the change.
+  const generation = singerCacheGeneration;
+  const loading = Singer.findAll({
     order: [["name", "ASC"]],
     raw: true
   })
@@ -213,20 +216,27 @@ async function getSingersCatalog(forceRefresh = false) {
         const key = (s.name || "").trim().toLowerCase();
         if (key && !byLowerName.has(key)) byLowerName.set(key, s);
       });
-      singerCache = { rows, byLowerName, byId };
-      singerCacheBuiltAt = Date.now();
-      return singerCache;
+      const built = { rows, byLowerName, byId };
+      if (generation === singerCacheGeneration) {
+        singerCache = built;
+        singerCacheBuiltAt = Date.now();
+      }
+      return built;
     })
     .finally(() => {
-      singerCachePromise = null;
+      if (singerCachePromise === loading) singerCachePromise = null;
     });
-
-  return singerCachePromise;
+  singerCachePromise = loading;
+  return loading;
 }
 
+let singerCacheGeneration = 0;
+
 function invalidateSingerCache() {
+  singerCacheGeneration += 1;
   singerCache = null;
   singerCacheBuiltAt = 0;
+  singerCachePromise = null; // the next caller starts a fresh load
 }
 
 // The active catalogue entry with this title (same title ignoring case, or the same letters and

@@ -389,6 +389,7 @@ function createPresignedR2Url({
   method = "PUT",
   key,
   queryParams = {},
+  signedHeaders = {},
   expiresIn = 3600
 } = {}) {
   const accountId = (process.env.CLOUDFLARE_R2_ACCOUNT_ID || "").trim();
@@ -414,12 +415,21 @@ function createPresignedR2Url({
   const dateStamp = amzDate.slice(0, 8);
   const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
 
+  // Headers the request must carry exactly as signed (audit P2.18: the size and the type of an upload),
+  // besides the host.
+  const headerValues = { host };
+  for (const [name, value] of Object.entries(signedHeaders || {})) {
+    if (value !== undefined && value !== null && value !== "") headerValues[String(name).toLowerCase()] = String(value).trim();
+  }
+  const headerNames = Object.keys(headerValues).sort();
+  const signedHeaderList = headerNames.join(";");
+
   const allQuery = Object.assign({}, queryParams || {}, {
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
     "X-Amz-Credential": `${accessKeyId}/${credentialScope}`,
     "X-Amz-Date": amzDate,
     "X-Amz-Expires": String(safeExpires),
-    "X-Amz-SignedHeaders": "host"
+    "X-Amz-SignedHeaders": signedHeaderList
   });
 
   const canonicalQuery = Object.keys(allQuery)
@@ -433,13 +443,13 @@ function createPresignedR2Url({
     .map((seg) => encodeRfc3986(seg))
     .join("/");
   const canonicalUri = `/${encodeRfc3986(bucket)}/${encodedPath}`;
-  const canonicalHeaders = `host:${host}\n`;
+  const canonicalHeaders = headerNames.map((name) => `${name}:${headerValues[name]}\n`).join("");
   const canonicalRequest = [
     httpMethod,
     canonicalUri,
     canonicalQuery,
     canonicalHeaders,
-    "host",
+    signedHeaderList,
     "UNSIGNED-PAYLOAD"
   ].join("\n");
 

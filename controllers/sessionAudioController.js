@@ -6,6 +6,20 @@ const BhajanSubmission = require("../models/BhajanSubmission");
 const audioStorageService = require("../services/audioStorageService");
 const ActivityLog = require("../models/ActivityLog");
 const notificationService = require("../services/notificationService");
+const { isValidCalendarDate } = require("../services/validators");
+const { recordAudit, isSuperAdmin } = require("../services/auditLog");
+const { isAllowedAudioUrl } = require("../services/r2UploadService");
+
+// Every handler takes a real calendar date or nothing: the date goes into notification links and
+// storage paths (audit P2.2). Answers 400 and returns null otherwise.
+function sessionDateParam(req, res) {
+  const { date } = req.params;
+  if (!date || date !== date.trim() || !isValidCalendarDate(date)) {
+    res.status(400).json({ error: "The session date must be a real date in YYYY-MM-DD form." });
+    return null;
+  }
+  return date;
+}
 
 /**
  * GET /admin/api/sessions/:date/audio
@@ -14,8 +28,8 @@ const notificationService = require("../services/notificationService");
  */
 exports.getSessionAudioData = async (req, res) => {
   try {
-    const { date } = req.params;
-    if (!date) return res.status(400).json({ error: "Session date is required." });
+    const date = sessionDateParam(req, res);
+    if (!date) return;
 
     // 1. Fetch current audio record (if any)
     const audio = await SessionAudio.findOne({
@@ -95,7 +109,8 @@ exports.getSessionAudioData = async (req, res) => {
  */
 exports.saveSessionAudio = async (req, res) => {
   try {
-    const { date } = req.params;
+    const date = sessionDateParam(req, res);
+    if (!date) return;
     let { audio_url, storage_key, title, duration_seconds, is_published } = req.body;
 
     if (!date) return res.status(400).json({ error: "Session date is required." });
@@ -110,9 +125,20 @@ exports.saveSessionAudio = async (req, res) => {
     }
 
     audio_url = audio_url.trim();
+    // Only this site's bucket (or a page path): any address used to be stored and played (audit P2.18).
+    if (!isAllowedAudioUrl(audio_url)) {
+      return res.status(400).json({ error: "The recording's address must be in this site's Cloudflare R2 bucket." });
+    }
     title = (title && title.trim()) || `Session Recording – ${date}`;
     duration_seconds = parseInt(duration_seconds, 10) || 0;
     is_published = typeof is_published === "boolean" ? is_published : true;
+
+    // Replacing a session's published recording is for super admins (audit P2.8).
+    const before = await SessionAudio.findOne({ where: { session_date: date }, attributes: ["id", "audio_url"] });
+    const replacing = Boolean(before && before.audio_url && before.audio_url !== audio_url);
+    if (replacing && !isSuperAdmin(req)) {
+      return res.status(403).json({ error: "This session already has a published recording. Only a super admin can replace it." });
+    }
 
     let [audio, created] = await SessionAudio.findOrCreate({
       where: { session_date: date },
@@ -144,6 +170,9 @@ exports.saveSessionAudio = async (req, res) => {
         ip_address: req.ip || "127.0.0.1"
       });
     } catch (_) {}
+    if (created || replacing) {
+      await recordAudit(req, replacing ? "RECORDING_REPLACE" : "RECORDING_PUBLISH", `session ${date}`, `"${title}" ${audio_url}`);
+    }
 
     // Broadcast notification to everyone that session audio is now available
     if (audio.is_published) {
@@ -203,10 +232,9 @@ exports.saveSessionAudio = async (req, res) => {
  */
 exports.saveAudioTimestamps = async (req, res) => {
   try {
-    const { date } = req.params;
+    const date = sessionDateParam(req, res);
+    if (!date) return;
     const { timestamps } = req.body;
-
-    if (!date) return res.status(400).json({ error: "Session date is required." });
     if (!Array.isArray(timestamps)) {
       return res.status(400).json({ error: "Timestamps array is required." });
     }
@@ -230,9 +258,10 @@ exports.saveAudioTimestamps = async (req, res) => {
       newRows.push({
         session_audio_id: audio.id,
         submission_id: Number.isSafeInteger(submissionId) && submissionId > 0 ? submissionId : null,
-        bhajan_title: String(t.bhajan_title).trim(),
-        singer_name: String(t.singer_name).trim(),
-        deity: t.deity ? String(t.deity).trim() : null,
+        // shown on the public plan's marker list: text with a length limit (audit P2.3)
+        bhajan_title: String(t.bhajan_title).trim().slice(0, 200),
+        singer_name: String(t.singer_name).trim().slice(0, 120),
+        deity: t.deity ? String(t.deity).trim().slice(0, 80) : null,
         start_seconds: startSec,
         end_seconds: endSec,
         order_index: typeof t.order_index === "number" ? t.order_index : i
@@ -312,7 +341,8 @@ exports.saveAudioTimestamps = async (req, res) => {
  */
 exports.deleteSessionAudio = async (req, res) => {
   try {
-    const { date } = req.params;
+    const date = sessionDateParam(req, res);
+    if (!date) return;
     const audio = await SessionAudio.findOne({ where: { session_date: date } });
     if (!audio) {
       return res.status(404).json({ error: "No audio recording found for this session." });
@@ -320,6 +350,7 @@ exports.deleteSessionAudio = async (req, res) => {
 
     await SessionAudioTimestamp.destroy({ where: { session_audio_id: audio.id } });
     await audio.destroy();
+    await recordAudit(req, "RECORDING_REMOVE", `session ${date}`, `"${audio.title}" ${audio.audio_url}`);
 
     try {
       await ActivityLog.create({
@@ -357,8 +388,8 @@ exports.getCloudflareAudioFiles = async (req, res) => {
  */
 exports.getPublicSessionAudio = async (req, res) => {
   try {
-    const { date } = req.params;
-    if (!date) return res.status(400).json({ error: "Session date is required." });
+    const date = sessionDateParam(req, res);
+    if (!date) return;
 
     const audio = await SessionAudio.findOne({
       where: { session_date: date, is_published: true },

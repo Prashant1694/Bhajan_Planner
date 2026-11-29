@@ -3,64 +3,20 @@ const SLIDING_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000; // Refresh sliding wind
 const SINGER_SYNC_INTERVAL_MS = 5 * 60 * 1000; // Sync singer metadata from cache every 5 min
 const Singer = require("../models/Singer");
 const AdminUser = require("../models/AdminUser");
-const { getSingersCatalog, invalidateSingerCache } = require("../services/catalogCache");
-const { Op } = require("sequelize");
+const { getSingersCatalog } = require("../services/catalogCache");
+const { getValidatedAdmin } = require("./auth");
 
+// The singer profile an admin acts as: only the one chosen for them (admin_users.singer_id, set on
+// the admin's page or with a PIN-checked switch). It used to be guessed from the admin's name (any
+// singer whose name contained it) or created on the spot, so an admin could end up acting as
+// someone else (audit P2.6). displayName / username are no longer used.
+// eslint-disable-next-line no-unused-vars
 async function resolveSingerForAdmin(adminId, displayName, username) {
   try {
-    if (adminId) {
-      const admin = await AdminUser.findByPk(adminId);
-      if (admin && admin.singer_id) {
-        const linkedSinger = await Singer.findByPk(admin.singer_id);
-        if (linkedSinger) return linkedSinger;
-      }
-    }
-
-    const nameToMatch = (displayName || username || "").trim();
-    if (!nameToMatch) return null;
-
-    let singer = await Singer.findOne({ where: { name: nameToMatch } });
-    if (singer) {
-      if (adminId) {
-        AdminUser.update({ singer_id: singer.id }, { where: { id: adminId } }).catch(() => {});
-      }
-      return singer;
-    }
-
-    singer = await Singer.findOne({
-      where: {
-        name: { [Op.like]: `${nameToMatch}%` }
-      }
-    });
-    if (singer) {
-      if (adminId) {
-        AdminUser.update({ singer_id: singer.id }, { where: { id: adminId } }).catch(() => {});
-      }
-      return singer;
-    }
-
-    singer = await Singer.findOne({
-      where: {
-        name: { [Op.like]: `%${nameToMatch}%` }
-      }
-    });
-    if (singer) {
-      if (adminId) {
-        AdminUser.update({ singer_id: singer.id }, { where: { id: adminId } }).catch(() => {});
-      }
-      return singer;
-    }
-
-    singer = await Singer.create({
-      name: nameToMatch,
-      gender: "Male",
-      is_active: true
-    });
-    invalidateSingerCache();
-    if (adminId) {
-      await AdminUser.update({ singer_id: singer.id }, { where: { id: adminId } }).catch(() => {});
-    }
-    return singer;
+    if (!adminId) return null;
+    const admin = await AdminUser.findByPk(adminId);
+    if (!admin || !admin.singer_id) return null;
+    return (await Singer.findByPk(admin.singer_id)) || null;
   } catch (err) {
     console.error("resolveSingerForAdmin error:", err.message);
     return null;
@@ -76,7 +32,24 @@ async function attachSinger(req, res, next) {
       const verifiedAt = req.session.singer.pinVerifiedAt || 0;
       const isExpired = now - verifiedAt > NINETY_DAYS_MS;
 
-      if (isExpired && !isAdmin) {
+      // A PIN changed or reset since this session signed in with it ends it (audit P2.6). The version
+      // only grows, so a stale cached row (an older version) never signs anyone out.
+      let pinChanged = false;
+      if (!req.session.singer.isAdminLinked || req.session.singer.pinVersion !== undefined) {
+        try {
+          const live = (await getSingersCatalog()).byId.get(Number(req.session.singer.id));
+          pinChanged = Boolean(live) && (Number(live.pin_version) || 0) > (Number(req.session.singer.pinVersion) || 0);
+        } catch (_) {}
+      } else {
+        // An admin's own linked profile, which no PIN opened, lasts only while the admin's account is
+        // still linked to it (old links were made by guessing from names).
+        try {
+          const admin = isAdmin ? await getValidatedAdmin(req) : null;
+          pinChanged = !admin || Number(admin.singer_id) !== Number(req.session.singer.id);
+        } catch (_) {}
+      }
+
+      if ((isExpired && !isAdmin) || pinChanged) {
         delete req.session.singer;
         res.locals.currentSinger = null;
       } else {

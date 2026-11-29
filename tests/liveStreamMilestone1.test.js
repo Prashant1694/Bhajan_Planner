@@ -199,11 +199,22 @@ test("R2 Cloud Upload & Publish Routes: multipart upload + SessionAudio & timest
     assert.strictEqual(statusRes.body.configured, true);
     assert.strictEqual(statusRes.body.bucketName, "session-recordings");
 
+    // Uploads go to recordings/<date>/<project>/<file> only (audit P2.18): a flat key, another date's
+    // folder or a ".." is refused, not rewritten.
+    for (const bad of [
+      { key: "recordings/2026-11-24-test.mp3" },
+      { key: "recordings/2026-11-25/s1/final-master.mp3", session_date: "2026-11-24" },
+      { key: "recordings/2026-11-24/../final-master.mp3" }
+    ]) {
+      const refused = await agent.post("/api/admin/live-stream/r2/upload-init").set("X-CSRF-Token", csrf).send({ ...bad, single_part: false });
+      assert.strictEqual(refused.status, 400, JSON.stringify(bad));
+    }
+
     // Multipart flow over HTTP with raw application/octet-stream chunks
     const initRes = await agent
       .post("/api/admin/live-stream/r2/upload-init")
       .set("X-CSRF-Token", csrf)
-      .send({ key: "recordings/2026-11-24-test.mp3", single_part: false });
+      .send({ key: "recordings/2026-11-24/s1/final-master.mp3", session_date: "2026-11-24", single_part: false });
     assert.strictEqual(initRes.status, 200);
     assert.strictEqual(initRes.body.mode, "multipart");
     assert.strictEqual(initRes.body.uploadId, "mp-100");
@@ -251,7 +262,7 @@ test("R2 Cloud Upload & Publish Routes: multipart upload + SessionAudio & timest
         parts: [{ PartNumber: 1, ETag: '"part-1"' }]
       });
     assert.strictEqual(compRes.status, 200);
-    assert.strictEqual(compRes.body.publicUrl, "https://pub-test.r2.dev/recordings/2026-11-24-test.mp3");
+    assert.strictEqual(compRes.body.publicUrl, "https://pub-test.r2.dev/recordings/2026-11-24/s1/final-master.mp3");
 
     // Publish SessionAudio + sorted timestamps
     const pubRes = await agent
@@ -277,7 +288,7 @@ test("R2 Cloud Upload & Publish Routes: multipart upload + SessionAudio & timest
 
     const savedAudio = await SessionAudio.findOne({ where: { session_date: "2026-11-24" } });
     assert.ok(savedAudio);
-    assert.strictEqual(savedAudio.audio_url, "https://pub-test.r2.dev/recordings/2026-11-24-test.mp3");
+    assert.strictEqual(savedAudio.audio_url, "https://pub-test.r2.dev/recordings/2026-11-24/s1/final-master.mp3");
     assert.strictEqual(savedAudio.duration_seconds, 3615);
 
     const savedTs = await SessionAudioTimestamp.findAll({

@@ -26,6 +26,12 @@ const BHAJAN_CATEGORY_MAP = {
   other: "General correction"
 };
 
+// Text without tags, at most `max` characters. It is cut first, so the pattern never runs over a huge
+// input ("<<<<…" made /<[^>]*>/g take seconds per anonymous request: audit P2.5).
+function plainText(value, max) {
+  return String(value == null ? "" : value).slice(0, max * 4).replace(/<[^>]*>/g, "").trim().slice(0, max);
+}
+
 const GENERAL_CATEGORY_LABELS = {
   missing_bhajan: "Missing Bhajan Request",
   app_bug: "App Bug Report",
@@ -114,11 +120,7 @@ exports.submitReport = async (req, res) => {
     }
 
     const rawTitleInput = hasSubjectInput ? subject : bhajan_title;
-    let cleanTitle = (rawTitleInput || "")
-      .toString()
-      .replace(/<[^>]*>/g, "")
-      .trim()
-      .slice(0, 200);
+    let cleanTitle = plainText(rawTitleInput, 200);
 
     if (!cleanTitle) {
       cleanTitle =
@@ -145,12 +147,7 @@ exports.submitReport = async (req, res) => {
     }
 
     let effectiveSingerId = null;
-    let effectiveReporterName =
-      (reporter_name || "")
-        .toString()
-        .replace(/<[^>]*>/g, "")
-        .trim()
-        .slice(0, 80) || null;
+    let effectiveReporterName = plainText(reporter_name, 80) || null;
 
     if (req.session?.singer) {
       effectiveSingerId = req.session.singer.id;
@@ -159,12 +156,7 @@ exports.submitReport = async (req, res) => {
       }
     }
 
-    const cleanPageContext =
-      (page_context || "")
-        .toString()
-        .replace(/<[^>]*>/g, "")
-        .trim()
-        .slice(0, 200) || null;
+    const cleanPageContext = plainText(page_context, 200) || null;
 
     const catJson = JSON.stringify(normalizedCategories);
     const resolvedVisitor = visitor_id || resolveVisitorId(req, res) || null;
@@ -225,6 +217,27 @@ exports.submitReport = async (req, res) => {
   }
 };
 
+// What a reporter sees of a ticket (audit P2.15): never the admins' notes, the contact details or the
+// device and singer ids. And tickets are found by ticket code, device or the signed-in singer: matching
+// on the reporter's name showed every "Ramesh" every Ramesh's tickets.
+const PUBLIC_REPORT_FIELDS = [
+  "id", "ticket_code", "report_type", "master_id", "bhajan_title", "categories", "description",
+  "suggested_correction", "page_context", "status", "admin_response", "reviewed_by", "reviewed_at",
+  "resolved_at", "user_viewed_reply", "created_at", "updated_at"
+];
+
+function publicReport(row) {
+  const plain = typeof row.toJSON === "function" ? row.toJSON() : row;
+  const out = {};
+  for (const field of PUBLIC_REPORT_FIELDS) out[field] = plain[field] === undefined ? null : plain[field];
+  try {
+    out.categories = JSON.parse(plain.categories);
+  } catch (_) {
+    out.categories = [];
+  }
+  return out;
+}
+
 exports.getMyReports = async (req, res) => {
   try {
     const visitorId = req.query.visitor_id || req.cookies?.bp_vid || req.session?.visitorId || null;
@@ -238,10 +251,7 @@ exports.getMyReports = async (req, res) => {
     const orClauses = [];
     if (visitorId) orClauses.push({ visitor_id: visitorId });
     if (ticketCodes.length > 0) orClauses.push({ ticket_code: { [Op.in]: ticketCodes } });
-    if (req.session?.singer) {
-      if (req.session.singer.id) orClauses.push({ singer_id: req.session.singer.id });
-      if (req.session.singer.name) orClauses.push({ reporter_name: req.session.singer.name });
-    }
+    if (req.session?.singer?.id) orClauses.push({ singer_id: req.session.singer.id });
 
     if (orClauses.length === 0) {
       return res.json({ reports: [], has_unread_reply: false });
@@ -252,15 +262,7 @@ exports.getMyReports = async (req, res) => {
       order: [["created_at", "DESC"]]
     });
 
-    const parsed = reports.map((r) => {
-      const plain = r.toJSON();
-      try {
-        plain.categories = JSON.parse(plain.categories);
-      } catch (_) {
-        plain.categories = [];
-      }
-      return plain;
-    });
+    const parsed = reports.map(publicReport);
 
     const hasUnreadReply = parsed.some((r) => r.admin_response && !r.user_viewed_reply);
 
@@ -288,14 +290,7 @@ exports.getTicketStatus = async (req, res) => {
       return res.status(404).json({ error: "Ticket not found." });
     }
 
-    const plain = report.toJSON();
-    try {
-      plain.categories = JSON.parse(plain.categories);
-    } catch (_) {
-      plain.categories = [];
-    }
-
-    res.json(plain);
+    res.json(publicReport(report));
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error fetching ticket status:`, error);
     res.status(500).json({ error: "Failed to retrieve ticket status." });
@@ -321,11 +316,7 @@ exports.showMyReportsPage = async (req, res) => {
     const rawCat = normalizeCategories(req.query.cat);
     const prefillCategory = rawCat.length > 0 ? rawCat[0] : "";
     const openNew = req.query.new === "1" || req.query.compose === "1";
-    const fromPage = (req.query.from || "")
-      .toString()
-      .replace(/<[^>]*>/g, "")
-      .trim()
-      .slice(0, 200);
+    const fromPage = plainText(req.query.from, 200);
 
     res.render("user-reports", {
       page: "my-reports",

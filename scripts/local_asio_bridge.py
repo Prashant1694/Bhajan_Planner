@@ -67,11 +67,14 @@ from bp_bridge.storage import (  # noqa: E402
     resolve_root,
     save_config,
 )
-from bp_bridge.origin import OriginPolicy, tk_allow_prompt, tk_choose_folder  # noqa: E402
+from bp_bridge.origin import OriginPolicy, tk_allow_prompt, tk_choose_folder, tk_choose_vst3_folder  # noqa: E402
 from bp_bridge.vst3_host import Vst3Error, Vst3Host  # noqa: E402
 from urllib.parse import parse_qs, urlsplit  # noqa: E402
 
 DEFAULT_HOST = "127.0.0.1"
+# The bridge listens on this laptop only: on any other address the whole network would get its rights
+# (recordings, the audio interface, plugins). Audit P2.9.
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DEFAULT_PORT = 17940
 DEFAULT_RATE = 48000
 DEFAULT_BLOCKSIZE = 512
@@ -2112,10 +2115,13 @@ async def run_bridge(
         print(f"[BhajanPlanner Audio Bridge] {err} Using {default_root()} instead.")
         store = RecordingsStore(default_root())
     recorder = StemRecorder()
-    # VST3 plugins for the DAW run in worker processes of their own (bp_bridge/vst3_host.py).
+    store.recorder = recorder  # the take being recorded cannot be changed through the store
+    # VST3 plugins for the DAW run in worker processes of their own (bp_bridge/vst3_host.py). Nothing in
+    # the recordings folder (which pages can write) is ever loaded as a plugin.
     vst3 = Vst3Host(
         extra_dirs=[d for d in (cfg.get("vst3Dirs") or []) if isinstance(d, str)],
         allow_builtin=os.environ.get("BP_VST3_ALLOW_BUILTIN") == "1",
+        forbidden_roots=lambda: [store.root],
     )
     _STEM_SINK = recorder.feed
     policy = OriginPolicy(allowed_origins, config=cfg, save=save_config, prompt=tk_allow_prompt if origin_prompt else None)
@@ -2408,7 +2414,7 @@ async def run_bridge(
         routing = {"ch1": routing_state["ch1"], "ch2": routing_state["ch2"]}
         # Bit-exact only from an exclusive backend and with each channel taken from one input pin: a
         # "stereo" routing averages two pins.
-        single_pins = all(v == "none" or str(v).isdigit() for v in routing.values())
+        single_pins = all(v == "none" or str(v).isdecimal() for v in routing.values())
         bit_exact = cur.get("backend") in ("wasapi_exclusive", "asio_com", "test_source") and single_pins
         meta = {
             "deviceId": cur.get("id"),
@@ -2477,6 +2483,8 @@ async def run_bridge(
         chosen = await asyncio.to_thread(tk_choose_folder, str(store.root.parent))
         if not chosen:
             return {"changed": False, "storage": storage_summary()}
+        if vst3.overlaps_plugin_folder(chosen):
+            raise StorageError("That folder overlaps a VST3 plugin folder. Choose a folder of its own for recordings.", "forbidden")
         await asyncio.to_thread(store.set_root, chosen)
         cfg["recordingsDir"] = str(store.root)
         save_config(cfg)
@@ -2484,7 +2492,7 @@ async def run_bridge(
         return {"changed": True, "storage": storage_summary()}
 
     async def choose_vst3_folder():
-        chosen = await asyncio.to_thread(tk_choose_folder, str(vst3.dirs()[0]) if vst3.dirs() else "")
+        chosen = await asyncio.to_thread(tk_choose_vst3_folder, str(vst3.dirs()[0]) if vst3.dirs() else "")
         if not chosen:
             return {"changed": False, "vst3": vst3.status()}
         cfg["vst3Dirs"] = await asyncio.to_thread(vst3.add_dir, chosen)
@@ -2598,10 +2606,12 @@ async def run_bridge(
                 print("[BhajanPlanner Audio Bridge] Routing change ignored: stems are being recorded.")
                 await broadcast_hello()
                 return
+            # A routing is a short id ("0", "stereo:2:3", "none"); it is read for every audio block, so a
+            # longer string is cut rather than parsed in the capture thread (audit P2.9).
             if "ch1" in cmd and cmd["ch1"] is not None:
-                routing_state["ch1"] = str(cmd["ch1"])
+                routing_state["ch1"] = str(cmd["ch1"])[:32]
             if "ch2" in cmd and cmd["ch2"] is not None:
-                routing_state["ch2"] = str(cmd["ch2"])
+                routing_state["ch2"] = str(cmd["ch2"])[:32]
             await broadcast_hello()
         elif ctype == "select-device":
             if recorder.state != "idle":
@@ -2755,7 +2765,7 @@ async def run_bridge(
                 req_target = str(getattr(req, "path", path) or path or "")
                 headers = getattr(req, "headers", None) or getattr(ws, "request_headers", None) or {}
                 origin = headers.get("Origin") if hasattr(headers, "get") else None
-                if not await asyncio.to_thread(policy.check, origin):
+                if not await policy.check_async(origin):
                     print(f"[BhajanPlanner Audio Bridge] Refused a connection from {origin} (not allowed).")
                     await ws.close(code=1008, reason="origin not allowed")
                     return
@@ -2819,7 +2829,7 @@ async def run_bridge(
                         (line.split(":", 1)[1].strip() for line in req_lines if line.lower().startswith("origin:")),
                         None,
                     )
-                    if not await asyncio.to_thread(policy.check, origin):
+                    if not await policy.check_async(origin):
                         print(
                             f"[BhajanPlanner Audio Bridge] Refused a connection from {origin} (not allowed). "
                             f"Approve it on the laptop prompt, or start the bridge with --allow-origin {origin}"
@@ -3003,6 +3013,13 @@ def main():
             )
         )
         return
+
+    if str(args.host or "").strip().lower() not in LOOPBACK_HOSTS:
+        print(
+            f"[BhajanPlanner Audio Bridge] Refusing to listen on {args.host}: the bridge listens on this laptop "
+            "only (127.0.0.1)."
+        )
+        sys.exit(2)
 
     global _TEST_SOURCE
     if args.test_source:

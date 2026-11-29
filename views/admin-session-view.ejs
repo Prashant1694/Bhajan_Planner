@@ -1740,7 +1740,12 @@
     row.style.borderBottom = '1px solid var(--border)';
     row.className = 'timestamp-entry-row';
 
-    const num = indexNum || tbody.children.length + 1;
+    // Titles and singer names come from singers' submissions: every value is escaped before it goes
+    // into this markup (audit P2.3).
+    const esc = (v) => String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    const num = Number(indexNum || tbody.children.length + 1);
     const titleVal = data.bhajan_title || '';
     const singerVal = data.singer_name || '';
     const subIdVal = data.submission_id || '';
@@ -1751,7 +1756,7 @@
     let bhajanOptionsHtml = '<option value="">-- Choose from Lineup or type below --</option>';
     cachedScheduledBhajans.forEach(b => {
       const isSel = (subIdVal && String(b.id) === String(subIdVal)) || (titleVal && b.title.trim().toLowerCase() === titleVal.trim().toLowerCase());
-      bhajanOptionsHtml += `<option value="${b.id}" data-title="${encodeURIComponent(b.title)}" data-singer="${encodeURIComponent(b.singer_name || '')}" data-deity="${encodeURIComponent(b.deity || '')}" ${isSel ? 'selected' : ''}>${b.title} (${b.singer_name || 'No Singer'})</option>`;
+      bhajanOptionsHtml += `<option value="${esc(b.id)}" data-title="${esc(encodeURIComponent(b.title))}" data-singer="${esc(encodeURIComponent(b.singer_name || ''))}" data-deity="${esc(encodeURIComponent(b.deity || ''))}" ${isSel ? 'selected' : ''}>${esc(b.title)} (${esc(b.singer_name || 'No Singer')})</option>`;
     });
 
     const isAartiSel = !subIdVal && (titleVal.toLowerCase().includes('aarti') || titleVal.toLowerCase().includes('aarthi') || deityVal.toLowerCase() === 'aarti' || deityVal.toLowerCase() === 'aarthi');
@@ -1763,16 +1768,16 @@
         <select class="workspace-search-input ts-bhajan-select" onchange="onBhajanSelectChange(this)" style="width:100%; max-width:none; padding:6px 8px; font-size:12.5px; margin-bottom:4px;">
           ${bhajanOptionsHtml}
         </select>
-        <input type="text" class="workspace-search-input ts-bhajan-title" value="${titleVal.replace(/"/g, '&quot;')}" placeholder="Bhajan Title" style="width:100%; max-width:none; padding:5px 8px; font-size:12px;">
-        <input type="hidden" class="ts-submission-id" value="${subIdVal}">
-        <input type="hidden" class="ts-deity" value="${deityVal}">
+        <input type="text" class="workspace-search-input ts-bhajan-title" value="${esc(titleVal)}" placeholder="Bhajan Title" style="width:100%; max-width:none; padding:5px 8px; font-size:12px;">
+        <input type="hidden" class="ts-submission-id" value="${esc(subIdVal)}">
+        <input type="hidden" class="ts-deity" value="${esc(deityVal)}">
       </td>
       <td style="padding:8px 6px;">
-        <input type="text" class="workspace-search-input ts-singer-name" value="${singerVal.replace(/"/g, '&quot;')}" placeholder="Lead Singer" style="width:100%; max-width:none; padding:6px 8px; font-size:12.5px;">
+        <input type="text" class="workspace-search-input ts-singer-name" value="${esc(singerVal)}" placeholder="Lead Singer" style="width:100%; max-width:none; padding:6px 8px; font-size:12.5px;">
       </td>
       <td style="padding:8px 6px;">
         <div style="display:flex; align-items:center; gap:6px;">
-          <input type="text" class="workspace-search-input ts-start-time" value="${startVal}" placeholder="MM:SS" style="width:72px; padding:6px 8px; font-size:12.5px; font-family:monospace; text-align:center;">
+          <input type="text" class="workspace-search-input ts-start-time" value="${esc(startVal)}" placeholder="MM:SS" style="width:72px; padding:6px 8px; font-size:12.5px; font-family:monospace; text-align:center;">
           <button type="button" class="action-tool-btn-capture" onclick="captureTimeForRow(this)" title="Capture audio playhead time into this box">
             Capture
           </button>

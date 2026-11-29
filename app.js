@@ -21,6 +21,16 @@ if (
   process.exit(1);
 }
 
+// Missing on the server (audit P2.14): said loudly at start-up rather than discovered later.
+if (process.env.NODE_ENV === "production") {
+  if (!process.env.DB_PATH) {
+    console.error("[Start-up] DB_PATH is not set: the database is not on the persistent volume and is lost on every deploy.");
+  }
+  if (!process.env.CSRF_SECRET) {
+    console.error("[Start-up] CSRF_SECRET is not set: a secret derived from SESSION_SECRET is used instead.");
+  }
+}
+
 const express = require("express");
 const expressLayouts = require("express-ejs-layouts");
 const path = require("path");
@@ -84,18 +94,8 @@ app.use(
 app.get("/healthz", async (req, res) => {
   try {
     await sequelize.authenticate();
-    const mem = process.memoryUsage();
-    res.status(200).json({
-      status: "healthy",
-      timestamp: new Date().toISOString(),
-      uptimeSeconds: Math.floor(process.uptime()),
-      database: "connected",
-      memory: {
-        rssMb: Math.round(mem.rss / 1024 / 1024),
-        heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
-        heapTotalMb: Math.round(mem.heapTotal / 1024 / 1024)
-      }
-    });
+    // Healthy or not, nothing more: memory and uptime told anyone how the server was doing (audit P2.15).
+    res.status(200).json({ status: "healthy", database: "connected" });
   } catch (err) {
     logger.error({ err }, "Healthcheck failed");
     res.status(503).json({
@@ -117,7 +117,10 @@ app.disable("x-powered-by");
 
 // Request ID tracking
 app.use((req, res, next) => {
-  const reqId = req.headers["x-request-id"] || crypto.randomUUID();
+  // A caller's own id is kept only when it is a short, plain token (it goes into every log line and
+  // back into the response): audit P2.15.
+  const given = req.headers["x-request-id"];
+  const reqId = typeof given === "string" && /^[\w-]{1,64}$/.test(given) ? given : crypto.randomUUID();
   req.id = reqId;
   res.setHeader("X-Request-Id", reqId);
   res.locals.requestId = reqId;
@@ -127,6 +130,11 @@ app.use((req, res, next) => {
 app.use(
   cookieParser(process.env.SESSION_SECRET || "bhajan-planner-session-secret-gandhinagar-2026")
 );
+
+// This site's host for the Content Security Policy (only host-name characters).
+function cspHost(req) {
+  return String(req.get("host") || "localhost").replace(/[^a-zA-Z0-9.:[\]-]/g, "");
+}
 
 app.use(
   helmet({
@@ -140,7 +148,18 @@ app.use(
         fontSrc: ["'self'"],
         scriptSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
         scriptSrcAttr: ["'unsafe-inline'"],
-        connectSrc: ["'self'", "ws:", "wss:", "http://127.0.0.1:*", "https://*.r2.cloudflarestorage.com", "https://accounts.google.com", "https://oauth2.googleapis.com"],
+        // Where pages may connect (audit P2.4): this site, the studio's broadcast socket to this
+        // site, the audio bridge on this laptop (its one port) and R2 uploads. "ws:"/"wss:" to any host
+        // used to let injected script send data anywhere.
+        connectSrc: [
+          "'self'",
+          (req) => `wss://${cspHost(req)}`,
+          ...(process.env.NODE_ENV === "production" ? [] : [(req) => `ws://${cspHost(req)}`]),
+          "ws://127.0.0.1:17940",
+          "https://*.r2.cloudflarestorage.com",
+          "https://accounts.google.com",
+          "https://oauth2.googleapis.com"
+        ],
         frameSrc: ["'self'", "https://accounts.google.com"],
         workerSrc: ["'self'"],
         manifestSrc: ["'self'"],
@@ -168,10 +187,13 @@ app.use((req, res, next) => {
   next();
 });
 
-// Reject oversized payloads before they can consume server resources
-app.use("/api/admin/live-stream/projects", express.json({ limit: "2mb" }));
+// Reject oversized payloads before they can consume server resources. A studio project (up to 2 MB of
+// JSON) is parsed in routes/liveStream.js after the admin check: before, anyone could make the server
+// parse 2 MB (audit P2.13).
+const STUDIO_PROJECTS_PATH = "/api/admin/live-stream/projects";
+const parseJson = express.json({ limit: "100kb" });
 app.use(express.urlencoded({ extended: true, limit: "100kb", parameterLimit: 100 }));
-app.use(express.json({ limit: "100kb" }));
+app.use((req, res, next) => (req.path.startsWith(STUDIO_PROJECTS_PATH) ? next() : parseJson(req, res, next)));
 app.use(sanitizeInputs);
 app.use(blockCrossSiteWrites);
 app.use((req, res, next) => {
@@ -259,22 +281,47 @@ app.use((req, res, next) => {
 });
 
 // Session Setup with persistent SQLite storage & sliding 90-day renewal
-app.use(
-  session({
-    secret: process.env.SESSION_SECRET || "bhajan-planner-session-secret-gandhinagar-2026",
-    store: sessionStore,
-    proxy: true,
-    resave: false,
-    saveUninitialized: false,
-    rolling: true,
-    cookie: {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: SESSION_MAX_AGE_MS // 90-day persistent session
+const sessionMiddleware = session({
+  secret: process.env.SESSION_SECRET || "bhajan-planner-session-secret-gandhinagar-2026",
+  store: sessionStore,
+  proxy: true,
+  resave: false,
+  saveUninitialized: false,
+  rolling: true,
+  cookie: {
+    httpOnly: true,
+    // Secure whenever the request came over HTTPS (Railway's proxy says so): not only when NODE_ENV
+    // happens to be "production" (audit P2.14).
+    secure: "auto",
+    sameSite: "lax",
+    maxAge: SESSION_MAX_AGE_MS // 90-day persistent session
+  }
+});
+app.use(sessionMiddleware);
+
+// The live-stream broadcaster is the admin's studio page: its WebSocket upgrade must come from this
+// site (Origin) with a valid admin session, besides the stream's token (audit P2.18).
+function verifyIngestUpgrade(req) {
+  return new Promise((resolve) => {
+    let sameSite = false;
+    try {
+      sameSite = Boolean(req.headers.origin) && new URL(req.headers.origin).host === req.headers.host;
+    } catch (_) {
+      sameSite = false;
     }
-  })
-);
+    if (!sameSite) return resolve(false);
+    // A response stand-in: the session is only read here, never written.
+    const res = { getHeader() {}, setHeader() {}, writeHead() {}, end() {}, on() {} };
+    sessionMiddleware(req, res, async () => {
+      try {
+        const { getValidatedAdmin } = require("./middleware/auth");
+        resolve(Boolean(req.session && (await getValidatedAdmin(req))));
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  });
+}
 
 app.use(doubleCsrfProtection);
 
@@ -561,6 +608,10 @@ app.use((error, req, res, next) => {
   if (error?.type === "entity.too.large") {
     return res.status(413).send("Request payload is too large.");
   }
+  if (error?.type === "entity.parse.failed") {
+    // A body that is not valid JSON is the client's mistake, not a server error.
+    return res.status(400).json({ error: "The request body is not valid JSON." });
+  }
   logger.error({ reqId: req.id || "NO-REQ-ID", err: error }, "Unhandled request error");
   const isJson =
     req.xhr ||
@@ -679,7 +730,7 @@ async function startServer() {
     return new Promise((resolve, reject) => {
       serverInstance = app.listen(PORT, () => {
         const { attachLiveStreamWebSocket } = require("./services/liveStreamService");
-        attachLiveStreamWebSocket(serverInstance);
+        attachLiveStreamWebSocket(serverInstance, { verifyUpgrade: verifyIngestUpgrade });
         logger.info(`🕉️ Sai Ram! Bhajan Scheduler running on port ${PORT}`);
         console.log(`🕉️ Sai Ram! Bhajan Scheduler is running on http://localhost:${PORT}`);
         resolve(serverInstance);
@@ -697,4 +748,4 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = { app, startServer, gracefulShutdown, sessionStore };
+module.exports = { app, startServer, gracefulShutdown, sessionStore, verifyIngestUpgrade };

@@ -306,7 +306,7 @@
                 <% if (westM !== '-') { %>
                   <span class="pitch-western">Key of <%= westM %></span>
                 <% } %>
-                <button type="button" class="spec-drone-btn" onclick="window.playTanpuraPitch('<%= (westM && westM !== "-") ? westM : bhajan.shruti %>');" title="Audition Tanpura drone in pitch <%= (westM && westM !== "-") ? westM : bhajan.shruti %>" aria-label="Play Tanpura in male pitch">
+                <button type="button" class="spec-drone-btn" data-pitch="<%= (westM && westM !== "-") ? westM : bhajan.shruti %>" onclick="window.playTanpuraPitch(this.dataset.pitch);" title="Audition Tanpura drone in pitch <%= (westM && westM !== "-") ? westM : bhajan.shruti %>" aria-label="Play Tanpura in male pitch">
                   <span class="drone-btn-icon"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
                   <span class="drone-btn-text">Drone</span>
                 </button>
@@ -330,7 +330,7 @@
                 <% if (westF !== '-') { %>
                   <span class="pitch-western">Key of <%= westF %></span>
                 <% } %>
-                <button type="button" class="spec-drone-btn" onclick="window.playTanpuraPitch('<%= (westF && westF !== "-") ? westF : bhajan.shruti_female %>');" title="Audition Tanpura drone in pitch <%= (westF && westF !== "-") ? westF : bhajan.shruti_female %>" aria-label="Play Tanpura in female pitch">
+                <button type="button" class="spec-drone-btn" data-pitch="<%= (westF && westF !== "-") ? westF : bhajan.shruti_female %>" onclick="window.playTanpuraPitch(this.dataset.pitch);" title="Audition Tanpura drone in pitch <%= (westF && westF !== "-") ? westF : bhajan.shruti_female %>" aria-label="Play Tanpura in female pitch">
                   <span class="drone-btn-icon"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
                   <span class="drone-btn-text">Drone</span>
                 </button>

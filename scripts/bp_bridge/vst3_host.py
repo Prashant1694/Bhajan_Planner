@@ -94,6 +94,19 @@ def is_allowed(path, dirs):
     return False
 
 
+def _norm(path):
+    return os.path.normcase(os.path.realpath(str(path)))
+
+
+def overlaps(a, b):
+    """True when one folder is the other or inside it."""
+    try:
+        x, y = _norm(a), _norm(b)
+    except Exception:
+        return True
+    return x == y or x.startswith(y.rstrip(os.sep) + os.sep) or y.startswith(x.rstrip(os.sep) + os.sep)
+
+
 def availability():
     if importlib.util.find_spec("pedalboard") is None:
         return {"available": False, "reason": "The 'pedalboard' package is not installed (pip install pedalboard)."}
@@ -189,7 +202,15 @@ class Vst3Session:
 
 
 class Vst3Host:
-    def __init__(self, extra_dirs=None, worker_command=None, search_dirs=None, allow_builtin=False, clock=time.monotonic):
+    def __init__(
+        self,
+        extra_dirs=None,
+        worker_command=None,
+        search_dirs=None,
+        allow_builtin=False,
+        clock=time.monotonic,
+        forbidden_roots=None,
+    ):
         self._standard = list(search_dirs) if search_dirs is not None else default_search_dirs()
         self._extra = [Path(d) for d in (extra_dirs or [])]
         self._command = list(worker_command or default_worker_command())
@@ -198,17 +219,36 @@ class Vst3Host:
         self._lock = threading.Lock()
         self._next = 1
         self._clock = clock
+        # Folders plugins never come from: the recordings folder, which web pages can write to (audit P2.9).
+        self._forbidden_roots = forbidden_roots or (lambda: [])
 
     # ---- folders and discovery -------------------------------------------------------------------------
 
+    def _forbidden(self):
+        try:
+            return [Path(r) for r in (self._forbidden_roots() or []) if r]
+        except Exception:
+            return []
+
     def dirs(self):
-        return self._standard + self._extra
+        """The folders plugins are loaded from: an added folder that overlaps the recordings folder (say,
+        after the recordings folder moved) is left out."""
+        forbidden = self._forbidden()
+        return self._standard + [d for d in self._extra if not any(overlaps(d, f) for f in forbidden)]
+
+    def overlaps_plugin_folder(self, path):
+        return any(overlaps(path, d) for d in self._standard + self._extra)
 
     def add_dir(self, path):
         folder = Path(path).resolve()
         if not folder.is_dir():
             raise Vst3Error("That folder does not exist.", "invalid")
-        if all(os.path.normcase(str(folder)) != os.path.normcase(str(Path(d).resolve())) for d in self.dirs()):
+        if any(overlaps(folder, f) for f in self._forbidden()):
+            raise Vst3Error(
+                "That folder is (or holds, or is inside) the recordings folder. Plugins must come from a folder of their own.",
+                "forbidden",
+            )
+        if all(os.path.normcase(str(folder)) != os.path.normcase(str(Path(d).resolve())) for d in self._standard + self._extra):
             self._extra.append(folder)
         return [str(d) for d in self._extra]
 
@@ -230,6 +270,8 @@ class Vst3Host:
             return path
         if not is_allowed(path, self.dirs()):
             raise Vst3Error("That plugin is not in a VST3 folder this bridge is allowed to load from.", "forbidden")
+        if any(overlaps(path, f) for f in self._forbidden()):
+            raise Vst3Error("Plugins are never loaded from the recordings folder.", "forbidden")
         return str(Path(path).resolve())
 
     # ---- sessions --------------------------------------------------------------------------------------

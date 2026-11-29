@@ -304,6 +304,9 @@ async function singerJourney(browser, data) {
   record("singer", "PIN login", login.status === 200, login);
   const wrong = await postJson(page, "/api/singer/login", { singer_id: data.singerIds["Chitra Iyer"], pin: "9999", confirm_pin: "9999" });
   record("singer", "a wrong PIN for another singer is refused", wrong.status >= 400, wrong);
+  const claim = await postJson(page, "/api/singer/login", { singer_id: data.singerIds["Gita Nair"], pin: "4826", confirm_pin: "4826" });
+  record("singer", "a name with no PIN cannot be claimed without a setup code",
+    claim.status === 403 && Boolean(claim.json && claim.json.needsSetupCode), claim);
 
   await page.goto(E.BASE + "/submit-form", { waitUntil: "load" });
   const sessionDate = await page.$eval('input[name="session_date"]', (i) => i.value).catch(() => "");

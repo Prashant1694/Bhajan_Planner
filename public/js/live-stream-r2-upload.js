@@ -38,6 +38,8 @@
 
     const UPLOAD_BLOB_DB = "bp_studio_uploads_v1";
     const UPLOAD_BLOB_STORE = "upload_blobs";
+    // The key shape the server accepts (services/r2UploadService.js UPLOAD_KEY).
+    const STRUCTURED_KEY_PATTERN = /^recordings\/\d{4}-\d{2}-\d{2}\/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
     function buildStructuredR2Key(sessionDate, sessionUid, artifactName = "final-master.mp3") {
       const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(sessionDate || "").trim())
@@ -339,6 +341,7 @@
                 uploadId,
                 partNumber: n,
                 content_type: contentType,
+                content_length: end - start, // signed into the URL: the part cannot be larger
                 artifact_role: FINAL_ARTIFACT_ROLE
               }, csrfToken);
               const etag = await putDirectToR2(ps.url, await file.slice(start, end).arrayBuffer(), null);
@@ -419,7 +422,13 @@
       const contentType = resolveAudioContentType(file);
       const extMatch = String(file.name || "").toLowerCase().match(FINAL_AUDIO_EXT_PATTERN);
       const defaultArtifact = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
-      const targetStorageKey = storageKey || buildStructuredR2Key(sessionDate, sessionUid, defaultArtifact);
+      // The server takes recordings/<this session's date>/<project>/<file> only (audit P2.18): an older key
+      // (a queued upload from before, or one typed in the old style) is rebuilt in that shape.
+      const keyFits =
+        typeof storageKey === "string" &&
+        STRUCTURED_KEY_PATTERN.test(storageKey) &&
+        storageKey.startsWith(`recordings/${String(sessionDate || "").trim()}/`);
+      const targetStorageKey = keyFits ? storageKey : buildStructuredR2Key(sessionDate, sessionUid, defaultArtifact);
 
       const queuePayload = {
         sessionDate,
@@ -465,6 +474,7 @@
             session_date: sessionDate,
             session_id: sessionUid,
             content_type: contentType,
+            content_length: file.size, // signed into the URL: the upload cannot be larger
             artifact_role: FINAL_ARTIFACT_ROLE
           }, csrfToken);
           emit({ stage: "uploading", pct: 35, message: "Uploading directly from this laptop to Cloudflare R2..." });

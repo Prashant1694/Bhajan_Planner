@@ -233,10 +233,13 @@ function invalidateMissingCount() {
 
 function getWesternScale(indianScale) {
   if (!indianScale || indianScale === "-" || indianScale === "Not specified") return "-";
+  // Linear, on a short string: "/^([\d.]+)\s*([PMpm])?.*$/" took seconds on a crafted pitch, for every
+  // row of the plan page, its PDF and the admin view (audit P2.5).
   const match = indianScale
     .toString()
     .trim()
-    .match(/^([\d\.]+)\s*([PMpm])?.*$/);
+    .slice(0, 30)
+    .match(/^(\d+(?:\.\d+)?)\s*([PMpm])?/);
   if (!match) return "-";
   const numMap = {
     1: 0,

@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const singerController = require("../controllers/singerController");
-const { requireLogin, requireApiLogin } = require("../middleware/auth");
+const { requireLogin, requireApiLogin, requireSuperAdmin } = require("../middleware/auth");
 
 router.get("/admin/singers", requireLogin, singerController.showSingers);
 router.get("/admin/singers/export.csv", requireLogin, singerController.exportSingersCsv);
@@ -21,9 +21,15 @@ router.get("/singer-dictionary", (req, res) => {
 
 router.post("/api/admin/add-singer", requireApiLogin, singerController.addSinger);
 router.post("/api/admin/edit-singer/:id", requireApiLogin, singerController.editSinger);
-router.post("/api/admin/delete-singer/:id", requireApiLogin, singerController.deleteSinger);
-router.post("/api/admin/reset-singer-pin/:id", requireApiLogin, singerController.resetSingerPin);
-router.post("/api/admin/set-singer-pin/:id", requireApiLogin, singerController.setSingerPin);
+// Deleting a singer reaches every page that shows them: super admins only (audit P2.8).
+router.post("/api/admin/delete-singer/:id", requireSuperAdmin, singerController.deleteSinger);
+// A first PIN needs a one-time setup code (any admin can give one); resetting or setting a PIN lets
+// someone act as that singer, so only super admins can (audit P2.6 / P2.8).
+router.post("/api/admin/singer-setup-code/:id", requireApiLogin, singerController.issueSingerSetupCode);
+router.post("/api/admin/reset-singer-pin/:id", requireSuperAdmin, singerController.resetSingerPin);
+router.post("/api/admin/set-singer-pin/:id", requireSuperAdmin, singerController.setSingerPin);
+// Lifting a sign-in pause changes no PIN: any admin (audit P2.6 review).
+router.post("/api/admin/singer-unlock/:id", requireApiLogin, singerController.unlockSinger);
 router.post("/api/admin/singers/quick-gender", requireApiLogin, singerController.quickUpdateGender);
 router.post("/api/admin/singers/import-csv", requireApiLogin, singerController.importSingersCsv);
 

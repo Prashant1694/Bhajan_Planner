@@ -245,6 +245,28 @@ exports.submitForm = async (req, res) => {
       });
     }
 
+    // Free-text fields have limits (audit P2.5): an uncapped pitch once made every plan page and its PDF
+    // spend seconds per row, and the gender is copied into the singer's own record.
+    const tooLong = [
+      ["scale", scale, 30],
+      ["partner_name", partner_name, 100],
+      ["raga", raga, 120],
+      ["level", level, 30],
+      ["language", language, 80]
+    ].find(([, value, max]) => value != null && String(value).trim().length > max);
+    const submittedGenderRaw = gender || locked_gender;
+    if (
+      tooLong ||
+      (scale && !/^[0-9A-Za-z#.+/ ()-]*$/.test(String(scale).trim())) ||
+      (submittedGenderRaw && !["Male", "Female", "Other"].includes(String(submittedGenderRaw)))
+    ) {
+      return renderStatusPage(res, 400, {
+        heading: "Invalid Entry",
+        messageHtml: "One of the fields is too long or contains characters that are not allowed. Please check the pitch and try again.",
+        backHref: `/submit-form?session_date=${encodeURIComponent(session_date)}`
+      });
+    }
+
     const VALID_DEITIES = [
       "Ganesha",
       "Guru",
@@ -842,13 +864,16 @@ exports.planView = async (req, res) => {
   }
 };
 
+// A lone carriage return ends a line in a calendar file too, so every kind of line break becomes "\n"
+// (audit P2.17: "\r" let typed text start a new calendar property).
 function escapeIcsText(val) {
   return String(val || "")
     .replace(/\\/g, "\\\\")
-    .replace(/\r?\n/g, "\\n")
+    .replace(/\r\n|\r|\n/g, "\\n")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,");
 }
+exports.__escapeIcsText = escapeIcsText;
 
 exports.exportSessionIcs = async (req, res) => {
   try {
@@ -925,16 +950,35 @@ exports.exportSessionIcs = async (req, res) => {
   }
 };
 
+// A plan's PDF is built once and reused while the plan stays the same (audit P2.13: each request used
+// to render it again). The key is the plan's content, so any change to it gives a new PDF.
+const PDF_CACHE_MAX = 20;
+const PDF_CACHE_MS = 10 * 60 * 1000;
+const pdfCache = new Map();
+
+async function cachedPlanPdf(sessionDate, sessionDateHuman, planItems) {
+  const key = require("crypto")
+    .createHash("sha256")
+    .update(JSON.stringify([sessionDate, sessionDateHuman, planItems]))
+    .digest("hex");
+  const hit = pdfCache.get(key);
+  if (hit && Date.now() - hit.at < PDF_CACHE_MS) return hit.pdf;
+  const pdf = await generateSessionPlanPdf({ sessionDate, sessionDateHuman, planItems });
+  pdfBuilds += 1;
+  pdfCache.delete(key);
+  pdfCache.set(key, { pdf, at: Date.now() });
+  while (pdfCache.size > PDF_CACHE_MAX) pdfCache.delete(pdfCache.keys().next().value);
+  return pdf;
+}
+let pdfBuilds = 0;
+exports.__planPdfBuilds = () => pdfBuilds;
+
 exports.exportSessionPdf = async (req, res) => {
   try {
     const { sessionDate, sessionDateHuman, planItems } = await buildPlanViewData(
       req.query.session_date
     );
-    const pdfBuffer = await generateSessionPlanPdf({
-      sessionDate,
-      sessionDateHuman,
-      planItems
-    });
+    const pdfBuffer = await cachedPlanPdf(sessionDate, sessionDateHuman, planItems);
     const isDownload = req.query.download === "1";
     const disposition = isDownload ? "attachment" : "inline";
     res.setHeader("Content-Type", "application/pdf");
@@ -957,6 +1001,21 @@ exports.submitApi = async (req, res) => {
       return res.status(400).json({
         error: "Validation failed: session_date, singer_name, and bhajans array are required."
       });
+    }
+    // The same limits as the form (audit P2.5).
+    const textOk = (value, max) => value == null || (typeof value === "string" && value.trim().length <= max);
+    const badBhajan = bhajans.find(
+      (b) =>
+        !b || typeof b !== "object" ||
+        !textOk(b.title, 200) || !textOk(b.deity, 60) || !textOk(b.speed, 30) ||
+        !textOk(b.scale, 30) || (b.scale && !/^[0-9A-Za-z#.+/ ()-]*$/.test(String(b.scale).trim()))
+    );
+    if (
+      !isValidCalendarDate(String(session_date)) ||
+      !textOk(singer_name, 100) || !textOk(partner_name, 100) ||
+      bhajans.length > 100 || badBhajan
+    ) {
+      return res.status(400).json({ error: "Validation failed: a date, name, title or pitch is not valid or too long." });
     }
 
     const catalog = await getMasterCatalog();

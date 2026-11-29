@@ -11,6 +11,7 @@ const StudioProject = require("../models/StudioProject");
 const ActivityLog = require("../models/ActivityLog");
 const audioStorageService = require("./audioStorageService");
 const notificationService = require("./notificationService");
+const { safeRedirect } = require("./securityHelpers");
 
 class UploadError extends Error {
   constructor(status, message) {
@@ -99,6 +100,54 @@ function rejectNonFinalUpload({ key, contentType, artifactRole }) {
   return null;
 }
 
+// Replacing a session's published recording is for super admins (audit P2.8). The studio uploads a
+// re-render to the same key, so the upload itself (not only the publish) is where it is replaced.
+async function refuseReplacingPublished(cleanKey, ctx) {
+  if (ctx && ctx.canReplace) return;
+  const published = await SessionAudio.findOne({ where: { storage_key: cleanKey }, attributes: ["id", "session_date"] });
+  if (published) {
+    throw new UploadError(
+      403,
+      `This file is the published recording of ${published.session_date}. Only a super admin can replace it.`
+    );
+  }
+}
+
+// Upload keys (audit P2.18): recordings/<session date>/<project>/<file>, as the studio builds them, and
+// nothing else. Another date's folder, a ".." or an odd name is refused (a ".." key used to be rewritten
+// silently, and any recordings/... key was taken).
+const UPLOAD_KEY = /^recordings\/(\d{4}-\d{2}-\d{2})\/([A-Za-z0-9][A-Za-z0-9._-]{0,79})\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})$/;
+
+function uploadKey(rawKey, sessionDate) {
+  const key = String(rawKey || "").trim();
+  const match = key.match(UPLOAD_KEY);
+  if (!match || key.includes("..")) {
+    throw new UploadError(400, "Uploads go to recordings/<session date>/<project>/<file> in the bucket.");
+  }
+  if (sessionDate && match[1] !== String(sessionDate).trim()) {
+    throw new UploadError(400, "The upload is not in its session date's folder.");
+  }
+  return key;
+}
+
+// One signed PUT carries a whole small file or one part (the studio sends 8 MB): its exact size is
+// signed into the URL, so it cannot carry more (audit P2.18).
+const MAX_SIGNED_PUT_BYTES = 64 * 1024 * 1024;
+
+// An audio address the plan may link to: the bucket's public address, or a path on this site. No control
+// character, space or backslash anywhere (a browser drops a tab, so "/\t/evil.example" became
+// "//evil.example"), and a path must still be this site once resolved (the redirect check).
+function isAllowedAudioUrl(url) {
+  const value = String(url || "").trim();
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code <= 32 || code === 127 || ch === "\\") return false;
+  }
+  if (value.startsWith("/")) return safeRedirect(value, null) === value;
+  const base = String(process.env.CLOUDFLARE_R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  return Boolean(base) && value.startsWith(`${base}/`) && !value.includes("..");
+}
+
 function requireConfigured() {
   if (!audioStorageService.isCloudflareConfigured()) {
     throw new UploadError(503, "Cloudflare R2 credentials are not configured in environment.");
@@ -134,32 +183,58 @@ function validateCompletedParts(parts) {
   }
 }
 
-// Direct-to-R2 PUT URL for a single upload, or for one part of a multipart upload.
+// Direct-to-R2 PUT URL for a single upload, or for one part of a multipart upload. (Signing is local:
+// no request to R2.) The route uses presignUploadFor, which also applies the replace rule.
 function presignUpload(input) {
   requireConfigured();
-  const { key, session_date, session_id, artifact_type, uploadId, partNumber, method, content_type, artifact_role } =
-    input || {};
+  const {
+    key,
+    session_date,
+    session_id,
+    artifact_type,
+    uploadId,
+    partNumber,
+    method,
+    content_type,
+    content_length,
+    artifact_role
+  } = input || {};
   const rawKey = key || audioStorageService.buildSessionObjectKey({
     sessionDate: session_date,
     sessionId: session_id,
     artifactType: artifact_type || "final-master.mp3"
   });
-  const cleanKey = audioStorageService.sanitizeR2StorageKey(rawKey, session_date);
+  const cleanKey = uploadKey(rawKey, session_date);
   if (method && String(method).toUpperCase() !== "PUT") {
     throw new UploadError(400, "Only PUT upload URLs can be issued.");
   }
   const rejection = rejectNonFinalUpload({ key: cleanKey, contentType: content_type, artifactRole: artifact_role });
   if (rejection) throw new UploadError(400, rejection);
   const queryParams = {};
-  if (uploadId != null || partNumber != null) {
+  const isPart = uploadId != null || partNumber != null;
+  if (isPart) {
     validateUploadId(uploadId);
     queryParams.uploadId = String(uploadId);
     queryParams.partNumber = String(validatePartNumber(partNumber));
+  }
+  const length = Number(content_length);
+  if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_SIGNED_PUT_BYTES) {
+    throw new UploadError(400, "Give the exact size (content_length) of what is uploaded: at most 64 MB per request.");
+  }
+  // The size, and for a whole file its audio type, are part of the signature: R2 refuses anything else.
+  const signedHeaders = { "content-length": String(length) };
+  if (!isPart) {
+    const type = String(content_type || "").trim();
+    if (!/^audio\/[A-Za-z0-9.+-]{1,40}$/.test(type)) {
+      throw new UploadError(400, "Only audio content can be uploaded.");
+    }
+    signedHeaders["content-type"] = type;
   }
   const presigned = audioStorageService.createPresignedR2Url({
     method: "PUT",
     key: cleanKey,
     queryParams,
+    signedHeaders,
     expiresIn: 3600
   });
   return {
@@ -171,13 +246,21 @@ function presignUpload(input) {
   };
 }
 
-async function initUpload(input) {
+// The signed URL is handed out only if it does not replace a published recording (or ctx allows it).
+async function presignUploadFor(input, ctx) {
+  const signed = presignUpload(input);
+  await refuseReplacingPublished(signed.key, ctx);
+  return signed;
+}
+
+async function initUpload(input, ctx) {
   requireConfigured();
   const { key, session_date, content_type, single_part, artifact_role } = input || {};
-  const cleanKey = audioStorageService.sanitizeR2StorageKey(key, session_date);
+  const cleanKey = uploadKey(key, session_date);
   const contentType = String(content_type || "audio/mpeg").trim() || "audio/mpeg";
   const rejection = rejectNonFinalUpload({ key: cleanKey, contentType, artifactRole: artifact_role });
   if (rejection) throw new UploadError(400, rejection);
+  await refuseReplacingPublished(cleanKey, ctx);
   if (single_part === true || single_part === "true") {
     return { mode: "single", key: cleanKey };
   }
@@ -185,13 +268,14 @@ async function initUpload(input) {
   return { mode: "multipart", uploadId: init.uploadId, key: init.key };
 }
 
-async function completeUpload(input) {
+async function completeUpload(input, ctx) {
   const { key, uploadId, parts } = input || {};
-  const cleanKey = audioStorageService.sanitizeR2StorageKey(key);
+  const cleanKey = uploadKey(key);
   const rejection = rejectNonFinalUpload({ key: cleanKey });
   if (rejection) throw new UploadError(400, rejection);
   validateUploadId(uploadId);
   validateCompletedParts(parts);
+  await refuseReplacingPublished(cleanKey, ctx);
   const completed = await audioStorageService.completeMultipartUpload({ key: cleanKey, uploadId, parts });
   return { key: completed.key, publicUrl: completed.publicUrl, etag: completed.etag };
 }
@@ -235,6 +319,12 @@ async function publishSessionAudio(input, ctx) {
   if (audio_url != null && audio_url !== "" && !SAFE_AUDIO_URL.test(String(audio_url).trim())) {
     throw new UploadError(400, "audio_url must be an absolute http(s) URL.");
   }
+  if (audio_url != null && audio_url !== "" && !isAllowedAudioUrl(audio_url)) {
+    throw new UploadError(400, "The recording's address must be in this site's Cloudflare R2 bucket.");
+  }
+  if (storage_key != null && /\.\.|\\/.test(String(storage_key))) {
+    throw new UploadError(400, "Invalid storage key.");
+  }
   if (Array.isArray(timestamps) && timestamps.length > MAX_TIMESTAMPS) {
     throw new UploadError(400, `At most ${MAX_TIMESTAMPS} bhajan timestamps can be published per session.`);
   }
@@ -269,6 +359,9 @@ async function publishSessionAudio(input, ctx) {
   const cleanChecksum = checksum_sha256 ? String(checksum_sha256).trim().slice(0, 64) : null;
 
   const existingBefore = await SessionAudio.findOne({ where: { session_date: cleanDate } });
+  if (existingBefore && existingBefore.audio_url && existingBefore.audio_url !== resolvedUrl && !(ctx && ctx.canReplace)) {
+    throw new UploadError(403, "This session already has a published recording. Only a super admin can replace it.");
+  }
   const idempotentRetry = Boolean(
     existingBefore &&
     cleanKey &&
@@ -494,6 +587,7 @@ async function publishSessionAudio(input, ctx) {
 
   return {
     idempotentRetry,
+    replaced: Boolean(existingBefore && existingBefore.audio_url && existingBefore.audio_url !== resolvedUrl),
     preservedTimestamps,
     revisionsCount,
     artifactRole: role,
@@ -520,9 +614,12 @@ module.exports = {
   MAX_PARTS,
   MAX_TIMESTAMPS,
   rejectNonFinalUpload,
+  isAllowedAudioUrl,
+  uploadKey,
   createPlanMatcher,
   normalizeBhajanText,
   presignUpload,
+  presignUploadFor,
   initUpload,
   completeUpload,
   abortUpload,

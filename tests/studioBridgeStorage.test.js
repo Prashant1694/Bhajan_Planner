@@ -224,7 +224,8 @@ test("bridge recordings folder: handles, recorder default root, bit-exact bridge
 
     // A commit that fails because the bridge connection dropped succeeds when retried.
     const retryDir = await (await recDir.getDirectoryHandle("2026-11-07", { create: true })).getDirectoryHandle("retry", { create: true });
-    const fh = await retryDir.getFileHandle("part.bin", { create: true });
+    // (A kind of file the studio writes: the bridge refuses others, audit P2.9.)
+    const fh = await retryDir.getFileHandle("retry-probe.json", { create: true });
     const w = await fh.createWritable();
     await w.write(new Uint8Array(10).fill(3));
     storage.close();

@@ -28,6 +28,7 @@ const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const LiveStream = require("../models/LiveStream");
 const LiveStreamPreset = require("../models/LiveStreamPreset");
 const StudioProject = require("../models/StudioProject");
+require("../models/AdminAuditLog"); // so sequelize.sync() creates admin_audit_log (audit P2.8)
 
 // WAL lets pages keep reading while one request writes. The mode is stored in the database file
 // itself, so switching once at start-up covers every connection opened later.
@@ -67,7 +68,9 @@ async function initializeSuperAdmin() {
     : null;
 
   if (!username || !password) {
-    if (process.env.NODE_ENV !== "test") {
+    // The well-known test account exists only when a test asks for it explicitly (audit P2.14): a server
+    // started with NODE_ENV=test by mistake must not get testadmin / testadmin123.
+    if (process.env.NODE_ENV !== "test" || process.env.BP_ALLOW_TEST_ADMIN !== "1") {
       throw new Error("SUPER_ADMIN_USER and SUPER_ADMIN_PASS must be configured.");
     }
     username = "testadmin";
@@ -520,6 +523,19 @@ async function ensureSingerPinColumn() {
     if (!columns.some((column) => column.name === "unavailable_dates")) {
       await sequelize.query("ALTER TABLE singer_dictionary ADD COLUMN unavailable_dates TEXT");
     }
+    // PIN safety (audit P2.6): additive columns only.
+    const pinSafety = [
+      ["pin_version", "INTEGER NOT NULL DEFAULT 0"],
+      ["pin_failed_at", "DATETIME"],
+      ["setup_code_hash", "VARCHAR(255)"],
+      ["setup_code_expires_at", "DATETIME"],
+      ["trusted_device_hash", "VARCHAR(255)"]
+    ];
+    for (const [name, type] of pinSafety) {
+      if (!columns.some((column) => column.name === name)) {
+        await sequelize.query(`ALTER TABLE singer_dictionary ADD COLUMN ${name} ${type}`);
+      }
+    }
   } catch (err) {
     // Ignore if table info query fails
   }
@@ -803,6 +819,43 @@ async function repairEscapedBulletinTitles() {
   }
 }
 
+// Once (audit P2.6 review): an admin's link to a singer profile was once guessed from names (any singer
+// whose name contained the admin's, or a profile made on the spot), and it opens that singer's hub with
+// no PIN. Links whose names match exactly stay; the others are removed and written to the audit log, so a
+// super admin can set a deliberate one again on the admin's page.
+async function reviewAdminSingerLinks() {
+  const KEY = "admin_singer_links_reviewed_v1";
+  try {
+    await sequelize.query("CREATE TABLE IF NOT EXISTS _app_meta (key VARCHAR(100) PRIMARY KEY, value TEXT)");
+    const [done] = await sequelize.query("SELECT value FROM _app_meta WHERE key = :key LIMIT 1", { replacements: { key: KEY } });
+    if (done && done[0] && done[0].value === "1") return;
+    const AdminAuditLog = require("../models/AdminAuditLog");
+    const { normalizeName } = require("./helpers");
+    const linked = await AdminUser.findAll({ where: { singer_id: { [Op.ne]: null } } });
+    for (const admin of linked) {
+      const singer = await Singer.findByPk(admin.singer_id);
+      if (singer && normalizeName(singer.name) === normalizeName(admin.display_name)) continue;
+      await admin.update({ singer_id: null });
+      await AdminAuditLog.create({
+        admin_id: null,
+        admin_name: "start-up check",
+        admin_role: "",
+        action: "ADMIN_SINGER_UNLINK",
+        target: `admin ${admin.id} (${admin.display_name})`,
+        details: singer
+          ? `was linked to singer ${singer.id} (${singer.name}), whose name does not match`
+          : `was linked to singer ${admin.singer_id}, which no longer exists`
+      });
+    }
+    await sequelize.query(
+      "INSERT INTO _app_meta (key, value) VALUES (:key, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+      { replacements: { key: KEY } }
+    );
+  } catch (err) {
+    console.error("Admin-singer link review failed:", err.message);
+  }
+}
+
 // Start-up only. It also marks live streams as ended and starts the timers, so it must never
 // run from a request.
 async function initializeDatabase() {
@@ -835,6 +888,7 @@ async function initializeDatabase() {
     await initDeityRules();
     await normalizeDeityNames();
     await repairEscapedBulletinTitles();
+    await reviewAdminSingerLinks();
 
     if (process.env.NODE_ENV !== "test") {
       const { startSessionScheduler } = require("./sessionScheduler");
@@ -854,6 +908,7 @@ async function initializeDatabase() {
 module.exports = {
   initializeDatabase,
   initializeSuperAdmin,
+  reviewAdminSingerLinks,
   ensureWalMode,
   repairEscapedBulletinTitles,
   ensureMasterBhajanSchema,

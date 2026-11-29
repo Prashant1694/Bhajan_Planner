@@ -38,6 +38,9 @@ test("publish: typed DAW markers link to that date's plan and take its singer an
   const a = await BhajanSubmission.create({ session_date: date, singer_name: "Asha", title: "Om Sai Ram", deity: "Sai", list_order: 1 });
   const b = await BhajanSubmission.create({ session_date: date, singer_name: "Ravi", title: "Govinda Hare", deity: "Krishna", list_order: 2 });
 
+  // The recording's address must be in the bucket's public address (audit P2.18).
+  const savedPublicUrl = process.env.CLOUDFLARE_R2_PUBLIC_URL;
+  process.env.CLOUDFLARE_R2_PUBLIC_URL = "https://pub.example";
   const res = await r2.publishSessionAudio(
     {
       session_date: date,
@@ -52,7 +55,10 @@ test("publish: typed DAW markers link to that date's plan and take its singer an
       ]
     },
     {}
-  );
+  ).finally(() => {
+    if (savedPublicUrl === undefined) delete process.env.CLOUDFLARE_R2_PUBLIC_URL;
+    else process.env.CLOUDFLARE_R2_PUBLIC_URL = savedPublicUrl;
+  });
   assert.equal(res.timestampCount, 3);
   assert.equal(res.linkedTimestampCount, 2);
   const rows = await SessionAudioTimestamp.findAll({

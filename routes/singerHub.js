@@ -43,7 +43,8 @@ router.post(
 router.get("/api/singer/songbook/check/:masterId", singerHubController.checkSongbookStatus);
 
 // Logout
-router.get("/singer/logout", singerHubController.logout);
+// Signing out is a POST (the Sign out button): a link or an image elsewhere cannot sign anyone out (audit P2.14).
+router.get("/singer/logout", (req, res) => res.redirect("/my-hub"));
 router.post("/singer/logout", singerHubController.logout);
 
 // Admin Quick Switch / Link Singer (validated via requireApiLogin)

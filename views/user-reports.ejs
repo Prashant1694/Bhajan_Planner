@@ -754,7 +754,7 @@ function renderTicketCard(t, container) {
     </div>
 
     <h3 style="font-size: 16px; font-weight: 700; color: var(--ink); margin: 0 0 8px 0;">
-      ${t.master_id ? `<a href="/bhajan/${t.master_id}" style="color: var(--saffron-dk); text-decoration: none;">${escapeHtml(t.bhajan_title)} &rarr;</a>` : escapeHtml(t.bhajan_title)}
+      ${t.master_id ? `<a href="/bhajan/${Number(t.master_id)}" style="color: var(--saffron-dk); text-decoration: none;">${escapeHtml(t.bhajan_title)} &rarr;</a>` : escapeHtml(t.bhajan_title)}
     </h3>
 
     <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">

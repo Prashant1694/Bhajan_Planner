@@ -12,23 +12,65 @@ const { NINETY_DAYS_MS, resolveSingerForAdmin } = require("../middleware/singerA
 const { getLocalDateStr } = require("../services/helpers");
 const { safeRedirect, DUMMY_BCRYPT_HASH } = require("../services/securityHelpers");
 const { isValidCalendarDate } = require("../services/validators");
+const { recordAudit } = require("../services/auditLog");
 const {
   getMasterCatalog,
   getSingersCatalog,
   invalidateSingerCache
 } = require("../services/catalogCache");
 
-const MAX_SINGER_PIN_FAILURES = 5;
-const SINGER_LOCKOUT_MS = 15 * 60 * 1000; // 15-minute temporary lockout
+const PinRules = require("../services/singerPinService");
+
+// The fields to save, and the answer to give, after a failed PIN (or setup code) attempt. Called inside
+// PinRules.withSingerLock with a row read inside it, so parallel attempts cannot overwrite the count.
+async function recordFailedAttempt(singer, now, trustToken) {
+  const upd = PinRules.failureUpdate(singer, now, { underAttack: PinRules.underAttack(now) });
+  PinRules.noteGlobalFailure(now);
+  await singer.update({
+    failed_attempts: upd.failed_attempts,
+    pin_failed_at: upd.pin_failed_at,
+    locked_until: upd.locked_until,
+    trusted_device_hash: PinRules.trustedAfterFailure(singer.trusted_device_hash, trustToken)
+  });
+  if (upd.lockMinutes) {
+    return { status: 429, note: ` This name is now paused for ${upd.lockMinutes} minutes after several incorrect attempts. Ask a coordinator if you forgot your PIN.` };
+  }
+  return { status: 403, note: upd.remaining ? ` (${upd.remaining} attempt${upd.remaining === 1 ? "" : "s"} left before a pause.)` : "" };
+}
+
+function pausedAnswer(lockedMs) {
+  const mins = Math.ceil(lockedMs / 60000);
+  return {
+    status: 429,
+    body: { error: `This name is paused for ${mins} minute${mins === 1 ? "" : "s"} after several incorrect attempts. Please wait, or ask a coordinator.` }
+  };
+}
+
+// The device's own trust token (audit P2.6): kept in a cookie of its own, renewed at every sign-in.
+function readTrustToken(req) {
+  const token = req.cookies && req.cookies[PinRules.TRUST_COOKIE];
+  return PinRules.validTrustToken(token) ? token : null;
+}
+
+function setTrustCookie(req, res, token) {
+  res.cookie(PinRules.TRUST_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: Boolean(req.secure) || process.env.NODE_ENV === "production",
+    maxAge: PinRules.TRUST_COOKIE_MAX_AGE_MS
+  });
+}
 
 /**
  * Show the devotee login page
  */
 exports.showLoginPage = async (req, res) => {
   try {
-    const singers = await Singer.scope("withSecrets").findAll({
+    // Which names have a PIN is not shown (audit P2.6): the page always asks for the PIN.
+    const singers = await Singer.findAll({
       order: [["name", "ASC"]],
-      attributes: ["id", "name", "gender", "pin"],
+      attributes: ["id", "name", "gender"],
       raw: true
     });
 
@@ -40,8 +82,7 @@ exports.showLoginPage = async (req, res) => {
       singers: singers.map((s) => ({
         id: s.id,
         name: s.name,
-        gender: s.gender,
-        hasPin: Boolean(s.pin)
+        gender: s.gender
       })),
       redirectUrl,
       isExpired,
@@ -63,12 +104,12 @@ exports.checkSingerPinStatus = async (req, res) => {
     if (isNaN(id) || id <= 0) {
       return res.status(400).json({ error: "Invalid singer ID" });
     }
-    const singer = await Singer.scope("withSecrets").findByPk(id);
+    const singer = await Singer.findByPk(id);
     if (!singer) {
       return res.status(404).json({ error: "Singer not found" });
     }
+    // (Whether the name has a PIN is no longer public: audit P2.6.)
     res.json({
-      hasPin: Boolean(singer.pin),
       name: singer.name,
       gender: singer.gender
     });
@@ -79,13 +120,14 @@ exports.checkSingerPinStatus = async (req, res) => {
 };
 
 /**
- * Singer authentication handler:
- * - Supports first-login self-service 4-digit PIN setup when `singer.pin` is unset.
- * - Enforces 5-attempt 15-minute lockout and constant-time bcrypt verification once set.
+ * Singer sign-in (audit P2.6):
+ * - with a PIN: the PIN, with a growing pause after repeated mistakes (not on the singer's own device);
+ * - without a PIN yet: the one-time setup code a coordinator gave the singer, and a new PIN that is not
+ *   too easy to guess. (Anyone could once claim a name that had no PIN by choosing one.)
  */
 exports.login = async (req, res) => {
   try {
-    const { singer_id, pin, confirm_pin, redirect } = req.body;
+    const { singer_id, pin, confirm_pin, setup_code, redirect } = req.body;
 
     if (!singer_id) {
       return res.status(400).json({ error: "Please select your name from the list." });
@@ -103,73 +145,88 @@ exports.login = async (req, res) => {
         .json({ error: "Please enter a valid 4-digit numeric PIN (e.g. 1234)." });
     }
 
-    const singer = await Singer.scope("withSecrets").findByPk(numericSingerId);
-
-    if (!singer) {
-      await bcrypt.compare(cleanPin, DUMMY_BCRYPT_HASH);
-      return res.status(404).json({ error: "Singer record not found." });
-    }
-
-    let isFirstPinSetup = false;
-
-    if (!singer.pin) {
-      // First-time login: allow singer to create their 4-digit PIN
-      if (confirm_pin !== undefined && String(confirm_pin).trim() !== cleanPin) {
-        return res.status(400).json({ error: "PINs do not match. Please verify both entries." });
+    // One attempt at a time per name: the row is read, checked and written inside the queue.
+    const trustToken = readTrustToken(req) || PinRules.newTrustToken();
+    const outcome = await PinRules.withSingerLock(numericSingerId, async () => {
+      const singer = await Singer.scope("withSecrets").findByPk(numericSingerId);
+      if (!singer) {
+        await bcrypt.compare(cleanPin, DUMMY_BCRYPT_HASH);
+        return { status: 404, body: { error: "Singer record not found." } };
       }
-      const hashedPin = await bcrypt.hash(cleanPin, 10);
-      await singer.update({
-        pin: hashedPin,
-        pin_set_at: new Date(),
-        failed_attempts: 0,
-        locked_until: null,
-        last_login_at: new Date()
-      });
-      invalidateSingerCache();
-      isFirstPinSetup = true;
-    } else {
-      // Check database-backed temporary lockout
+
       const now = Date.now();
-      if (singer.locked_until && new Date(singer.locked_until).getTime() > now) {
-        const remainingSec = Math.ceil((new Date(singer.locked_until).getTime() - now) / 1000);
-        const mins = Math.ceil(remainingSec / 60);
-        return res.status(429).json({
-          error: `Account is temporarily locked due to 5 consecutive incorrect PIN attempts. Please wait ${mins} minute${mins === 1 ? "" : "s"} or contact a coordinator.`
+      const lockedMs = PinRules.lockedForMs(singer, now);
+      if (lockedMs && !PinRules.isTrustedDevice(singer, trustToken)) return pausedAnswer(lockedMs);
+
+      if (!singer.pin) {
+        if (!setup_code) {
+          // How a first sign-in starts: not counted against the network (a hall of new singers).
+          res.locals.rateLimitRefund = true;
+          return {
+            status: 403,
+            body: {
+              error: "This name has no PIN yet. Ask a coordinator for a setup code, then choose \"First time here?\" to create your PIN.",
+              needsSetupCode: true
+            }
+          };
+        }
+        if (!PinRules.setupCodeMatches(singer, setup_code, now)) {
+          const failed = await recordFailedAttempt(singer, now, trustToken);
+          return {
+            status: failed.status,
+            body: {
+              error: "That setup code is not right, or it has expired. Ask your coordinator for a new one." + failed.note,
+              needsSetupCode: true
+            }
+          };
+        }
+        if (confirm_pin === undefined || String(confirm_pin).trim() !== cleanPin) {
+          return { status: 400, body: { error: "PINs do not match. Please verify both entries." } };
+        }
+        if (PinRules.isWeakPin(cleanPin)) {
+          return { status: 400, body: { error: PinRules.WEAK_PIN_MESSAGE } };
+        }
+        const hashedPin = await bcrypt.hash(cleanPin, 10);
+        await singer.update({
+          pin: hashedPin,
+          pin_set_at: new Date(now),
+          pin_version: (Number(singer.pin_version) || 0) + 1,
+          setup_code_hash: null,
+          setup_code_expires_at: null,
+          failed_attempts: 0,
+          pin_failed_at: null,
+          locked_until: null,
+          last_login_at: new Date(now),
+          trusted_device_hash: PinRules.trustedAfterSuccess(null, trustToken)
         });
+        invalidateSingerCache();
+        return { singer, isFirstPinSetup: true };
       }
 
       const isMatch = await bcrypt.compare(cleanPin, singer.pin);
       if (!isMatch) {
-        const nextFailures = (singer.failed_attempts || 0) + 1;
-        if (nextFailures >= MAX_SINGER_PIN_FAILURES) {
-          await singer.update({
-            failed_attempts: nextFailures,
-            locked_until: new Date(Date.now() + SINGER_LOCKOUT_MS)
-          });
-          return res.status(429).json({
-            error:
-              "Account is now temporarily locked for 15 minutes due to 5 consecutive incorrect PIN attempts. Please contact a coordinator if you forgot your PIN."
-          });
-        }
-
-        await singer.update({ failed_attempts: nextFailures });
-        const remaining = MAX_SINGER_PIN_FAILURES - nextFailures;
-        return res.status(403).json({
-          error: `Incorrect 4-digit PIN for ${singer.name}. (${remaining} attempt${remaining === 1 ? "" : "s"} remaining before temporary lock)`
-        });
+        const failed = await recordFailedAttempt(singer, now, trustToken);
+        return { status: failed.status, body: { error: `Incorrect 4-digit PIN for ${singer.name}.${failed.note}` } };
       }
-
       await singer.update({
         failed_attempts: 0,
+        pin_failed_at: null,
         locked_until: null,
-        last_login_at: new Date()
+        last_login_at: new Date(now),
+        trusted_device_hash: PinRules.trustedAfterSuccess(singer.trusted_device_hash, trustToken)
       });
-    }
+      return { singer, isFirstPinSetup: false };
+    });
+    if (!outcome.singer) return res.status(outcome.status).json(outcome.body);
+    const { singer, isFirstPinSetup } = outcome;
+    setTrustCookie(req, res, trustToken);
 
     const existingVisitorId = req.session?.visitorId;
+    const existingPushDevices = req.session?.pushDevices; // devices this browser registered (audit P2.12)
     const existingAdmin = req.session?.admin;
     const existingAdminUserId = req.session?.adminUserId;
     const existingAdminLastActive = req.session?.adminLastActive;
+    const existingAdminSignedInAt = req.session?.adminSignedInAt;
     const validatedRedirect = safeRedirect(redirect, "/submit-form");
 
     req.session.regenerate((err) => {
@@ -179,9 +236,11 @@ exports.login = async (req, res) => {
       }
 
       if (existingVisitorId) req.session.visitorId = existingVisitorId;
+      if (Array.isArray(existingPushDevices)) req.session.pushDevices = existingPushDevices;
       if (existingAdmin) req.session.admin = existingAdmin;
       if (existingAdminUserId) req.session.adminUserId = existingAdminUserId;
       if (existingAdminLastActive) req.session.adminLastActive = existingAdminLastActive;
+      if (existingAdminSignedInAt) req.session.adminSignedInAt = existingAdminSignedInAt;
 
       const now = Date.now();
       req.session.singer = {
@@ -189,15 +248,12 @@ exports.login = async (req, res) => {
         name: singer.name,
         gender: singer.gender,
         preferred_scale: singer.preferred_scale || null,
+        pinVersion: Number(singer.pin_version) || 0, // a changed or reset PIN ends this session
         pinVerifiedAt: now,
         lastSyncedAt: now
       };
-
-      if (existingAdminUserId) {
-        AdminUser.update({ singer_id: singer.id }, { where: { id: existingAdminUserId } }).catch(
-          () => {}
-        );
-      }
+      // (An admin's account is no longer linked to whichever singer they sign in as: the link is
+      // chosen on the admin's own page.)
 
       req.session.save(() => {
         res.json({
@@ -471,42 +527,39 @@ exports.adminSwitchSinger = async (req, res) => {
     }
 
     // Never let a profile switch mint a PIN-verified session without proving
-    // possession of the target singer's credential.
-    const singer = await Singer.scope("withSecrets").findByPk(singer_id);
-    if (!singer) {
-      await bcrypt.compare(cleanPin, DUMMY_BCRYPT_HASH);
-      return res.status(404).json({ error: "Singer record not found." });
-    }
-    if (!singer.pin) {
-      await bcrypt.compare(cleanPin, DUMMY_BCRYPT_HASH);
-      return res.status(403).json({ error: "This singer has not set a PIN yet. They must complete Singer Hub PIN setup before switching to this profile." });
-    }
-
+    // possession of the target singer's credential. (One attempt at a time per name, as at sign-in.)
     const now = Date.now();
-    if (singer.locked_until && new Date(singer.locked_until).getTime() > now) {
-      const mins = Math.ceil((new Date(singer.locked_until).getTime() - now) / 60000);
-      return res.status(429).json({ error: `This singer profile is temporarily locked. Try again in ${mins} minute(s).` });
-    }
-    const pinMatches = await bcrypt.compare(cleanPin, singer.pin);
-    if (!pinMatches) {
-      const nextFailures = (singer.failed_attempts || 0) + 1;
-      if (nextFailures >= MAX_SINGER_PIN_FAILURES) {
-        await singer.update({
-          failed_attempts: nextFailures,
-          locked_until: new Date(Date.now() + SINGER_LOCKOUT_MS)
-        });
-        return res.status(429).json({ error: "Too many incorrect PIN attempts. This singer profile is locked for 15 minutes." });
+    const numericId = parseInt(singer_id, 10) || 0;
+    const outcome = await PinRules.withSingerLock(numericId, async () => {
+      const found = await Singer.scope("withSecrets").findByPk(numericId);
+      if (!found) {
+        await bcrypt.compare(cleanPin, DUMMY_BCRYPT_HASH);
+        return { status: 404, body: { error: "Singer record not found." } };
       }
-      await singer.update({ failed_attempts: nextFailures });
-      return res.status(403).json({ error: "Incorrect PIN for the selected singer." });
-    }
-
-    await singer.update({ failed_attempts: 0, locked_until: null, last_login_at: new Date() });
+      if (!found.pin) {
+        await bcrypt.compare(cleanPin, DUMMY_BCRYPT_HASH);
+        return { status: 403, body: { error: "This singer has no PIN yet. Give them a setup code (Singers page) so they can create one, then switch." } };
+      }
+      const lockedMs = PinRules.lockedForMs(found, now);
+      if (lockedMs) {
+        const mins = Math.ceil(lockedMs / 60000);
+        return { status: 429, body: { error: `This singer profile is paused. Try again in ${mins} minute(s).` } };
+      }
+      if (!(await bcrypt.compare(cleanPin, found.pin))) {
+        const failed = await recordFailedAttempt(found, now, null);
+        return { status: failed.status, body: { error: `Incorrect PIN for the selected singer.${failed.note}` } };
+      }
+      await found.update({ failed_attempts: 0, pin_failed_at: null, locked_until: null, last_login_at: new Date() });
+      return { singer: found };
+    });
+    if (!outcome.singer) return res.status(outcome.status).json(outcome.body);
+    const singer = outcome.singer;
     req.session.singer = {
       id: singer.id,
       name: singer.name,
       gender: singer.gender,
       preferred_scale: singer.preferred_scale || null,
+      pinVersion: Number(singer.pin_version) || 0,
       pinVerifiedAt: now,
       lastSyncedAt: now,
       isAdminLinked: true
@@ -518,6 +571,7 @@ exports.adminSwitchSinger = async (req, res) => {
         await AdminUser.update({ singer_id: singer.id }, { where: { id: adminId } });
         const { invalidateAdminCache } = require("../middleware/auth");
         invalidateAdminCache(adminId);
+        await recordAudit(req, "ADMIN_SINGER_LINK", `singer ${singer.id} (${singer.name})`, "the admin's account now opens this singer's hub (PIN checked)");
       }
     }
 
@@ -552,28 +606,41 @@ exports.changePin = async (req, res) => {
       return res.status(400).json({ error: "New PIN must be exactly 4 digits." });
     }
 
-    const singer = await Singer.scope("withSecrets").findByPk(singerSession.id);
-    if (!singer) {
-      return res.status(404).json({ error: "Singer not found." });
-    }
-
-    if (singer.pin) {
-      const isMatch = await bcrypt.compare(cleanCurrent, singer.pin);
-      if (!isMatch) {
-        return res.status(403).json({ error: "Incorrect current 4-digit PIN." });
+    const now = Date.now();
+    const outcome = await PinRules.withSingerLock(singerSession.id, async () => {
+      const singer = await Singer.scope("withSecrets").findByPk(singerSession.id);
+      if (!singer) return { status: 404, body: { error: "Singer not found." } };
+      if (!singer.pin) {
+        return { status: 400, body: { error: "This name has no PIN yet: create it with a setup code from a coordinator." } };
       }
-    }
+      const lockedMs = PinRules.lockedForMs(singer, now);
+      if (lockedMs) {
+        const mins = Math.ceil(lockedMs / 60000);
+        return { status: 429, body: { error: `Too many incorrect attempts. Try again in ${mins} minute(s).` } };
+      }
+      if (!(await bcrypt.compare(cleanCurrent, singer.pin))) {
+        const failed = await recordFailedAttempt(singer, now, readTrustToken(req));
+        return { status: failed.status, body: { error: `Incorrect current 4-digit PIN.${failed.note}` } };
+      }
+      if (PinRules.isWeakPin(cleanNew)) return { status: 400, body: { error: PinRules.WEAK_PIN_MESSAGE } };
 
-    const hashed = await bcrypt.hash(cleanNew, 10);
-    await singer.update({
-      pin: hashed,
-      pin_set_at: new Date(),
-      failed_attempts: 0,
-      locked_until: null
+      const nextVersion = (Number(singer.pin_version) || 0) + 1;
+      await singer.update({
+        pin: await bcrypt.hash(cleanNew, 10),
+        pin_set_at: new Date(now),
+        pin_version: nextVersion, // signs out the other devices that used the old PIN
+        failed_attempts: 0,
+        pin_failed_at: null,
+        locked_until: null
+      });
+      return { nextVersion };
     });
+    if (!outcome.nextVersion) return res.status(outcome.status).json(outcome.body);
+    const nextVersion = outcome.nextVersion;
     invalidateSingerCache();
 
-    req.session.singer.pinVerifiedAt = Date.now();
+    req.session.singer.pinVerifiedAt = now;
+    req.session.singer.pinVersion = nextVersion; // this device stays signed in
 
     res.json({ success: true, message: "Your 4-digit PIN has been updated successfully." });
   } catch (error) {

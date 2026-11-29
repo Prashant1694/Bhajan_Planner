@@ -9,6 +9,10 @@ const ADMIN_SESSION_DAYS =
     ? parsedAdminDays
     : DEFAULT_ADMIN_SESSION_DAYS;
 const ADMIN_IDLE_MAX_MS = ADMIN_SESSION_DAYS * 24 * 60 * 60 * 1000; // 90-day rolling validity
+// However active, an admin signs in again after 30 days; changing admin accounts needs a sign-in from
+// the last 12 hours (a stolen session cookie should not be enough to make a new super admin).
+const ADMIN_ABSOLUTE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+const RECENT_SIGN_IN_MS = 12 * 60 * 60 * 1000;
 const ADMIN_SESSION_WRITE_THROTTLE_MS = 5 * 60 * 1000; // Throttle DB session writes to once per 5 min
 
 async function getValidatedAdmin(req) {
@@ -19,11 +23,18 @@ async function getValidatedAdmin(req) {
   req.session.adminUserId = adminId;
   const now = Date.now();
 
-  // 1. Check 90-day rolling session validity
-  if (req.session.adminLastActive && now - req.session.adminLastActive > ADMIN_IDLE_MAX_MS) {
+  // 1. Check 90-day rolling session validity, and the absolute limit since the admin signed in (a
+  // session that is used every day used to roll on for ever: audit P2.14). Sessions from before the
+  // limit start counting now, but do not count as a fresh sign-in (see requireRecentSignIn).
+  if (!req.session.adminSignedInAt) req.session.adminSignedInAt = now - RECENT_SIGN_IN_MS - 1;
+  if (
+    (req.session.adminLastActive && now - req.session.adminLastActive > ADMIN_IDLE_MAX_MS) ||
+    now - req.session.adminSignedInAt > ADMIN_ABSOLUTE_MAX_MS
+  ) {
     delete req.session.adminUserId;
     delete req.session.admin;
     delete req.session.adminLastActive;
+    delete req.session.adminSignedInAt;
     adminCache.delete(adminId);
     return null;
   }
@@ -213,12 +224,36 @@ const requireApiSuperAdmin = async (req, res, next) => {
   }
 };
 
+// For changes to admin accounts (after requireSuperAdmin): the admin must have signed in, with a
+// password or Google, in the last 12 hours (audit P2.14).
+const requireRecentSignIn = (req, res, next) => {
+  const signedInAt = Number(req.session && req.session.adminSignedInAt) || 0;
+  if (Date.now() - signedInAt <= RECENT_SIGN_IN_MS) return next();
+  return res.status(403).render(
+    "admin-error",
+    {
+      statusCode: 403,
+      errorTitle: "Please sign in again",
+      errorMessage: "Changes to admin accounts need a fresh sign-in. Sign out, sign in again, and repeat the change.",
+      technicalDetail: "Recent sign-in required",
+      backUrl: "/admin/admin-users",
+      isAdminPage: true,
+      pageCSS: "admin.css",
+      pageTitle: "Sign In Again"
+    },
+    (renderErr, html) => res.status(403).send(renderErr ? "Please sign in again to change admin accounts." : html)
+  );
+};
+
 module.exports = {
   requireLogin,
   requireApiLogin,
   requireSuperAdmin,
   requireApiSuperAdmin,
+  requireRecentSignIn,
   invalidateAdminCache,
   getValidatedAdmin,
-  ADMIN_IDLE_MAX_MS
+  ADMIN_IDLE_MAX_MS,
+  ADMIN_ABSOLUTE_MAX_MS,
+  RECENT_SIGN_IN_MS
 };

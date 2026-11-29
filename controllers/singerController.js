@@ -7,6 +7,8 @@ const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const SingerBookmark = require("../models/SingerBookmark");
 const { timeSince, formatDateHuman, normalizeName } = require("../services/helpers");
 const { invalidateSingerCache } = require("../services/catalogCache");
+const PinRules = require("../services/singerPinService");
+const { recordAudit } = require("../services/auditLog");
 
 // Rows whose column holds this name, ignoring case and surrounding spaces (how the Singers page
 // already matches history to people).
@@ -19,6 +21,15 @@ function sameNameIn(column, name) {
       )
     ]
   };
+}
+
+// A setup code just issued: shown on this one page load, then gone from the session.
+function takeSetupCodeNotice(req, res) {
+  const notice = req.session && req.session.setupCodeNotice;
+  if (!notice) return null;
+  delete req.session.setupCodeNotice;
+  res.set("Cache-Control", "no-store");
+  return notice;
 }
 
 exports.showSingers = async (req, res) => {
@@ -75,6 +86,8 @@ exports.showSingers = async (req, res) => {
           ...s,
           has_pin: Boolean(s.pin),
           pin: undefined,
+          setup_code_hash: undefined,
+          trusted_device_hash: undefined,
           total_sung: st.total_sung,
           last_sung: st.last_sung,
           lastSungHuman: st.last_sung ? timeSince(st.last_sung) : "Never",
@@ -116,6 +129,7 @@ exports.showSingers = async (req, res) => {
       page: "singers",
       pinResetSuccess: req.query.pin_reset === "success",
       pinSetSuccess: req.query.pin_set === "success",
+      setupCodeNotice: takeSetupCodeNotice(req, res),
       csvImportedMessage: req.query.csv_imported || null,
       errorMessage: req.query.error || null
     });
@@ -131,11 +145,12 @@ exports.showSingerDictionary = (req, res) => {
 
 exports.addSinger = async (req, res) => {
   try {
-    const { name, gender } = req.body;
+    const { name } = req.body;
+    const gender = cleanGender(req.body.gender);
     if (name && name.trim()) {
       const [singer] = await Singer.findOrCreate({
         where: { name: name.trim() },
-        defaults: { gender: gender || null }
+        defaults: { gender }
       });
       if (!singer.gender && gender) await singer.update({ gender });
       invalidateSingerCache();
@@ -178,7 +193,7 @@ exports.editSinger = async (req, res) => {
         }
       }
 
-      await singer.update({ name: newName, gender: gender || null }, { transaction });
+      await singer.update({ name: newName, gender: cleanGender(gender) }, { transaction });
       if (oldName !== newName) {
         await BhajanSubmission.update(
           { singer_name: newName },
@@ -216,13 +231,15 @@ exports.editSinger = async (req, res) => {
 exports.deleteSinger = async (req, res) => {
   try {
     const id = Number(req.params.id);
-    await sequelize.transaction(async (transaction) => {
+    const deleted = await sequelize.transaction(async (transaction) => {
       const singer = await Singer.findByPk(id, { transaction });
-      if (!singer) return;
+      if (!singer) return null;
       await SingerBookmark.destroy({ where: { singer_id: id }, transaction });
       await singer.destroy({ transaction });
+      return singer.name;
     });
     invalidateSingerCache();
+    if (deleted) await recordAudit(req, "SINGER_DELETE", `singer ${id} (${deleted})`, null);
     res.redirect("/admin/singers");
   } catch (error) {
     console.error(`[Req ${req.id || ""}] deleteSinger error:`, error);
@@ -234,12 +251,79 @@ exports.deleteSinger = async (req, res) => {
   }
 };
 
+// ── Singer PINs (audit P2.6) ────────────────────────────────────────────────────────────────
+// A singer creates their first PIN with a one-time setup code from a coordinator. The code is shown
+// once to the admin (never put in a URL, which the activity log keeps) and stored only as a hash.
+function wantsJson(req) {
+  return Boolean(req.xhr || (req.headers.accept && req.headers.accept.includes("application/json")));
+}
+
+// (A pause that someone caused by guessing codes ends, so the singer can use the new code at once.)
+async function issueSetupCode(singer) {
+  const issued = PinRules.newSetupCode();
+  await singer.update({
+    setup_code_hash: issued.hash,
+    setup_code_expires_at: issued.expiresAt,
+    failed_attempts: 0,
+    pin_failed_at: null,
+    locked_until: null
+  });
+  return issued;
+}
+
+function showSetupCodeOnce(req, res, singer, issued) {
+  req.session.setupCodeNotice = { name: singer.name, code: issued.code, expiresAt: issued.expiresAt.toISOString() };
+  req.session.save(() => res.redirect("/admin/singers"));
+}
+
+// Any admin, for a singer who has no PIN yet.
+exports.issueSingerSetupCode = async (req, res) => {
+  try {
+    const singer = await Singer.scope("withSecrets").findByPk(req.params.id);
+    if (!singer) {
+      return wantsJson(req) ? res.status(404).json({ error: "Singer not found" }) : res.redirect("/admin/singers?error=Singer+not+found");
+    }
+    if (singer.pin) {
+      const msg = "This singer already has a PIN. A super admin can reset it, which gives a new setup code.";
+      return wantsJson(req) ? res.status(400).json({ error: msg }) : res.redirect(`/admin/singers?error=${encodeURIComponent(msg)}`);
+    }
+    const issued = await issueSetupCode(singer);
+    await recordAudit(req, "SINGER_SETUP_CODE", `singer ${singer.id} (${singer.name})`, "one-time code for a first PIN");
+    if (wantsJson(req)) {
+      return res.json({ success: true, name: singer.name, code: issued.code, expiresAt: issued.expiresAt });
+    }
+    return showSetupCodeOnce(req, res, singer, issued);
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] issueSingerSetupCode error:`, error);
+    return wantsJson(req) ? res.status(500).json({ error: "Failed to create a setup code." }) : res.redirect("/admin/singers?error=Failed+to+create+a+setup+code");
+  }
+};
+
+// Any admin: lifts a pause that wrong guesses caused (someone can keep a name paused on purpose). The
+// PIN itself does not change.
+exports.unlockSinger = async (req, res) => {
+  try {
+    const singer = await Singer.findByPk(req.params.id);
+    if (!singer) {
+      return wantsJson(req) ? res.status(404).json({ error: "Singer not found" }) : res.redirect("/admin/singers?error=Singer+not+found");
+    }
+    await singer.update({ failed_attempts: 0, pin_failed_at: null, locked_until: null });
+    await recordAudit(req, "SINGER_UNPAUSE", `singer ${singer.id} (${singer.name})`, "sign-in pause lifted");
+    return wantsJson(req) ? res.json({ success: true }) : res.redirect("/admin/singers");
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] unlockSinger error:`, error);
+    return wantsJson(req) ? res.status(500).json({ error: "Failed to lift the pause." }) : res.redirect("/admin/singers?error=Failed+to+lift+the+pause");
+  }
+};
+
+// Super admins: the PIN stops working at once, the singer's devices are signed out, and the admin
+// gets a setup code for the singer's new PIN. (A reset used to leave the name open to anyone.)
 exports.resetSingerPin = async (req, res) => {
   try {
     const { id } = req.params;
-    const singer = await Singer.findByPk(id);
+    const singer = await Singer.scope("withSecrets").findByPk(id);
     if (!singer) {
-      if (req.xhr || req.headers.accept?.includes("application/json")) {
+      if (wantsJson(req)) {
         return res.status(404).json({ error: "Singer not found" });
       }
       return res.redirect("/admin/singers?error=Singer+not+found");
@@ -247,37 +331,49 @@ exports.resetSingerPin = async (req, res) => {
     await singer.update({
       pin: null,
       pin_set_at: null,
+      pin_version: (Number(singer.pin_version) || 0) + 1,
       failed_attempts: 0,
-      locked_until: null
+      pin_failed_at: null,
+      locked_until: null,
+      trusted_device_hash: null
     });
+    const issued = await issueSetupCode(singer);
     invalidateSingerCache();
-    if (req.xhr || req.headers.accept?.includes("application/json")) {
-      return res.json({ success: true, message: `PIN reset successfully for ${singer.name}` });
+    await recordAudit(req, "SINGER_PIN_RESET", `singer ${singer.id} (${singer.name})`, "PIN cleared, sessions ended, setup code given");
+    if (wantsJson(req)) {
+      return res.json({ success: true, message: `PIN reset for ${singer.name}`, code: issued.code, expiresAt: issued.expiresAt });
     }
-    res.redirect("/admin/singers?pin_reset=success");
+    return showSetupCodeOnce(req, res, singer, issued);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] resetSingerPin error:`, error);
-    if (req.xhr || req.headers.accept?.includes("application/json")) {
+    if (wantsJson(req)) {
       return res.status(500).json({ error: "Failed to reset PIN." });
     }
     res.redirect("/admin/singers?error=Failed+to+reset+PIN");
   }
 };
 
+// Super admins only (setting someone's PIN lets you act as them). Signs out the singer's devices.
 exports.setSingerPin = async (req, res) => {
   try {
     const { id } = req.params;
     const { pin } = req.body;
     const cleanPin = (pin || "").toString().trim();
     if (!/^\d{4}$/.test(cleanPin)) {
-      if (req.xhr || req.headers.accept?.includes("application/json")) {
+      if (wantsJson(req)) {
         return res.status(400).json({ error: "PIN must be exactly 4 numeric digits." });
       }
       return res.redirect("/admin/singers?error=PIN+must+be+exactly+4+numeric+digits");
     }
-    const singer = await Singer.findByPk(id);
+    if (PinRules.isWeakPin(cleanPin)) {
+      if (wantsJson(req)) {
+        return res.status(400).json({ error: PinRules.WEAK_PIN_MESSAGE });
+      }
+      return res.redirect(`/admin/singers?error=${encodeURIComponent(PinRules.WEAK_PIN_MESSAGE)}`);
+    }
+    const singer = await Singer.scope("withSecrets").findByPk(id);
     if (!singer) {
-      if (req.xhr || req.headers.accept?.includes("application/json")) {
+      if (wantsJson(req)) {
         return res.status(404).json({ error: "Singer not found" });
       }
       return res.redirect("/admin/singers?error=Singer+not+found");
@@ -286,29 +382,44 @@ exports.setSingerPin = async (req, res) => {
     await singer.update({
       pin: hashed,
       pin_set_at: new Date(),
+      pin_version: (Number(singer.pin_version) || 0) + 1,
+      setup_code_hash: null,
+      setup_code_expires_at: null,
       failed_attempts: 0,
-      locked_until: null
+      pin_failed_at: null,
+      locked_until: null,
+      trusted_device_hash: null
     });
     invalidateSingerCache();
-    if (req.xhr || req.headers.accept?.includes("application/json")) {
+    await recordAudit(req, "SINGER_PIN_SET", `singer ${singer.id} (${singer.name})`, "PIN set by an admin, sessions ended");
+    if (wantsJson(req)) {
       return res.json({ success: true, message: `PIN saved successfully for ${singer.name}` });
     }
     res.redirect("/admin/singers?pin_set=success");
   } catch (error) {
     console.error(`[Req ${req.id || ""}] setSingerPin error:`, error);
-    if (req.xhr || req.headers.accept?.includes("application/json")) {
+    if (wantsJson(req)) {
       return res.status(500).json({ error: "Failed to set PIN." });
     }
     res.redirect("/admin/singers?error=Failed+to+set+PIN");
   }
 };
 
+// A cell that starts like a formula is kept as text: = + - @, and a tab or carriage return, which
+// spreadsheets also read as the start of one (audit P2.17). Line breaks of any kind become spaces.
 function sanitizeCsvCell(val) {
-  let str = String(val === null || val === undefined ? "" : val).replace(/\r?\n/g, " ");
-  if (/^[=+\-@]/.test(str)) {
+  let str = String(val === null || val === undefined ? "" : val).replace(/\r\n|\r|\n/g, " ");
+  if (/^[=+\-@\t\r]/.test(str)) {
     str = `'${str}`;
   }
   return `"${str.replace(/"/g, '""')}"`;
+}
+exports.__sanitizeCsvCell = sanitizeCsvCell;
+
+// Gender is one of the choices, or not set (audit P2.17: any text used to be stored and shown).
+function cleanGender(value) {
+  const g = String(value || "").trim().toLowerCase();
+  return { male: "Male", m: "Male", female: "Female", f: "Female", other: "Other" }[g] || null;
 }
 
 exports.exportSingersCsv = async (req, res) => {

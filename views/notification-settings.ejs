@@ -45,15 +45,15 @@
         <div id="settingsPinNotice" class="notif-pin-security-notice">
           <div class="notif-pin-notice-header"><strong>Securing Your Notifications</strong></div>
           <p class="notif-pin-notice-desc" id="settingsPinDesc">
-            This 4-digit PIN secures your profile and prevents anyone else from claiming your name and receiving your partner notifications.
+            Your 4-digit PIN keeps your name and your partner notifications yours.
           </p>
           <p class="notif-pin-notice-reminder" id="settingsPinReminder">
-            <strong>Important:</strong> Please remember this PIN for receiving notifications on other devices (like your laptop or tablet). If you ever forget it, contact the Samiti coordinator / admin for a reset.
+            <strong>No PIN yet?</strong> Ask a coordinator for a setup code, then create your PIN on the Singer sign-in page. <strong>Forgot your PIN?</strong> A coordinator can reset it.
           </p>
         </div>
 
         <div class="notif-pin-input-group">
-          <label id="settingsPinLabel" for="settingsPinInput" class="notif-pin-label">Create a 4-Digit Security PIN:</label>
+          <label id="settingsPinLabel" for="settingsPinInput" class="notif-pin-label">Enter your 4-Digit PIN:</label>
           <div class="notif-pin-field-wrap">
             <input type="password" id="settingsPinInput" class="notif-pin-input" maxlength="4" pattern="[0-9]*" inputmode="numeric" placeholder="••••" autocomplete="off">
             <button type="button" id="settingsPinToggleBtn" class="notif-pin-toggle-btn" title="Show/Hide PIN">
@@ -192,6 +192,19 @@
     return id;
   }
   const deviceId = window.BP_DEVICE_ID || getDeviceId();
+
+  // This browser's push address: it shows the server that a test or "turn off" comes from this very
+  // browser, not from someone who only knows the device id (audit P2.12).
+  async function currentPushEndpoint() {
+    try {
+      if (!('serviceWorker' in navigator)) return '';
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+      return sub && sub.endpoint ? sub.endpoint : '';
+    } catch (_) {
+      return '';
+    }
+  }
 
   const singerSelect = document.getElementById('singerSelect');
   const singerChangeSelect = document.getElementById('singerChangeSelect');
@@ -393,7 +406,7 @@
             'Content-Type': 'application/json',
             'X-CSRF-Token': getSettingsCsrfToken()
           },
-          body: JSON.stringify({ device_id: deviceId })
+          body: JSON.stringify({ device_id: deviceId, endpoint: await currentPushEndpoint() })
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -410,8 +423,9 @@
     });
   }
 
-  // Check PIN status on singer select change
-  async function handleSingerChange(selectEl, pinSection, pinInput, pinLabel, pinNotice, pinDesc, pinReminder, pinHelp, pinError, actionBtn) {
+  // Whether a name has a PIN is not public (audit P2.6), so this always asks for the PIN. A first
+  // PIN is created on the sign-in page with a setup code from a coordinator.
+  function handleSingerChange(selectEl, pinSection, pinInput, pinLabel, pinNotice, pinDesc, pinReminder, pinHelp, pinError, actionBtn) {
     const singerId = selectEl.value;
     pinError.style.display = 'none';
     pinError.textContent = '';
@@ -424,32 +438,36 @@
       return;
     }
 
-    try {
-      const res = await fetch(`/api/notifications/singer-pin-status?singer_id=${encodeURIComponent(singerId)}`);
-      const data = await res.json();
-
-      pinSection.style.display = 'block';
-
-      if (data.hasPin) {
-        if (pinNotice) pinNotice.classList.add('existing');
-        if (pinLabel) pinLabel.textContent = `Enter your 4-Digit PIN for ${data.singer_name}:`;
-        if (pinDesc) pinDesc.textContent = `Enter the 4-digit security PIN previously created for ${data.singer_name} to connect this device.`;
-        if (pinReminder) pinReminder.innerHTML = `<strong>Forgot your PIN?</strong> Contact the Samiti coordinator / admin for a quick reset.`;
-        if (pinHelp) pinHelp.textContent = 'Enter your 4-digit PIN';
-      } else {
-        if (pinNotice) pinNotice.classList.remove('existing');
-        if (pinLabel) pinLabel.textContent = `Create a 4-Digit Security PIN for ${data.singer_name}:`;
-        if (pinDesc) pinDesc.textContent = `This 4-digit PIN secures your profile and prevents anyone else from claiming your name and receiving your partner notifications.`;
-        if (pinReminder) pinReminder.innerHTML = `<strong>Important:</strong> Please remember this PIN for receiving notifications on other devices (like your laptop or tablet). If you ever forget it, contact the coordinator / admin for a reset.`;
-        if (pinHelp) pinHelp.textContent = 'Choose any 4 digits you will remember (e.g. 1234)';
-      }
-
-      actionBtn.disabled = pinInput.value.trim().length !== 4;
-    } catch (err) {
-      console.error('Error fetching PIN status:', err);
-      pinSection.style.display = 'block';
-      actionBtn.disabled = true;
+    const option = selectEl.options[selectEl.selectedIndex];
+    const name = option ? option.textContent : '';
+    pinSection.style.display = 'block';
+    if (pinNotice) pinNotice.classList.add('existing');
+    if (pinLabel) pinLabel.textContent = `Enter your 4-Digit PIN for ${name}:`;
+    if (pinDesc) pinDesc.textContent = `Enter the 4-digit PIN of ${name} to connect this device.`;
+    if (pinReminder) {
+      pinReminder.innerHTML = '<strong>No PIN yet?</strong> Ask a coordinator for a setup code, then create your PIN on the <a href="/singer/login?redirect=%2Fnotification-settings">Singer sign-in page</a>. <strong>Forgot your PIN?</strong> A coordinator can reset it.';
     }
+    if (pinHelp) pinHelp.textContent = 'Enter your 4-digit PIN';
+    actionBtn.disabled = pinInput.value.trim().length !== 4;
+  }
+
+  function showPinError(errorEl, loginData) {
+    const msg = loginData.error || 'Failed to verify PIN';
+    if (!errorEl) {
+      alert(msg);
+      return;
+    }
+    if (loginData.needsSetupCode) {
+      errorEl.textContent = 'This name has no PIN yet. Ask a coordinator for a setup code, then create your PIN on the ';
+      const link = document.createElement('a');
+      link.href = '/singer/login?redirect=%2Fnotification-settings';
+      link.textContent = 'Singer sign-in page';
+      errorEl.appendChild(link);
+      errorEl.appendChild(document.createTextNode('.'));
+    } else {
+      errorEl.textContent = msg;
+    }
+    errorEl.style.display = 'block';
   }
 
   singerSelect.addEventListener('change', () => {
@@ -524,19 +542,12 @@
         },
         body: JSON.stringify({
           singer_id: parseInt(singerId, 10),
-          pin: pin,
-          confirm_pin: pin
+          pin: pin
         })
       });
       const loginData = await loginRes.json();
       if (!loginRes.ok || !loginData.success) {
-        const msg = loginData.error || 'Failed to verify PIN';
-        if (errorEl) {
-          errorEl.textContent = msg;
-          errorEl.style.display = 'block';
-        } else {
-          alert(msg);
-        }
+        showPinError(errorEl, loginData);
         return false;
       }
 
@@ -553,11 +564,23 @@
         },
         body: JSON.stringify({
           device_id: deviceId,
-          subscription: subscription
+          subscription: subscription,
+          previous_endpoint: (() => {
+            try {
+              return localStorage.getItem('bp_last_push_endpoint') || '';
+            } catch (_) {
+              return '';
+            }
+          })()
         })
       });
 
       const data = await res.json();
+      if (res.ok && data.success && subscription && subscription.endpoint) {
+        try {
+          localStorage.setItem('bp_last_push_endpoint', subscription.endpoint);
+        } catch (_) {}
+      }
       if (res.ok && data.success) {
         if (pushNote && !data.hasNativePush) {
           showNativeActionMsg(pushNote, true);
@@ -620,10 +643,12 @@
       : confirm('Are you sure you want to disable notifications on this device?');
     if (!ok) return;
     try {
+      // The push address goes with the request (it proves this is the device), so it is read before the
+      // browser's subscription is ended.
+      let browserSub = null;
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.getSubscription();
-        if (sub) await sub.unsubscribe();
+        browserSub = await reg.pushManager.getSubscription();
       }
       await fetch('/api/notifications/unsubscribe', {
         method: 'POST',
@@ -632,8 +657,9 @@
           'Content-Type': 'application/json',
           'X-CSRF-Token': getSettingsCsrfToken()
         },
-        body: JSON.stringify({ device_id: deviceId })
+        body: JSON.stringify({ device_id: deviceId, endpoint: browserSub ? browserSub.endpoint : '' })
       });
+      if (browserSub) await browserSub.unsubscribe();
       checkStatus();
     } catch (err) {
       console.error('Unsubscribe error:', err);

@@ -188,8 +188,8 @@ function renderPreview(data) {
     let bhajansHtml = `<ul style="margin:0; padding-left:18px; font-size:12.5px;">`;
     p.bhajans.forEach(b => {
       const matchBadge = b.master_bhajan_id ? `<span class="badge-pill" style="color:var(--success);">✓ MB</span>` : '';
-      const scaleStr = b.scale ? ` (${b.scale})` : '';
-      bhajansHtml += `<li><strong>${escapeHtml(b.bhajan_title)}</strong>${scaleStr} ${b.deity ? `&bull; ${b.deity}` : ''} ${matchBadge}</li>`;
+      const scaleStr = b.scale ? ` (${escapeHtml(b.scale)})` : ''; // the sheet's text is never markup (P2.3)
+      bhajansHtml += `<li><strong>${escapeHtml(b.bhajan_title)}</strong>${scaleStr} ${b.deity ? `&bull; ${escapeHtml(b.deity)}` : ''} ${matchBadge}</li>`;
     });
     bhajansHtml += `</ul>`;
 
@@ -204,7 +204,7 @@ function renderPreview(data) {
         <input type="text" class="diwali-input-text preview-partner-input" value="${escapeHtml(p.partner_name || '')}" placeholder="Required Partner Name..." data-idx="${idx}" style="height:36px; font-size:13.5px; ${isPartnerMissing ? 'border-color:var(--danger); background:#fff5f5;' : ''}" oninput="onPartnerChange(${idx}, this.value)">
       </td>
       <td>
-        <span class="badge-gender ${p.gender === 'Ladies' ? 'ladies' : 'gents'}">${p.gender}</span>
+        <span class="badge-gender ${p.gender === 'Ladies' ? 'ladies' : 'gents'}">${p.gender === 'Ladies' ? 'Ladies' : 'Gents'}</span>
       </td>
       <td>${bhajansHtml}</td>
       <td id="status-cell-${idx}">

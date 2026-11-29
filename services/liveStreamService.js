@@ -263,9 +263,15 @@ function getPublicState() {
   };
 }
 
+// What listeners' event feeds get: the public state without the broadcasting admin's name (audit P2.15).
+function listenerState() {
+  const { startedByName, ...rest } = getPublicState(); // eslint-disable-line no-unused-vars
+  return rest;
+}
+
 function broadcastSseEvent(eventName = "status") {
   if (sseClients.size === 0) return;
-  const payload = `event: ${eventName}\ndata: ${JSON.stringify(getPublicState())}\n\n`;
+  const payload = `event: ${eventName}\ndata: ${JSON.stringify(listenerState())}\n\n`;
   for (const res of sseClients) {
     try {
       res.write(payload);
@@ -351,7 +357,7 @@ function addAudioListener(req, res) {
 function addSseClient(req, res) {
   sseClients.add(res);
   try {
-    res.write(`event: status\ndata: ${JSON.stringify(getPublicState())}\n\n`);
+    res.write(`event: status\ndata: ${JSON.stringify(listenerState())}\n\n`);
   } catch {
     sseClients.delete(res);
     return;
@@ -590,8 +596,11 @@ function __setRelayTimingForTest(overrides) {
   if (heartbeatTimer || watchdogTimer) startRelayHealthTimers();
 }
 
-function attachLiveStreamWebSocket(httpServer) {
+// options.verifyUpgrade(req) -> Promise<boolean>: besides the stream's token, the upgrade must come
+// from an admin's session on this site (audit P2.18: the token alone was a bearer key in a URL).
+function attachLiveStreamWebSocket(httpServer, options = {}) {
   if (!httpServer) return null;
+  const verifyUpgrade = typeof options.verifyUpgrade === "function" ? options.verifyUpgrade : null;
   if (wssInstance) {
     try {
       wssInstance.close();
@@ -605,8 +614,13 @@ function attachLiveStreamWebSocket(httpServer) {
     maxPayload: 512 * 1024
   });
   wssInstance = wss;
+  // An error with no listener is thrown, and the process exits on an uncaught exception (audit P2.7):
+  // every socket and the server get one.
+  wss.on("error", (err) => console.warn("[LiveStream] WebSocket server error:", err && err.message));
 
   const upgradeHandler = (req, socket, head) => {
+    socket.on("error", () => socket.destroy()); // e.g. the client drops during the handshake
+
     let parsedUrl;
     try {
       parsedUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -616,6 +630,9 @@ function attachLiveStreamWebSocket(httpServer) {
     }
 
     if (parsedUrl.pathname !== "/ws/live-stream/ingest") {
+      // Nothing else on this server takes a WebSocket: answer, instead of holding the socket open.
+      socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      socket.destroy();
       return;
     }
 
@@ -626,9 +643,20 @@ function attachLiveStreamWebSocket(httpServer) {
       return;
     }
 
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit("connection", ws, req);
-    });
+    const accept = () =>
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit("connection", ws, req);
+      });
+    if (!verifyUpgrade) return accept();
+    Promise.resolve()
+      .then(() => verifyUpgrade(req))
+      .catch(() => false)
+      .then((ok) => {
+        if (socket.destroyed) return;
+        if (ok) return accept();
+        socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+      });
   };
 
   httpServer.on("upgrade", upgradeHandler);
@@ -649,6 +677,9 @@ function attachLiveStreamWebSocket(httpServer) {
     state.broadcasterConnectedAt = Date.now();
     state.sourceStalled = false;
     ws.isAlive = true;
+    // An oversize or malformed frame: ws closes the connection itself (1009 / 1002) and "close" below
+    // starts the reconnect grace period. The listener only keeps the error from being thrown.
+    ws.on("error", (err) => console.warn("[LiveStream] Broadcaster connection error:", err && err.message));
     ws.on("pong", () => {
       ws.isAlive = true;
     });

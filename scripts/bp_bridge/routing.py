@@ -250,6 +250,18 @@ def build_audition_channel_catalog(clean_name, num_channels, pin_names=None):
     return catalog
 
 
+def _channel_number(text, default):
+    """A channel number from the studio's routing ("0", "3"), else `default`. "²" passes isdigit() but is
+    not a number int() reads, and once raised in the capture thread (audit P2.9)."""
+    t = str(text or "").strip()
+    if not t.isdecimal():
+        return default
+    try:
+        return int(t)
+    except (TypeError, ValueError):
+        return default
+
+
 def _resolve_single_bus(channel_arrays, frames, spec, fallback_ch=0):
     num_ch = len(channel_arrays)
     if frames <= 0 or num_ch == 0:
@@ -263,15 +275,15 @@ def _resolve_single_bus(channel_arrays, frames, spec, fallback_ch=0):
         return [0.5 * (c0[i] + c1[i]) for i in range(frames)]
     if s.startswith("stereo:"):
         parts = s.split(":")[1:]
-        i0 = int(parts[0]) if len(parts) > 0 and parts[0].isdigit() else 0
-        i1 = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else (i0 + 1)
+        i0 = _channel_number(parts[0], 0) if len(parts) > 0 else 0
+        i1 = _channel_number(parts[1], i0 + 1) if len(parts) > 1 else (i0 + 1)
         i0 = i0 if 0 <= i0 < num_ch else 0
         i1 = i1 if 0 <= i1 < num_ch else i0
         c0 = channel_arrays[i0]
         c1 = channel_arrays[i1]
         return [0.5 * (c0[i] + c1[i]) for i in range(frames)]
-    if s.isdigit():
-        idx = int(s)
+    idx = _channel_number(s, None)
+    if idx is not None:
         if 0 <= idx < num_ch:
             src = channel_arrays[idx]
             return src if isinstance(src, list) else list(src)
