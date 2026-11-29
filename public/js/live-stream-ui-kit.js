@@ -51,7 +51,7 @@
     return p === 0 ? "C" : (p > 0 ? `R${p}` : `L${Math.abs(p)}`);
   }
 
-  // spec: { key: [cssVariable, fallback] }. Adds isDark (cosmic studio theme or a dark page theme).
+  // spec: { key: [cssVariable, fallback] }. Adds isDark (the page's night-sky theme; light is the sunrise theme).
   function readStudioPalette(spec) {
     const host = document.querySelector(".ls-studio-wrap") || document.documentElement;
     const cs =
@@ -59,9 +59,7 @@
         ? window.getComputedStyle(host)
         : { getPropertyValue: () => "" };
     const v = (name, fb) => (cs.getPropertyValue(name) || "").trim() || fb;
-    const isCosmic = Boolean(host && host.hasAttribute && host.hasAttribute("data-studio-cosmic"));
     const isDark =
-      isCosmic ||
       document.documentElement.getAttribute("data-theme") === "dark" ||
       document.documentElement.classList.contains("dark") ||
       Boolean(document.body && (document.body.getAttribute("data-theme") === "dark" || document.body.classList.contains("dark")));

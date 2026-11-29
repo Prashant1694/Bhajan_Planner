@@ -202,6 +202,7 @@
       accentSecondary: ["--studio-accent-secondary", "#38bdf8"],
       cyan: ["--studio-cyan", "#38bdf8"],
       gold: ["--studio-gold", "#fbbf24"],
+      instWave: ["--studio-inst-wave", "#a78bfa"],
       warn: ["--studio-warn", "#f59e0b"],
       danger: ["--studio-danger", "#f05252"],
       success: ["--studio-success", "#22c55e"]
@@ -1703,7 +1704,7 @@
     if (!vMini && !iMini && !canvas) return;
     const pal = getStudioPalette();
     drawMiniChannelCurve(vMini, true, pal.gold || "#f5b942");
-    drawMiniChannelCurve(iMini, false, pal.cyan || "#22d3ee");
+    drawMiniChannelCurve(iMini, false, pal.instWave || pal.cyan || "#a78bfa");
 
     if (!canvas || typeof canvas.getContext !== "function") return;
     const { ctx, w, h } = prepareHiDpiCanvas(canvas, 420, 116);
@@ -1780,7 +1781,8 @@
     const isVocal = activeProcTab === "vocal";
     const chCfg = isVocal ? activeConfig.vocal || {} : activeConfig.inst || {};
     const chDspM = isVocal ? vocalDspMeters : instDspMeters;
-    const strokeAccent = isVocal ? pal.accentSecondary : pal.accent;
+    // channel identities: CH1 vocals gold, CH2 instruments violet
+    const strokeAccent = isVocal ? (pal.gold || pal.accentSecondary) : (pal.instWave || pal.accent);
     const subTab = activeChSubTabs[isVocal ? "vocal" : "inst"] || "eq";
 
     // Draw true Dynamics Transfer Curve when inspecting Dynamics tab
@@ -5225,6 +5227,59 @@
         cosmicHeader.style.setProperty("--px", "0");
         cosmicHeader.style.setProperty("--py", "0");
       });
+    }
+
+    const studioRoot = document.querySelector(".ls-studio-wrap");
+
+    // Header artwork can fold away for more workspace; the choice is remembered on this laptop.
+    const compactBtn = $("lsHeaderCompactBtn");
+    if (compactBtn && studioRoot) {
+      const applyCompactHeader = (on) => {
+        studioRoot.classList.toggle("is-header-compact", on);
+        compactBtn.setAttribute("aria-pressed", on ? "true" : "false");
+        const label = on ? "Show the header artwork" : "Collapse the header artwork";
+        compactBtn.title = label;
+        compactBtn.setAttribute("aria-label", label);
+      };
+      let compactHeader = studioRoot.classList.contains("is-header-compact");
+      try {
+        compactHeader = localStorage.getItem("bp-studio-header-compact") === "1";
+      } catch (_) { }
+      applyCompactHeader(compactHeader);
+      compactBtn.addEventListener("click", () => {
+        compactHeader = !compactHeader;
+        applyCompactHeader(compactHeader);
+        try {
+          localStorage.setItem("bp-studio-header-compact", compactHeader ? "1" : "0");
+        } catch (_) { }
+        window.dispatchEvent(new Event("resize"));
+      });
+    }
+
+    // Slider fills: every .ls-range paints its filled part from --fill, kept in step with its value.
+    // Values also change without an input event (presets, imports, undo, re-rendered DAW strips),
+    // so a light sweep re-syncs them while the page is visible.
+    const syncRangeFill = (el) => {
+      const min = el.min === "" ? 0 : Number(el.min);
+      const max = el.max === "" ? 100 : Number(el.max);
+      const span = max - min;
+      const pct = span > 0 ? ((Number(el.value) - min) / span) * 100 : 0;
+      const fill = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+      if (el.__lsFill !== fill) {
+        el.__lsFill = fill;
+        el.style.setProperty("--fill", fill);
+      }
+    };
+    if (studioRoot) {
+      studioRoot.addEventListener("input", (ev) => {
+        const t = ev.target;
+        if (t && t.classList && t.classList.contains("ls-range")) syncRangeFill(t);
+      });
+      const syncAllRangeFills = () => studioRoot.querySelectorAll("input.ls-range").forEach(syncRangeFill);
+      syncAllRangeFills();
+      window.setInterval(() => {
+        if (!document.hidden) syncAllRangeFills();
+      }, 400);
     }
     window.addEventListener("resize", redrawOnThemeChange);
     if (typeof MutationObserver === "function") {

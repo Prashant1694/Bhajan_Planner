@@ -72,7 +72,7 @@
   <% } %>
 
   <% if (pageCSS && (!(typeof isAdminPage !== "undefined" && isAdminPage) || pageCSS !== "admin.css")) { %>
-    <link rel="stylesheet" href="/css/<%= pageCSS %>?v=6.10">
+    <link rel="stylesheet" href="/css/<%= pageCSS %>?v=6.10<%= typeof pageCSSRev !== "undefined" && pageCSSRev ? "&r=" + pageCSSRev : "" %>">
   <% } %>
 
   <% if (!isEmbed && !isAuthAdmin) { %>

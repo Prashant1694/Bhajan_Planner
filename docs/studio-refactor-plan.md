@@ -16,7 +16,7 @@ creates the clean state/logic layer the future UI will bind to. No feature remov
 | E2E | End-to-end browser test pass on the laptop + fixes for what it found (section 2b) | Done (`154e574`) |
 | 6b | Bit-exact stems recorded by the bridge; default recordings folder on the SSD via the bridge (section 2c) | Done |
 | 7a-d | Mixer engine (buses, sends, sidechain, automation clips, delay compensation), one DSP core for preview and export, audio editor tools, VST3 host in the bridge, live loudness target | Done (`6719ba9`; section 5b, Phase 7) |
-| 7e | The FL Studio-style interface for all of the above | Waiting for the UI redesign |
+| 7e | The FL Studio-style interface for all of the above | First pass of the UI redesign done: night-sky / sunrise themes, devotional header artwork, Live Console in signal order, DAW transport and timeline restyled (section 5g); not committed, waiting for review |
 | Test pass | Phase 7 tested in the real page; default folder moved to E:; live input off the main thread; long sessions (section 5c) | Done (`6719ba9`), except a real VST3 plugin (needs pedalboard) |
 | 8 | Finish Session: verified stems, the DAW opens ready to edit, FLAC / AAC / Opus export, quality gate, resumable upload, publish (Phase 3b, never built until now; section 5d) | Done (`31aa3df`) |
 | 9 | Long sessions: exports 27% faster (reverb 2.2x, 44.1 kHz conversion 31x), stems at half the memory, the same sound (section 5e) | Done (`e6e7f0e`) |
@@ -1161,6 +1161,65 @@ real bridge):
 - **Frozen tracks are still held whole in memory.** Freezing is no longer needed for export speed, so freeze
   bhajan-length parts only.
 - **The UI redesign (7e) is next.** The preview still renders on the page's main thread, 0.3 s ahead.
+
+### 5g. Studio UI redesign, first pass (2026-11-28)
+
+Asked for: the studio styled after two references (dark: a night sky, light: a sunrise), the system's own
+layout kept but sorted, Swami's photo as a glowing cut-out portrait and the mandir as a glowing outline at the
+top right.
+
+- **Themes.** The studio follows the page theme (it was always dark before): `[data-theme="dark"]` is the
+  night sky, light is the sunrise. Each theme defines the same 97 `--studio-*` tokens; the canvases (timeline,
+  EQ, meters, curves) read them too. The studio's own light / dark switch is back in the header.
+- **Header.** Lotus brand, module tabs, the cut-out portrait in a sun halo (rays, rings, lotus), Sri Yantra
+  ornaments either side, drifting clouds. (A gilded mandir at the top right was made and later removed at
+  the user's request; its images and script are archived outside the repo.) It folds away for more
+  workspace; the choice is remembered on the laptop. Status bar: workspaces, session telemetry, engine
+  resources.
+- **Live Console.** Inputs (left) → channel strips, then the master bus (centre, in signal order) → broadcast
+  and recording (right). CH1 vocals gold, CH2 instruments violet, master cyan, everywhere (strips, knobs,
+  sliders, curves, DAW clips). LED meters; slider fills follow the value.
+- **DAW.** Icon transport with a large play button, timecode readout, rounded clips and a glowing playhead,
+  track headers aligned with the lanes (they were 2-6 px off), two toolbar rows on a 1366 px screen.
+- **Artwork** (`public/images/studio/`). `swami-colour.webp`: the first portrait of the redesign, which the
+  user chose again after trying two other photos, refined: the black-and-white photo of Swami smiling down
+  at the small disc in his hands, cut out with rembg's `birefnet-portrait` soft matte (the first version's
+  matte was thresholded, hard-edged); where the photo shows no edge (dark hair against a black cabinet) the
+  model's guessed edge is narrowed so it does not spread into a haze; the old background's light is taken
+  out of the soft edges (pymatting foreground estimation); grain calmed, local contrast raised at the
+  scales that still show at header size, exposure balanced locally (CLAHE), a soft light on the face.
+  Coloured with his real colours (the user asked for them in place of the gold tone): Segment Anything
+  regions (skin, hands, hair, robe, disc; `segment_regions.py`), each given the colour measured in the
+  user's colour photos of him as it changes with lightness (saffron robe, warm brown skin, lighter palms,
+  near-black hair), each region at its measured lightness (the film had rendered the orange robe as a
+  light grey), teeth and glints white, smoother skin than hair and robe, a warm golden-hour grade with a
+  little of the gold tone so it belongs with the halo and outline (the gold version is archived outside the
+  repo). Head, shoulders, both hands and the disc, with the photo's own outline at
+  the sides (the first version cut the hand and shoulder with straight edges); the robe dissolves into the
+  lotus. The page outlines it in glowing gold and centres the sun on his head. (The at-the-microphones
+  cut-out it replaced is archived outside the repo.) Star / mote textures for the sky. Drifting clouds
+  after the user's reference images
+  (`clouds-v3-{night,day}-{far,near,wisps}.webp`, from `make_clouds.py`), painted like the references:
+  large soft billows with broad smooth shading and no surface texture, outlines that glow lighter against
+  the sky; night a smoky nebula (deep blue to magenta-violet, lavender-pink lit tops, a warm rim, a haze of
+  light, fine stardust), day white with lavender shadows and warm peach tops (v3: the user found v2's
+  cotton texture and many small billows creepy; v1's billows were blurred balls); tiles that repeat
+  seamlessly; two banks along the bottom of the header behind the artwork and thin high wisps, each sliding
+  sideways at its own speed (nearer is faster: about 3, 4 and 6 px/s) with a slight bob on the near bank,
+  the sun's light blended onto the clouds around the portrait. Transform-only animations (compositor, no
+  repaints), still under reduced motion, hidden with the rest of the artwork in the folded header.
+  `scripts/studio-art/` keeps the sources (photo and mattes) and the scripts, which reproduce the images
+  exactly.
+- **Caching.** The stylesheet URL carries its own revision (`pageCSSRev`), so a browser cannot pair the new
+  markup with the old cached stylesheet.
+
+Checked in the browser at 1366x768, 1536x730, 1680x1050 and 1920x1080 in both themes: the Live Console with
+a test file playing (meters, spectrum), the DAW with a 90 s file (clips, mixer, EQ and compressor editors,
+loudness report, quality checks), the dialogs. No page errors; 396 tests pass.
+
+Open: the DAW still has no controls for buses, sends, sidechain, the post strip, automation clips, the editor
+tools or VST3 (the rest of 7e); this pass restyled and sorted what exists. Inter comes from Google Fonts
+(offline, the system font is used).
 
 ## 6. Order and effort (rough)
 Phase 0 (2-3 d) → Phase 1 (3-4 d, highest value) → Phase 2 (4-5 d) → Phase 3 (5-7 d, can overlap Phase 2)

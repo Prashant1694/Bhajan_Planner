@@ -1338,12 +1338,12 @@ test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS is
     assert.ok(darkDefs.has(tok), `Referenced ${tok} missing in Dark theme tokens`);
   }
 
-  // 3. Part 13 Section 30 palette alignment
+  // 3. Night-sky (dark) and sunrise (light) palette alignment with the studio design references
   [
-    "#101218", "#141820", "#191f29", "#202734", "#151a22", "#303a49", "#f3f5f8", "#a1acbc", "#a855f7", "#529bff",
-    "#f2f4f8", "#f7f8fa", "#ffffff", "#f0f2f6", "#dde2ea", "#202633", "#647084", "#8145d9", "#3579d5"
+    "#0a0820", "#0c0a26", "#15123a", "#1d1850", "#f4f1ff", "#bdb6e6", "#8b5cf6", "#f6b544", "#a78bfa", "#22d3ee",
+    "#f6f2ff", "#fbf9ff", "#ffffff", "#1e1a4d", "#555086", "#7c3aed", "#e0900f", "#0891b2"
   ].forEach((hex) => {
-    assert.ok(cssSrc.toLowerCase().includes(hex.toLowerCase()), `Missing Section 30 token hex ${hex}`);
+    assert.ok(cssSrc.toLowerCase().includes(hex.toLowerCase()), `Missing studio palette hex ${hex}`);
   });
 
   // 4. Global style.css isolation rules (typography + control min-height + input contrast)
@@ -2211,7 +2211,7 @@ test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets,
   const studioSrc = studioSource();
   const dawUiSrc = dawSource();
 
-  // 1. Authentic Swami JPG & Mandir PNG images copied intact
+  // 1. Authentic Swami JPG & Mandir PNG source images kept intact; the header uses artwork made from them
   const swamiPath = path.join(ROOT, "public/images/studio-swami-authentic.jpg");
   const mandirPath = path.join(ROOT, "public/images/studio-mandir-authentic.png");
   assert.equal(fs.existsSync(swamiPath), true, "Authentic Swami photo must exist in public/images");
@@ -2220,13 +2220,33 @@ test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets,
   const mandirBytes = fs.readFileSync(mandirPath);
   assert.ok(swamiBytes.length > 10000 && swamiBytes[0] === 0xff && swamiBytes[1] === 0xd8 && swamiBytes[2] === 0xff);
   assert.ok(mandirBytes.length > 10000 && mandirBytes[0] === 0x89 && mandirBytes[1] === 0x50 && mandirBytes[2] === 0x4e && mandirBytes[3] === 0x47);
+  // the cut-out portrait in Swami's real colours, WebP with alpha, plus the sky textures (no mandir: the user removed it)
+  ["swami-colour.webp"].forEach((f) => {
+    const bytes = fs.readFileSync(path.join(ROOT, "public/images/studio", f));
+    assert.ok(bytes.length > 20000 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP", `Header artwork ${f}`);
+  });
+  ["stars-night.svg", "motes-day.svg"].forEach((f) => {
+    assert.ok(fs.readFileSync(path.join(ROOT, "public/images/studio", f), "utf8").startsWith("<svg"), `Missing sky texture ${f}`);
+  });
+  // drifting clouds: seamless 2400 px tiles per theme (far bank, near bank, high wisps), switched by the theme
+  // tokens, slid by transform-only animations, held still for reduced motion
+  ["night", "day"].forEach((theme) => {
+    ["far", "near", "wisps"].forEach((layer) => {
+      const f = `clouds-v3-${theme}-${layer}.webp`;
+      const bytes = fs.readFileSync(path.join(ROOT, "public/images/studio", f));
+      assert.ok(bytes.length > 8000 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP", `Cloud layer ${f}`);
+      assert.ok(cssSrc.includes(`/images/studio/${f}`), `Theme token for ${f}`);
+    });
+  });
+  assert.ok(ejsSrc.includes('class="ls-art-clouds"') && ejsSrc.includes("ls-cloud-near") && ejsSrc.includes("ls-cloud-far") && ejsSrc.includes("ls-cloud-wisps"));
+  assert.ok(/@keyframes lsCloudDrift\s*\{\s*from\s*\{\s*transform: translateX\(0\);/.test(cssSrc), "Clouds drift by transform (compositor only)");
+  assert.ok(/prefers-reduced-motion[\s\S]*\.ls-cloud-layer > span[\s\S]*animation: none/.test(cssSrc), "Clouds stay still for reduced motion");
 
   // 2. Immersive devotional header (website nav removed), authentic image tags, 3-column desk & 5 workspaces
   [
     "lsCosmicHeader",
-    "lsMandirGoldenOutline",
+    "lsHeaderCompactBtn",
     "lsAuthenticSwamiImg",
-    "lsAuthenticMandirImg",
     "lsWsArrangeBtn",
     "lsWsRecordingBtn",
     "lsWsMixingBtn",
@@ -2248,8 +2268,14 @@ test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets,
   });
   assert.equal(ejsSrc.includes("ls-cosmic-appnav"), false, "Website top navigation bar must be removed from Studio header");
   assert.equal(ejsSrc.includes('href="/master-bank"'), false, "Website nav links must not appear in Studio header");
-  assert.ok(ejsSrc.includes('/images/studio-swami-authentic.jpg'));
-  assert.ok(ejsSrc.includes('/images/studio-mandir-authentic.png'));
+  assert.ok(ejsSrc.includes("/images/studio/swami-colour.webp"));
+  // its sources: the photo, the matte and the five coloured regions (skin, hands, hair, robe, disc)
+  ["skin", "hands", "hair", "robe", "disc"].forEach((r) => {
+    assert.ok(fs.existsSync(path.join(ROOT, "scripts/studio-art/sources", `swami-photo.region-${r}.png`)), `Portrait region ${r}`);
+  });
+  assert.equal(/ls-art-mandir|mandir-gold|--studio-mandir/.test(ejsSrc + cssSrc), false, "The header has no mandir image");
+  assert.equal(ejsSrc.includes("data-studio-cosmic"), false, "The studio follows the page theme: night sky (dark) or sunrise (light)");
+  assert.equal(/id="lsStudioThemeToggleBtn"[^>]*\shidden/.test(ejsSrc), false, "The studio has its own light / dark switch");
   assert.ok(ejsSrc.includes('data-live-ws-btn="broadcast"') && ejsSrc.includes('data-live-ws-btn="channels"') && ejsSrc.includes('data-live-ws-btn="vault"'));
   assert.ok(ejsSrc.includes('class="ls-lc-studio-desk"') && ejsSrc.includes('class="ls-hstrips-deck"') && ejsSrc.includes("ls-lc-bottom-bar"));
 
@@ -2260,6 +2286,7 @@ test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets,
   assert.equal(st.tracks[1].role, "ch2");
   assert.ok(dawUiSrc.includes("setDawWorkspace") && dawUiSrc.includes("renderRightTrackInspector") && dawUiSrc.includes('setAttribute("data-daw-page"'));
   assert.ok(studioSrc.includes("setLiveWorkspaceFocus") && studioSrc.includes("drawMiniChannelCurve") && studioSrc.includes("openDeepDspDrawer"));
+  assert.ok(studioSrc.includes("syncRangeFill") && studioSrc.includes("bp-studio-header-compact"), "Slider fills and the foldable header artwork");
   assert.equal(studioSrc.includes("syncCosmicDaylightState"), false, "Cosmic dark mode must be unconditional (no daylight override)");
 
   // 4. Zero !important, full-viewport chrome suppression, tonal desk CSS, and 1:1 token parity

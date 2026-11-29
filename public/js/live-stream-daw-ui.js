@@ -4121,15 +4121,36 @@
       const isSel = c.id === selectedClipId || selectedClipIds.has(c.id);
       const hdrH = 18;
 
-      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 0.22 : 0.12);
-      ctx.fillRect(x, laneY, w, laneH);
-      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 0.34 : 0.20);
+      // Clip body: a rounded glass block in the track colour, brighter header band, glowing when selected
+      const radius = Math.min(7, w / 3);
+      const clipPath = () => {
+        ctx.beginPath();
+        if (typeof ctx.roundRect === "function") ctx.roundRect(x + 0.5, laneY + 0.5, w - 1, laneH - 1, radius);
+        else ctx.rect(x + 0.5, laneY + 0.5, w - 1, laneH - 1);
+      };
+      const bodyGrad = ctx.createLinearGradient(0, laneY, 0, laneY + laneH);
+      bodyGrad.addColorStop(0, colorWithAlpha(colorHex, isSel ? 0.3 : 0.2));
+      bodyGrad.addColorStop(1, colorWithAlpha(colorHex, isSel ? 0.13 : 0.06));
+      ctx.save();
+      clipPath();
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+      ctx.clip();
+      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 0.42 : 0.26);
       ctx.fillRect(x, laneY, w, hdrH);
-      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 1 : 0.88);
-      ctx.fillRect(x, laneY, w, 2.5);
-      ctx.strokeStyle = isSel ? pal.accent : pal.border;
-      ctx.lineWidth = isSel ? 1.8 : 1;
-      ctx.strokeRect(x + 0.5, laneY + 0.5, w - 1, laneH - 1);
+      ctx.fillStyle = colorWithAlpha(colorHex, isSel ? 1 : 0.85);
+      ctx.fillRect(x, laneY, w, 2);
+      ctx.restore();
+      ctx.save();
+      if (isSel) {
+        ctx.shadowColor = colorWithAlpha(colorHex, 0.75);
+        ctx.shadowBlur = 12;
+      }
+      clipPath();
+      ctx.strokeStyle = isSel ? colorWithAlpha(colorHex, 0.95) : colorWithAlpha(colorHex, 0.42);
+      ctx.lineWidth = isSel ? 1.6 : 1;
+      ctx.stroke();
+      ctx.restore();
 
       if (src && peaks) {
         drawWaveformChannel(ctx, peaks, c, src.duration, x, laneY + hdrH, w, Math.max(18, laneH - hdrH), colorHex);
@@ -4333,8 +4354,11 @@
       ctx.restore();
     }
 
-    // Playhead (CTI)
+    // Playhead (CTI): a glowing gold line with its head on the ruler
     const pxPlay = playheadSec * pxPerSec;
+    ctx.save();
+    ctx.shadowColor = colorWithAlpha(pal.playhead, 0.8);
+    ctx.shadowBlur = 8;
     ctx.strokeStyle = pal.playhead;
     ctx.lineWidth = 2.0;
     ctx.beginPath();
@@ -4344,11 +4368,14 @@
 
     ctx.fillStyle = pal.playhead;
     ctx.beginPath();
-    ctx.moveTo(pxPlay - 6, 0);
-    ctx.lineTo(pxPlay + 6, 0);
-    ctx.lineTo(pxPlay, 10);
+    ctx.moveTo(pxPlay - 7, 0);
+    ctx.lineTo(pxPlay + 7, 0);
+    ctx.lineTo(pxPlay + 7, 5);
+    ctx.lineTo(pxPlay, 12);
+    ctx.lineTo(pxPlay - 7, 5);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
 
     drawNavigatorCanvas();
   }
