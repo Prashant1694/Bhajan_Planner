@@ -125,7 +125,8 @@ exports.addMasterBhajan = async (req, res) => {
       language,
       lyrics,
       sheet_filename: sheet_filename || null,
-      is_active: true
+      is_active: true,
+      origin: "admin"
     });
     invalidateMasterCache();
     invalidateMissingCount();
@@ -162,7 +163,9 @@ exports.updateMasterBhajan = async (req, res) => {
       shruti,
       shruti_female,
       language,
-      lyrics
+      lyrics,
+      // A corrected bhajan keeps its corrections when master_bhajans.json changes.
+      admin_modified: true
     };
     if (sheet_filename !== undefined) {
       updateFields.sheet_filename = sheet_filename || null;

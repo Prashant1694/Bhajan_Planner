@@ -14,7 +14,12 @@ const MasterBhajan = sequelize.define(
     shruti_female: { type: DataTypes.STRING, allowNull: true },
     lyrics: { type: DataTypes.TEXT, allowNull: true },
     sheet_filename: { type: DataTypes.STRING, allowNull: true },
-    is_active: { type: DataTypes.BOOLEAN, defaultValue: true }
+    is_active: { type: DataTypes.BOOLEAN, defaultValue: true },
+    // "seed": listed in master_bhajans.json and kept in step with it by the start-up sync.
+    // "admin": added in the app (or of unknown origin); the sync never touches it.
+    origin: { type: DataTypes.STRING(10), allowNull: false, defaultValue: "admin" },
+    // Set when an admin corrects a bhajan; catalogue updates then leave its content alone.
+    admin_modified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }
   },
   {
     tableName: "master_bhajans",

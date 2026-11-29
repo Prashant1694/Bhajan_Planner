@@ -2,6 +2,7 @@ const bcrypt = require("bcrypt");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { Op } = require("sequelize");
 
 const sequelize = require("../config/database");
 const { decodeHtmlEntities } = require("./securityHelpers");
@@ -86,6 +87,23 @@ async function ensureMasterBhajanSchema() {
     if (columns && !columns.some((col) => col.name === "is_active")) {
       await sequelize.query("ALTER TABLE master_bhajans ADD COLUMN is_active BOOLEAN DEFAULT 1");
     }
+    // Provenance for the start-up sync (see syncMasterBhajans). The default is "admin":
+    // a row of unknown origin belongs to the database and the sync never touches it.
+    const addOrigin = columns && !columns.some((col) => col.name === "origin");
+    const addAdminModified = columns && !columns.some((col) => col.name === "admin_modified");
+    if (addOrigin) {
+      await sequelize.query(
+        "ALTER TABLE master_bhajans ADD COLUMN origin VARCHAR(10) NOT NULL DEFAULT 'admin'"
+      );
+    }
+    if (addAdminModified) {
+      await sequelize.query(
+        "ALTER TABLE master_bhajans ADD COLUMN admin_modified BOOLEAN NOT NULL DEFAULT 0"
+      );
+    }
+    if (addOrigin || addAdminModified) {
+      await classifyExistingMasterRows({ markOrigin: addOrigin, markEdits: addAdminModified });
+    }
     await sequelize.query(
       "CREATE INDEX IF NOT EXISTS idx_master_bhajans_is_active ON master_bhajans(is_active)"
     );
@@ -100,126 +118,207 @@ async function ensureMasterBhajanSchema() {
   }
 }
 
+// master_bhajans.json is the curated Prashanti Mandir catalogue. The rows it lists are "seed"
+// rows; rows created in the app are "admin" rows and belong to the database.
+const MASTER_SEED_FILE = path.join(__dirname, "..", "master_bhajans.json");
+const SEED_CONTENT_FIELDS = [
+  "title",
+  "deity",
+  "level",
+  "tempo",
+  "raga",
+  "raga_notes",
+  "shruti",
+  "shruti_female",
+  "language",
+  "lyrics",
+  "sheet_filename"
+];
+const SEED_CHUNK_SIZE = 70;
+
+function readMasterSeed() {
+  if (!fs.existsSync(MASTER_SEED_FILE)) return null;
+  const rawJson = fs.readFileSync(MASTER_SEED_FILE, "utf8");
+  return {
+    contentHash: crypto.createHash("sha256").update(rawJson).digest("hex"),
+    data: JSON.parse(rawJson)
+  };
+}
+
+function normalizeSeedDeity(deity) {
+  if (!deity) return deity;
+  const seenDeities = new Set();
+  deity.split(/[,;&\/]+/).forEach((s) => {
+    const t = s.trim();
+    const l = t.toLowerCase();
+    if (l === "anjaneya" || l === "aanjaneya" || l === "hanuman" || l === "maruti" || l === "maruthi") {
+      seenDeities.add("Hanuman");
+    } else if (l === "vittala" || l === "vithhala" || l === "vithala" || l === "vitthala") {
+      seenDeities.add("Vitthala");
+    } else if (l === "devi" || l === "mata") {
+      seenDeities.add("Mata");
+    } else if (l === "sarva dharma" || l === "sarvadharma") {
+      seenDeities.add("SarvaDharma");
+    } else if (t) {
+      seenDeities.add(t);
+    }
+  });
+  return Array.from(seenDeities).join(", ");
+}
+
+// The catalogue content of one seed row, exactly as the sync writes it.
+function prepareSeedRow(item) {
+  return {
+    id: item.id,
+    title: item.title,
+    deity: normalizeSeedDeity(item.deity),
+    level: item.level || null,
+    tempo: item.tempo || null,
+    raga: item.raga || null,
+    raga_notes: item.raga_notes || null,
+    shruti: item.shruti || null,
+    shruti_female: item.shruti_female || null,
+    language: item.language || null,
+    lyrics: item.lyrics || null,
+    sheet_filename: item.sheet_filename || null
+  };
+}
+
+async function readStoredSeedHash(transaction) {
+  await sequelize.query(
+    "CREATE TABLE IF NOT EXISTS _app_meta (key VARCHAR(100) PRIMARY KEY, value TEXT)",
+    { transaction }
+  );
+  const [metaRows] = await sequelize.query(
+    "SELECT value FROM _app_meta WHERE key = 'master_bhajans_sha256' LIMIT 1",
+    { transaction }
+  );
+  return metaRows && metaRows[0] ? metaRows[0].value : null;
+}
+
+// Runs once, when the provenance columns are added to an existing database. Ids listed in
+// master_bhajans.json become seed rows; everything else (super-admin additions, entries from
+// older catalogues) stays an admin row. If the database was last synced from this same file, a
+// seed row whose content differs from it can only be an admin correction: it is marked as edited
+// so later catalogue updates do not overwrite it.
+async function classifyExistingMasterRows({ markOrigin, markEdits }) {
+  const seed = readMasterSeed();
+  if (!seed) return;
+  const seedIds = seed.data.map((item) => item.id);
+  if (markOrigin && seedIds.length) {
+    await MasterBhajan.update({ origin: "seed" }, { where: { id: { [Op.in]: seedIds } } });
+  }
+  if (!markEdits || (await readStoredSeedHash()) !== seed.contentHash) return;
+
+  const rows = await MasterBhajan.findAll({
+    attributes: ["id", ...SEED_CONTENT_FIELDS],
+    where: { id: { [Op.in]: seedIds }, origin: "seed" },
+    raw: true
+  });
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  const same = (a, b) => (a == null ? "" : String(a)) === (b == null ? "" : String(b));
+  const editedIds = [];
+  for (const item of seed.data) {
+    const row = byId.get(Number(item.id));
+    if (!row) continue;
+    const expected = prepareSeedRow(item);
+    if (SEED_CONTENT_FIELDS.some((field) => !same(row[field], expected[field]))) {
+      editedIds.push(row.id);
+    }
+  }
+  if (editedIds.length) {
+    await MasterBhajan.update({ admin_modified: true }, { where: { id: { [Op.in]: editedIds } } });
+    console.log(
+      `📝 Master Bhajan Bank: ${editedIds.length} admin-corrected bhajans keep their corrections.`
+    );
+  }
+}
+
+// Keeps the seed rows in step with master_bhajans.json without undoing admin work:
+// - seed rows missing from the database are inserted (every boot);
+// - only when the file itself changed: seed rows no admin has edited get the new content, and
+//   unedited seed rows the file no longer lists are archived;
+// - is_active of an existing row is never changed back, so archive and restore decisions stick;
+// - admin rows (added in the app) are never touched.
 async function syncMasterBhajans() {
   try {
-    const filePath = path.join(__dirname, "..", "master_bhajans.json");
-    if (!fs.existsSync(filePath)) {
+    const seed = readMasterSeed();
+    if (!seed) {
       console.log("ℹ️ master_bhajans.json not found, skipping Master Bhajan sync.");
       return;
     }
-
-    await sequelize.query(`
-      CREATE TABLE IF NOT EXISTS _app_meta (
-        key VARCHAR(100) PRIMARY KEY,
-        value TEXT
-      )
-    `);
-
-    const rawJson = fs.readFileSync(filePath, "utf8");
-    const contentHash = crypto.createHash("sha256").update(rawJson).digest("hex");
-    const data = JSON.parse(rawJson);
-
-    const [metaRows] = await sequelize.query(
-      "SELECT value FROM _app_meta WHERE key = 'master_bhajans_sha256' LIMIT 1"
-    );
-    const storedHash = metaRows && metaRows[0] ? metaRows[0].value : null;
+    const { contentHash, data } = seed;
     const seedIds = data.map((item) => item.id);
-    const activeSeedCount = await MasterBhajan.count({
-      where: {
-        id: { [require("sequelize").Op.in]: seedIds },
-        is_active: true
+
+    const result = await sequelize.transaction(async (transaction) => {
+      const fileChanged = (await readStoredSeedHash(transaction)) !== contentHash;
+      const existing = await MasterBhajan.findAll({
+        attributes: ["id", "origin", "admin_modified"],
+        where: { id: { [Op.in]: seedIds } },
+        raw: true,
+        transaction
+      });
+      const byId = new Map(existing.map((row) => [Number(row.id), row]));
+      const inserts = data
+        .filter((item) => !byId.has(Number(item.id)))
+        .map((item) => ({
+          ...prepareSeedRow(item),
+          is_active: true,
+          origin: "seed",
+          admin_modified: false
+        }));
+      if (!fileChanged && inserts.length === 0) return null;
+
+      const updates = fileChanged
+        ? data
+            .filter((item) => {
+              const row = byId.get(Number(item.id));
+              return row && row.origin === "seed" && !row.admin_modified;
+            })
+            .map(prepareSeedRow)
+        : [];
+
+      for (let i = 0; i < inserts.length; i += SEED_CHUNK_SIZE) {
+        await MasterBhajan.bulkCreate(inserts.slice(i, i + SEED_CHUNK_SIZE), { transaction });
       }
-    });
-
-    // Only the rows owned by the bundled seed file determine whether a sync is
-    // needed. Super-admin-created rows are database-owned records and must not
-    // be counted as seed rows or archived during a deployment.
-    if (storedHash === contentHash && activeSeedCount === data.length) {
-      return;
-    }
-
-    // Never deactivate rows outside the bundled seed set. Those rows may have
-    // been created by a super admin and are authoritative database records.
-    // The upsert below only inserts/updates the known seed IDs.
-    // Batch-upsert authoritative Prashanti Mandir seed rows in safe chunks
-    const preparedRows = data.map((item) => {
-      let deityClean = item.deity;
-      if (deityClean) {
-        const seenDeities = new Set();
-        deityClean.split(/[,;&\/]+/).forEach((s) => {
-          const t = s.trim();
-          const l = t.toLowerCase();
-          if (
-            l === "anjaneya" ||
-            l === "aanjaneya" ||
-            l === "hanuman" ||
-            l === "maruti" ||
-            l === "maruthi"
-          ) {
-            seenDeities.add("Hanuman");
-          } else if (
-            l === "vittala" ||
-            l === "vithhala" ||
-            l === "vithala" ||
-            l === "vitthala"
-          ) {
-            seenDeities.add("Vitthala");
-          } else if (l === "devi" || l === "mata") {
-            seenDeities.add("Mata");
-          } else if (l === "sarva dharma" || l === "sarvadharma") {
-            seenDeities.add("SarvaDharma");
-          } else if (t) {
-            seenDeities.add(t);
-          }
+      for (let i = 0; i < updates.length; i += SEED_CHUNK_SIZE) {
+        await MasterBhajan.bulkCreate(updates.slice(i, i + SEED_CHUNK_SIZE), {
+          updateOnDuplicate: SEED_CONTENT_FIELDS,
+          transaction
         });
-        deityClean = Array.from(seenDeities).join(", ");
+      }
+
+      let archived = 0;
+      if (fileChanged) {
+        [archived] = await MasterBhajan.update(
+          { is_active: false },
+          {
+            where: {
+              origin: "seed",
+              admin_modified: false,
+              is_active: true,
+              id: { [Op.notIn]: seedIds }
+            },
+            transaction
+          }
+        );
+        await sequelize.query(
+          "INSERT INTO _app_meta (key, value) VALUES ('master_bhajans_sha256', :hash) ON CONFLICT(key) DO UPDATE SET value = :hash",
+          { replacements: { hash: contentHash }, transaction }
+        );
       }
       return {
-        id: item.id,
-        title: item.title,
-        deity: deityClean,
-        level: item.level || null,
-        tempo: item.tempo || null,
-        raga: item.raga || null,
-        raga_notes: item.raga_notes || null,
-        shruti: item.shruti || null,
-        shruti_female: item.shruti_female || null,
-        language: item.language || null,
-        lyrics: item.lyrics || null,
-        sheet_filename: item.sheet_filename || null,
-        is_active: true
+        fileChanged,
+        inserted: inserts.length,
+        updated: updates.length,
+        archived,
+        keptEdits: fileChanged
+          ? existing.filter((row) => row.origin === "seed" && row.admin_modified).length
+          : 0,
+        idClashes: fileChanged ? existing.filter((row) => row.origin !== "seed").length : 0
       };
     });
-
-    const CHUNK_SIZE = 70;
-    const updateFields = [
-      "title",
-      "deity",
-      "level",
-      "tempo",
-      "raga",
-      "raga_notes",
-      "shruti",
-      "shruti_female",
-      "language",
-      "lyrics",
-      "sheet_filename",
-      "is_active"
-    ];
-
-    await sequelize.transaction(async (t) => {
-      for (let i = 0; i < preparedRows.length; i += CHUNK_SIZE) {
-        const chunk = preparedRows.slice(i, i + CHUNK_SIZE);
-        await MasterBhajan.bulkCreate(chunk, {
-          updateOnDuplicate: updateFields,
-          transaction: t
-        });
-      }
-      await sequelize.query(
-        "INSERT INTO _app_meta (key, value) VALUES ('master_bhajans_sha256', :hash) ON CONFLICT(key) DO UPDATE SET value = :hash",
-        { replacements: { hash: contentHash }, transaction: t }
-      );
-    });
+    if (!result) return;
 
     try {
       const { invalidateMasterCache } = require("./catalogCache");
@@ -228,8 +327,15 @@ async function syncMasterBhajans() {
 
     const activeCount = await MasterBhajan.count({ where: { is_active: true } });
     console.log(
-      `✅ Master Bhajan Bank synchronized: ${activeCount} active Prashanti Mandir bhajans.`
+      `✅ Master Bhajan Bank synchronized: ${activeCount} active bhajans ` +
+        `(${result.inserted} added, ${result.updated} refreshed, ${result.archived} archived, ` +
+        `${result.keptEdits} admin corrections kept).`
     );
+    if (result.idClashes > 0) {
+      console.warn(
+        `⚠️ Master Bhajan Bank: ${result.idClashes} ids in master_bhajans.json belong to bhajans added in the app; those catalogue entries were not applied.`
+      );
+    }
   } catch (error) {
     console.error("Error synchronizing master bhajans:", error);
   }
@@ -603,5 +709,6 @@ async function initializeDatabase() {
 module.exports = {
   initializeDatabase,
   repairEscapedBulletinTitles,
+  ensureMasterBhajanSchema,
   syncMasterBhajans
 };

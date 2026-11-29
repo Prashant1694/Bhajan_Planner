@@ -35,6 +35,17 @@ async function seed() {
   if (!colNames.has("is_active")) {
     await sequelize.query("ALTER TABLE master_bhajans ADD COLUMN is_active BOOLEAN DEFAULT 1");
   }
+  // Same provenance columns the app adds at start-up (services/databaseInitializer.js).
+  if (!colNames.has("origin")) {
+    await sequelize.query(
+      "ALTER TABLE master_bhajans ADD COLUMN origin VARCHAR(10) NOT NULL DEFAULT 'admin'"
+    );
+  }
+  if (!colNames.has("admin_modified")) {
+    await sequelize.query(
+      "ALTER TABLE master_bhajans ADD COLUMN admin_modified BOOLEAN NOT NULL DEFAULT 0"
+    );
+  }
   await sequelize.query(
     "CREATE INDEX IF NOT EXISTS idx_master_bhajans_is_active ON master_bhajans(is_active)"
   );
@@ -73,7 +84,7 @@ async function seed() {
       await existing.update(data);
       updated++;
     } else {
-      await MasterBhajan.create(data);
+      await MasterBhajan.create({ ...data, origin: "seed" });
       inserted++;
     }
   }
