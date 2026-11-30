@@ -131,6 +131,8 @@
   let lastSentBridgeRouting = "";
   let lastPassiveBridgeProbeAt = 0;
   let lastPinDomRenderAt = 0;
+  // The chips of the detected-pins bar, built when the inputs change and patched in place after that.
+  let pinChipParts = [];
   let inputLearnState = null; // { targetBus: "vocal"|"inst", startedAt: number, streakPin: -1, streakCount: 0, timer: number, callback?: Function }
   const pinNoiseFloorsDb = [];
   const rawMcSubscribers = new Set();
@@ -147,6 +149,7 @@
     updatedAt: 0
   };
   const pinFloatScratch = new Float32Array(256);
+  const pinCh0Scratch = new Float32Array(256);
 
   let customReverbIrBuffer = null;
   let customReverbIrName = "";
@@ -213,13 +216,51 @@
     return document.getElementById(id);
   }
 
+  // Writes only when the value shown changes: in a quiet hall most meter frames change nothing (audit P7.4).
+  const lastWritten = new WeakMap();
+  function writeIfChanged(el, key, value, apply) {
+    if (!el) return;
+    let seen = lastWritten.get(el);
+    if (!seen) {
+      seen = {};
+      lastWritten.set(el, seen);
+    }
+    if (seen[key] === value) return;
+    seen[key] = value;
+    apply(el, value);
+  }
+  function setText(el, text) {
+    writeIfChanged(el, "#text", text, (e, v) => {
+      e.textContent = v;
+    });
+  }
+  function setStyle(el, prop, value) {
+    writeIfChanged(el, prop, value, (e, v) => {
+      e.style[prop] = v;
+    });
+  }
+
   let activeProcTab = "vocal";
 
   function colorWithAlpha(col, alpha) {
     return UiKit.colorWithAlpha(col, alpha);
   }
 
+  // Read from the CSS once per theme: reading it every frame forced a style recalculation of the whole studio
+  // right after the meters were written (audit P7.4).
+  let studioPaletteCache = null;
+  let studioPaletteKey = "";
   function getStudioPalette() {
+    const html = document.documentElement;
+    const body = document.body;
+    const key = `${html.getAttribute("data-theme") || ""}|${html.className}|${body ? `${body.getAttribute("data-theme") || ""}|${body.className}` : ""}`;
+    if (studioPaletteCache && key === studioPaletteKey) return studioPaletteCache;
+    studioPaletteKey = key;
+    studioPaletteCache = readStudioPaletteNow();
+    return studioPaletteCache;
+  }
+
+  function readStudioPaletteNow() {
     return UiKit.readStudioPalette({
       panel: ["--studio-panel", "#10142a"],
       border: ["--studio-border", "rgba(145, 130, 224, 0.24)"],
@@ -240,8 +281,23 @@
     });
   }
 
+  // Canvas sizes come from a ResizeObserver: reading clientWidth after the meters were written forced a layout
+  // every frame (audit P7.4).
+  const canvasSizes = new WeakMap();
+  const canvasSizeObserver = typeof ResizeObserver === "function"
+    ? new ResizeObserver((entries) => {
+      entries.forEach((e) => canvasSizes.set(e.target, { w: e.contentRect.width, h: e.contentRect.height }));
+    })
+    : null;
   function prepareHiDpiCanvas(canvas, fallbackW, fallbackH) {
-    return UiKit.prepareHiDpiCanvas(canvas, fallbackW, fallbackH);
+    if (!canvasSizeObserver) return UiKit.prepareHiDpiCanvas(canvas, fallbackW, fallbackH);
+    let size = canvasSizes.get(canvas);
+    if (!size) {
+      size = { w: canvas.clientWidth, h: canvas.clientHeight };
+      canvasSizes.set(canvas, size);
+      canvasSizeObserver.observe(canvas);
+    }
+    return UiKit.prepareHiDpiCanvas(canvas, fallbackW, fallbackH, size);
   }
 
   function apiHeaders(extra) {
@@ -516,13 +572,13 @@
   function updateStripLiveRouteBadge(badgeEl, routeSpec) {
     if (!badgeEl) return;
     if (bridgeStandbyMode || activeDetectedChannelCount <= 0) {
-      badgeEl.textContent = bridgeStandbyMode ? "○ Standby" : "○ Not probed";
+      setText(badgeEl, bridgeStandbyMode ? "○ Standby" : "○ Not probed");
       badgeEl.classList.remove("is-live-signal", "is-unassigned");
       return;
     }
     const idxs = resolvePinIndicesForRoute(routeSpec);
     if (idxs.length === 0) {
-      badgeEl.textContent = "× Unassigned";
+      setText(badgeEl, "× Unassigned");
       badgeEl.classList.remove("is-live-signal");
       badgeEl.classList.add("is-unassigned");
       return;
@@ -532,7 +588,7 @@
     const fresh = (Date.now() - livePinLevels.updatedAt) < 2500 && peaks.length > 0;
     if (!fresh) {
       const pinTxt = idxs.map((i) => `In ${i + 1}`).join("+");
-      badgeEl.textContent = `○ ${pinTxt} Ready`;
+      setText(badgeEl, `○ ${pinTxt} Ready`);
       badgeEl.classList.remove("is-live-signal", "is-unassigned");
       return;
     }
@@ -544,11 +600,11 @@
     });
     const pinLbl = idxs.map((i) => `In ${i + 1}`).join("+");
     if (isActive) {
-      badgeEl.textContent = `● ${pinLbl} ${bestDb.toFixed(1)} dB`;
+      setText(badgeEl, `● ${pinLbl} ${bestDb.toFixed(1)} dB`);
       badgeEl.classList.add("is-live-signal");
       badgeEl.classList.remove("is-unassigned");
     } else {
-      badgeEl.textContent = `○ ${pinLbl} Idle`;
+      setText(badgeEl, `○ ${pinLbl} Idle`);
       badgeEl.classList.remove("is-live-signal", "is-unassigned");
     }
   }
@@ -559,14 +615,14 @@
     lastPinDomRenderAt = now;
 
     if ($("lsVocalStripPinTag")) {
-      $("lsVocalStripPinTag").textContent = activeDetectedChannelCount > 0
+      setText($("lsVocalStripPinTag"), activeDetectedChannelCount > 0
         ? `${formatStripCodeLabel(activeConfig.ch1InputSource, "01M")} · CH 1`
-        : "CH 1 · STANDBY";
+        : "CH 1 · STANDBY");
     }
     if ($("lsInstStripPinTag")) {
-      $("lsInstStripPinTag").textContent = activeDetectedChannelCount > 0
+      setText($("lsInstStripPinTag"), activeDetectedChannelCount > 0
         ? `${formatStripCodeLabel(activeConfig.ch2InputSource, "02M")} · CH 2`
-        : "CH 2 · STANDBY";
+        : "CH 2 · STANDBY");
     }
     updateStripLiveRouteBadge($("lsVocalRouteLiveBadge"), activeConfig.ch1InputSource);
     updateStripLiveRouteBadge($("lsInstRouteLiveBadge"), activeConfig.ch2InputSource);
@@ -574,12 +630,12 @@
     if ($("lsVocalDetectInputBtn")) {
       const learningV = Boolean(inputLearnState && inputLearnState.targetBus === "vocal");
       $("lsVocalDetectInputBtn").classList.toggle("is-learning", learningV);
-      $("lsVocalDetectInputBtn").textContent = learningV ? "Speak..." : "Detect";
+      setText($("lsVocalDetectInputBtn"), learningV ? "Speak..." : "Detect");
     }
     if ($("lsInstDetectInputBtn")) {
       const learningI = Boolean(inputLearnState && inputLearnState.targetBus === "inst");
       $("lsInstDetectInputBtn").classList.toggle("is-learning", learningI);
-      $("lsInstDetectInputBtn").textContent = learningI ? "Play..." : "Detect";
+      setText($("lsInstDetectInputBtn"), learningI ? "Play..." : "Detect");
     }
 
     updateSelectorLiveOptionLabels($("lsVocalInputChannelSelect"), false);
@@ -589,13 +645,18 @@
     if (!bar) return;
     const monos = getActiveChannelCatalog().filter((c) => c.group === "Mono");
     if (monos.length === 0) {
-      bar.innerHTML = "";
-      const empty = document.createElement("span");
-      empty.className = "ls-live-pins-empty";
-      empty.textContent = bridgeStandbyMode
+      const emptyText = bridgeStandbyMode
         ? "Audio Bridge Standby — connect an external USB/ASIO interface or choose a Built-in input manually"
         : "Live Hardware Inputs: Not probed yet — click Start Audio Soundcheck, Refresh, or Detect";
-      bar.appendChild(empty);
+      if (bar.dataset.pinLayout !== `empty:${emptyText}`) {
+        bar.innerHTML = "";
+        const empty = document.createElement("span");
+        empty.className = "ls-live-pins-empty";
+        empty.textContent = emptyText;
+        bar.appendChild(empty);
+        bar.dataset.pinLayout = `empty:${emptyText}`;
+        pinChipParts = [];
+      }
       return;
     }
 
@@ -605,10 +666,58 @@
     const fresh = (now - livePinLevels.updatedAt) < 2500 && peaks.length > 0;
     const ch1Pins = new Set(resolvePinIndicesForRoute(activeConfig.ch1InputSource));
     const ch2Pins = new Set(resolvePinIndicesForRoute(activeConfig.ch2InputSource));
+    let noteText = "";
+    if (monos.length === 1) {
+      noteText = activeSourceMode === "asio"
+        ? "1 physical input reported by driver."
+        : "Browser WASAPI only exposes 1 ch — run Audio Bridge (17940) for discrete Ch 1 & Ch 2.";
+    } else if (livePinLevels.duplicatedMono) {
+      noteText = "⚠ Correlated Mono: Ch 1 & Ch 2 are identical — set USB/OS device to 2-Channel Split.";
+    }
 
-    bar.innerHTML = "";
-    monos.forEach((m) => {
-      const pinIdx = Number(m.index);
+    // The chips are built when the inputs change and patched in place after that: they were all rebuilt 11 times
+    // a second (audit P7.4).
+    const layout = `chips:${monos.map((m) => `${m.index}|${m.code}|${m.label}`).join(";")}#${noteText}`;
+    if (bar.dataset.pinLayout !== layout) {
+      bar.innerHTML = "";
+      pinChipParts = monos.map((m) => {
+        const chip = document.createElement("div");
+        chip.className = "ls-live-pin-chip";
+        const codeSpan = document.createElement("span");
+        codeSpan.className = "ls-live-pin-code";
+        codeSpan.textContent = `[${m.code}]`;
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "ls-live-pin-name";
+        nameSpan.textContent = m.label.replace(/^\[[^\]]+\]\s*/, "");
+        nameSpan.title = m.label;
+        const meter = document.createElement("div");
+        meter.className = "ls-live-pin-meter";
+        const fill = document.createElement("div");
+        fill.className = "ls-live-pin-meter-fill";
+        meter.appendChild(fill);
+        const dbSpan = document.createElement("span");
+        dbSpan.className = "ls-live-pin-db";
+        const destSpan = document.createElement("span");
+        destSpan.className = "ls-live-pin-dest";
+        chip.appendChild(codeSpan);
+        chip.appendChild(nameSpan);
+        chip.appendChild(meter);
+        chip.appendChild(dbSpan);
+        chip.appendChild(destSpan);
+        bar.appendChild(chip);
+        return { pinIdx: Number(m.index), chip, fill, dbSpan, destSpan };
+      });
+      if (noteText) {
+        const note = document.createElement("span");
+        note.className = "ls-live-pins-empty";
+        note.textContent = noteText;
+        bar.appendChild(note);
+      }
+      bar.dataset.pinLayout = layout;
+    }
+
+    pinChipParts.forEach((part) => {
+      const pinIdx = part.pinIdx;
       const db = pinIdx < peaks.length ? Number(peaks[pinIdx]) : -96;
       const floorDb = pinIdx < floors.length ? Number(floors[pinIdx]) : null;
       const isLivePin = fresh && activeSet.has(pinIdx);
@@ -616,67 +725,24 @@
       const feedsInst = ch2Pins.has(pinIdx);
       const isShared = feedsVocals && feedsInst;
       const isDupMono = Boolean(livePinLevels.duplicatedMono) && pinIdx < 2;
-
-      const chip = document.createElement("div");
-      chip.className = "ls-live-pin-chip"
+      const cls = "ls-live-pin-chip"
         + (isLivePin ? " is-active-pin" : "")
         + (isShared ? " is-shared-route" : "")
         + (isDupMono ? " is-duplicated-mono" : "");
-      if (isDupMono) {
-        chip.title = "Correlated Dual-Mono (corr > 0.97): both pins carry the same signal";
-      }
-
-      const codeSpan = document.createElement("span");
-      codeSpan.className = "ls-live-pin-code";
-      codeSpan.textContent = `[${m.code}]`;
-
-      const nameSpan = document.createElement("span");
-      nameSpan.className = "ls-live-pin-name";
-      nameSpan.textContent = m.label.replace(/^\[[^\]]+\]\s*/, "");
-      nameSpan.title = m.label;
-
-      const meter = document.createElement("div");
-      meter.className = "ls-live-pin-meter";
-      const fill = document.createElement("div");
-      fill.className = "ls-live-pin-meter-fill";
+      if (part.chip.className !== cls) part.chip.className = cls;
+      const title = isDupMono ? "Correlated Dual-Mono (corr > 0.97): both pins carry the same signal" : "";
+      if (part.chip.title !== title) part.chip.title = title;
       const pct = fresh ? Math.max(0, Math.min(100, ((db + 60) / 60) * 100)) : 0;
-      fill.style.width = `${pct.toFixed(0)}%`;
-      meter.appendChild(fill);
-
-      const dbSpan = document.createElement("span");
-      dbSpan.className = "ls-live-pin-db";
-      dbSpan.textContent = !fresh
+      setStyle(part.fill, "width", `${pct.toFixed(0)}%`);
+      setText(part.dbSpan, !fresh
         ? "○ Probe"
-        : (isLivePin ? `● ${db.toFixed(1)} dB` : (floorDb != null ? `○ Idle (${floorDb.toFixed(0)} dB)` : "○ Idle"));
-
-      const destSpan = document.createElement("span");
-      destSpan.className = "ls-live-pin-dest";
-      if (feedsVocals && feedsInst) destSpan.textContent = "→ Vocals + Inst";
-      else if (feedsVocals) destSpan.textContent = "→ CH 1 Vocals";
-      else if (feedsInst) destSpan.textContent = "→ CH 2 Inst";
-      else destSpan.textContent = "→ Unrouted";
-
-      chip.appendChild(codeSpan);
-      chip.appendChild(nameSpan);
-      chip.appendChild(meter);
-      chip.appendChild(dbSpan);
-      chip.appendChild(destSpan);
-      bar.appendChild(chip);
+        : (isLivePin ? `● ${db.toFixed(1)} dB` : (floorDb != null ? `○ Idle (${floorDb.toFixed(0)} dB)` : "○ Idle")));
+      let dest = "→ Unrouted";
+      if (feedsVocals && feedsInst) dest = "→ Vocals + Inst";
+      else if (feedsVocals) dest = "→ CH 1 Vocals";
+      else if (feedsInst) dest = "→ CH 2 Inst";
+      setText(part.destSpan, dest);
     });
-
-    if (monos.length === 1) {
-      const note = document.createElement("span");
-      note.className = "ls-live-pins-empty";
-      note.textContent = activeSourceMode === "asio"
-        ? "1 physical input reported by driver."
-        : "Browser WASAPI only exposes 1 ch — run Audio Bridge (17940) for discrete Ch 1 & Ch 2.";
-      bar.appendChild(note);
-    } else if (livePinLevels.duplicatedMono) {
-      const warnNote = document.createElement("span");
-      warnNote.className = "ls-live-pins-empty";
-      warnNote.textContent = "⚠ Correlated Mono: Ch 1 & Ch 2 are identical — set USB/OS device to 2-Channel Split.";
-      bar.appendChild(warnNote);
-    }
   }
 
   function stopInputAutoDetect(silent) {
@@ -1549,10 +1615,11 @@
     if (!compNode || !bar || !val) return;
     const grDb = Math.min(0, Number(compNode.reduction) || 0);
     const pct = Math.max(0, Math.min(100, (Math.abs(grDb) / 18) * 100));
-    bar.style.width = `${pct.toFixed(1)}%`;
-    val.textContent = `${grDb.toFixed(1)} dB`;
+    setStyle(bar, "width", `${pct.toFixed(1)}%`);
+    setText(val, `${grDb.toFixed(1)} dB`);
   }
 
+  let spectrumBins = null;
   function drawEqAndSpectrum() {
     const canvas = $("lsEqSpectrumCanvas");
     if (!canvas) return;
@@ -1604,7 +1671,8 @@
     if (nodes && nodes.masterAnalyser && audioCtx) {
       const analyser = nodes.masterAnalyser;
       const binCount = analyser.frequencyBinCount;
-      const freqBins = new Uint8Array(binCount);
+      if (!spectrumBins || spectrumBins.length !== binCount) spectrumBins = new Uint8Array(binCount);
+      const freqBins = spectrumBins;
       analyser.getByteFrequencyData(freqBins);
       const nyquist = (audioCtx.sampleRate || 48000) / 2;
 
@@ -2061,44 +2129,49 @@
     );
   }
 
-  function updateMetersLoop() {
-    if (!nodes || !audioCtx) return;
+  // ---- Live meters (audit P7.4) ----
+  // 30 times a second while the live console shows (it ran at the display's rate, 60 to 144 times a second, also on
+  // the DAW tab). On the DAW tab only the input pins are measured, 4 times a second, and only while the DAW's
+  // Detect listens to them. The bars move by transform, and a value is written only when it changes.
+  const METER_FRAME_MS = 1000 / 30;
+  const METER_HIDDEN_FRAME_MS = 250;
+  let lastMeterFrameAt = 0;
+  const analyserFloatScratch = new WeakMap();
 
-    function measurePeakRms(analyser, fillEl, clipEl, peakTextEl, rmsTextEl) {
-      if (!analyser) return;
-      const arr = new Float32Array(analyser.fftSize);
-      analyser.getFloatTimeDomainData(arr);
-      const m = Meters.measureBlock(arr);
-      const db = m.peakDb;
-      const rmsDb = m.rmsDb;
-      const pct = Meters.meterPercent(db);
-      if (fillEl) {
-        if (fillEl.dataset && fillEl.dataset.meterOrient === "vertical") {
-          fillEl.style.height = `${pct.toFixed(1)}%`;
-        } else {
-          fillEl.style.width = `${pct.toFixed(1)}%`;
-        }
-      }
-      if (peakTextEl) peakTextEl.textContent = Meters.formatMeterDb(db);
-      if (rmsTextEl) rmsTextEl.textContent = Meters.formatMeterDb(rmsDb);
-      if (clipEl) clipEl.classList.toggle("is-clipping", m.clipping);
+  function analyserFloats(analyser) {
+    let buf = analyserFloatScratch.get(analyser);
+    if (!buf || buf.length !== analyser.fftSize) {
+      buf = new Float32Array(analyser.fftSize);
+      analyserFloatScratch.set(analyser, buf);
     }
+    return buf;
+  }
 
-    function applyGrReadout(grDb, barId, valId) {
-      const bar = $(barId);
-      const val = $(valId);
-      const clamped = Meters.clampGainReduction(grDb);
-      if (bar) bar.style.width = `${Meters.gainReductionPercent(clamped).toFixed(1)}%`;
-      if (val) val.textContent = `${clamped.toFixed(1)} dB`;
-    }
+  function livePaneShown() {
+    const pane = $("lsTabLivePane");
+    return !pane || pane.style.display !== "none";
+  }
 
-    measurePeakRms(nodes.instAnalyser, $("lsInstMeterFill"), $("lsInstClip"), $("lsInstPeakVal"), $("lsInstRmsVal"));
-    measurePeakRms(nodes.vocalAnalyser, $("lsVocalMeterFill"), $("lsVocalClip"), $("lsVocalPeakVal"), $("lsVocalRmsVal"));
-    if (nodes.reverbAnalyser) {
-      measurePeakRms(nodes.reverbAnalyser, $("lsReverbMeterFill"), null, null, null);
-    }
+  // A level bar: the fill is the unlit part of the lit scale (over its top, or its right end), shrunk as the
+  // level rises.
+  function setMeterLevel(fillEl, pct) {
+    if (!fillEl) return;
+    const k = (1 - Math.max(0, Math.min(100, Number(pct) || 0)) / 100).toFixed(3);
+    setStyle(fillEl, "transform", fillEl.dataset.meterOrient === "vertical" ? `scaleY(${k})` : `scaleX(${k})`);
+  }
 
-    // Pre-routing physical hardware input pin telemetry (when engine captures directly from device or file)
+  // Silent bars once the engine stops (they stayed at the last level).
+  function resetLiveMeters() {
+    ["lsInstMeterFill", "lsVocalMeterFill", "lsReverbMeterFill", "lsMasterMeterFill", "lsMasterMeterFillR",
+      "lsConsoleMasterMeterL", "lsConsoleMasterMeterR"].forEach((id) => setMeterLevel($(id), 0));
+  }
+
+  // The input pins before routing (the engine captures from a device or a file): levels, noise floors, which
+  // pins carry signal, whether two carry the same. steps: how many 60 Hz frames since the last call, so the
+  // floors follow at the same speed whatever the rate.
+  function measureInputPins(steps, render) {
+    const kFall = 1 - Math.pow(1 - 0.35, steps);
+    const kRise = 1 - Math.pow(1 - 0.04, steps);
     if (Array.isArray(nodes.rawPinAnalysers) && nodes.rawPinAnalysers.length > 0 && activeSourceMode !== "asio") {
       const peaks = [];
       const rmsList = [];
@@ -2108,7 +2181,7 @@
       let dot01 = 0;
       let e0 = 0;
       let e1 = 0;
-      const ch0Samples = nodes.rawPinAnalysers.length >= 2 ? new Float32Array(pinFloatScratch.length) : null;
+      const ch0Samples = nodes.rawPinAnalysers.length >= 2 ? pinCh0Scratch : null;
       for (let p = 0; p < nodes.rawPinAnalysers.length; p++) {
         const an = nodes.rawPinAnalysers[p];
         an.getFloatTimeDomainData(pinFloatScratch);
@@ -2132,8 +2205,8 @@
         const rDb = rms > 1e-5 ? Number((20 * Math.log10(rms)).toFixed(1)) : -96;
         let curFl = pinNoiseFloorsDb[p];
         if (curFl == null) curFl = Math.max(-90, Math.min(-28, rDb > -92 ? rDb : -72));
-        else if (rDb < curFl) curFl = curFl + 0.35 * (Math.max(-90, rDb) - curFl);
-        else if ((pDb - rDb) < 6.5 && rDb < -28) curFl = curFl + 0.04 * (rDb - curFl);
+        else if (rDb < curFl) curFl = curFl + kFall * (Math.max(-90, rDb) - curFl);
+        else if ((pDb - rDb) < 6.5 && rDb < -28) curFl = curFl + kRise * (rDb - curFl);
         curFl = Math.max(-90, Math.min(-28, curFl));
         pinNoiseFloorsDb[p] = curFl;
         const floorVal = Number(curFl.toFixed(1));
@@ -2157,8 +2230,50 @@
       livePinLevels.standby = false;
       livePinLevels.updatedAt = Date.now();
       evaluateInputLearnSample();
-      renderLivePinDetectionUi(false);
+      if (render) renderLivePinDetectionUi(false);
     }
+  }
+
+  function updateMetersLoop() {
+    if (!nodes || !audioCtx) return;
+    meterRaf = window.requestAnimationFrame(updateMetersLoop);
+    const now = performance.now();
+    const shown = livePaneShown();
+    const dt = now - lastMeterFrameAt;
+    if (dt < (shown ? METER_FRAME_MS - 2 : METER_HIDDEN_FRAME_MS)) return;
+    lastMeterFrameAt = now;
+    const steps = Math.max(1, Math.min(15, dt / (1000 / 60)));
+    if (!shown) {
+      if (inputLearnState) measureInputPins(steps, false);
+      return;
+    }
+
+    function measurePeakRms(analyser, fillEl, clipEl, peakTextEl, rmsTextEl) {
+      if (!analyser) return null;
+      const arr = analyserFloats(analyser);
+      analyser.getFloatTimeDomainData(arr);
+      const m = Meters.measureBlock(arr);
+      const pct = Meters.meterPercent(m.peakDb);
+      setMeterLevel(fillEl, pct);
+      setText(peakTextEl, Meters.formatMeterDb(m.peakDb));
+      setText(rmsTextEl, Meters.formatMeterDb(m.rmsDb));
+      if (clipEl) clipEl.classList.toggle("is-clipping", m.clipping);
+      return pct;
+    }
+
+    function applyGrReadout(grDb, barId, valId) {
+      const clamped = Meters.clampGainReduction(grDb);
+      setStyle($(barId), "width", `${Meters.gainReductionPercent(clamped).toFixed(1)}%`);
+      setText($(valId), `${clamped.toFixed(1)} dB`);
+    }
+
+    measurePeakRms(nodes.instAnalyser, $("lsInstMeterFill"), $("lsInstClip"), $("lsInstPeakVal"), $("lsInstRmsVal"));
+    measurePeakRms(nodes.vocalAnalyser, $("lsVocalMeterFill"), $("lsVocalClip"), $("lsVocalPeakVal"), $("lsVocalRmsVal"));
+    if (nodes.reverbAnalyser) {
+      measurePeakRms(nodes.reverbAnalyser, $("lsReverbMeterFill"), null, null, null);
+    }
+
+    measureInputPins(steps, true);
 
     // Master Stereo L/R + BS.1770-4 True-Peak & Short-Term LUFS from bp-pcm-capture
     if (masterTelem.kwRing.length > 0) {
@@ -2166,65 +2281,49 @@
       const dbR = masterTelem.peakR > 0.00001 ? 20 * Math.log10(masterTelem.peakR) : -60;
       const pctL = Math.max(0, Math.min(100, ((dbL + 54) / 54) * 100));
       const pctR = Math.max(0, Math.min(100, ((dbR + 54) / 54) * 100));
-      if ($("lsMasterMeterFill")) $("lsMasterMeterFill").style.height = `${pctL.toFixed(1)}%`;
-      if ($("lsMasterMeterFillR")) $("lsMasterMeterFillR").style.height = `${pctR.toFixed(1)}%`;
+      setMeterLevel($("lsMasterMeterFill"), pctL);
+      setMeterLevel($("lsMasterMeterFillR"), pctR);
 
       const tpDb = masterTelem.truePeak > 0.00001 ? 20 * Math.log10(masterTelem.truePeak) : -60;
-      if ($("lsMasterPeakVal")) {
-        $("lsMasterPeakVal").textContent = tpDb <= -59.5 ? "-∞ dBTP" : `${tpDb.toFixed(1)} dBTP`;
-      }
+      setText($("lsMasterPeakVal"), tpDb <= -59.5 ? "-∞ dBTP" : `${tpDb.toFixed(1)} dBTP`);
       const rmsSt = Math.sqrt(0.5 * (masterTelem.rmsL * masterTelem.rmsL + masterTelem.rmsR * masterTelem.rmsR));
       const rmsDb = rmsSt > 0.00001 ? 20 * Math.log10(rmsSt) : -60;
-      if ($("lsMasterRmsVal")) {
-        $("lsMasterRmsVal").textContent = rmsDb <= -59.5 ? "-∞ dB" : `${rmsDb.toFixed(1)} dB`;
-      }
-      if ($("lsMasterLufsVal")) {
-        $("lsMasterLufsVal").textContent = Number.isFinite(masterTelem.shortTermLufs) && masterTelem.shortTermLufs > -70
-          ? `${masterTelem.shortTermLufs.toFixed(1)} LUFS`
-          : "-∞ LUFS";
-      }
+      setText($("lsMasterRmsVal"), rmsDb <= -59.5 ? "-∞ dB" : `${rmsDb.toFixed(1)} dB`);
+      setText($("lsMasterLufsVal"), Number.isFinite(masterTelem.shortTermLufs) && masterTelem.shortTermLufs > -70
+        ? `${masterTelem.shortTermLufs.toFixed(1)} LUFS`
+        : "-∞ LUFS");
       if ($("lsMasterClip")) {
         $("lsMasterClip").classList.toggle("is-clipping", tpDb >= -0.2);
       }
-      if ($("lsConsoleMasterMeterL")) $("lsConsoleMasterMeterL").style.width = `${pctL.toFixed(1)}%`;
-      if ($("lsConsoleMasterMeterR")) $("lsConsoleMasterMeterR").style.width = `${pctR.toFixed(1)}%`;
-      if ($("lsConsoleMasterDbVal")) {
-        $("lsConsoleMasterDbVal").textContent = tpDb <= -59.5 ? "-∞ dB" : `${tpDb.toFixed(1)} dB`;
-      }
+      setMeterLevel($("lsConsoleMasterMeterL"), pctL);
+      setMeterLevel($("lsConsoleMasterMeterR"), pctR);
+      setText($("lsConsoleMasterDbVal"), tpDb <= -59.5 ? "-∞ dB" : `${tpDb.toFixed(1)} dB`);
     } else {
-      measurePeakRms(
+      const pct = measurePeakRms(
         nodes.masterAnalyser,
         $("lsMasterMeterFill"),
         $("lsMasterClip"),
         $("lsMasterPeakVal"),
         $("lsMasterRmsVal")
       );
-      if ($("lsMasterMeterFillR") && $("lsMasterMeterFill")) {
-        $("lsMasterMeterFillR").style.height = $("lsMasterMeterFill").style.height;
-      }
-      if ($("lsConsoleMasterMeterL") && $("lsMasterMeterFill")) {
-        $("lsConsoleMasterMeterL").style.width = $("lsMasterMeterFill").style.height;
-      }
-      if ($("lsConsoleMasterMeterR") && $("lsMasterMeterFillR")) {
-        $("lsConsoleMasterMeterR").style.width = $("lsMasterMeterFillR").style.height;
+      if (pct != null) {
+        setMeterLevel($("lsMasterMeterFillR"), pct);
+        setMeterLevel($("lsConsoleMasterMeterL"), pct);
+        setMeterLevel($("lsConsoleMasterMeterR"), pct);
       }
     }
 
     if (nodes.vocalProDspNode) {
       applyGrReadout(vocalDspMeters.compGrDb, "lsVocalGrBar", "lsVocalGrVal");
       applyGrReadout(vocalDspMeters.deesserGrDb, "lsVocalDeessGrBar", "lsVocalDeessGrVal");
-      if ($("lsVocalGateGrVal")) {
-        $("lsVocalGateGrVal").textContent = `${Math.min(0, vocalDspMeters.gateGainDb || 0).toFixed(1)} dB`;
-      }
+      setText($("lsVocalGateGrVal"), `${Math.min(0, vocalDspMeters.gateGainDb || 0).toFixed(1)} dB`);
     } else {
       updateGrBar(nodes.vocalComp, "lsVocalGrBar", "lsVocalGrVal");
     }
 
     if (nodes.instProDspNode) {
       applyGrReadout(instDspMeters.compGrDb, "lsInstGrBar", "lsInstGrVal");
-      if ($("lsInstGateGrVal")) {
-        $("lsInstGateGrVal").textContent = `${Math.min(0, instDspMeters.gateGainDb || 0).toFixed(1)} dB`;
-      }
+      setText($("lsInstGateGrVal"), `${Math.min(0, instDspMeters.gateGainDb || 0).toFixed(1)} dB`);
     } else if (nodes.instComp) {
       updateGrBar(nodes.instComp, "lsInstGrBar", "lsInstGrVal");
     }
@@ -2236,13 +2335,11 @@
     }
 
     if ($("lsMasterGrVal") && $("lsLimiterGrVal")) {
-      $("lsMasterGrVal").textContent = $("lsLimiterGrVal").textContent;
+      setText($("lsMasterGrVal"), $("lsLimiterGrVal").textContent);
     }
     drawEqAndSpectrum();
     if (activeProcTab === "vocal" && activeChSubTabs.vocal === "dyn") drawChannelProcCanvas();
     if (activeProcTab === "inst" && activeChSubTabs.inst === "dyn") drawChannelProcCanvas();
-
-    meterRaf = window.requestAnimationFrame(updateMetersLoop);
   }
 
   function refreshSoundcheckUi() {
@@ -2759,6 +2856,7 @@
     instDspMeters = { gateGainDb: 0, deesserGrDb: 0, compGrDb: 0, limiterGrDb: 0 };
     masterDspMeters = { limiterGrDb: 0 };
     masterMeter.reset();
+    resetLiveMeters();
     if (workletNode) {
       try {
         workletNode.port.onmessage = null;
@@ -5193,14 +5291,15 @@
       }
     });
 
-    // The header decorations pause while the studio is busy (on air, recording, DAW playback) or
-    // hidden: see .ls-decor-paused in live-stream-studio.css.
+    // The header decorations pause while the studio is busy (the audio engine running, on air, recording, DAW
+    // playback) or hidden: see .ls-decor-paused in live-stream-studio.css. With the engine running the meters draw
+    // 30 frames a second, and every running decoration added style work to each of them (audit P7.4).
     function syncDecorPause() {
       const recording = Boolean(window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording());
       const dawPlaying = Boolean(
         window.LiveStudioDaw && typeof window.LiveStudioDaw.isPlaying === "function" && window.LiveStudioDaw.isPlaying()
       );
-      const busy = isLive || recording || dawPlaying || document.visibilityState === "hidden";
+      const busy = isLive || recording || dawPlaying || Boolean(audioCtx) || document.visibilityState === "hidden";
       const root = document.documentElement;
       if (root && root.classList) root.classList.toggle("ls-decor-paused", busy);
     }
@@ -5640,7 +5739,7 @@
       if ($("lsConsoleMasterDbVal") && $("lsMasterGain") && (!nodes || !masterTelem.kwRing.length)) {
         const gRatio = Math.max(0.001, Number($("lsMasterGain").value || 100) / 100);
         const gDb = 20 * Math.log10(gRatio);
-        $("lsConsoleMasterDbVal").textContent = `${gDb >= 0 ? "+" : ""}${gDb.toFixed(1)} dB`;
+        setText($("lsConsoleMasterDbVal"), `${gDb >= 0 ? "+" : ""}${gDb.toFixed(1)} dB`);
       }
     }
 

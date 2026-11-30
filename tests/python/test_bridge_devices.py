@@ -58,7 +58,7 @@ class HotPlugTests(unittest.TestCase):
         bridge.list_audio_devices = self.saved
 
     def plug(self, devices):
-        bridge.list_audio_devices = lambda include_loopback=False: devices
+        bridge.list_audio_devices = lambda include_loopback=False, in_use=None: devices
 
     def test_plugging_in_earphones_while_recording_changes_nothing(self):
         self.plug([dict(EARPHONES), dev(1, "Focusrite USB", "{E1}")])

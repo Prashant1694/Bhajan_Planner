@@ -32,10 +32,13 @@
     return `rgba(129, 69, 217, ${alpha})`;
   }
 
-  function prepareHiDpiCanvas(canvas, fallbackW, fallbackH) {
+  // knownSize ({ w, h }, e.g. from a ResizeObserver) spares reading the canvas's layout.
+  function prepareHiDpiCanvas(canvas, fallbackW, fallbackH, knownSize) {
     const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-    const cssW = Math.max(120, Math.round(canvas.clientWidth || fallbackW || 420));
-    const cssH = Math.max(64, Math.round(canvas.clientHeight || fallbackH || 120));
+    const cw = knownSize ? knownSize.w : canvas.clientWidth;
+    const ch = knownSize ? knownSize.h : canvas.clientHeight;
+    const cssW = Math.max(120, Math.round(cw || fallbackW || 420));
+    const cssH = Math.max(64, Math.round(ch || fallbackH || 120));
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {

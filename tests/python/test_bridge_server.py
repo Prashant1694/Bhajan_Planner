@@ -123,7 +123,7 @@ class BridgeServerTests(unittest.TestCase):
         self.saved_env = os.environ.get("APPDATA")
         os.environ["APPDATA"] = self.tmp.name  # never touch the real bridge config
         self.saved = (bridge._list_hardware_audio_devices, bridge.enumerate_windows_asio_registry, bridge._get_active_capture_endpoint_ids, bridge._TEST_SOURCE)
-        bridge._list_hardware_audio_devices = lambda include_loopback=False: []
+        bridge._list_hardware_audio_devices = lambda include_loopback=False, in_use=None: []
         bridge.enumerate_windows_asio_registry = lambda: []
         bridge._get_active_capture_endpoint_ids = lambda: set()
         bridge._TEST_SOURCE = bridge.make_test_source_device(48000, 0.0)

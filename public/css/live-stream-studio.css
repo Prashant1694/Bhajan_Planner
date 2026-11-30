@@ -2014,6 +2014,29 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   box-shadow: 0 0 0 640px var(--studio-meter-unlit);
 }
 
+/* The live console's level bars move by transform (audit P7.4): the fill is the unlit part of the lit scale, over
+   its top (vertical) or its right end (horizontal), shrunk from there as the level rises. It was a box shadow
+   around a fill whose height changed every frame: a layout and a large repaint each time. */
+.ls-vmeter-fill[data-meter-orient="vertical"] {
+  top: 0;
+  height: auto;
+  background: var(--studio-meter-unlit);
+  box-shadow: none;
+  transform-origin: 50% 0;
+  transform: scaleY(1);
+  will-change: transform;
+}
+
+.ls-meter-fill.ls-led-hfill {
+  right: 0;
+  width: auto;
+  background: var(--studio-meter-unlit);
+  box-shadow: none;
+  transform-origin: 100% 50%;
+  transform: scaleX(1);
+  will-change: transform;
+}
+
 .ls-vmeter-track::after,
 .ls-daw-track-meter::after {
   content: "";
@@ -4635,9 +4658,36 @@ details[open] > summary .ls-io-chevron {
 }
 
 .ls-daw-canvas-scroll {
+  position: relative;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+/* The DAW's playhead: an element over the timeline, moved by transform (audit P7.8); it was drawn into the canvas,
+   so playback repainted the whole timeline every frame. The same gold line with its head on the ruler. */
+.ls-daw-playhead {
+  position: absolute;
+  top: 0;
+  left: -1px;
+  z-index: 1;
+  width: 2px;
+  pointer-events: none;
+  background: var(--studio-playhead);
+  box-shadow: 0 0 8px rgba(245, 185, 66, 0.8);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--studio-playhead) 80%, transparent);
+  will-change: transform;
+}
+
+.ls-daw-playhead::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -6px;
+  width: 14px;
+  height: 12px;
+  background: var(--studio-playhead);
+  clip-path: polygon(0 0, 100% 0, 100% 42%, 50% 100%, 0 42%);
 }
 
 .ls-daw-canvas-scroll canvas {

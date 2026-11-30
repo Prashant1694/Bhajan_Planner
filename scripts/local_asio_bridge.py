@@ -618,8 +618,11 @@ def _run_asio_probe_worker(drv_name, clsid_str):
     os._exit(0)
 
 
-def _enumerate_asio_com_devices(has_active_external_usb=False):
-    """Enumerates registered 64-bit ASIO drivers cleanly via isolated probe subprocesses."""
+def _enumerate_asio_com_devices(has_active_external_usb=False, in_use=None):
+    """Enumerates registered 64-bit ASIO drivers cleanly via isolated probe subprocesses. in_use: the device the
+    bridge is capturing from now; its driver is not opened a second time (many ASIO drivers take one client, and
+    a probe from another process could disturb or reset the running capture: audit P7.14), its entry is kept."""
+    in_use_clsid = str((in_use or {}).get("clsid") or "").strip().lower()
     if sys.platform != "win32":
         return []
     drivers = enumerate_windows_asio_registry()
@@ -631,6 +634,9 @@ def _enumerate_asio_com_devices(has_active_external_usb=False):
     for drv in drivers:
         clsid_str = drv.get("clsid") or ""
         if not clsid_str:
+            continue
+        if in_use_clsid and clsid_str.strip().lower() == in_use_clsid:
+            out.append(dict(in_use))
             continue
         try:
             res = subprocess.run(
@@ -761,21 +767,22 @@ def _enumerate_winmm_devices():
     return out
 
 
-def list_audio_devices(include_loopback=False):
-    devices = _list_hardware_audio_devices(include_loopback=include_loopback)
+def list_audio_devices(include_loopback=False, in_use=None):
+    """in_use: the device being captured now (its ASIO driver is not probed again)."""
+    devices = _list_hardware_audio_devices(include_loopback=include_loopback, in_use=in_use)
     if _TEST_SOURCE is not None:
         devices = [dict(_TEST_SOURCE)] + devices
     return devices
 
 
-def _list_hardware_audio_devices(include_loopback=False):
+def _list_hardware_audio_devices(include_loopback=False, in_use=None):
     asio_regs = enumerate_windows_asio_registry()
     reg_names = [r["name"] for r in asio_regs]
 
     if sys.platform == "win32":
         wasapi_devs = _enumerate_wasapi_devices(include_loopback=include_loopback)
         has_ext_usb = any(d.get("deviceCategory") == "external_interface" for d in wasapi_devs)
-        asio_com_devs = _enumerate_asio_com_devices(has_active_external_usb=has_ext_usb)
+        asio_com_devs = _enumerate_asio_com_devices(has_active_external_usb=has_ext_usb, in_use=in_use)
         # Skip duplicate MME devices when WASAPI Exclusive already exposes the endpoint
         combined = wasapi_devs + asio_com_devs
         if not wasapi_devs:
@@ -1414,6 +1421,13 @@ def _run_asio_capture_worker(drv_name, clsid_str, requested_rate, max_channels):
     started = False
     buffers_created = False
     pcm_out_q = queue.Queue(maxsize=64)
+    # Blocks dropped because the parent did not keep up: [frames, blocks], reported to the bridge (audit P7.14).
+    dropped = [0, 0]
+    reported_drops = [0]
+    last_drop_report = [0.0]
+    # The driver asked for a reset or changed its rate (its panel, a new buffer size): this capture ends and the
+    # bridge opens the interface again. Not from inside the driver's callback: the main loop does it.
+    driver_reset = threading.Event()
 
     try:
         clsid = _guid(clsid_str)
@@ -1489,16 +1503,22 @@ def _run_asio_capture_worker(drv_name, clsid_str, requested_rate, max_channels):
             try:
                 pcm_out_q.put_nowait(frame)
             except queue.Full:
-                pass
+                dropped[0] += buf_size
+                dropped[1] += 1
 
         def _on_sr(_srate):
-            pass
+            driver_reset.set()
 
         def _on_msg(selector, value, _msg, _opt):
+            # 1 kAsioSelectorSupported, 2 kAsioEngineVersion, 3 kAsioResetRequest, 4 kAsioBufferSizeChange,
+            # 7 kAsioSupportsTimeInfo
             if selector == 1:
-                return 1 if value in (1, 2, 3, 7) else 0
+                return 1 if value in (1, 2, 3, 4, 7) else 0
             if selector == 2:
                 return 2
+            if selector in (3, 4):
+                driver_reset.set()
+                return 1
             return 0
 
         def _on_switch_time(_params, double_buf_idx, direct):
@@ -1526,6 +1546,17 @@ def _run_asio_capture_worker(drv_name, clsid_str, requested_rate, max_channels):
 
         msg = wintypes.MSG()
         while not local_stop_evt.is_set():
+            if driver_reset.is_set():
+                send_status({
+                    "ok": False,
+                    "reset": True,
+                    "error": f"The ASIO driver of {drv_name} was reset (its settings changed); the bridge opens it again.",
+                })
+                break
+            if dropped[1] != reported_drops[0] and time.monotonic() - last_drop_report[0] >= 1.0:
+                reported_drops[0] = dropped[1]
+                last_drop_report[0] = time.monotonic()
+                send_status({"ok": True, "droppedFrames": dropped[0], "droppedBlocks": dropped[1]})
             if local_panel_evt.is_set():
                 local_panel_evt.clear()
                 try:
@@ -1563,6 +1594,50 @@ def _run_asio_capture_worker(drv_name, clsid_str, requested_rate, max_channels):
     os._exit(0)
 
 
+def _drain_tail(stream, limit=8192):
+    """Reads a child's pipe until it closes, keeping its last `limit` bytes (for an error message): an unread pipe
+    fills and blocks the child's next write, which froze the capture (audit P7.14). Returns (thread, bytearray)."""
+    tail = bytearray()
+
+    def _run():
+        try:
+            while True:
+                chunk = stream.read1(4096) if hasattr(stream, "read1") else stream.read(4096)
+                if not chunk:
+                    break
+                tail.extend(chunk)
+                if len(tail) > limit:
+                    del tail[: len(tail) - limit]
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    return t, tail
+
+
+def _apply_capture_child_status(meta, stats, seen):
+    """One status message of the ASIO capture child: "ready", "error", "reset" (the driver was reset: the capture
+    ends as disconnected, so the bridge opens it again) or "drops" (the child's running totals of dropped blocks,
+    added to the bridge's counts once). seen: {"frames", "blocks"} reported before."""
+    if not meta.get("ok"):
+        msg = str(meta.get("error") or "The ASIO driver failed.")
+        stats["warning"] = msg
+        if meta.get("reset"):
+            stats["disconnected"] = True
+            return "reset"
+        return "error"
+    if "droppedBlocks" in meta:
+        frames = int(meta.get("droppedFrames") or 0)
+        blocks = int(meta.get("droppedBlocks") or 0)
+        stats["droppedFrames"] = stats.get("droppedFrames", 0) + max(0, frames - seen.get("frames", 0))
+        stats["droppedBlocks"] = stats.get("droppedBlocks", 0) + max(0, blocks - seen.get("blocks", 0))
+        seen["frames"] = max(frames, seen.get("frames", 0))
+        seen["blocks"] = max(blocks, seen.get("blocks", 0))
+        return "drops"
+    return "ready"
+
+
 def _start_asio_com_capture(
     device_info, requested_rate, pcm_queue, stats, routing_state, stop_event, panel_event, level_tracker=None, raw_mc_queue=None, raw_mc_state=None
 ):
@@ -1593,6 +1668,8 @@ def _start_asio_com_capture(
                 stderr=subprocess.PIPE,
                 creationflags=no_win,
             )
+            err_thread, err_tail = _drain_tail(proc.stderr)
+            child_drops = {"frames": 0, "blocks": 0}
 
             def _ctrl_pump():
                 while not stop_event.is_set() and proc.poll() is None:
@@ -1629,7 +1706,8 @@ def _start_asio_com_capture(
                     if not ready_evt.is_set():
                         err_txt = ""
                         try:
-                            err_txt = (proc.stderr.read() or b"").decode("utf-8", errors="ignore").strip()
+                            err_thread.join(timeout=1.0)
+                            err_txt = bytes(err_tail).decode("utf-8", errors="ignore").strip()
                         except Exception:
                             pass
                         msg = err_txt or f"ASIO worker exited before ready ({device_info.get('name')})"
@@ -1649,10 +1727,12 @@ def _start_asio_com_capture(
                     if meta_raw is None:
                         break
                     meta = json.loads(meta_raw.decode("utf-8", errors="replace"))
-                    if not meta.get("ok"):
-                        msg = str(meta.get("error") or f"ASIO driver failed for {device_info.get('name')}")
-                        err_holder[0] = msg
-                        stats["warning"] = msg
+                    if not meta.get("ok") and not meta.get("error"):
+                        meta["error"] = f"ASIO driver failed for {device_info.get('name')}"
+                    kind = _apply_capture_child_status(meta, stats, child_drops)
+                    if kind in ("error", "reset"):
+                        if not ready_evt.is_set():
+                            err_holder[0] = stats["warning"]
                         ready_evt.set()
                         break
                     ready_evt.set()
@@ -2100,7 +2180,11 @@ class _ActiveCaptureController:
         """Re-reads the device list after a hot-plug. keep_selected (stems are being recorded): update the
         list but never switch, restart or re-route the interface, which would change the stems silently;
         the full refresh runs when the recording stops."""
-        new_devices = list_audio_devices(include_loopback=include_loopback)
+        with self._lock:
+            cur = self.selected
+            capturing = self.running and cur is not None and not self.stats.get("disconnected")
+            in_use = dict(cur) if capturing and cur.get("backend") == "asio_com" else None
+        new_devices = list_audio_devices(include_loopback=include_loopback, in_use=in_use)
         with self._lock:
             old_sig = [(d.get("id"), d.get("name"), d.get("deviceCategory")) for d in self.devices]
             new_sig = [(d.get("id"), d.get("name"), d.get("deviceCategory")) for d in new_devices]

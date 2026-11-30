@@ -572,7 +572,20 @@
     return UiKit.colorWithAlpha(col, alpha);
   }
 
+  // Read from the CSS once per theme: every timeline draw read it again (a style recalculation each time; audit P7.8).
+  let dawPaletteCache = null;
+  let dawPaletteKey = "";
   function getStudioPalette() {
+    const html = document.documentElement;
+    const body = document.body;
+    const key = `${html.getAttribute("data-theme") || ""}|${html.className}|${body ? `${body.getAttribute("data-theme") || ""}|${body.className}` : ""}`;
+    if (dawPaletteCache && key === dawPaletteKey) return dawPaletteCache;
+    dawPaletteKey = key;
+    dawPaletteCache = readDawPaletteNow();
+    return dawPaletteCache;
+  }
+
+  function readDawPaletteNow() {
     return UiKit.readStudioPalette({
       panel: ["--studio-panel", "#101521"],
       canvasBg: ["--studio-canvas-bg", "#060810"],
@@ -2382,7 +2395,16 @@
       const elapsed = Math.max(0, previewCtx.currentTime - playStartCtxTime) * rate;
       playheadSec = Math.min(layout.totalDuration, playStartTimelineSec + elapsed);
       updateTransportReadout(layout.totalDuration);
-      drawCanvas();
+      if (isRecording) {
+        drawCanvas();
+      } else {
+        placePlayhead();
+        const navNow = performance.now();
+        if (navNow - lastNavigatorDrawAt > 100) {
+          lastNavigatorDrawAt = navNow;
+          drawNavigatorCanvas();
+        }
+      }
       const wrap = $("lsDawCanvasWrap");
       if (wrap && zoomLevel > 1) {
         const pxPlay = (playheadSec / Math.max(10, layout.totalDuration)) * wrap.scrollWidth;
@@ -2410,8 +2432,9 @@
           const gr = Math.min(0, h.getReductionDb() || 0);
           const barEl = $("lsDawCompGrBar") || $("lsDawLimiterGrBar");
           const valEl = $("lsDawCompGrVal") || $("lsDawLimiterGrVal");
-          if (barEl) barEl.style.width = `${Math.max(0, Math.min(100, (Math.abs(gr) / 18) * 100)).toFixed(1)}%`;
-          if (valEl) valEl.textContent = `${gr.toFixed(1)} dB`;
+          const grW = `${Math.max(0, Math.min(100, (Math.abs(gr) / 18) * 100)).toFixed(1)}%`;
+          if (barEl && barEl.style.width !== grW) barEl.style.width = grW;
+          if (valEl && valEl.textContent !== `${gr.toFixed(1)} dB`) valEl.textContent = `${gr.toFixed(1)} dB`;
         }
       }
       if (playheadSec >= layout.totalDuration) {
@@ -2427,8 +2450,31 @@
   function updateTransportReadout(totalDur) {
     const el = $("lsDawTimecode");
     if (el) {
-      el.textContent = `${formatTimecode(playheadSec, true)} / ${formatTimecode(totalDur || 0, false)}`;
+      const text = `${formatTimecode(playheadSec, true)} / ${formatTimecode(totalDur || 0, false)}`;
+      if (el.textContent !== text) el.textContent = text;
     }
+  }
+
+  // ---- The playhead (audit P7.8) ----
+  // An element over the timeline, moved by transform: playback repainted the whole timeline (every clip's
+  // waveform) on every frame just to move this line. A DAW recording still redraws: its lanes grow with it.
+  let playheadEl = null;
+  let timelineGeom = null; // { w, h, totalDur } of the last timeline draw, in CSS pixels
+  let lastNavigatorDrawAt = 0;
+  function placePlayhead() {
+    const wrap = $("lsDawCanvasWrap");
+    if (!wrap || !timelineGeom) return;
+    if (!playheadEl || playheadEl.parentElement !== wrap) {
+      playheadEl = document.createElement("div");
+      playheadEl.className = "ls-daw-playhead";
+      playheadEl.setAttribute("aria-hidden", "true");
+      wrap.appendChild(playheadEl);
+    }
+    const x = Math.max(0, Math.min(timelineGeom.w - 1, (playheadSec / timelineGeom.totalDur) * timelineGeom.w));
+    const h = `${timelineGeom.h}px`;
+    if (playheadEl.style.height !== h) playheadEl.style.height = h;
+    const t = `translateX(${x.toFixed(1)}px)`;
+    if (playheadEl.style.transform !== t) playheadEl.style.transform = t;
   }
 
   /* ================= Dynamic Track Headers UI ================= */
@@ -4075,6 +4121,9 @@
     }
   }
 
+  // The timeline canvas's widest backing store (32767 is the most every browser allows).
+  const MAX_TIMELINE_CANVAS_PX = 32000;
+
   function drawCanvas() {
     const canvas = $("lsDawCanvas");
     const wrap = $("lsDawCanvasWrap");
@@ -4091,16 +4140,22 @@
     const tracks = state.tracks || [];
     const canvasH = Math.max(226, rulerH + tracks.length * (laneH + laneGap) + 6);
 
+    // Whole device pixels: at 125% scaling the size was fractional, never matched, and the canvas was reallocated
+    // on every draw. And never wider than 32000 pixels (the widest canvas every browser takes; at 20x zoom on a 150%
+    // screen it was 54000, about 110 MB): past that the timeline is drawn a little softer across, never down
+    // (audit P7.8).
     const dpr = window.devicePixelRatio || 1;
-    canvas.style.width = `${canvasW}px`;
-    canvas.style.height = `${canvasH}px`;
-    if (canvas.width !== canvasW * dpr || canvas.height !== canvasH * dpr) {
-      canvas.width = canvasW * dpr;
-      canvas.height = canvasH * dpr;
+    const pxW = Math.round(canvasW * Math.min(dpr, MAX_TIMELINE_CANVAS_PX / canvasW));
+    const pxH = Math.round(canvasH * dpr);
+    if (canvas.style.width !== `${canvasW}px`) canvas.style.width = `${canvasW}px`;
+    if (canvas.style.height !== `${canvasH}px`) canvas.style.height = `${canvasH}px`;
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+      canvas.width = pxW;
+      canvas.height = pxH;
     }
 
     const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(pxW / canvasW, 0, 0, pxH / canvasH, 0, 0);
 
     // Dual-theme studio arrangement ground
     ctx.fillStyle = pal.canvasBg;
@@ -4441,29 +4496,11 @@
       ctx.restore();
     }
 
-    // Playhead (CTI): a glowing gold line with its head on the ruler
-    const pxPlay = playheadSec * pxPerSec;
-    ctx.save();
-    ctx.shadowColor = colorWithAlpha(pal.playhead, 0.8);
-    ctx.shadowBlur = 8;
-    ctx.strokeStyle = pal.playhead;
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(pxPlay, 0);
-    ctx.lineTo(pxPlay, canvasH);
-    ctx.stroke();
+    // Playhead (CTI): a glowing gold line with its head on the ruler, an element over the canvas (placePlayhead).
+    timelineGeom = { w: canvasW, h: canvasH, totalDur };
+    placePlayhead();
 
-    ctx.fillStyle = pal.playhead;
-    ctx.beginPath();
-    ctx.moveTo(pxPlay - 7, 0);
-    ctx.lineTo(pxPlay + 7, 0);
-    ctx.lineTo(pxPlay + 7, 5);
-    ctx.lineTo(pxPlay, 12);
-    ctx.lineTo(pxPlay - 7, 5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
+    lastNavigatorDrawAt = performance.now();
     drawNavigatorCanvas();
   }
 
