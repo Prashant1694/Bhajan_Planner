@@ -7,7 +7,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const DIR = path.join(__dirname, "..", "public", "css", "sandhya");
-const TOKENS = fs.readFileSync(path.join(DIR, "tokens.css"), "utf8");
+// Every line ending is read as LF: a Windows checkout has CRLF.
+const read = (file) => fs.readFileSync(file, "utf8").replace(/\r\n?/g, "\n");
+const TOKENS = read(path.join(DIR, "tokens.css"));
 
 function block(selectorStart) {
   const start = TOKENS.indexOf(selectorStart);
@@ -103,7 +105,7 @@ test("R0.1: the new style sheets keep to the system's rules", () => {
   const problems = [];
   for (const file of files) {
     const rel = path.relative(DIR, file).replace(/\\/g, "/");
-    const css = fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const css = read(file).replace(/\/\*[\s\S]*?\*\//g, "");
     // Colours come from tokens.css only (fonts.css has none).
     if (rel !== "tokens.css" && /#[0-9a-f]{3,8}\b|rgba?\(\s*\d/i.test(css)) problems.push(`${rel}: a raw colour; use a token`);
     // The font shorthand would reset the lining numbers that the base sets once.
