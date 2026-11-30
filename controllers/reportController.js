@@ -450,24 +450,31 @@ exports.updateReport = async (req, res) => {
     const admin = req.session.admin;
     const adminName = admin ? admin.display_name || admin.username || "Admin" : "Admin";
 
-    const updatePayload = {
-      admin_response: admin_response !== undefined ? admin_response.trim() : report.admin_response,
-      admin_notes: admin_notes !== undefined ? admin_notes.trim() : report.admin_notes,
-      reviewed_by: adminName,
-      reviewed_at: new Date(),
-      user_viewed_reply: false
-    };
+    // The singer hears about a save only when what they can see changed: a new reply or a new status. Every
+    // save used to notify them again (an internal note too) and mark the reply unread (audit P6.10).
+    const newReply = admin_response !== undefined ? String(admin_response).trim() : (report.admin_response || "");
+    const replyChanged = newReply !== (report.admin_response || "");
+    const validStatus = status && ["pending", "under_review", "resolved", "closed"].includes(status);
+    const statusChanged = Boolean(validStatus && status !== report.status);
 
-    if (status && ["pending", "under_review", "resolved", "closed"].includes(status)) {
+    const updatePayload = {
+      admin_response: newReply,
+      admin_notes: admin_notes !== undefined ? String(admin_notes).trim() : report.admin_notes,
+      reviewed_by: adminName,
+      reviewed_at: new Date()
+    };
+    if (replyChanged) updatePayload.user_viewed_reply = false;
+
+    if (validStatus) {
       updatePayload.status = status;
-      if (status === "resolved" || status === "closed") {
+      if (statusChanged && (status === "resolved" || status === "closed")) {
         updatePayload.resolved_at = new Date();
       }
     }
 
     await report.update(updatePayload);
 
-    if (report.singer_id) {
+    if (report.singer_id && (replyChanged || statusChanged)) {
       try {
         const notificationService = require("../services/notificationService");
         const statusLabel = (status || report.status).replace("_", " ");
@@ -476,8 +483,8 @@ exports.updateReport = async (req, res) => {
           status === "resolved"
             ? `✅ ${isGeneral ? "Report" : "Ticket"} Resolved: ${report.bhajan_title}`
             : `💬 Coordinator Update: ${report.ticket_code}`;
-        const notifBody = admin_response
-          ? `${adminName} replied: "${admin_response.slice(0, 100)}${admin_response.length > 100 ? "..." : ""}"`
+        const notifBody = replyChanged && newReply
+          ? `${adminName} replied: "${newReply.slice(0, 100)}${newReply.length > 100 ? "..." : ""}"`
           : isGeneral
             ? `Your report (${report.ticket_code}) for "${report.bhajan_title}" is now ${statusLabel}.`
             : `Your correction ticket for "${report.bhajan_title}" status is now ${statusLabel}.`;

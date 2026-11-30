@@ -149,8 +149,7 @@
       p === "/my-reports" ||
       p === "/my-activity" ||
       p === "/notification-settings" ||
-      p === "/singer-dictionary" ||
-      p === "/session-select"
+      p === "/singer-dictionary"
     );
   }
 
@@ -159,7 +158,6 @@
     if (p === "/" || p === "") return "home";
     if (
       p.startsWith("/submit-form") ||
-      p.startsWith("/submission-status") ||
       p === "/singer-dictionary"
     ) {
       return "singer";
@@ -167,7 +165,7 @@
     if (p.startsWith("/master-bank") || p.startsWith("/bhajan/")) {
       return "bank";
     }
-    if (p.startsWith("/plan-view") || p === "/session-select" || p === "/database") {
+    if (p.startsWith("/plan-view") || p === "/database") {
       return "plan";
     }
     if (

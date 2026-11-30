@@ -41,6 +41,25 @@
   const deviceId = getDeviceId();
   window.BP_DEVICE_ID = deviceId;
 
+  // "Disable notifications" on this device is a choice that stays: while the browser's permission stayed
+  // granted, the next page load subscribed again (audit P6.7). Only an explicit "Enable" clears it.
+  const OPT_OUT_KEY = "bp_push_opted_out";
+  function isOptedOut() {
+    try {
+      return localStorage.getItem(OPT_OUT_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function setOptedOut(optedOut) {
+    try {
+      if (optedOut) localStorage.setItem(OPT_OUT_KEY, "1");
+      else localStorage.removeItem(OPT_OUT_KEY);
+    } catch {
+      // storage unavailable: nothing to remember
+    }
+  }
+
   // ── Web Push helpers (preserves transient user activation & avoids stale key errors) ──
   let cachedVapidPublicKey = null;
   let vapidPrefetchPromise = null;
@@ -130,6 +149,8 @@
   async function subscribeDevice(options) {
     const opts = options || {};
     const requestPermission = opts.requestPermission !== false;
+    // A subscribe that may ask for permission is the person's own tap on "Enable": it ends an opt-out.
+    if (requestPermission) setOptedOut(false);
     const info = getPushSupportInfo();
 
     if (!info.isSecureContext) {
@@ -291,6 +312,7 @@
   }
 
   async function autoSyncIfGranted() {
+    if (isOptedOut()) return;
     const info = getPushSupportInfo();
     if (!info.supported || info.permission !== "granted") return;
     try {
@@ -324,7 +346,9 @@
     subscribeDevice,
     syncToServer: syncPushSubscriptionToServer,
     enableNativePushOneTap,
-    autoSyncIfGranted
+    autoSyncIfGranted,
+    isOptedOut,
+    setOptedOut
   };
 
   if ("serviceWorker" in navigator) {

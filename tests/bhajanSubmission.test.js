@@ -155,7 +155,10 @@ test("POST /submit-form succeeds with _csrf in body (standard browser form submi
   const csrfToken = inputMatch[1];
 
   const dateMatch = formPage.text.match(/name="session_date" value="([^"]+)"/);
-  const sessionDate = dateMatch ? dateMatch[1] : "2026-10-15";
+  // (When two dates are open the form first asks which: then take the first open one. Marking a closed date is
+  // refused since audit P6.1.)
+  const { getAvailableDates } = require("../services/plannerService");
+  const sessionDate = dateMatch ? dateMatch[1] : Array.from((await getAvailableDates()).dates.keys()).sort()[0];
 
   const mb = await MasterBhajan.findOne({ where: { deity: "Ganesha", is_active: true } });
   assert.ok(mb, "Should find active Ganesha master bhajan");

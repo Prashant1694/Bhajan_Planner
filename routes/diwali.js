@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
+const { sanitizeInputs } = require("../middleware/security");
 const diwaliController = require("../controllers/diwaliController");
 const {
   requireLogin,
@@ -58,7 +59,14 @@ router.post(
   upload.single("file"),
   diwaliController.previewImport
 );
-router.post("/admin/diwali/import/confirm", requireLogin, diwaliController.confirmImport);
+// A whole year's pairs and bhajans (up to 2 MB of JSON), read once the admin is known (audit P6.12; see app.js).
+router.post(
+  "/admin/diwali/import/confirm",
+  requireLogin,
+  express.json({ limit: "2mb" }),
+  sanitizeInputs,
+  diwaliController.confirmImport
+);
 
 // Yearly Data Export (Independent of sequence generation)
 router.get("/admin/diwali/export/yearly", requireLogin, diwaliController.exportYearly);

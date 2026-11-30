@@ -15,9 +15,10 @@ function isAdminPath(path) {
 
 /** The base values (app.js), synchronously. Returns whether this request is a shell fragment. */
 function applyBaseLocals(req, res) {
-  const { safeJson } = require("./helpers");
+  const { safeJson, toDateTimeInputValue } = require("./helpers");
   const { getPwaMetadata } = require("./pwaConfig");
   res.locals.safeJson = safeJson;
+  res.locals.toDateTimeInputValue = toDateTimeInputValue;
   res.locals.appVersion = require("./appVersion").APP_VERSION;
   try {
     const { generateToken } = require("../middleware/csrfProtection");

@@ -11,7 +11,7 @@ const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const bcrypt = require("bcrypt");
 const path = require("path");
-const { getAvailableDates } = require("../services/plannerService");
+const { getAvailableDates, DEFAULT_MIN_REQUIRED, DEFAULT_MAX_ALLOWED } = require("../services/plannerService");
 const {
   isValidCalendarDate,
   validateCopySession,
@@ -728,10 +728,33 @@ exports.showRules = async (req, res) => {
   }
 };
 
+// A rule's two numbers: whole numbers from 0 to 99, an empty field meaning the default (it was saved as null,
+// which then blocked the deity; a bad value failed with a 500; audit P6.2).
+function readRuleLimits(rule) {
+  const read = (value, fallback) => (value === null || value === undefined || value === "" ? fallback : Number(value));
+  const min = read(rule.min_required, DEFAULT_MIN_REQUIRED);
+  const max = read(rule.max_allowed, DEFAULT_MAX_ALLOWED);
+  const name = String(rule.deity_name || "").trim();
+  if (!name || !DEITY_ORDER.includes(name)) return { error: "An unknown deity was sent. Please reload the page." };
+  if (![min, max].every((n) => Number.isInteger(n) && n >= 0 && n <= 99)) {
+    return { error: `${name}: each number must be a whole number from 0 to 99.` };
+  }
+  if (min > max) return { error: `${name}: the number required cannot be more than the number allowed.` };
+  return { rule: { deity_name: name, min_required: min, max_allowed: max } };
+}
+
 exports.updateRules = async (req, res) => {
   try {
-    const newRules = req.body.rules;
     const date = req.body.date || "default";
+    if (!Array.isArray(req.body.rules) || (date !== "default" && !isValidCalendarDate(String(date)))) {
+      return res.status(400).json({ success: false, error: "The rules could not be read. Please reload the page and try again." });
+    }
+    const newRules = [];
+    for (const raw of req.body.rules) {
+      const checked = readRuleLimits(raw || {});
+      if (checked.error) return res.status(400).json({ success: false, error: checked.error });
+      newRules.push(checked.rule);
+    }
     await sequelize.transaction(async (t) => {
       for (const rule of newRules) {
         const existing = await DeityRule.findOne({
@@ -846,13 +869,25 @@ exports.copySession = async (req, res) => {
         transaction: t
       });
 
-      const newSubs = sourceSubs.map((s) => {
+      // A title the target already has is not copied again: copying twice gave two of every bhajan (audit P6.3).
+      const targetSubs = await BhajanSubmission.findAll({
+        where: { session_date: target_date },
+        attributes: ["title"],
+        raw: true,
+        transaction: t
+      });
+      const inTarget = new Set(targetSubs.map((s) => normalizeTitleKey(s.title || "")));
+      const newSubs = [];
+      for (const s of sourceSubs) {
+        const key = normalizeTitleKey(s.title || "");
+        if (inTarget.has(key)) continue;
+        inTarget.add(key);
         delete s.id;
         s.session_date = target_date;
         s.list_order = 0;
         s.created_at = new Date();
-        return s;
-      });
+        newSubs.push(s);
+      }
       if (newSubs.length > 0) {
         await BhajanSubmission.bulkCreate(newSubs, { transaction: t });
       }

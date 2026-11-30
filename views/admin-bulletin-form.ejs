@@ -46,7 +46,7 @@
   <div class="form-group">
     <label for="bulletinExpiry">Expiry Date (optional)</label>
     <input type="datetime-local" id="bulletinExpiry" name="expires_at"
-      value="<%= bulletin && bulletin.expires_at ? new Date(bulletin.expires_at).toISOString().slice(0,16) : '' %>">
+      value="<%= bulletin && bulletin.expires_at ? toDateTimeInputValue(bulletin.expires_at) : '' %>">
   </div>
 
   <div class="form-group">

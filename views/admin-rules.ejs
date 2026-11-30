@@ -234,41 +234,5 @@
     if (d) d.textContent = `Showing ${visible} of ${rows.length} Deities`;
   }
 
-  function saveDeityRules() {
-    const date = document.getElementById('ruleDate').value;
-    const rows = document.querySelectorAll('#rulesTableBody tr');
-    const rules = [];
-
-    rows.forEach(r => {
-      const deityName = r.querySelector('.rule-deity')?.value;
-      const minRequired = parseInt(r.querySelector('.rule-min')?.value, 10) || 0;
-      const maxAllowed = parseInt(r.querySelector('.rule-max')?.value, 10) || 0;
-      if (deityName) {
-        rules.push({ deity_name: deityName, min_required: minRequired, max_allowed: maxAllowed });
-      }
-    });
-
-    const topBtn = document.getElementById('topSaveBtn');
-    if (topBtn) topBtn.textContent = 'Saving...';
-
-    fetch('/api/admin/rules', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date, rules })
-    })
-    .then(res => res.json())
-    .then(data => {
-      if (data.success) {
-        alert('Deity rules saved successfully!');
-        location.reload();
-      } else {
-        alert('Error saving rules: ' + (data.message || 'Server error'));
-        if (topBtn) topBtn.textContent = 'Save Rules';
-      }
-    })
-    .catch(() => {
-      alert('Network error saving deity rules.');
-      if (topBtn) topBtn.textContent = 'Save Rules';
-    });
-  }
+  // (Saving: saveDeityRules in public/js/script.js. A copy here posted to a route that does not exist; P6.2.)
 </script>

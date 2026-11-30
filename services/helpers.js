@@ -323,7 +323,28 @@ function safeJson(value) {
     .replace(/\u2029/g, "\\u2029");
 }
 
+// A moment as a datetime-local input shows it, in the app's time zone ("2026-12-05T19:00"). The server reads the
+// value back in that zone (app.js sets TZ). The bulletin form used toISOString(), which is UTC: each save moved
+// the expiry 5 h 30 earlier (audit P6.8).
+function toDateTimeInputValue(date) {
+  if (!date) return "";
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(d);
+  const get = (type) => (parts.find((p) => p.type === type) || {}).value;
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+}
+
 module.exports = {
+  toDateTimeInputValue,
   DEITY_ORDER,
   SPEED_ORDER,
   deityOrderKey,

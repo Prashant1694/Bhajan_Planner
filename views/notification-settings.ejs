@@ -660,6 +660,9 @@
         body: JSON.stringify({ device_id: deviceId, endpoint: browserSub ? browserSub.endpoint : '' })
       });
       if (browserSub) await browserSub.unsubscribe();
+      // Remembered on this device: the next page load no longer subscribes again (audit P6.7).
+      if (window.BPPush && typeof window.BPPush.setOptedOut === 'function') window.BPPush.setOptedOut(true);
+      else localStorage.setItem('bp_push_opted_out', '1');
       checkStatus();
     } catch (err) {
       console.error('Unsubscribe error:', err);

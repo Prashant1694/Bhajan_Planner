@@ -31,6 +31,7 @@ const {
 const {
   normalizeBhajanTitle,
   getAvailableDates,
+  ruleLimits,
   buildDeityStatus,
   buildDeityCardsData,
   buildSessionOptions
@@ -244,6 +245,29 @@ exports.submitForm = async (req, res) => {
       });
     }
 
+    // A real day: "2027-02-31" passed the format check and was stored as 'Invalid date', which then sat under
+    // "upcoming" for good (audit P6.1).
+    if (!isValidCalendarDate(session_date)) {
+      return renderStatusPage(res, 400, {
+        heading: "Invalid Session Date",
+        messageHtml: "That date does not exist. Please choose a session date from the form.",
+        backHref: "/submit-form"
+      });
+    }
+
+    // A singer marks only a date that is open for marking (the dates the form offers); a closed or past date
+    // was accepted when posted directly (audit P6.1). Admins may still mark any date.
+    if (!isAdmin) {
+      const { dates: openDates } = await getAvailableDates();
+      if (!openDates.has(session_date)) {
+        return renderStatusPage(res, 400, {
+          heading: "Session Not Open",
+          messageHtml: "Marking is not open for that date. Please choose one of the session dates on the form.",
+          backHref: "/submit-form"
+        });
+      }
+    }
+
     // Free-text fields have limits (audit P2.5): an uncapped pitch once made every plan page and its PDF
     // spend seconds per row, and the gender is copied into the singer's own record.
     const tooLong = [
@@ -407,8 +431,7 @@ exports.submitForm = async (req, res) => {
           rules = await DeityRule.findAll({ where: { session_date: "default" }, transaction: t });
         }
 
-        const ruleForDeity = rules.find((r) => r.deity_name === deity) || { max_allowed: 2 };
-        const maxAllowed = ruleForDeity.max_allowed;
+        const { max: maxAllowed } = ruleLimits(rules.find((r) => r.deity_name === deity));
 
         if (maxAllowed === 0) {
           const err = new Error("DEITY_BLOCKED");

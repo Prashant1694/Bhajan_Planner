@@ -48,6 +48,17 @@ const getAvailableDates = async () => {
   return { dates, status };
 };
 
+// A deity rule's limits. An emptied field was saved as null, and 0 >= null is true: the deity counted as full
+// (audit P6.2). An empty field means the default: none required, two allowed.
+const DEFAULT_MIN_REQUIRED = 0;
+const DEFAULT_MAX_ALLOWED = 2;
+function ruleLimits(rule) {
+  return {
+    min: rule && Number.isInteger(rule.min_required) ? rule.min_required : DEFAULT_MIN_REQUIRED,
+    max: rule && Number.isInteger(rule.max_allowed) ? rule.max_allowed : DEFAULT_MAX_ALLOWED
+  };
+}
+
 /**
  * Computes deity status map and card counts for a session
  */
@@ -68,10 +79,8 @@ function buildDeityStatus(rules, submissions) {
   ];
 
   ALL_DEITIES.forEach((d) => {
-    const rule = rules.find((r) => r.deity_name === d) || {
-      min_required: 0,
-      max_allowed: 2
-    };
+    const { min, max } = ruleLimits(rules.find((r) => r.deity_name === d));
+    const rule = { min_required: min, max_allowed: max };
     deityStatus[d] = {
       taken: false,
       count: 0,
@@ -269,5 +278,8 @@ module.exports = {
   buildDeityStatus,
   buildDeityCardsData,
   generateDeityCardsHtml,
-  buildSessionOptions
+  buildSessionOptions,
+  ruleLimits,
+  DEFAULT_MIN_REQUIRED,
+  DEFAULT_MAX_ALLOWED
 };

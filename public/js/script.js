@@ -1502,11 +1502,18 @@ function saveDeityRules() {
   const rules = [];
   const trs = table.getElementsByTagName("tbody")[0].getElementsByTagName("tr");
 
+  // An empty field goes as null: the server reads it as the default (audit P6.2).
+  const readLimit = (input) => {
+    const n = parseInt(input.value, 10);
+    return Number.isNaN(n) ? null : n;
+  };
   for (const tr of trs) {
     const deity = tr.querySelector(".rule-deity").value;
-    const min = parseInt(tr.querySelector(".rule-min").value, 10);
-    const max = parseInt(tr.querySelector(".rule-max").value, 10);
-    rules.push({ deity_name: deity, min_required: min, max_allowed: max });
+    rules.push({
+      deity_name: deity,
+      min_required: readLimit(tr.querySelector(".rule-min")),
+      max_allowed: readLimit(tr.querySelector(".rule-max"))
+    });
   }
 
   fetch("/admin/update-rules", {
