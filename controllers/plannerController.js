@@ -25,7 +25,6 @@ const {
   getMasterCatalog,
   getSingersCatalog,
   invalidateSingerCache,
-  findMasterByTitle,
   findMasterForSubmission
 } = require("../services/catalogCache");
 const {
@@ -1013,62 +1012,6 @@ exports.exportSessionPdf = async (req, res) => {
   } catch (error) {
     console.error(`[Req ${req.id || ""}] exportSessionPdf error:`, error);
     return serverFailed(req, res, error, "make the session PDF");
-  }
-};
-
-exports.submitApi = async (req, res) => {
-  try {
-    const { session_date, singer_name, partner_name, bhajans } = req.body;
-    if (!session_date || !singer_name || !Array.isArray(bhajans) || bhajans.length === 0) {
-      return res.status(400).json({
-        error: "Validation failed: session_date, singer_name, and bhajans array are required."
-      });
-    }
-    // The same limits as the form (audit P2.5).
-    const textOk = (value, max) => value == null || (typeof value === "string" && value.trim().length <= max);
-    const badBhajan = bhajans.find(
-      (b) =>
-        !b || typeof b !== "object" ||
-        !textOk(b.title, 200) || !textOk(b.deity, 60) || !textOk(b.speed, 30) ||
-        !textOk(b.scale, 30) || (b.scale && !/^[0-9A-Za-z#.+/ ()-]*$/.test(String(b.scale).trim()))
-    );
-    if (
-      !isValidCalendarDate(String(session_date)) ||
-      !textOk(singer_name, 100) || !textOk(partner_name, 100) ||
-      bhajans.length > 100 || badBhajan
-    ) {
-      return res.status(400).json({ error: "Validation failed: a date, name, title or pitch is not valid or too long." });
-    }
-
-    const catalog = await getMasterCatalog();
-    await sequelize.transaction(async (t) => {
-      for (const bhajan of bhajans) {
-        if (!bhajan.title || !bhajan.deity) continue;
-        const master = findMasterByTitle(catalog, bhajan.title);
-        await BhajanSubmission.create(
-          {
-            session_date,
-            singer_name,
-            partner_name: partner_name ? partner_name.trim() : null,
-            title: bhajan.title.trim(),
-            master_id: master ? master.id : null,
-            deity: bhajan.deity.trim(),
-            scale: bhajan.scale || null,
-            speed: bhajan.speed || null
-          },
-          { transaction: t }
-        );
-      }
-    });
-
-    res.json({
-      status: "ok",
-      message: "Bhajans saved to database.",
-      total_bhajans_received: bhajans.length
-    });
-  } catch (error) {
-    console.error(`[Req ${req.id || ""}] submitApi error:`, error);
-    res.status(500).json({ error: "Failed to save bhajans." });
   }
 };
 

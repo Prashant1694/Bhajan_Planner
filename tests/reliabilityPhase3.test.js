@@ -341,7 +341,7 @@ test("P3.7: an admin script whose session ended gets 401 JSON; a page still goes
   assert.equal(viaFetchBody.body.code, "signed_out");
   const html = await agent.get("/admin");
   assert.equal(html.status, 302);
-  assert.equal(html.headers.location, "/admin-login");
+  assert.match(html.headers.location, /^\/admin-login(\?next=%2Fadmin[^&]*)?$/); // (the page asked for comes back after sign-in: P6.11)
 });
 
 test("P3.7: a missing page is the app's page; a missing API is JSON", async () => {

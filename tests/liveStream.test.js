@@ -80,7 +80,7 @@ test("Encoder bundle: self-hosted lame.min.js encodes 48kHz stereo 320kbps valid
 test("Live Stream RBAC & Security Headers: non-admin blocked, microphone allowed strictly on /admin/live-stream", async () => {
   const unauthStudio = await request(app).get("/admin/live-stream");
   assert.strictEqual(unauthStudio.status, 302);
-  assert.strictEqual(unauthStudio.headers.location, "/admin-login");
+  assert.match(unauthStudio.headers.location, /^\/admin-login(\?next=%2Fadmin[^&]*)?$/); // (the page asked for comes back after sign-in: P6.11)
 
   const unauthStart = await request(app).post("/api/admin/live-stream/start").send({});
   assert.strictEqual(unauthStart.status, 403); // CSRF check or 401 before session

@@ -1,5 +1,5 @@
 const AdminUser = require("../models/AdminUser");
-const { wantsJson } = require("../services/errorResponse");
+const { wantsJson, sameSitePath } = require("../services/errorResponse");
 
 const adminCache = new Map(); // adminId -> { user, cachedAt }
 const ADMIN_CACHE_TTL_MS = 60 * 1000; // 60-second in-memory cache
@@ -123,6 +123,11 @@ function signedOut(req, res) {
       error: "Your admin session has ended. Sign in again.",
       code: "signed_out"
     });
+  }
+  // After signing in, back to the admin page that was asked for (it was always the dashboard; audit P6.11).
+  const wanted = req.method === "GET" ? sameSitePath(req, req.originalUrl) : null;
+  if (wanted && (wanted === "/admin" || wanted.startsWith("/admin/"))) {
+    return res.redirect(`/admin-login?next=${encodeURIComponent(wanted)}`);
   }
   return res.redirect("/admin-login");
 }

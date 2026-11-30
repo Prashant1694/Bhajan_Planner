@@ -492,3 +492,110 @@ test("P6.13 and P6.14: the Excel import reads real-world sheets, keeps a pair to
   assert.equal(second.skippedBhajansCount, 4);
   assert.equal(await models.DiwaliParticipant.count({ where: { event_id: event.id } }), 2);
 });
+
+test("P6.5: online means seen in the last 90 s; a heartbeat's visitor is a guest; availability keeps the dates ahead", async () => {
+  const UserPresence = require("../models/UserPresence");
+  const { flushActivityBuffer } = require("../middleware/activityTracker");
+  await flushActivityBuffer();
+  await UserPresence.destroy({ where: {} });
+  await UserPresence.bulkCreate([
+    { session_id: "p65_recent", username: "Guest Devotee", user_type: "guest", last_seen_at: new Date(Date.now() - 60 * 1000) },
+    { session_id: "p65_gone", username: "Guest Devotee", user_type: "guest", last_seen_at: new Date(Date.now() - 120 * 1000) }
+  ]);
+  const { agent } = await loginAdmin("10.61.11.1");
+  const feed = await agent.get("/api/admin/activity-feed").set("Accept", "application/json");
+  const online = Object.fromEntries(feed.body.presenceList.map((p) => [p.session_id, p.isOnline]));
+  assert.equal(online.p65_recent, true, "a page whose last heartbeat came 60 s ago is online");
+  assert.equal(online.p65_gone, false);
+
+  const visitor = request.agent(app).set("X-Forwarded-For", "10.61.11.2");
+  const page = await visitor.get("/bulletins");
+  await visitor.post("/api/activity/heartbeat").set("X-CSRF-Token", extractCsrf(page.text)).send({ page: "/" });
+  await flushActivityBuffer();
+  const beats = await UserPresence.findAll({ where: { current_page: "/" } });
+  assert.ok(beats.length >= 1 && beats.every((p) => p.user_type === "guest"), beats.map((p) => p.user_type).join(","));
+
+  // Availability: 24 dates already stored (past ones among them); a newly marked Thursday is kept.
+  const Singer = require("../models/Singer");
+  const { getLocalDateStr } = require("../services/helpers");
+  const past = Array.from({ length: 24 }, (_, i) => `2025-${String((i % 12) + 1).padStart(2, "0")}-${String((i % 27) + 1).padStart(2, "0")}`);
+  await Singer.update({ unavailable_dates: JSON.stringify(past) }, { where: { id: 1 } });
+  const singer = request.agent(app).set("X-Forwarded-For", "10.61.11.3");
+  const loginPage = await singer.get("/singer/login");
+  await singer.post("/api/singer/login").set("X-CSRF-Token", extractCsrf(loginPage.text)).send({ singer_id: 1, pin: "1234" });
+  const hub = await singer.get("/singer/hub");
+  const [y, m, d] = getLocalDateStr(new Date()).split("-").map(Number);
+  const ahead = getLocalDateStr(new Date(y, m - 1, d + 10, 12));
+  const res = await singer.post("/api/singer/availability").set("X-CSRF-Token", extractCsrf(hub.text)).send({ toggle_date: ahead });
+  assert.equal(res.status, 200, String(res.text).slice(0, 200));
+  assert.deepEqual(res.body.unavailable_dates, [ahead], "past dates dropped, the new one kept");
+});
+
+test("P6.5: 'sung recently' looks at the last 30 days up to today, a coming booking is said as one; POST /submit is gone", async () => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const { getLocalDateStr } = require("../services/helpers");
+  const [y, m, d] = getLocalDateStr(new Date()).split("-").map(Number);
+  const day = (offset) => getLocalDateStr(new Date(y, m - 1, d + offset, 12));
+  const base = { singer_name: "Cooldown Singer", gender: "Male", deity: "Sai", speed: "Medium", scale: "5" };
+  await BhajanSubmission.create({ ...base, title: "P65 Upcoming Only", session_date: day(5) });
+  await BhajanSubmission.create({ ...base, title: "P65 Sung Lately", session_date: day(-10) });
+  const upcoming = await request(app).get("/api/check-cooldown?title=" + encodeURIComponent("P65 Upcoming Only")).set("X-Forwarded-For", "10.61.12.1");
+  assert.ok(upcoming.body && upcoming.body.upcoming === true, "an upcoming session is a booking, not 'sung recently'");
+  const lately = await request(app).get("/api/check-cooldown?title=" + encodeURIComponent("P65 Sung Lately")).set("X-Forwarded-For", "10.61.12.1");
+  assert.equal(lately.body && lately.body.session_date, day(-10));
+  assert.ok(!lately.body.upcoming);
+
+  const { agent, csrf } = await loginAdmin("10.61.12.2");
+  const bulk = await agent.post("/submit").set("X-CSRF-Token", csrf).set("Accept", "application/json").send({ session_date: day(-3), singer_name: "X", bhajans: [{ title: "A", deity: "Sai" }] });
+  assert.equal(bulk.status, 404);
+});
+
+test("P6.11: a report and the session-audio changes are written to the activity log", async () => {
+  const ActivityLog = require("../models/ActivityLog");
+  const visitor = request.agent(app).set("X-Forwarded-For", "10.61.13.1");
+  const page = await visitor.get("/bulletins");
+  const res = await visitor.post("/api/reports/submit").set("X-CSRF-Token", extractCsrf(page.text)).send({
+    report_type: "general",
+    subject: "P611 Logged Report",
+    categories: ["missing_bhajan"],
+    description: "Please add this bhajan.",
+    reporter_name: "Log Check",
+    visitor_id: "vid-p611",
+    page_context: "/master-bank"
+  });
+  assert.equal(res.status, 201);
+  const entry = await ActivityLog.findOne({ where: { action: "REPORT_SUBMITTED" }, order: [["id", "DESC"]] });
+  assert.ok(entry, "the report is in the activity log");
+  assert.match(entry.details, /P611 Logged Report/);
+  for (const rel of ["controllers/sessionAudioController.js", "services/r2UploadService.js"]) {
+    const src = read(rel);
+    const creates = src.split("ActivityLog.create(").slice(1);
+    assert.ok(creates.length > 0 && creates.every((c) => /page_url:/.test(c.slice(0, 900))), `${rel}: every entry sets page_url`);
+  }
+});
+
+test("P6.11: after signing in, an admin lands on the admin page they asked for (only a path on this site)", async () => {
+  const visitor = request.agent(app).set("X-Forwarded-For", "10.61.14.1");
+  const asked = await visitor.get("/admin/singers");
+  assert.equal(asked.status, 302);
+  assert.equal(asked.headers.location, "/admin-login?next=%2Fadmin%2Fsingers");
+  const form = await visitor.get(asked.headers.location);
+  assert.match(form.text, /name="next" value="\/admin\/singers"/);
+  const login = await visitor.post("/admin-login").type("form").send({
+    username: process.env.SUPER_ADMIN_USER,
+    password: process.env.SUPER_ADMIN_PASS,
+    next: "/admin/singers",
+    _csrf: extractCsrf(form.text)
+  });
+  assert.match(login.text, /location\.href = "\/admin\/singers"/);
+
+  const other = request.agent(app).set("X-Forwarded-For", "10.61.14.2");
+  const otherForm = await other.get("/admin-login?next=" + encodeURIComponent("https://evil.example/admin"));
+  const offsite = await other.post("/admin-login").type("form").send({
+    username: process.env.SUPER_ADMIN_USER,
+    password: process.env.SUPER_ADMIN_PASS,
+    next: "https://evil.example/admin",
+    _csrf: extractCsrf(otherForm.text)
+  });
+  assert.match(offsite.text, /location\.href = "\/admin"/, "anything else goes to the dashboard");
+});

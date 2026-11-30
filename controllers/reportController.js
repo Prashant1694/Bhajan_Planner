@@ -187,6 +187,10 @@ exports.submitReport = async (req, res) => {
         username: effectiveReporterName || "Anonymous Devotee",
         action: "REPORT_SUBMITTED",
         details: `[${resolvedType === "general" ? "General" : "Bhajan"}] Report ${code} filed for "${cleanTitle}"`,
+        // Required: without it the entry failed and was never written (audit P6.11).
+        section: "Reports",
+        page_url: String(req.originalUrl || "/api/reports").slice(0, 500),
+        method: req.method || "POST",
         ip_address: req.ip || req.socket?.remoteAddress || "127.0.0.1",
         user_agent: req.headers["user-agent"] || "",
         created_at: new Date()

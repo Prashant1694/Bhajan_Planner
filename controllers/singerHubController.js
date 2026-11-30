@@ -852,7 +852,10 @@ exports.updateAvailability = async (req, res) => {
       return res.status(400).json({ error: "Invalid date payload." });
     }
 
-    const deduped = Array.from(new Set(nextDates)).sort().slice(0, 24);
+    // Past dates no longer matter, and a full list keeps the nearest upcoming dates: it kept the oldest 24, so once
+    // 24 dates had built up a newly marked Thursday was silently dropped (audit P6.5).
+    const todayStr = getLocalDateStr(new Date());
+    const deduped = Array.from(new Set(nextDates)).filter((d) => d >= todayStr).sort().slice(0, 24);
     await singer.update({ unavailable_dates: JSON.stringify(deduped) });
     invalidateSingerCache();
 

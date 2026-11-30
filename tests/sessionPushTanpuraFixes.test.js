@@ -63,7 +63,7 @@ test("Admin auth: session cookie has ~90d validity and persists in SQLite Sessio
     .send({ username, password, _csrf: csrf });
 
   assert.strictEqual(loginRes.status, 200);
-  assert.ok(loginRes.text.includes("window.location.href = '/admin'"));
+  assert.ok(loginRes.text.includes("window.location.href = \"/admin\""));
 
   const setCookies = loginRes.headers["set-cookie"] || [];
   const sidCookie = setCookies.find((c) => c.startsWith("connect.sid="));
@@ -133,7 +133,7 @@ test("Admin auth: session cookie has ~90d validity and persists in SQLite Sessio
 
   const adminAfter91Days = await request(app).get("/admin").set("Cookie", cookieHeader);
   assert.strictEqual(adminAfter91Days.status, 302);
-  assert.strictEqual(adminAfter91Days.headers.location, "/admin-login");
+  assert.match(adminAfter91Days.headers.location, /^\/admin-login(\?next=%2Fadmin[^&]*)?$/); // (the page asked for comes back after sign-in: P6.11)
 
   // Re-login and verify explicit POST /logout terminates admin session
   const agent2 = request.agent(app);
@@ -155,7 +155,7 @@ test("Admin auth: session cookie has ~90d validity and persists in SQLite Sessio
 
   const afterLogout = await agent2.get("/admin");
   assert.strictEqual(afterLogout.status, 302);
-  assert.strictEqual(afterLogout.headers.location, "/admin-login");
+  assert.match(afterLogout.headers.location, /^\/admin-login(\?next=%2Fadmin[^&]*)?$/); // (the page asked for comes back after sign-in: P6.11)
 });
 
 test("Admin auth & DB hardening: proxy, WAL FULL sync, shutdown checkpoint & busy resilience", () => {

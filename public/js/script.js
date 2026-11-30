@@ -812,7 +812,9 @@ function initSubmitFormPage(root, url) {
               if (data && warningDiv) {
                 const safeSinger = escapeHTML(data.singer_name);
                 const safeDate = escapeHTML(data.session_date);
-                warningDiv.innerHTML = `<strong>Cool-down warning:</strong> This bhajan was last sung by <strong>${safeSinger}</strong> on <strong>${safeDate}</strong>.`;
+                warningDiv.innerHTML = data.upcoming
+                  ? `<strong>Already booked:</strong> <strong>${safeSinger}</strong> is singing this bhajan on <strong>${safeDate}</strong>.`
+                  : `<strong>Cool-down warning:</strong> This bhajan was last sung by <strong>${safeSinger}</strong> on <strong>${safeDate}</strong>.`;
                 warningDiv.style.display = "block";
               } else if (warningDiv) {
                 warningDiv.style.display = "none";

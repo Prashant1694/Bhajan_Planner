@@ -90,21 +90,31 @@ exports.checkCooldown = async (req, res) => {
     const { title } = req.query;
     if (!title) return res.json(null);
 
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    // The last 30 days in India, up to today: the UTC date was used, and an upcoming session counted as "sung
+    // recently" (audit P6.5).
+    const { getLocalDateStr } = require("../services/helpers");
+    const todayStr = getLocalDateStr(new Date());
+    const [y, m, d] = todayStr.split("-").map(Number);
+    const sinceStr = getLocalDateStr(new Date(y, m - 1, d - 30, 12));
 
+    const sameBhajan = await sameBhajanCondition(title);
     const recentSubmission = await BhajanSubmission.findOne({
       where: {
-        [Sequelize.Op.and]: [
-          await sameBhajanCondition(title),
-          { session_date: { [Sequelize.Op.gte]: thirtyDaysAgo.toISOString().split("T")[0] } }
-        ]
+        [Sequelize.Op.and]: [sameBhajan, { session_date: { [Sequelize.Op.gte]: sinceStr, [Sequelize.Op.lte]: todayStr } }]
       },
       order: [["session_date", "DESC"]],
       raw: true
     });
+    if (recentSubmission) return res.json(recentSubmission);
 
-    res.json(recentSubmission);
+    // Not sung lately but already booked for a coming session: said as a booking (it was shown as "last sung" on
+    // a future date).
+    const booked = await BhajanSubmission.findOne({
+      where: { [Sequelize.Op.and]: [sameBhajan, { session_date: { [Sequelize.Op.gt]: todayStr } }] },
+      order: [["session_date", "ASC"]],
+      raw: true
+    });
+    res.json(booked ? { ...booked, upcoming: true } : null);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to check cooldown:`, error);
     res.status(500).json({ error: "Failed to check bhajan cool-down status." });
@@ -267,15 +277,17 @@ exports.recordHeartbeat = async (req, res) => {
 
     const admin = req.session?.admin || null;
     const singer = req.session?.singer || null;
+    // The same labels as the activity tracker: a visitor is a "guest" ("user" dropped them out of the Activity
+    // Monitor's counts as soon as a heartbeat came in; audit P6.5).
     const userType = admin
       ? admin.role === "super_admin"
         ? "super_admin"
         : "admin"
       : singer
         ? "singer"
-        : "user";
+        : "guest";
     const adminId = admin ? admin.id : null;
-    let username = "Guest User";
+    let username = "Guest Devotee";
     if (admin) {
       const adminName = admin.display_name || admin.displayName || admin.username || "Admin";
       const adminTitleStr = admin.title ? ` (${admin.title})` : "";

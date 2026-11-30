@@ -22,6 +22,7 @@
 
     <form method="post" action="/admin-login" target="_top">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+      <input type="hidden" name="next" value="<%= typeof next !== 'undefined' && next ? next : '/admin' %>" />
 
       <div class="form-group">
         <label for="username">User ID</label>

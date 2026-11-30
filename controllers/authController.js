@@ -104,13 +104,23 @@ async function createAdminSession(req, admin) {
   });
 }
 
+// Where to go after signing in: the admin page that was asked for (a path on this site under /admin), else the
+// dashboard (audit P6.11).
+function adminNextPath(req) {
+  const { sameSitePath } = require("../services/errorResponse");
+  const raw = (req.body && req.body.next) || (req.query && req.query.next) || "";
+  const path = sameSitePath(req, String(raw));
+  return path && (path === "/admin" || path.startsWith("/admin/")) ? path : "/admin";
+}
+
 exports.showLogin = (req, res) => {
   if (req.session && req.session.adminUserId) {
-    return res.redirect("/admin");
+    return res.redirect(adminNextPath(req));
   }
 
   res.render("admin-login", {
     error: null,
+    next: adminNextPath(req),
     googleClientId: getPublicGoogleClientId(req),
     showLoader: true
   });
@@ -131,6 +141,7 @@ exports.login = async (req, res) => {
       await bcrypt.compare(password, DUMMY_ADMIN_BCRYPT_HASH);
       return res.status(401).render("admin-login", {
         error: "Invalid username or password.",
+        next: adminNextPath(req),
         username,
         googleClientId: getPublicGoogleClientId(req),
         showLoader: false
@@ -141,6 +152,7 @@ exports.login = async (req, res) => {
     if (!passwordMatches) {
       return res.status(401).render("admin-login", {
         error: "Invalid username or password.",
+        next: adminNextPath(req),
         username,
         googleClientId: getPublicGoogleClientId(req),
         showLoader: false
@@ -148,6 +160,7 @@ exports.login = async (req, res) => {
     }
 
     await createAdminSession(req, admin);
+    const target = safeJsonStringify(adminNextPath(req));
 
     return res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Logging in...</title></head><body>
       <script>
@@ -157,9 +170,9 @@ exports.login = async (req, res) => {
           localStorage.setItem('bp_admin_role', ${safeJsonStringify(admin.role || "admin")});
         } catch(_) {}
         if (window.top && window.top !== window.self) {
-          window.top.location.href = '/admin';
+          window.top.location.href = ${target};
         } else {
-          window.location.href = '/admin';
+          window.location.href = ${target};
         }
       </script></body></html>`);
   } catch (error) {

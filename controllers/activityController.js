@@ -7,6 +7,10 @@ const { flushActivityBuffer } = require("../middleware/activityTracker");
 const { recordAudit, recentAudit } = require("../services/auditLog");
 const { sendError, serverFailed } = require("../services/errorResponse");
 
+// Online: seen within the last 90 s. Pages send a heartbeat every 60 s and it is written within 5 s, so a 30 s
+// window showed an open page as offline half the time (audit P6.5).
+const ONLINE_WINDOW_MS = 90 * 1000;
+
 exports.showActivityLogs = async (req, res) => {
   try {
     if (!req.session.admin) {
@@ -19,9 +23,9 @@ exports.showActivityLogs = async (req, res) => {
 
     await flushActivityBuffer();
 
-    // 1. Fetch Bounded Presence List & evaluate online status (30 seconds threshold)
+    // 1. Fetch Bounded Presence List & evaluate online status (ONLINE_WINDOW_MS)
     const now = new Date();
-    const thirtySecondsAgo = new Date(now.getTime() - 30 * 1000);
+    const onlineSince = new Date(now.getTime() - ONLINE_WINDOW_MS);
     const presence = await UserPresence.findAll({
       order: [Sequelize.literal("last_seen_at DESC")],
       limit: 50
@@ -30,7 +34,7 @@ exports.showActivityLogs = async (req, res) => {
     const presenceList = presence.map((p) => {
       const pObj = p.toJSON();
       const lastSeen = new Date(pObj.last_seen_at);
-      pObj.isOnline = lastSeen >= thirtySecondsAgo;
+      pObj.isOnline = lastSeen >= onlineSince;
       pObj.timeAgo = Math.max(0, Math.round((now - lastSeen) / 1000));
       return pObj;
     });
@@ -194,12 +198,12 @@ exports.getActivityFeedJson = async (req, res) => {
     });
 
     const now = new Date();
-    const thirtySecondsAgo = new Date(now.getTime() - 30 * 1000);
+    const onlineSince = new Date(now.getTime() - ONLINE_WINDOW_MS);
 
     const presenceList = presence.map((p) => {
       const pObj = p.toJSON();
       const lastSeen = new Date(pObj.last_seen_at);
-      pObj.isOnline = lastSeen >= thirtySecondsAgo;
+      pObj.isOnline = lastSeen >= onlineSince;
       pObj.timeAgo = Math.max(0, Math.round((now - lastSeen) / 1000));
       return pObj;
     });

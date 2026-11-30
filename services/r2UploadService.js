@@ -591,6 +591,11 @@ async function publishSessionAudio(input, ctx) {
   try {
     await ActivityLog.create({
       action: "LIVE_STUDIO_PUBLISH_AUDIO",
+      user_type: "admin",
+      section: "Live Stream Studio",
+      // Required: without it the entry failed and was never written (audit P6.11).
+      page_url: "/api/admin/live-stream/r2/publish",
+      method: "POST",
       details: `Published Cloudflare R2 audio (${role}) for ${cleanDate} ("${cleanTitle}") with ${createdTimestamps.length} timestamps${cleanChecksum ? ` [sha256:${cleanChecksum.slice(0, 12)}]` : ""}${idempotentRetry ? " [idempotent]" : ""}`,
       session_id: cleanDate,
       ip_address: (ctx && ctx.ip) || "127.0.0.1"

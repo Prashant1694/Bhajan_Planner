@@ -167,6 +167,13 @@ exports.saveSessionAudio = async (req, res) => {
         action: created ? "CREATE_SESSION_AUDIO" : "UPDATE_SESSION_AUDIO",
         details: `Linked audio recording for session ${date}: "${title}"`,
         session_id: date,
+        user_type: "admin",
+        admin_id: req.session?.admin?.id || null,
+        username: req.session?.admin?.display_name || req.session?.admin?.username || "Admin",
+        section: "Session Audio",
+        // Required: without it these entries failed and were never written (audit P6.11).
+        page_url: String(req.originalUrl || "/admin").slice(0, 500),
+        method: req.method || "POST",
         ip_address: req.ip || "127.0.0.1"
       });
     } catch (_) {}
@@ -303,6 +310,13 @@ exports.saveAudioTimestamps = async (req, res) => {
         action: "UPDATE_AUDIO_TIMESTAMPS",
         details: `Updated ${newRows.length} bhajan timestamps for session ${date}`,
         session_id: date,
+        user_type: "admin",
+        admin_id: req.session?.admin?.id || null,
+        username: req.session?.admin?.display_name || req.session?.admin?.username || "Admin",
+        section: "Session Audio",
+        // Required: without it these entries failed and were never written (audit P6.11).
+        page_url: String(req.originalUrl || "/admin").slice(0, 500),
+        method: req.method || "POST",
         ip_address: req.ip || "127.0.0.1"
       });
     } catch (_) {}
@@ -357,6 +371,13 @@ exports.deleteSessionAudio = async (req, res) => {
         action: "DELETE_SESSION_AUDIO",
         details: `Removed audio recording for session ${date}`,
         session_id: date,
+        user_type: "admin",
+        admin_id: req.session?.admin?.id || null,
+        username: req.session?.admin?.display_name || req.session?.admin?.username || "Admin",
+        section: "Session Audio",
+        // Required: without it these entries failed and were never written (audit P6.11).
+        page_url: String(req.originalUrl || "/admin").slice(0, 500),
+        method: req.method || "POST",
         ip_address: req.ip || "127.0.0.1"
       });
     } catch (_) {}

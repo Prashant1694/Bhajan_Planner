@@ -213,7 +213,12 @@ test("FEAT-03: Singer Thursday availability toggle surfaces Traveling & Cooldown
   );
   const hubCsrf = extractCsrf(hubGet.text);
 
-  const targetDate = "2026-11-26";
+  // The next Thursday (a past date is dropped from availability since audit P6.5).
+  const { getLocalDateStr } = require("../services/helpers");
+  const [ty, tm, td] = getLocalDateStr(new Date()).split("-").map(Number);
+  const daysToThursday = (4 - new Date(ty, tm - 1, td, 12).getDay() + 7) % 7 || 7;
+  const targetDate = getLocalDateStr(new Date(ty, tm - 1, td + daysToThursday, 12));
+  const priorDate = getLocalDateStr(new Date(ty, tm - 1, td + daysToThursday - 14, 12));
   const availRes = await singerAgent
     .post("/api/singer/availability")
     .set("X-CSRF-Token", hubCsrf)
@@ -224,7 +229,7 @@ test("FEAT-03: Singer Thursday availability toggle surfaces Traveling & Cooldown
 
   // Create a prior session bhajan & same title on targetDate for Test Singer
   await BhajanSubmission.create({
-    session_date: "2026-11-12",
+    session_date: priorDate,
     singer_name: "Other Devotee",
     title: "Sai Ram Cooldown Bhajan",
     deity: "Sai",
