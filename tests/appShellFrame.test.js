@@ -20,10 +20,11 @@ function csrfOf(html) {
   return m ? m[1] : "";
 }
 
-// The frame only: what comes before the first pane and after the last one (a page's own markup sits in its pane).
+// The frame only: what comes before the first pane and after the viewport that holds the panes (a page's own markup,
+// which may have a <main> of its own, sits in its pane).
 function frameOf(html) {
   const start = html.indexOf('<section id="pane-home"');
-  const end = html.indexOf("</main>", start);
+  const end = html.lastIndexOf("</main>");
   assert.ok(start > 0 && end > start, "the panes are there");
   return html.slice(0, start) + html.slice(end);
 }
@@ -90,10 +91,9 @@ test("R1: the frame has no inline handlers, sets the theme before the styles and
   const head = html.slice(0, html.indexOf("</head>"));
   assert.ok(head.indexOf("/js/ui/theme-init.js") < head.indexOf('rel="stylesheet"'));
   assert.doesNotMatch(head, /<style/, "no inline style block (the old critical one is gone)");
-  // The frame's own markup: the shell template and the tanpura's controls (prompts are restyled in R1.5).
-  const own = frame.slice(0, frame.indexOf('<div class="pwa-install-overlay"')) + frame.slice(frame.indexOf('<div class="sd-toasts'));
-  assert.doesNotMatch(own, /\son(click|change|input|submit|keydown)=/);
-  const order = ["/js/ui/ui.js", "/js/tanpura.js", "/js/session-audio-player.js", "/js/live-stream-player.js", "/js/ui/now-playing.js", "/js/app-shell-router.js"];
+  // The whole frame: the shell template, the tanpura's controls, the notifications panel and the prompts.
+  assert.doesNotMatch(frame, /\son(click|change|input|submit|keydown|load|error)=/);
+  const order = ["/js/ui/ui.js", "/js/ui/prompts.js", "/js/tanpura.js", "/js/session-audio-player.js", "/js/live-stream-player.js", "/js/ui/now-playing.js", "/js/pwa.js", "/js/notifications.js", "/js/app-shell-router.js"];
   const at = order.map((src) => html.indexOf(`<script src="${src}?v=`));
   assert.ok(at.every((i) => i > 0), "every script is loaded");
   assert.deepEqual([...at].sort((a, b) => a - b), at, "in this order");
@@ -127,4 +127,54 @@ test("R1: the testing-only theme switch is offered on the development site only"
     else process.env.PWA_APP_VARIANT = before;
   });
   assert.match((await request(app).get("/")).text, /<meta name="bp-theme-switch" content="1">/);
+});
+
+test("R1.5: the install, reminders and what-is-new prompts are sheets in plain words; the old overlays are gone", async () => {
+  const html = (await request(app).get("/")).text;
+  const frame = frameOf(html);
+  for (const [id, title] of [["pwaInstallOverlay", "pwaInstallTitle"], ["notifPromptOverlay", "notifPromptTitle"], ["whatsNewOverlay", "whatsNewTitle"]]) {
+    assert.match(frame, new RegExp(`<dialog class="sd-sheet sd-chrome sd-prompt" id="${id}" aria-labelledby="${title}" data-testid="prompt-[a-z-]+">`), id);
+    assert.match(frame, new RegExp(`<h2 class="sd-title-3" id="${title}" tabindex="-1" autofocus>`), `${id} is named by its heading, which takes focus`);
+    assert.equal((frame.match(new RegExp(`id="${id}"`, "g")) || []).length, 1, `${id} once`);
+  }
+  assert.doesNotMatch(frame, /pwa-install-overlay|notif-prompt-overlay|whatsNewCard|pwaBannerSize|App size/, "the old overlays are gone");
+  assert.doesNotMatch(html, /\/css\/pwa\.css/, "and their styles");
+  assert.doesNotMatch(frame, /id="notifBellBtn"/, "the bell is the app bar's");
+  const prompts = frame.slice(frame.indexOf('<dialog class="sd-sheet sd-chrome sd-prompt"'), frame.indexOf('<div class="sd-toasts'));
+  // Plain words (audit Appendix A), not developer words, in what the prompts say (their text, not their markup).
+  const text = prompts.replace(/<[^>]+>/g, " ");
+  assert.doesNotMatch(text, /HTTPS|native app|notification bar|identity|one-time request|Enable Notifications|numeric|&mdash;/i);
+  for (const words of [">Install<", ">Not now<", ">Turn on reminders<", ">Got it<", ">Open my Hub<", ">4 numbers<"]) assert.ok(prompts.includes(words), words);
+  assert.match(prompts, /id="notifPromptEnableBtn" disabled>/, "reminders wait for a name and a PIN");
+  assert.match(prompts, /id="notifPromptPinError" role="alert" hidden>/);
+  assert.match(prompts, /<a class="sd-btn [^"]+" href="\/singer\/hub" id="whatsNewHubBtn">/);
+  assert.match(prompts, /data-action="sheet-close" id="whatsNewDismissBtn" data-testid="prompt-whats-new-ok"/);
+});
+
+test("R1.5: off the shell the old prompts stay, with plain words and no app size", async () => {
+  const html = (await request(app).get("/?standalone=1")).text;
+  assert.match(html, /<div class="pwa-install-overlay" id="pwaInstallOverlay">/);
+  assert.doesNotMatch(html, /App size|pwaBannerSize/);
+  assert.match(html, /id="notifPromptOverlay"/);
+  assert.match(html, />\s*Turn on reminders\s*</);
+  assert.doesNotMatch(html, /<dialog[^>]+sd-prompt/);
+});
+
+test("R1.3: every page that opens in the detail sheet names itself (the sheet's title), none says only Bhajan Planner", async () => {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const bhajan = await MasterBhajan.create({ title: "R13 Title Bhajan", deity: "Sai", shruti: "5", is_active: true });
+  require("../services/catalogCache").invalidateMasterCache();
+  const singer = request.agent(app);
+  const login = await singer.get("/singer/login");
+  const ok = await singer.post("/api/singer/login").set("X-CSRF-Token", csrfOf(login.text)).send({ singer_id: 1, pin: "1234" });
+  assert.equal(ok.status, 200);
+  const titles = {};
+  for (const route of ["/my-activity", "/my-reports", "/notification-settings", "/bulletins", "/database", `/bhajan/${bhajan.id}`]) {
+    const res = await singer.get(route);
+    assert.equal(res.status, 200, route);
+    const m = res.text.match(/<div class="shell-fragment-root" data-page-title="([^"]*)"/);
+    titles[route] = m ? m[1].replace(/\s*\|\s*Bhajan Planner.*$/i, "").trim() : null;
+  }
+  for (const [route, title] of Object.entries(titles)) assert.ok(title && title !== "Bhajan Planner", `${route}: ${title}`);
+  assert.equal(titles["/my-activity"], "My activity");
 });

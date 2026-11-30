@@ -82,7 +82,7 @@
 
   <!-- Native Polish Layer (Loaded Last) -->
   <link rel="stylesheet" href="/css/native.css?v=6.10">
-  <link rel="stylesheet" href="/css/legacy-bridge.css?v=1">
+  <link rel="stylesheet" href="/css/legacy-bridge.css?v=2">
 
   <script>
     window.toggleAdminSidebar = function (e) {
@@ -155,7 +155,6 @@
           <img src="<%= pwaMeta.icon192Path %>" alt="<%= pwaMeta.appName %>" width="48" height="48" class="pwa-banner-icon">
           <div class="pwa-banner-info">
             <h3>Install <%= pwaMeta.appName %></h3>
-            <p class="pwa-banner-size">App size <span class="size-dot"></span> <span id="pwaBannerSize">calculating…</span></p>
           </div>
           <button class="pwa-banner-close" id="pwaBannerClose" aria-label="Close">✕</button>
         </div>
@@ -220,8 +219,8 @@
   <script src="/js/script.js?v=6.13"></script>
   <script src="/js/native-ui.js?v=6.10"></script>
   <% if (!isEmbed) { %>
-    <script src="/js/pwa.js?v=6.9"></script>
-    <script src="/js/notifications.js?v=6.11"></script>
+    <script src="/js/pwa.js?v=6.10"></script>
+    <script src="/js/notifications.js?v=6.12"></script>
     <% if (!isAuthAdmin) { %>
       <script src="/js/live-stream-player.js?v=1.4"></script>
     <% } %>

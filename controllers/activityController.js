@@ -253,7 +253,9 @@ exports.showMyActivity = async (req, res) => {
       singer: currentSinger,
       admin: currentAdmin,
       logs,
-      page: "my-activity"
+      page: "my-activity",
+      // The detail sheet's title (redesign R1.3) and the tab's title.
+      pageTitle: "My activity"
     });
   } catch (err) {
     serverFailed(req, res, err, "load your activity");

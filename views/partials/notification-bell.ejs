@@ -1,5 +1,5 @@
-<!-- Notification Bell - Floating notification center for user-facing pages -->
-<% if (typeof isAdminPage === 'undefined' || !isAdminPage || !currentAdmin) { %>
+<!-- Notification Bell - Floating notification center for user-facing pages (the app shell's bell is in its app bar) -->
+<% if (!locals.inShell && (typeof isAdminPage === 'undefined' || !isAdminPage || !currentAdmin)) { %>
 <button class="notif-bell-btn" id="notifBellBtn" aria-label="Notifications" title="Notifications" type="button">
   <svg class="notif-bell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
@@ -34,8 +34,8 @@
 </div>
 <div class="notif-overlay" id="notifOverlay"></div>
 
-<!-- One-Time First-Visit Permission Popup -->
-<% if (typeof isAdminPage === 'undefined' || !isAdminPage || !currentAdmin) { %>
+<!-- One-Time First-Visit Permission Popup (the app shell has its own, as a sheet: partials/shell-prompts.ejs) -->
+<% if (!locals.inShell && (typeof isAdminPage === 'undefined' || !isAdminPage || !currentAdmin)) { %>
 <div class="notif-prompt-overlay" id="notifPromptOverlay" style="display:none;">
   <div class="notif-prompt-modal">
     <div class="notif-prompt-header">
@@ -43,14 +43,14 @@
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
       </div>
       <div class="notif-prompt-titles">
-        <h3 class="notif-prompt-title">Enable Bhajan Notifications</h3>
+        <h3 class="notif-prompt-title">Get reminders on this phone</h3>
         <p class="notif-prompt-subtitle">Sri Sathya Sai Seva Organisation, Gandhinagar</p>
       </div>
     </div>
 
     <!-- Notification Benefits Callout -->
     <div class="notif-benefits-box">
-      <div class="notif-benefits-title">Why enable notifications?</div>
+      <div class="notif-benefits-title">What you get</div>
       <ul class="notif-benefits-list">
         <li><strong>Deadline Reminders:</strong> Get alerted before submissions close so you never miss adding a bhajan.</li>
         <li><strong>Partner Alerts:</strong> Know instantly when someone adds a bhajan partnering with you.</li>
@@ -60,9 +60,9 @@
     </div>
     
     <div class="notif-prompt-form">
-      <label for="notifPromptSingerSelect" class="notif-prompt-label">Select your name:</label>
+      <label for="notifPromptSingerSelect" class="notif-prompt-label">Your name</label>
       <select id="notifPromptSingerSelect" class="notif-prompt-select">
-        <option value="">&mdash; Select your name &mdash;</option>
+        <option value="">Choose your name</option>
       </select>
     </div>
 
@@ -79,28 +79,28 @@
       </div>
 
       <div class="notif-pin-input-group">
-        <label id="notifPromptPinLabel" for="notifPromptPinInput" class="notif-pin-label">Enter your 4-Digit PIN:</label>
+        <label id="notifPromptPinLabel" for="notifPromptPinInput" class="notif-pin-label">Your 4-digit PIN</label>
         <div class="notif-pin-field-wrap">
           <input type="password" id="notifPromptPinInput" class="notif-pin-input" maxlength="4" pattern="[0-9]*" inputmode="numeric" placeholder="••••" autocomplete="off">
           <button type="button" id="notifPromptPinToggleBtn" class="notif-pin-toggle-btn" title="Show/Hide PIN">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
         </div>
-        <div id="notifPromptPinHelp" class="notif-pin-help">Enter 4 numeric digits (e.g. 1234)</div>
+        <div id="notifPromptPinHelp" class="notif-pin-help">4 numbers</div>
         <div id="notifPromptPinError" class="notif-pin-error"></div>
       </div>
     </div>
 
     <div class="notif-prompt-actions">
       <button type="button" class="notif-btn-prompt-enable" id="notifPromptEnableBtn" disabled>
-        Enable Notifications
+        Turn on reminders
       </button>
       <button type="button" class="notif-btn-prompt-dismiss" id="notifPromptDismissBtn">
-        Not Now
+        Not now
       </button>
     </div>
     <div class="notif-prompt-footer">
-      This is a one-time request. You can change your identity or update your device anytime via notification settings.
+      You can change this any time in Notification settings.
     </div>
   </div>
 </div>

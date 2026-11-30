@@ -34,5 +34,10 @@ module.exports = {
   "report-submit": "views/bhajan-details.ejs",
   "report-ticket": "views/bhajan-details.ejs",
   "bhajan-details-link": "views/master-bank.ejs",
-  "quick-lyrics-dialog": "views/master-bank.ejs"
+  "quick-lyrics-dialog": "views/master-bank.ejs",
+  // The app shell's prompts (redesign R1.5).
+  "prompt-install": "views/partials/shell-prompts.ejs",
+  "prompt-reminders": "views/partials/shell-prompts.ejs",
+  "prompt-whats-new": "views/partials/shell-prompts.ejs",
+  "prompt-whats-new-ok": "views/partials/shell-prompts.ejs"
 };

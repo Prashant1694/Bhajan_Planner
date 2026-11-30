@@ -656,6 +656,137 @@ async function dockChecks(browser) {
   }
 }
 
+// ---------------------------------------------------------------- prompts
+// Redesign R1.5: the install, reminders and what-is-new prompts are sheets, one a browser session at most, only on
+// Home, never over a shared link. Each check opens a new tab (its own browser session). newPage's start-up script
+// answers every prompt on each page load; the tab then leaves one unanswered, on its first load only.
+async function promptChecks(browser) {
+  const openDialogs = (page) => page.evaluate(() => [...document.querySelectorAll("dialog[open]")].map((d) => d.dataset.testid || d.id));
+  const isOpen = (page, id, timeout) =>
+    page
+      .waitForFunction((t) => {
+        const d = document.querySelector(`[data-testid="${t}"]`);
+        return Boolean(d && d.open);
+      }, { timeout }, id)
+      .then(() => true, () => false);
+  const tab = async (unanswered) => {
+    const page = await newPage(browser, MOBILE);
+    await page.evaluateOnNewDocument((key) => {
+      try {
+        if (location.protocol === "about:" || sessionStorage.getItem("e2e-unanswered")) return;
+        sessionStorage.setItem("e2e-unanswered", "1");
+        localStorage.removeItem(key);
+      } catch (_) {}
+    }, unanswered);
+    return page;
+  };
+  const pages = [];
+  try {
+    // What's New: on Home, alone; "Got it" closes it for good.
+    let page = await tab("bp_update_popup_2026_10_03");
+    pages.push(page);
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    const appeared = await isOpen(page, "prompt-whats-new", 8000);
+    // Its heading has the focus: a screen reader starts there, and no button is picked out.
+    const focus = await page.evaluate(() => document.activeElement && document.activeElement.id);
+    await sleep(2500); // the reminders prompt would have asked by now
+    const first = await openDialogs(page);
+    await page.click(tid("prompt-whats-new-ok"));
+    await sleep(500);
+    const after = { open: await openDialogs(page), seen: await page.evaluate(() => localStorage.getItem("bp_update_popup_2026_10_03")) };
+    await page.reload({ waitUntil: "load", timeout: 60000 });
+    await sleep(2500);
+    const again = await openDialogs(page);
+    record(
+      "prompts",
+      "What's New opens on Home as a sheet, alone, and Got it closes it for good",
+      appeared && focus === "whatsNewTitle" && first.join() === "prompt-whats-new" && after.open.length === 0 && after.seen === "true" &&
+        again.length === 0,
+      { appeared, focus, first, after, again }
+    );
+
+    // Never over a sheet that is open (the player here): a prompt that asks then does not get the session's turn, and
+    // the turn stays free for later. (Every prompt is answered in this tab, so none asks by itself.)
+    page = await newPage(browser, MOBILE);
+    pages.push(page);
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    await sleep(1000);
+    const overSheet = await page.evaluate(() => {
+      const sheet = document.getElementById("sdPlayerSheet");
+      window.BPUI.openSheet(sheet);
+      const wasOpen = sheet.open;
+      const whileOpen = window.BPInterstitial.claim("e2e");
+      const turn = sessionStorage.getItem("bp_interstitial_shown");
+      window.BPUI.closeSheet(sheet);
+      const afterClose = window.BPInterstitial.claim("e2e");
+      sessionStorage.removeItem("bp_interstitial_shown");
+      return { wasOpen, whileOpen, turn, afterClose };
+    });
+    record(
+      "prompts",
+      "no prompt opens over a sheet that is open, and the session's turn stays free",
+      overSheet.wasOpen && overSheet.whileOpen === false && overSheet.turn === null && overSheet.afterClose === true,
+      overSheet
+    );
+
+    // Reminders: a name opens the PIN part, the button waits for four numbers, and Escape counts as "Not now".
+    page = await tab("bp_notif_prompt_shown");
+    pages.push(page);
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    const asked = await isOpen(page, "prompt-reminders", 12000);
+    const pin = asked
+      ? await page.evaluate(() => {
+          const select = document.getElementById("notifPromptSingerSelect");
+          const button = document.getElementById("notifPromptEnableBtn");
+          const input = document.getElementById("notifPromptPinInput");
+          const names = select.options.length - 1;
+          const before = button.disabled;
+          select.value = select.options[1] ? select.options[1].value : "";
+          select.dispatchEvent(new Event("change"));
+          const section = getComputedStyle(document.getElementById("notifPromptPinSection")).display !== "none";
+          input.value = "12";
+          input.dispatchEvent(new Event("input"));
+          const waits = button.disabled;
+          input.value = "1234";
+          input.dispatchEvent(new Event("input"));
+          return { names, before, section, label: document.getElementById("notifPromptPinLabel").textContent, waits, ready: !button.disabled };
+        })
+      : null;
+    await page.keyboard.press("Escape");
+    await sleep(500);
+    const answered = { open: await openDialogs(page), key: await page.evaluate(() => localStorage.getItem("bp_notif_prompt_shown")) };
+    record(
+      "prompts",
+      "the reminders prompt asks for a name, then the PIN; Escape counts as Not now",
+      Boolean(asked && pin && pin.names > 0 && pin.before && pin.section && /^PIN for \S/.test(pin.label) && pin.waits && pin.ready &&
+        answered.open.length === 0 && answered.key === "dismissed"),
+      { asked, pin, answered }
+    );
+
+    // A shared link (not Home) asks nothing.
+    page = await tab("bp_update_popup_2026_10_03");
+    pages.push(page);
+    await page.goto(E.BASE + "/plan-view", { waitUntil: "load", timeout: 60000 });
+    await sleep(2500);
+    const onLink = await openDialogs(page);
+    record("prompts", "a shared link (the Live Plan) opens with no prompt over it", onLink.length === 0, onLink);
+  } catch (err) {
+    record("prompts", "the prompt checks ran", false, String((err && err.message) || err).slice(0, 300));
+  } finally {
+    // The other pages' start-up script answers the prompts again on their next load; none is left unanswered now.
+    const last = pages[pages.length - 1];
+    if (last) {
+      await last
+        .evaluate(() => {
+          localStorage.setItem("bp_update_popup_2026_10_03", "true");
+          localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+        })
+        .catch(() => {});
+    }
+    for (const page of pages) await page.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- design
 // Redesign R0.4: the style guide's components work without a mouse. Signed in as the super admin (the
 // browser's pages share the session).
@@ -807,6 +938,7 @@ async function designGuide(browser) {
     await crawl(adminPage, "admin", adminRoutes);
     await designGuide(browser);
     await dockChecks(browser);
+    await promptChecks(browser);
     await liveStream(browser, adminPage);
     await adminJourney(adminPage, singerPage, sessionDate || dates.next);
   } catch (err) {

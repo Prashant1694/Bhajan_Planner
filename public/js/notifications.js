@@ -394,10 +394,12 @@
       if (count > 0) {
         b.textContent = count > 99 ? "99+" : String(count);
         b.classList.add("has-unread");
+        b.hidden = false;
         b.style.display = "flex";
       } else {
         b.textContent = "";
         b.classList.remove("has-unread");
+        b.hidden = true;
         b.style.display = "none";
       }
     });
@@ -758,9 +760,54 @@
 
     if (!promptOverlay || !singerSelect || !enableBtn || !dismissBtn) return;
 
+    const ENABLE_LABEL = "Turn on reminders";
+    // In the app shell the prompt is a sheet (<dialog>, views/partials/shell-prompts.ejs); on the other pages it is
+    // the old overlay (partials/notification-bell.ejs). Both keep the same ids.
+    const isSheet = promptOverlay.tagName === "DIALOG";
+    let closingInCode = false;
+
+    function openPrompt() {
+      if (isSheet) {
+        if (window.BPUI && typeof window.BPUI.openSheet === "function") window.BPUI.openSheet(promptOverlay);
+        else if (!promptOverlay.open && typeof promptOverlay.showModal === "function") promptOverlay.showModal();
+        return;
+      }
+      promptOverlay.style.display = "flex";
+      setTimeout(() => promptOverlay.classList.add("show"), 10);
+    }
+
+    function closePrompt() {
+      if (isSheet) {
+        if (!promptOverlay.open) return;
+        closingInCode = true;
+        if (window.BPUI && typeof window.BPUI.closeSheet === "function") window.BPUI.closeSheet(promptOverlay);
+        else promptOverlay.close();
+        return;
+      }
+      promptOverlay.classList.remove("show");
+      setTimeout(() => (promptOverlay.style.display = "none"), 300);
+    }
+
+    if (isSheet) {
+      // Closed by the grabber, Escape or a tap outside: the same as "Not now".
+      promptOverlay.addEventListener("close", () => {
+        if (closingInCode) closingInCode = false;
+        else localStorage.setItem(PROMPT_KEY, "dismissed");
+      });
+    }
+
+    function showPinError(show) {
+      if (!pinError) return;
+      pinError.hidden = !show;
+      pinError.style.display = show ? "block" : "none";
+    }
+
     if (pinToggleBtn && pinInput) {
       pinToggleBtn.addEventListener("click", () => {
-        pinInput.type = pinInput.type === "password" ? "text" : "password";
+        const hidden = pinInput.type === "password";
+        pinInput.type = hidden ? "text" : "password";
+        // The sheet's button says what it does; the old one is an eye icon.
+        if (isSheet) pinToggleBtn.textContent = hidden ? "Hide" : "Show";
       });
     }
 
@@ -779,7 +826,7 @@
             if (list.length === 0) return;
 
             list.sort((a, b) => a.name.localeCompare(b.name));
-            singerSelect.innerHTML = '<option value="">— Select your name —</option>';
+            singerSelect.innerHTML = '<option value="">Choose your name</option>';
             list.forEach((s) => {
               const opt = document.createElement("option");
               opt.value = s.id;
@@ -795,20 +842,14 @@
             }
 
             setTimeout(() => {
-              // One prompt per session, home page only (views/partials/whats-new-modal.ejs).
+              // One prompt per session, home page only (BPInterstitial: public/js/ui/prompts.js in the app shell).
               if (!window.BPInterstitial || !window.BPInterstitial.claim("notifications")) return;
-              promptOverlay.style.display = "flex";
-              setTimeout(() => promptOverlay.classList.add("show"), 10);
+              openPrompt();
             }, 1500);
           })
           .catch(() => {});
       })
       .catch(() => {});
-
-    function closePrompt() {
-      promptOverlay.classList.remove("show");
-      setTimeout(() => (promptOverlay.style.display = "none"), 300);
-    }
 
     // A link to the sign-in page (where a first PIN is created) also closes the prompt.
     promptOverlay.addEventListener("click", (e) => {
@@ -818,7 +859,7 @@
     singerSelect.addEventListener("change", () => {
       const singerId = singerSelect.value;
       if (pinError) {
-        pinError.style.display = "none";
+        showPinError(false);
         pinError.textContent = "";
       }
       if (pinInput) {
@@ -838,29 +879,35 @@
       const name = option ? option.textContent : "";
       if (pinSection) pinSection.style.display = "block";
       if (pinNotice) pinNotice.classList.add("existing");
-      if (pinLabel) pinLabel.textContent = `Enter your 4-Digit PIN for ${name}:`;
-      if (pinDesc) pinDesc.textContent = `Enter the 4-digit PIN of ${name} to connect this device.`;
+      if (pinLabel) pinLabel.textContent = `PIN for ${name}`;
+      if (pinDesc) pinDesc.textContent = `Type the 4-digit PIN for ${name} to get reminders on this device.`;
       if (pinReminder) {
         pinReminder.innerHTML =
-          '<strong>No PIN yet?</strong> Ask a coordinator for a setup code, then create your PIN on the <a href="/singer/login">Singer sign-in page</a>. <strong>Forgot your PIN?</strong> A coordinator can reset it.';
+          '<strong>No PIN yet?</strong> Ask a coordinator for a setup code, then create your PIN on the <a href="/singer/login">sign-in page</a>. <strong>Forgot it?</strong> A coordinator can reset it.';
       }
-      if (pinHelp) pinHelp.textContent = "Enter your 4-digit PIN";
+      if (pinHelp) pinHelp.textContent = "4 numbers";
       enableBtn.disabled = !pinInput || pinInput.value.length !== 4;
     });
 
     if (pinInput) {
       pinInput.addEventListener("input", () => {
         pinInput.value = pinInput.value.replace(/\D/g, "").slice(0, 4);
-        if (pinError) pinError.style.display = "none";
+        showPinError(false);
         pinInput.classList.remove("is-invalid");
+        pinInput.removeAttribute("aria-invalid");
         enableBtn.disabled = !singerSelect.value || pinInput.value.length !== 4;
       });
     }
 
+    function markPinInvalid() {
+      if (!pinInput) return;
+      pinInput.classList.add("is-invalid");
+      pinInput.setAttribute("aria-invalid", "true");
+    }
+
     dismissBtn.addEventListener("click", () => {
       localStorage.setItem(PROMPT_KEY, "dismissed");
-      promptOverlay.classList.remove("show");
-      setTimeout(() => (promptOverlay.style.display = "none"), 300);
+      closePrompt();
     });
 
     enableBtn.addEventListener("click", async () => {
@@ -869,7 +916,7 @@
       if (!singerId || pin.length !== 4) return;
 
       enableBtn.disabled = true;
-      enableBtn.textContent = "Verifying PIN...";
+      enableBtn.textContent = "Checking your PIN…";
 
       // Request OS notification permission immediately inside click gesture BEFORE any network awaits
       let subscription = null;
@@ -900,22 +947,22 @@
 
         if (!loginRes.ok || !loginData.success) {
           enableBtn.disabled = false;
-          enableBtn.textContent = "Enable Notifications";
+          enableBtn.textContent = ENABLE_LABEL;
           if (pinError) {
             if (loginData.needsSetupCode) {
               // No PIN yet: it is created on the sign-in page with a coordinator's setup code.
               pinError.textContent = "This name has no PIN yet. Ask a coordinator for a setup code, then create your PIN on the ";
               const link = document.createElement("a");
               link.href = "/singer/login";
-              link.textContent = "Singer sign-in page";
+              link.textContent = "sign-in page";
               pinError.appendChild(link);
               pinError.appendChild(document.createTextNode("."));
             } else {
-              pinError.textContent = loginData.error || "Failed to verify PIN.";
+              pinError.textContent = loginData.error || "That PIN did not work. Try again.";
             }
-            pinError.style.display = "block";
+            showPinError(true);
           }
-          if (pinInput) pinInput.classList.add("is-invalid");
+          markPinInvalid();
           return;
         }
 
@@ -940,19 +987,19 @@
           updateUnreadCount();
         } else {
           enableBtn.disabled = false;
-          enableBtn.textContent = "Enable Notifications";
+          enableBtn.textContent = ENABLE_LABEL;
           if (pinError) {
-            pinError.textContent = data.error || "Failed to register notifications.";
-            pinError.style.display = "block";
+            pinError.textContent = data.error || "Reminders could not be turned on. Try again.";
+            showPinError(true);
           }
-          if (pinInput) pinInput.classList.add("is-invalid");
+          markPinInvalid();
         }
       } catch {
         enableBtn.disabled = false;
-        enableBtn.textContent = "Enable Notifications";
+        enableBtn.textContent = ENABLE_LABEL;
         if (pinError) {
-          pinError.textContent = "Network error. Please try again.";
-          pinError.style.display = "block";
+          pinError.textContent = "Could not reach the server. Check the connection and try again.";
+          showPinError(true);
         }
       }
     });

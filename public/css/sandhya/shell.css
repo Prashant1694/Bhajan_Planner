@@ -606,6 +606,117 @@ body.detail-sheet-open .sd-detail-scrim {
   margin-top: var(--sd-space-5);
 }
 
+/* ---------- Prompts: install, reminders, what is new (views/partials/shell-prompts.ejs) ---------- */
+.sd-prompt {
+  width: min(100%, 480px);
+}
+
+/* Only while open: a closed <dialog> keeps the browser's display: none. */
+.sd-prompt[open] {
+  display: grid;
+  align-content: start;
+  gap: var(--sd-space-4);
+}
+
+.sd-prompt__head {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-2);
+  text-align: center;
+}
+
+.sd-prompt__head .sd-tile-icon,
+.sd-prompt__appicon {
+  margin-bottom: var(--sd-space-1);
+}
+
+/* The heading takes focus when the prompt opens (a screen reader starts there); a heading shows no focus ring. */
+.sd-prompt__head h2:focus,
+.sd-prompt__head h2:focus-visible {
+  outline: none;
+}
+
+.sd-prompt__appicon {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--sd-radius-md);
+  box-shadow: var(--sd-shadow-2);
+}
+
+.sd-prompt__points {
+  display: grid;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-4);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-surface-2);
+}
+
+.sd-prompt__points li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sd-space-3);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  line-height: 1.5;
+}
+
+.sd-prompt__points .sd-icon {
+  margin-top: 1px;
+  color: var(--sd-primary);
+}
+
+.sd-prompt__points strong {
+  color: var(--sd-ink);
+  font-weight: 800;
+}
+
+/* How to add the app by hand (iPhone, or a browser with no install button). */
+.sd-prompt__how {
+  padding: var(--sd-space-3) var(--sd-space-4);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface-2);
+  color: var(--sd-ink);
+}
+
+/* The PIN part is shown by notifications.js (style.display), so its own spacing does not rely on display: grid. */
+.sd-prompt__pin > * + *,
+.sd-prompt__pin p + p {
+  margin-top: var(--sd-space-3);
+}
+
+.sd-prompt__pinrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-prompt__pinrow .sd-input {
+  letter-spacing: 0.3em;
+}
+
+.sd-prompt__error {
+  color: var(--sd-danger);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-prompt__error a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.sd-prompt__actions {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-prompt__foot {
+  color: var(--sd-ink-2);
+  text-align: center;
+}
+
 /* ---------- Toasts above the dock ---------- */
 .sd-shell .sd-toasts {
   bottom: calc(var(--sd-dock-space) + var(--sd-space-2));

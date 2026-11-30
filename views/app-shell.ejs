@@ -72,7 +72,6 @@
 
   <!-- Today's pages -->
   <link rel="stylesheet" href="/css/style.css?v=6.12">
-  <link rel="stylesheet" href="/css/pwa.css?v=6.6">
   <link rel="stylesheet" href="/css/notifications.css?v=6.8">
   <link rel="stylesheet" href="/css/bulletin.css?v=6.5">
   <link rel="stylesheet" href="/css/tanpura.css?v=6.6">
@@ -84,13 +83,13 @@
     <link rel="stylesheet" href="/css/dashboard-glass.css?v=6.6">
   <% } %>
   <link rel="stylesheet" href="/css/native.css?v=6.10">
-  <link rel="stylesheet" href="/css/legacy-bridge.css?v=1">
+  <link rel="stylesheet" href="/css/legacy-bridge.css?v=2">
 
   <!-- The frame (Sandhya) -->
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=2">
   <link rel="stylesheet" href="/css/sandhya/base.css?v=2">
   <link rel="stylesheet" href="/css/sandhya/components.css?v=2">
-  <link rel="stylesheet" href="/css/sandhya/shell.css?v=1">
+  <link rel="stylesheet" href="/css/sandhya/shell.css?v=2">
 </head>
 
 <body class="shell-body">
@@ -231,44 +230,14 @@
   <!-- Universal SSSSO Print Footer -->
   <%- include('partials/universal-print-footer') %>
 
-  <!-- PWA Install Banner -->
-  <div class="pwa-install-overlay" id="pwaInstallOverlay">
-    <div class="pwa-install-banner">
-      <div class="pwa-banner-header">
-        <img src="<%= pwaMeta.icon192Path %>" alt="<%= pwaMeta.appName %>" width="48" height="48" class="pwa-banner-icon">
-        <div class="pwa-banner-info">
-          <h3>Install <%= pwaMeta.appName %></h3>
-          <p class="pwa-banner-size">App size <span class="size-dot"></span> <span id="pwaBannerSize">calculating…</span></p>
-        </div>
-        <button class="pwa-banner-close" id="pwaBannerClose" aria-label="Close">✕</button>
-      </div>
-      <div class="pwa-banner-divider"></div>
-      <div class="pwa-banner-benefits">
-        <div class="pwa-benefit"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span> Faster loading</div>
-        <div class="pwa-benefit"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></span> Works like a native app</div>
-        <div class="pwa-benefit"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></span> Home screen access</div>
-      </div>
-      <div class="pwa-banner-actions">
-        <button class="pwa-btn-install" id="pwaBtnInstall">Install App</button>
-        <button class="pwa-btn-dismiss" id="pwaBtnDismiss">Not Now</button>
-      </div>
-      <div class="pwa-manual-instructions" id="pwaManualInstructions" style="display:none">
-        <p id="pwaManualInstructionsText">Tap your browser menu (<strong>&vellip;</strong>) and select <strong>"Add to Home screen"</strong> or <strong>"Install app"</strong>.</p>
-      </div>
-      <div class="pwa-ios-instructions" id="pwaIosInstructions" style="display:none">
-        <p>Tap <strong>Share</strong> <span class="pwa-ios-share-icon">&uarr;</span> then <strong>"Add to Home Screen"</strong></p>
-      </div>
-    </div>
-  </div>
-
   <!-- The tanpura's engine and controls (shown in the player sheet; its floating pill is not used in the shell) -->
   <%- include('partials/tanpura-widget', { isShell: true }) %>
 
-  <!-- Unified Notification Panel & One-Time First-Visit Prompt -->
-  <%- include('partials/notification-bell') %>
+  <!-- The notifications panel (opened by the app bar's bell); its first-visit prompt is one of the shell's prompts below -->
+  <%- include('partials/notification-bell', { inShell: true }) %>
 
-  <!-- What's New Modal -->
-  <%- include('partials/whats-new-modal') %>
+  <!-- Prompts, as sheets, one a session at most: install, reminders, what is new (redesign R1.5) -->
+  <%- include('partials/shell-prompts', { pwaMeta: pwaMeta }) %>
 
   <!-- One place for short messages (BPUI.toast) -->
   <div class="sd-toasts sd-chrome" role="status" aria-live="polite"></div>
@@ -319,6 +288,7 @@
 
   <!-- The frame's behaviour, then the persistent engines, then the router (last: it boots the first page) -->
   <script src="/js/ui/ui.js?v=2"></script>
+  <script src="/js/ui/prompts.js?v=1"></script>
   <script src="/js/haptics.js?v=6.6"></script>
   <script src="/js/tanpura.js?v=6.7"></script>
   <script src="/js/session-audio-player.js?v=6.8"></script>
@@ -326,8 +296,8 @@
   <script src="/js/ui/now-playing.js?v=1"></script>
   <script src="/js/script.js?v=6.13"></script>
   <script src="/js/native-ui.js?v=6.10"></script>
-  <script src="/js/pwa.js?v=6.9"></script>
-  <script src="/js/notifications.js?v=6.11"></script>
+  <script src="/js/pwa.js?v=6.10"></script>
+  <script src="/js/notifications.js?v=6.12"></script>
   <script src="/js/app-shell-router.js?v=6.19"></script>
 </body>
 
