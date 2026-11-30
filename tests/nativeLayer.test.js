@@ -79,7 +79,7 @@ test("Native Layer: fonts are self-hosted; no page, stylesheet, script or CSP us
 test("Native Layer: Service Worker precache list includes native.css and native-ui.js", () => {
   const swCode = fs.readFileSync(path.join(__dirname, "../public/sw.js"), "utf8");
   assert.ok(
-    swCode.includes('"/css/native.css?v=6.7"'),
+    swCode.includes('"/css/native.css?v=6.8"'),
     "Service Worker should precache native.css"
   );
   assert.ok(

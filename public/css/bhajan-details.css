@@ -9,30 +9,47 @@
   --lyrics-line-height: 2.05;
   --lyrics-alignment: left;
 
-  /* Devotional Brand Palette */
-  --saffron: #d97706;
-  --saffron-dk: #b45309;
+  /* This page's own accents (no other sheet defines or uses these names) */
   --saffron-lt: #fef3c7;
   --amber-glow: rgba(245, 158, 11, 0.24);
   --gold-accent: #d4af37;
-  --maroon: #7d1830;
   --indigo-accent: #4f46e5;
   --indigo-lt: #e0e7ff;
   --teal-accent: #0d9488;
   --teal-lt: #ccfbf1;
-  --ink: #1c1917;
-  --ink-soft: #44403c;
   --ink-muted: #78716c;
   --border-glass: rgba(255, 255, 255, 0.85);
-  --border-subtle: rgba(217, 119, 6, 0.15);
 }
 
 [data-theme="dark"],
 .dark {
-  --ink: #f5f0e8;
-  --ink-soft: #d6cfc5;
   --ink-muted: #a89f94;
   --border-glass: rgba(255, 255, 255, 0.09);
+}
+
+/* The page's shades of the app's brand colours, on the page only. On :root they replaced the app's own for the
+   rest of the visit once any bhajan's details had been opened, and in dark mode the light maroon stayed, so links
+   dropped to 1.85:1 (audit P5.1). Dark mode on the page now uses the app's dark shades. */
+/* (.report-modal-overlay: the page's songbook and report dialogs, which sit outside the stage) */
+.zen-detail-stage,
+.report-modal-overlay {
+  --saffron: #d97706;
+  --saffron-dk: #b45309;
+  --maroon: #7d1830;
+  --ink: #1c1917;
+  --ink-soft: #44403c;
+  --border-subtle: rgba(217, 119, 6, 0.15);
+}
+
+[data-theme="dark"] .zen-detail-stage,
+[data-theme="dark"] .report-modal-overlay,
+.dark .zen-detail-stage,
+.dark .report-modal-overlay {
+  --saffron: #f59e0b;
+  --saffron-dk: #d97706;
+  --maroon: #f0849c;
+  --ink: #f5f0e8;
+  --ink-soft: #d6cfc5;
   --border-subtle: rgba(245, 158, 11, 0.2);
 }
 

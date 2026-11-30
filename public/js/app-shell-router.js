@@ -12,7 +12,7 @@
     window.history.scrollRestoration = "manual";
   }
 
-  const ASSET_VERSION = "6.11";
+  const ASSET_VERSION = "6.12";
   const TAB_KEYS = ["home", "bank", "singer", "plan", "hub"];
   const TAB_DEFAULTS = {
     home: "/",
@@ -258,8 +258,17 @@
         clearTimeout(timer);
         resolve();
       };
-      document.head.appendChild(link);
+      insertPageStylesheet(link);
     });
+  }
+
+  // A page's stylesheet goes where a whole page load puts it: before native.css, which comes last. Appended
+  // after it, the page's rules beat native.css, so a page looked different reached in the app than after a
+  // reload (audit P5.2).
+  function insertPageStylesheet(link) {
+    const native = document.querySelector('link[rel="stylesheet"][href*="/css/native.css"]');
+    if (native && native.parentNode) native.parentNode.insertBefore(link, native);
+    else document.head.appendChild(link);
   }
 
   function ensureExternalScript(srcOrName) {

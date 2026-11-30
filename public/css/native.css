@@ -1022,3 +1022,12 @@ body:has(.modal.show) .mobile-bottom-capsule {
     display: none !important;
   }
 }
+
+/* Keyboard focus is always visible: several controls remove the outline with !important (audit P5.13). Text
+   fields are left out: they match :focus-visible on every tap and already show their own focus ring. The
+   html body prefix outranks those !important rules. */
+html body :is(a, button, summary, select, [role="button"], [tabindex]:not(input):not(textarea),
+  input[type="checkbox"], input[type="radio"], input[type="range"], input[type="button"], input[type="submit"]):focus-visible {
+  outline: 2px solid var(--primary, #d98a2b) !important;
+  outline-offset: 2px !important;
+}

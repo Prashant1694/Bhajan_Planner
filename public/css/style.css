@@ -53,6 +53,12 @@
   --text-primary: #221e2a;
   --text-secondary: #4a4456;
   --text-muted: #8b8394;
+  /* Names admin.css also defines. Shell pages use them too; without them here the light-only fallbacks showed
+     dark text in dark mode (audit P5.9). Same values as admin.css. */
+  --text: #221e2a;
+  --text-light: #8b8394;
+  --surface-raised: #f7f3eb;
+  --border-color: var(--border);
 
   --saffron: #d98a2b;
   --saffron-dk: #b86f1e;
@@ -133,6 +139,10 @@ body.dark {
   --text-primary: #f5f0e8;
   --text-secondary: #d6cfc5;
   --text-muted: #a89f94;
+  --text: #f5f0e8;
+  --text-light: #a89f94;
+  --surface-raised: #26221e;
+  --border-color: var(--border);
 
   --bg-sidebar: #0e0c0a;
   --sidebar-border: #26221e;
@@ -2185,6 +2195,12 @@ tr[data-deity="hanuman"] .deity-pill {
     font-size: 12px;
     text-transform: uppercase;
     text-align: left;
+  }
+
+  /* A cell without a label gets no empty label gutter (audit P5.10). :where keeps this as weak as the td rule
+     above, so tables with their own cell padding keep it. */
+  td:where(:not([data-label])) {
+    padding-left: 0;
   }
 
   td[data-label="#"] {
@@ -13674,6 +13690,106 @@ a.hero-btn-light:hover {
   color: #b45309;
 }
 
+/* ==========================================================================
+   Bhajan info pills (deity, tempo, raga, language, sheet)
+   The Songbook's quick lyrics sheet uses them too, but they lived only in bhajan-details.css, which the
+   Songbook does not load: they were unstyled until a bhajan's details had been opened (audit P5.4).
+   Same rules as bhajan-details.css (keep both in step until that sheet's copy goes, P5.12).
+   ========================================================================== */
+.hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--ink-soft);
+  box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.02);
+  white-space: nowrap;
+}
 
+[data-theme="dark"] .hero-pill {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+}
 
+.hero-pill.deity-pill {
+  background: rgba(217, 119, 6, 0.1);
+  border-color: rgba(217, 119, 6, 0.28);
+  color: var(--saffron-dk);
+}
 
+[data-theme="dark"] .hero-pill.deity-pill {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+}
+
+.hero-pill.tempo-pill {
+  background: rgba(234, 179, 8, 0.12);
+  border-color: rgba(234, 179, 8, 0.3);
+  color: #92400e;
+}
+
+[data-theme="dark"] .hero-pill.tempo-pill {
+  background: rgba(234, 179, 8, 0.16);
+  border-color: rgba(234, 179, 8, 0.35);
+  color: #fde047;
+}
+
+.hero-pill.raga-pill {
+  background: rgba(79, 70, 229, 0.09);
+  border-color: rgba(79, 70, 229, 0.25);
+  color: #4338ca;
+}
+
+[data-theme="dark"] .hero-pill.raga-pill {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(99, 102, 241, 0.35);
+  color: #c7d2fe;
+}
+
+.hero-pill.lang-pill {
+  background: rgba(13, 148, 136, 0.08);
+  border-color: rgba(13, 148, 136, 0.22);
+  color: #0f766e;
+}
+
+[data-theme="dark"] .hero-pill.lang-pill {
+  background: rgba(20, 184, 166, 0.14);
+  border-color: rgba(20, 184, 166, 0.3);
+  color: #5eead4;
+}
+
+.hero-pill.sheet-pill {
+  background: linear-gradient(135deg, rgba(234, 88, 12, 0.12) 0%, rgba(217, 119, 6, 0.18) 100%);
+  border: 1px solid rgba(234, 88, 12, 0.35);
+  color: #c2410c;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.hero-pill.sheet-pill:hover {
+  background: linear-gradient(135deg, #ea580c 0%, #d97706 100%);
+  color: #ffffff;
+  border-color: #ea580c;
+  transform: translateY(-1.5px);
+  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.28);
+}
+
+[data-theme="dark"] .hero-pill.sheet-pill {
+  background: rgba(234, 88, 12, 0.2);
+  border-color: rgba(249, 115, 22, 0.45);
+  color: #fdba74;
+}
+
+[data-theme="dark"] .hero-pill.sheet-pill:hover {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #ea580c;
+}

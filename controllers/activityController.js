@@ -250,7 +250,6 @@ exports.showMyActivity = async (req, res) => {
       singer: currentSinger,
       admin: currentAdmin,
       logs,
-      pageCSS: "style.css",
       page: "my-activity"
     });
   } catch (err) {
