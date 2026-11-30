@@ -363,6 +363,16 @@ app.use(attachSinger);
 const { attachAuthLocals } = require("./middleware/authLocals");
 app.use(attachAuthLocals);
 
+// A page for a signed-in singer or an admin is personal: the service worker never keeps it for offline use
+// (redesign R0.8). It used to decide by searching the page's HTML for markers in the shell's boot script, which the
+// redesign removes.
+app.use((req, res, next) => {
+  if (res.locals.currentSinger || res.locals.currentAdmin || (req.session && (req.session.admin || req.session.adminUserId))) {
+    res.setHeader("X-BP-Personal", "1");
+  }
+  next();
+});
+
 const BhajanReport = require("./models/BhajanReport");
 
 const { getCachedMissingCount } = require("./services/helpers");
@@ -437,7 +447,8 @@ const SHELL_TAB_MAP = {
 
 app.use((req, res, next) => {
   if (req.method !== "GET") return next();
-  if (process.env.NODE_ENV === "test") return next();
+  // Tests render pages without the shell, except a test that sets BP_TEST_SHELL=1 to check the shell itself.
+  if (process.env.NODE_ENV === "test" && process.env.BP_TEST_SHELL !== "1") return next();
 
   // Do not wrap fragment fetches, embed requests, or standalone views
   if (

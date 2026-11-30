@@ -223,7 +223,10 @@ self.addEventListener("fetch", (event) => {
       caches.open(CACHE_NAME).then(async (cache) => {
         try {
           const response = await navigationResponse(event);
-          if (response && response.ok && response.status === 200) {
+          // A signed-in singer's or an admin's page is marked X-BP-Personal by the server and is never kept for
+          // offline use (redesign R0.8). The markers in the HTML are checked as well until the redesign replaces
+          // the shell's boot script.
+          if (response && response.ok && response.status === 200 && response.headers.get("X-BP-Personal") !== "1") {
             const inspectClone = response.clone();
             const cacheClone = response.clone();
             event.waitUntil(
