@@ -19,6 +19,25 @@ html body :is(.sd-detail__title, .sd-sheet h2)[tabindex]:focus-visible {
   outline: none !important;
 }
 
+/* ---------- Fields ---------- */
+/* style.css colours every text field and select in Night ([data-theme="dark"] input[type="text"]: #1a1f2e, a saffron
+   focus glow), which outranks Sandhya's fields: they keep the tokens' own colours and focus ring (redesign R2). */
+[data-theme="dark"] :is(.sd-root, .sd-chrome) :is(.sd-input, .sd-select) {
+  border-color: var(--sd-line-strong);
+  background-color: var(--sd-surface);
+  color: var(--sd-ink);
+}
+
+[data-theme="dark"] :is(.sd-root, .sd-chrome) .sd-search input {
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--sd-ink);
+}
+
+[data-theme="dark"] :is(.sd-root, .sd-chrome) :is(input, select, textarea):focus {
+  box-shadow: none;
+}
+
 /* ---------- Page width, as the old shell gave it ---------- */
 .shell-pane > .container,
 #shellDetailBody > .container {

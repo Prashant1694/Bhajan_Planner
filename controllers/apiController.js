@@ -87,7 +87,7 @@ exports.getBhajanLyrics = async (req, res) => {
 
 exports.checkCooldown = async (req, res) => {
   try {
-    const { title } = req.query;
+    const { title, session_date: sessionDate } = req.query;
     if (!title) return res.json(null);
 
     // The last 30 days in India, up to today: the UTC date was used, and an upcoming session counted as "sung
@@ -98,6 +98,16 @@ exports.checkCooldown = async (req, res) => {
     const sinceStr = getLocalDateStr(new Date(y, m - 1, d - 30, 12));
 
     const sameBhajan = await sameBhajanCondition(title);
+
+    // The session being marked first (redesign R2.3): someone has it there already, or "nobody else has marked it".
+    if (typeof sessionDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sessionDate)) {
+      const sameSession = await BhajanSubmission.findOne({
+        where: { [Sequelize.Op.and]: [sameBhajan, { session_date: sessionDate }] },
+        raw: true
+      });
+      if (sameSession) return res.json({ ...sameSession, sameSession: true, upcoming: sessionDate > todayStr });
+    }
+
     const recentSubmission = await BhajanSubmission.findOne({
       where: {
         [Sequelize.Op.and]: [sameBhajan, { session_date: { [Sequelize.Op.gte]: sinceStr, [Sequelize.Op.lte]: todayStr } }]

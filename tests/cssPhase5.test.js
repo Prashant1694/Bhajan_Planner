@@ -70,10 +70,10 @@ test("P5.4: the bhajan info pills are styled where the Songbook's quick lyrics u
 test("P5.13: keyboard focus is visible, and a taken deity tile can be reached and pressed with a keyboard", () => {
   const native = read("public/css/native.css");
   assert.match(native, /html body :is\([\s\S]*?\):focus-visible\s*\{\s*outline: 2px solid/);
+  // Redesign R2.3: the deity tiles are real buttons (a full one opens who sings it, from public/js/mark.js).
   const tile = read("views/partials/deity-cards-grid.ejs");
-  assert.match(tile, /role="button"/);
-  assert.match(tile, /tabindex="0"/);
-  assert.match(tile, /onkeydown="if \(event\.key === 'Enter' \|\| event\.key === ' '\)/);
+  assert.equal((tile.match(/<button type="button" class="sd-mark__deity/g) || []).length, 3, "open, full and blocked tiles");
+  assert.doesNotMatch(tile, /\son(click|keydown)=|role="button"|tabindex=/);
 });
 
 test("P5.9: the names admin.css defines for text and surfaces are defined for shell pages too, in both themes", () => {
@@ -101,7 +101,8 @@ test("P5.8: dialogs that open by display move to <body> when they open, and coun
   assert.match(nativeUi, /function isOpenOverlay\(m\)/);
   assert.match(nativeUi, /!m\._bpHomeMarker\.isConnected && !isOpenOverlay\(m\)/);
   const teleport = /window\.BPModal\.teleport\(/;
-  for (const [rel, count] of [["views/bhajan-details.ejs", 2], ["views/master-bank.ejs", 2], ["public/js/script.js", 1]]) {
+  // (The Mark page's dialogs are <dialog> sheets since redesign R2.3: the top layer, nothing to move.)
+  for (const [rel, count] of [["views/bhajan-details.ejs", 2], ["views/master-bank.ejs", 2]]) {
     const n = (read(rel).match(new RegExp(teleport.source, "g")) || []).length;
     assert.ok(n >= count, `${rel} moves its dialogs to <body> (${n})`);
   }

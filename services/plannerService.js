@@ -139,6 +139,9 @@ function buildDeityCardsData(deityStatus) {
       deity,
       blocked: false,
       isFull,
+      // How many are marked and how many the session takes (the Mark page's tiles say "1 of 2").
+      count: status.count || 0,
+      maxAllowed: status.maxAllowed,
       countClass,
       cardClass: `deity-card ${isFull ? "taken" : "available"} ${countClass}`,
       badgeText: isFull ? `${status.count} Taken` : bhajanText,

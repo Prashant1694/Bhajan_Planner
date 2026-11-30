@@ -21,6 +21,7 @@ const { escapeHtml } = require("../services/securityHelpers");
 const { VALID_DEITIES } = require("../config/constants");
 const { generateToken } = require("../middleware/csrfProtection");
 const { compareLineup } = require("../services/lineup");
+const { sessionTimes } = require("../services/sessionTimes");
 const {
   getMasterCatalog,
   getSingersCatalog,
@@ -196,10 +197,22 @@ exports.showSubmitForm = async (req, res) => {
       res.locals.csrfToken ||
       (typeof req.csrfToken === "function" ? req.csrfToken() : generateToken(req, res));
 
+    // The session in words for the page's head (redesign R2.3), and the lineup in the plan's order.
+    const times = sessionTimes(sessionDate, { special: Boolean(permission) && !isThursday, description: (permission && permission.description) || "" });
+    const sessionDay = new Date(Date.UTC(sYear, sMonth - 1, sDay, 12));
+    const sessionInfo = {
+      longDate: sessionDay.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }),
+      weekday: sessionDay.toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" }),
+      closesOn: times.closesOn,
+      startTime: times.startsAt ? times.startsAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : ""
+    };
+
     res.render("submit-form", {
-      pageTitle: "Mark Bhajan — Bhajan Planner",
+      pageTitle: "Mark a bhajan",
       page: "submit-form",
-      pageCSS: "submit-glass.css",
+      pageCSS: null,
+      sessionInfo,
+      lineup: [...results].sort(compareLineup),
       sessionDate,
       mandatoryFilled,
       totalMandatory,

@@ -554,3 +554,496 @@
     display: none;
   }
 }
+
+/* ---------- Mark a bhajan (views/submit-form.ejs, public/js/mark.js; R2.3) ---------- */
+.sd-mark {
+  display: grid;
+  gap: var(--sd-space-4);
+  max-width: 720px;
+}
+
+.sd-mark__done {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-4);
+}
+
+.sd-mark__done-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-mark__done .sd-subheading {
+  font-size: var(--sd-text-lg);
+}
+
+.sd-mark__head {
+  display: grid;
+  gap: var(--sd-space-1);
+  padding: var(--sd-space-2) var(--sd-space-1) 0;
+}
+
+.sd-mark__progress {
+  display: grid;
+  gap: var(--sd-space-1);
+  margin-top: var(--sd-space-2);
+}
+
+.sd-mark__bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-surface-2);
+}
+
+.sd-mark__bar-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sd-primary-grad);
+  transition: width var(--sd-dur-3) var(--sd-ease);
+}
+
+.sd-mark__form {
+  display: grid;
+  gap: var(--sd-space-4);
+}
+
+.sd-mark__step {
+  display: grid;
+  gap: var(--sd-space-4);
+  min-width: 0;
+  padding: var(--sd-space-5) var(--sd-space-4);
+}
+
+.sd-mark__step-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-2xl);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.sd-mark__step-num {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sd-primary-grad);
+  color: var(--sd-on-primary);
+  font-family: var(--sd-font-ui);
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+}
+
+.sd-mark__who {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 132px);
+  align-items: start;
+  gap: var(--sd-space-3);
+}
+
+.sd-mark__who .sd-input[readonly],
+.sd-mark__readonly {
+  background: var(--sd-surface-2);
+}
+
+.sd-mark__name .sd-field__hint {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-1);
+}
+
+/* A field with its list of suggestions under it (singers, bhajans). */
+.sd-mark__combo {
+  position: relative;
+}
+
+.sd-mark__options {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  z-index: var(--sd-z-sticky);
+  display: grid;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--sd-space-1);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-3);
+}
+
+.sd-mark__options:not(.show) {
+  display: none;
+}
+
+.sd-mark__option {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sd-space-2) var(--sd-space-3);
+  border: 0;
+  border-radius: var(--sd-radius-sm);
+  background: none;
+  color: var(--sd-ink);
+  font-family: inherit;
+  font-size: var(--sd-text-md);
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sd-mark__option:hover,
+.sd-mark__option.active {
+  background: var(--sd-surface-2);
+}
+
+.sd-mark__option-meta {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 600;
+}
+
+.sd-mark__deities {
+  display: grid;
+  gap: var(--sd-space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sd-mark__deity-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sd-space-2);
+  margin-top: var(--sd-space-2);
+}
+
+/* A deity's place: open (choose it), full (who sings it), not this time. */
+.sd-mark__deity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--sd-space-2);
+  min-height: 56px;
+  padding: var(--sd-space-2) var(--sd-space-3);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--sd-dur-2) var(--sd-ease), background var(--sd-dur-2) var(--sd-ease);
+}
+
+.sd-mark__deity .sd-chip__dot {
+  grid-row: span 2;
+}
+
+.sd-mark__deity-name {
+  overflow: hidden;
+  font-size: var(--sd-text-md);
+  font-weight: 750;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-mark__deity-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 650;
+}
+
+.sd-mark__deity:hover {
+  border-color: var(--sd-primary);
+}
+
+.sd-mark__deity.is-needed {
+  border-style: dashed;
+  border-color: var(--sd-primary);
+}
+
+.sd-mark__deity.is-selected {
+  border-color: transparent;
+  background: var(--sd-primary-grad);
+  color: var(--sd-on-primary);
+  box-shadow: var(--sd-primary-shadow);
+}
+
+.sd-mark__deity.is-selected .sd-mark__deity-state {
+  color: inherit;
+}
+
+.sd-mark__deity.is-taken {
+  border-color: transparent;
+  background: var(--sd-surface-2);
+}
+
+.sd-mark__deity.is-blocked {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.sd-mark__bhajan {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-mark__search-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-mark__search {
+  border-color: var(--sd-line-strong);
+  background: var(--sd-surface);
+}
+
+.sd-mark__found {
+  display: grid;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-3);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-ok-bg);
+}
+
+.sd-mark__found-text {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-2);
+  color: var(--sd-ok);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-mark__found-text .sd-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.sd-mark__found-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-1);
+}
+
+.sd-mark__hint {
+  padding: var(--sd-space-3) var(--sd-space-4);
+  border-radius: var(--sd-radius-md);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-mark__hint.is-ok {
+  background: var(--sd-ok-bg);
+  color: var(--sd-ok);
+}
+
+.sd-mark__hint.is-info {
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+}
+
+.sd-mark__hint.is-warn {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+.sd-mark__scale {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-mark__scale-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+/* No scale known yet: the dial shows where it would start, without picking it out. */
+.sd-mark__dial.is-unset .sd-dial__stop.is-selected {
+  background: var(--sd-surface-2);
+  color: var(--sd-ink);
+  box-shadow: none;
+}
+
+.sd-mark__scale-typed {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--sd-space-3);
+}
+
+.sd-mark__scale-typed .sd-input {
+  min-height: 44px;
+}
+
+.sd-mark__scale-tips {
+  display: grid;
+  gap: var(--sd-space-1);
+}
+
+.sd-mark__scale-tips p {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-mark__tempo label {
+  padding: 0 2px;
+  font-size: var(--sd-text-xs);
+}
+
+.sd-mark__lineup {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-mark__lineup-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sd-space-3);
+  padding: 0 var(--sd-space-1);
+}
+
+.sd-mark__lineup-num {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sd-surface-2);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+}
+
+.sd-mark__sheet {
+  width: min(100%, 520px);
+}
+
+.sd-mark__sheet[open] {
+  display: grid;
+  align-content: start;
+  gap: var(--sd-space-4);
+}
+
+.sd-mark__review {
+  display: grid;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-surface-2);
+}
+
+.sd-mark__review > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-3) var(--sd-space-4);
+}
+
+.sd-mark__review > div + div {
+  border-top: 1px solid var(--sd-line);
+}
+
+.sd-mark__review dt {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-mark__review dd {
+  margin: 0;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.sd-mark__sheet-actions {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-mark__sheet-foot {
+  text-align: center;
+}
+
+.sd-mark__picker {
+  min-height: 120px;
+}
+
+.sd-mark__picker-wait {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-mark__pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Mark could not open the session, or could not mark (views/session-select.ejs, views/submission-status.ejs). */
+.sd-mark-note {
+  max-width: 560px;
+  padding-top: var(--sd-space-6);
+}
+
+.sd-mark-note__card {
+  gap: var(--sd-space-3);
+}
+
+.sd-mark-note__text {
+  max-width: 32rem;
+}
+
+.sd-mark-note__options,
+.sd-mark-note__details {
+  justify-self: stretch;
+  text-align: left;
+}
+
+.sd-mark-note__card.is-danger .sd-empty__icon {
+  background: var(--sd-danger-bg);
+  color: var(--sd-danger);
+}
+
+.sd-mark-note__card.is-warn .sd-empty__icon {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+@media (min-width: 600px) {
+  .sd-mark__deity-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sd-mark__tempo label {
+    font-size: var(--sd-text-sm);
+  }
+}

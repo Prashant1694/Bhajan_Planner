@@ -178,6 +178,80 @@ test("R2.2: one lineup order everywhere: the coordinators' order first, then dei
   assert.deepEqual(sortLineup(ordered).map((r) => r.singer_name), ["z", "x", "y"]);
   // The plan controller has no copy of its own any more.
   const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "controllers", "plannerController.js"), "utf8");
-  assert.equal((src.match(/\.sort\(compareLineup\)/g) || []).length, 3);
+  assert.ok((src.match(/\.sort\(compareLineup\)/g) || []).length >= 3, "the plan page, its calendar file and its PDF use the shared order");
   assert.doesNotMatch(src, /a\.list_order === 0\) return 1/);
+});
+
+test("R2.3: Mark in three steps: tiles are buttons, the bhajan search, the dial, the tempo, the review sheet", async () => {
+  const agent = await signedInSinger();
+  const res = await agent.get("/submit-form");
+  assert.equal(res.status, 200);
+  const page = pageOf(res.text);
+  assert.match(page, /<div class="sd-chrome sd-page sd-mark" data-mark-root>/);
+  assert.match(page, /<h1 class="sd-title-2">For [A-Z][a-z]+day \d{1,2} [A-Z][a-z]+<\/h1>/);
+  assert.match(page, /Marking closes [A-Z][a-z]+day at 11:59 PM\./);
+
+  // The singer signed in: their name (read only) and voice (locked; the server reads locked_gender).
+  assert.match(page, /id="singerName" required [^>]*value="Test Singer"[^>]*readonly/);
+  assert.match(page, /<select class="sd-select" name="gender" id="gender" required disabled>/);
+  assert.match(page, /<input type="hidden" name="locked_gender" id="lockedGender" value="Male" \/>/);
+
+  // Eleven deity places, each a real button with the hooks; no inline handler anywhere on the page.
+  const tiles = page.match(/<button type="button" class="sd-mark__deity[^"]*" data-testid="deity-card" data-state="(available|taken|blocked)" data-deity="[A-Za-z]+"/g) || [];
+  assert.equal(tiles.length, 11);
+  assert.match(page, /<input type="text" role="combobox" name="title" id="bhajanTitleInput" data-testid="bhajan-title" required/);
+  assert.match(page, /<div class="sd-dial sd-mark__dial" data-dial data-role="scale-dial">/);
+  assert.match(page, /name="scale" id="scaleInput" data-testid="scale"/);
+  assert.equal((page.match(/<input type="radio" id="markTempo\d" name="tempo_choice" value="[a-z ]+">/g) || []).length, 5);
+  assert.match(page, /<input type="hidden" name="speed" id="speedInput" \/>/);
+  assert.match(page, /data-role="step-scale" hidden>/, "steps 2 and 3 wait for a bhajan");
+  assert.match(page, /id="preSubmitBtn" data-testid="mark-review"/);
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-mark__sheet" id="confirmSubmitModal" aria-labelledby="markReviewTitle" data-testid="mark-confirm-dialog">/);
+  assert.match(page, /id="confirmBtn" data-testid="mark-confirm" class="sd-btn sd-btn--gold sd-btn--lg sd-btn--block">.*Mark for [A-Z][a-z]+day<\/button>/);
+  for (const id of ["selectBhajanModal", "songbookPickerModal", "detailsModal"]) assert.match(page, new RegExp(`<dialog class="[^"]+" id="${id}"`), id);
+  assert.match(page, /<ol class="sd-card sd-list sd-mark__lineup-list" role="list">|Nobody has marked yet/);
+  assert.match(page, /<script src="\/js\/mark\.js\?v=\d+"><\/script>/);
+
+  const markup = markupOf(page);
+  assert.doesNotMatch(markup, /\son[a-z]+=/, "no inline handlers");
+  assert.doesNotMatch(markup, /\sstyle="/, "no inline styles");
+});
+
+test("R2.3: the cooldown check looks at the session being marked first", async () => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const { addDays } = require("../services/sessionTimes");
+  const { getLocalDateStr } = require("../services/helpers");
+  const day = addDays(getLocalDateStr(), 40);
+  const other = addDays(getLocalDateStr(), 47);
+  await BhajanSubmission.create({ session_date: day, singer_name: "Asha Patel", gender: "Female", title: "R23 Cooldown Bhajan", deity: "Sai", scale: "2", speed: "Fast" });
+  const same = (await request(app).get(`/api/check-cooldown?title=${encodeURIComponent("R23 Cooldown Bhajan")}&session_date=${day}`)).body;
+  assert.equal(same.sameSession, true);
+  assert.equal(same.singer_name, "Asha Patel");
+  const elsewhere = (await request(app).get(`/api/check-cooldown?title=${encodeURIComponent("R23 Cooldown Bhajan")}&session_date=${other}`)).body;
+  assert.equal(elsewhere.sameSession, undefined);
+  assert.equal(elsewhere.upcoming, true, "still says it is booked for a coming session");
+  const nobody = (await request(app).get(`/api/check-cooldown?title=${encodeURIComponent("R23 Nobody Has This")}&session_date=${day}`)).body;
+  assert.equal(nobody, null);
+  await BhajanSubmission.destroy({ where: { title: "R23 Cooldown Bhajan" } });
+});
+
+test("R2.3: mark.js reads scales the way singers write them; script.js no longer carries the Mark form", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const src = fs.readFileSync(path.join(__dirname, "..", "public", "js", "mark.js"), "utf8");
+  const sandbox = { window: {}, document: {} };
+  vm.runInNewContext(src, sandbox);
+  const { parseScale } = sandbox.window.BPMark;
+  assert.deepEqual({ ...parseScale("5P") }, { index: 7, suffix: "P" });
+  assert.deepEqual({ ...parseScale("1.5m") }, { index: 1, suffix: "M" });
+  assert.deepEqual({ ...parseScale("4.5") }, { index: 6, suffix: "" });
+  assert.deepEqual({ ...parseScale("C#") }, { index: 1, suffix: "" });
+  assert.deepEqual({ ...parseScale("Bb") }, { index: 10, suffix: "" });
+  assert.equal(parseScale("8P"), null);
+  assert.equal(parseScale(""), null);
+  const script = fs.readFileSync(path.join(__dirname, "..", "public", "js", "script.js"), "utf8");
+  assert.doesNotMatch(script, /function initSubmitFormPage|function initSongbookPicker|function showDetails/);
+  assert.match(script, /window\.BPMark\.init\(root, url\)/);
+  assert.ok(script.length < 50000, `script.js is ${script.length} bytes`);
 });
