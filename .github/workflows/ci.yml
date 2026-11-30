@@ -43,7 +43,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Only what the server installs (railway.json: npm ci --omit=dev); a high or critical finding
+      # Only what the server keeps (railway.json: npm prune --omit=dev); a high or critical finding
       # fails the run.
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high

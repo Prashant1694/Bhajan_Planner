@@ -166,7 +166,9 @@ test("P3.2: Node 22 everywhere, a clean production install, audits and dependenc
   assert.match(process.versions.node, /^(22|24)\./, "tests run on Node 22 (and 24 in CI)");
   assert.match(pkg.dependencies.sqlite3, /^\^6\./, "sqlite3 6 (its build tools had the audit findings)");
   const railway = JSON.parse(fs.readFileSync(path.join(ROOT, "railway.json"), "utf8"));
-  assert.equal(railway.build.buildCommand, "npm ci --omit=dev");
+  // Nixpacks' install step runs npm ci from the lockfile; the build step only removes the development tools.
+  // (npm ci there failed: it deletes node_modules, where Nixpacks mounts its build cache.)
+  assert.equal(railway.build.buildCommand, "npm prune --omit=dev");
   const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
   assert.match(ci, /run: npm audit --omit=dev --audit-level=high/);
   const dependabot = fs.readFileSync(path.join(ROOT, ".github/dependabot.yml"), "utf8");

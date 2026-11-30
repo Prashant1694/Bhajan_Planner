@@ -355,7 +355,7 @@ What `railway.json` sets, and why:
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| `build.buildCommand` | `npm ci --omit=dev` | Installs exactly the lockfile, without development tools. |
+| `build.buildCommand` | `npm prune --omit=dev` | Nixpacks' install step already runs `npm ci` (exactly the lockfile); this removes the development tools. (`npm ci` here fails: it deletes `node_modules`, where Nixpacks mounts its build cache.) |
 | Node version | `22.x` (`package.json` engines, `.nvmrc`) | Nixpacks reads `engines`; without a pin it may build on an old Node. |
 | `deploy.healthcheckTimeout` | `120` s | Start-up runs database checks and the Master Bank sync before the app listens. |
 | `deploy.restartPolicyType` | `ALWAYS` | A crash restarts the app however often it happens (the default gives up after 10). |
