@@ -2,7 +2,7 @@ const MasterBhajan = require("../models/MasterBhajan");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const sequelize = require("../config/database");
 const { Sequelize, Op } = require("sequelize");
-const { invalidateMissingCount, getWesternScale } = require("../services/helpers");
+const { invalidateMissingCount } = require("../services/helpers");
 const {
   getMasterCatalog,
   invalidateMasterCache,
@@ -24,6 +24,7 @@ exports.showMasterBank = async (req, res) => {
     );
     res.render("master-bank", {
       bhajans: catalog.lightRows,
+      catalogVersion: catalog.catalogVersion,
       aggregates: catalog.aggregates,
       pageTitle: "Songbook — Prashanti Bhajan Catalog",
       page: "master-bank",
@@ -39,27 +40,15 @@ exports.showMasterBank = async (req, res) => {
 exports.getCatalogJson = async (req, res) => {
   try {
     const catalog = await getMasterCatalog();
-    const compactRows = catalog.lightRows.map((b) => ({
-      id: b.id,
-      title: b.title,
-      deity: b.deity || "",
-      tempo: b.tempo || "",
-      raga: b.raga || "",
-      shruti: b.shruti || "",
-      shruti_female: b.shruti_female || "",
-      wm: getWesternScale(b.shruti),
-      wf: getWesternScale(b.shruti_female),
-      level: b.level || "",
-      language: b.language || "",
-      sheet_filename: b.sheet_filename || "",
-      has_lyrics: !!b.has_lyrics
-    }));
-    res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-    return res.json({
-      success: true,
-      count: compactRows.length,
-      bhajans: compactRows
-    });
+    // The Songbook asks for ?v=<the version it was rendered with>: that URL's answer never changes (the
+    // version is a hash of it). Without it, or for an older one, the current catalog, cached briefly.
+    const current = typeof req.query.v === "string" && req.query.v === catalog.catalogVersion;
+    res.set(
+      "Cache-Control",
+      current ? "public, max-age=31536000, immutable" : "public, max-age=300, stale-while-revalidate=600"
+    );
+    res.type("application/json");
+    return res.send(catalog.catalogJson);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] getCatalogJson error:`, error);
     return res.status(500).json({ success: false, error: "Failed to load catalog JSON." });

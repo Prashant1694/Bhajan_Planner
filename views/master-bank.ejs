@@ -652,31 +652,74 @@
   <!-- Toast Notification -->
   <div id="bankToast" class="bank-toast" style="display:none;" role="status" aria-live="polite"></div>
 
-  <!-- Master Bhajans Data Cache for Instant Zero-Latency Filtering -->
-  <script id="allMasterBhajansData" type="application/json">
-    <%- safeJson(bhajans.map(b => ({
-      id: b.id,
-      title: b.title,
-      deity: b.deity || '',
-      tempo: b.tempo || '',
-      raga: b.raga || '',
-      shruti: b.shruti || '',
-      shruti_female: b.shruti_female || '',
-      wm: getWesternScale(b.shruti),
-      wf: getWesternScale(b.shruti_female),
-      level: b.level || '',
-      language: b.language || '',
-      sheet_filename: b.sheet_filename || '',
-      has_lyrics: !!b.has_lyrics
-    }))) %>
-  </script>
+  <!-- The catalog for search and filters: its own versioned URL, cached by the browser and the service worker
+       (it was ~268 KB of JSON inline in every Songbook page; audit P4.6). -->
+  <script id="allMasterBhajansData" type="application/json" data-src="/api/master-bhajans/catalog.json<%= typeof catalogVersion !== 'undefined' && catalogVersion ? '?v=' + catalogVersion : '' %>"></script>
 
   <script>
   (function() {
     var dataElem = document.getElementById('allMasterBhajansData');
     if (!dataElem) return;
-    var allData = [];
-    try { allData = JSON.parse(dataElem.textContent); } catch (e) { return; }
+
+    // The page starts once the catalog is here (from the cache, usually at once). Meanwhile the server-rendered
+    // cards show, and a tap on one waits for it and then runs.
+    var queuedCalls = [];
+    [
+      'openQuickLyrics', 'recordBhajanClick', 'toggleSongbookBookmark', 'filterMasterBank', 'openAdminEditBhajanModal',
+      'openAdminAddBhajanModal', 'deleteMasterRow', 'setCatalogViewMode', 'selectDeityChip', 'openBhajanDetails',
+      'resetAllBankFilters', 'handleBankSearchInput', 'clearBankSearch', 'renderMoreMasterBank'
+    ].forEach(function(name) {
+      window[name] = function() {
+        queuedCalls.push([name, Array.prototype.slice.call(arguments)]);
+      };
+    });
+
+    function fetchCatalog(attempt) {
+      var src = dataElem.getAttribute('data-src') || '/api/master-bhajans/catalog.json';
+      return fetch(src, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function(r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function(data) {
+          if (!data || !Array.isArray(data.bhajans)) throw new Error('Unexpected catalog');
+          return data.bhajans;
+        })
+        .catch(function(err) {
+          if (attempt >= 2) throw err;
+          return new Promise(function(resolve) { setTimeout(resolve, 800 * (attempt + 1)); }).then(function() {
+            return fetchCatalog(attempt + 1);
+          });
+        });
+    }
+
+    fetchCatalog(0).then(function(rows) {
+      if (!dataElem.isConnected) return; // the page was replaced meanwhile
+      startSongbook(rows);
+      var calls = queuedCalls;
+      queuedCalls = [];
+      calls.forEach(function(call) {
+        try {
+          window[call[0]].apply(window, call[1]);
+        } catch (e) {
+          console.error('[Songbook]', call[0], e);
+        }
+      });
+    }, function(err) {
+      console.error('[Songbook] catalog', err);
+      if (!dataElem.isConnected) return;
+      var holder = document.getElementById('masterBankLoadMore') || document.getElementById('masterBankCatalog');
+      if (holder) {
+        var note = document.createElement('div');
+        note.className = 'bank-catalog-error';
+        note.setAttribute('role', 'alert');
+        note.style.cssText = 'text-align:center; padding:16px; color:var(--ink-soft);';
+        note.textContent = 'Search and filters could not load. Check the connection and open the Songbook again.';
+        holder.parentNode.insertBefore(note, holder);
+      }
+    });
+
+    function startSongbook(allData) {
     window.ALL_MASTER_BHAJANS = allData;
     window.IS_ADMIN_MASTER_BANK = <%= isAdmin ? 'true' : 'false' %>;
     window.IS_SUPERADMIN_MASTER_BANK = <%= isSuperAdmin ? 'true' : 'false' %>;
@@ -1488,7 +1531,9 @@
       }
 
       if (modal) {
-        if (modal.parentElement !== document.body) {
+        if (window.BPModal && typeof window.BPModal.teleport === 'function') {
+          window.BPModal.teleport(modal);
+        } else if (modal.parentElement !== document.body) {
           document.body.appendChild(modal);
         }
         modal.classList.add('show');
@@ -2053,6 +2098,7 @@
     } catch (_) {}
 
     observeBankInfiniteScroll();
+    }
   })();
   </script>
 

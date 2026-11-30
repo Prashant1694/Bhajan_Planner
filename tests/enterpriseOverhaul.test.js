@@ -172,39 +172,41 @@ test("Route Audit: /singers and /singer-dictionary safely redirect without 404/5
     assert.ok(res.text.includes("Bhajan"));
   });
 
-  test("Theme Architecture: Unified Dark/Light toggler manages both data-theme and .dark class", async () => {
+  test("Theme Architecture: one theme module manages both data-theme and .dark class (audit P4.11)", async () => {
     const fs = require("fs");
     const path = require("path");
+    const read = (rel) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
 
-    // 1. App Shell Router theme synchronization
-    const routerCode = fs.readFileSync(path.join(__dirname, "../public/js/app-shell-router.js"), "utf8");
-    assert.ok(routerCode.includes('document.documentElement.setAttribute("data-theme", "dark")'));
-    assert.ok(routerCode.includes('document.documentElement.classList.add("dark")'));
-    assert.ok(routerCode.includes('document.documentElement.removeAttribute("data-theme")'));
-    assert.ok(routerCode.includes('document.documentElement.classList.remove("dark")'));
-    assert.ok(routerCode.includes("window.toggleTheme ="));
-    assert.ok(routerCode.includes("window.applyTheme ="));
+    // 1. One copy, in <head> of both layouts
+    const theme = read("views/partials/theme-init.ejs");
+    assert.ok(theme.includes("window.applyTheme = function"));
+    assert.ok(theme.includes("window.toggleTheme = function"));
+    assert.ok(theme.includes("el.setAttribute('data-theme', 'dark')"));
+    assert.ok(theme.includes("el.classList.add('dark')"));
+    assert.ok(theme.includes("el.removeAttribute('data-theme')"));
+    assert.ok(theme.includes("el.classList.remove('dark')"));
+    assert.ok(theme.includes("(prefers-color-scheme: dark)"));
+    assert.ok(read("views/layouts/main.ejs").includes('include("../partials/theme-init")'));
+    assert.ok(read("views/app-shell.ejs").includes('include("partials/theme-init")'));
 
-    // 2. Script.js global theme controller and duplicate-attachment avoidance
-    const scriptCode = fs.readFileSync(path.join(__dirname, "../public/js/script.js"), "utf8");
-    assert.ok(scriptCode.includes('document.documentElement.setAttribute("data-theme", "dark")'));
-    assert.ok(scriptCode.includes('document.documentElement.classList.add("dark")'));
-    assert.ok(scriptCode.includes('document.documentElement.removeAttribute("data-theme")'));
-    assert.ok(scriptCode.includes('document.documentElement.classList.remove("dark")'));
-    assert.ok(scriptCode.includes('onclickAttr.indexOf("toggleTheme") !== -1'));
+    // 2. No competing copies, and nothing else writes the stored theme
+    for (const rel of [
+      "public/js/app-shell-router.js",
+      "public/js/script.js",
+      "views/layouts/main.ejs",
+      "views/app-shell.ejs",
+      "views/dashboard.ejs"
+    ]) {
+      const code = read(rel);
+      assert.doesNotMatch(code, /window\.applyTheme\s*=(?!=)/, rel);
+      assert.doesNotMatch(code, /window\.toggleTheme\s*=(?!=)/, rel);
+      assert.ok(!code.includes("bp-theme"), rel);
+    }
 
-    // 3. Early Anti-FOUC in layouts/main.ejs and app-shell.ejs
-    const mainLayout = fs.readFileSync(path.join(__dirname, "../views/layouts/main.ejs"), "utf8");
-    assert.ok(mainLayout.includes("window.toggleTheme ="));
-    assert.ok(mainLayout.includes("window.applyTheme ="));
-    assert.ok(mainLayout.includes("classList.add('dark')"));
-    assert.ok(mainLayout.includes("classList.remove('dark')"));
-
-    const appShell = fs.readFileSync(path.join(__dirname, "../views/app-shell.ejs"), "utf8");
-    assert.ok(appShell.includes("window.toggleTheme ="));
-    assert.ok(appShell.includes("window.applyTheme ="));
-    assert.ok(appShell.includes("classList.add('dark')"));
-    assert.ok(appShell.includes("classList.remove('dark')"));
+    // 3. The shell's header toggle calls the module
+    const appShell = read("views/app-shell.ejs");
+    assert.ok(appShell.includes('id="shellThemeToggle"'));
+    assert.ok(appShell.includes("window.toggleTheme(event)"));
 
     // 4. Admin topbar toggle button has resilient onclick
     const topbar = fs.readFileSync(path.join(__dirname, "../views/partials/topbar.ejs"), "utf8");

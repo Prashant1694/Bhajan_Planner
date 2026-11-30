@@ -224,6 +224,9 @@ const trackActivity = async (req, res, next) => {
 
     if (
       BOT_REGEX.test(userAgent) ||
+      // the app shell loading a page ahead of a tap that may not come (audit P4.6), or the browser's own prefetch
+      req.headers["x-purpose"] === "prefetch" ||
+      req.headers["sec-purpose"] === "prefetch" ||
       path === "/healthz" ||
       path === "/favicon.ico" ||
       path === "/manifest.json" ||

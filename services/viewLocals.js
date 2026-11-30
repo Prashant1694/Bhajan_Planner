@@ -18,6 +18,7 @@ function applyBaseLocals(req, res) {
   const { safeJson } = require("./helpers");
   const { getPwaMetadata } = require("./pwaConfig");
   res.locals.safeJson = safeJson;
+  res.locals.appVersion = require("./appVersion").APP_VERSION;
   try {
     const { generateToken } = require("../middleware/csrfProtection");
     res.locals.csrfToken = typeof req.csrfToken === "function" ? req.csrfToken() : generateToken(req, res);

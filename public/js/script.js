@@ -98,6 +98,18 @@ function getGlobalCsrfToken() {
       }
     }
     const sent = originalFetch.call(this, url, opts);
+    // Every answer of this site names its build: the app shell opens a newer one at the next navigation.
+    if (isSameOriginRequest(url)) {
+      sent.then(
+        (res) => {
+          const version = res && res.headers && typeof res.headers.get === "function" ? res.headers.get("X-App-Version") : null;
+          if (version && window.AppShell && typeof window.AppShell.noteServerVersion === "function") {
+            window.AppShell.noteServerVersion(version);
+          }
+        },
+        () => {}
+      );
+    }
     // A change sent to the server (a bookmark, a report, a form): pages kept by the app shell may now be out
     // of date, so its page cache is emptied once the answer comes (audit P4.2). Activity pings do not count.
     if (["POST", "PUT", "PATCH", "DELETE"].indexOf(method) !== -1 && isSameOriginRequest(url) && !isActivityPing(url)) {
@@ -155,108 +167,8 @@ function getGlobalCsrfToken() {
   });
 })();
 
-// Global Dark Mode Controller (for standalone & admin pages; App Shell binds #shellThemeToggle)
-(function initGlobalTheme() {
-  function applyTheme(isDark) {
-    if (isDark) {
-      document.documentElement.setAttribute("data-theme", "dark");
-      document.documentElement.classList.add("dark");
-      if (document.body) {
-        document.body.setAttribute("data-theme", "dark");
-        document.body.classList.add("dark");
-      }
-      try {
-        localStorage.setItem("bp-theme", "dark");
-      } catch (_) {}
-    } else {
-      document.documentElement.removeAttribute("data-theme");
-      document.documentElement.classList.remove("dark");
-      if (document.body) {
-        document.body.removeAttribute("data-theme");
-        document.body.classList.remove("dark");
-      }
-      try {
-        localStorage.setItem("bp-theme", "light");
-      } catch (_) {}
-    }
-    const btns = document.querySelectorAll(
-      ".theme-toggle, #themeToggle, #shellThemeToggle, #topbarThemeToggle, #themeToggleBtn, .admin-theme-toggle-btn"
-    );
-    btns.forEach((btn) => {
-      btn.setAttribute("data-tooltip", isDark ? "Switch to Light" : "Switch to Dark");
-      btn.setAttribute("title", isDark ? "Switch to Light" : "Switch to Dark");
-      btn.setAttribute("aria-pressed", isDark ? "true" : "false");
-    });
-    const metaThemes = document.querySelectorAll('meta[name="theme-color"]');
-    metaThemes.forEach((m) => m.setAttribute("content", isDark ? "#12100E" : "#FAF7F2"));
-    if (window.top && window.top !== window) {
-      try {
-        if (typeof window.top.applyTheme === "function") {
-          window.top.applyTheme(isDark);
-        }
-      } catch (_) {}
-    }
-    window.dispatchEvent(new CustomEvent("themechange", { detail: { isDark: isDark } }));
-  }
-
-  function handleToggleClick(e) {
-    if (e) {
-      if (e.preventDefault) e.preventDefault();
-      if (e.stopPropagation) e.stopPropagation();
-    }
-    const now = Date.now();
-    if (window._lastThemeToggle && (now - window._lastThemeToggle < 250)) {
-      return;
-    }
-    window._lastThemeToggle = now;
-    let stored = null;
-    try { stored = localStorage.getItem("bp-theme"); } catch (_) {}
-    const isDark = stored === "dark" || (stored !== "light" && (document.documentElement.getAttribute("data-theme") === "dark" || document.documentElement.classList.contains("dark")));
-    applyTheme(!isDark);
-    if (window.haptics && typeof window.haptics.light === "function") {
-      window.haptics.light();
-    }
-    if (typeof triggerToast === "function") {
-      triggerToast(!isDark ? "Switched to Dark Sanctum Theme" : "Switched to Ivory Prasanthi Theme");
-    }
-  }
-
-  window.toggleTheme = handleToggleClick;
-  window.applyTheme = applyTheme;
-
-  function bindThemeButtons() {
-    let stored = null;
-    try { stored = localStorage.getItem("bp-theme"); } catch (_) {}
-    const isDark = stored === "dark" || (stored !== "light" && (document.documentElement.getAttribute("data-theme") === "dark" || document.documentElement.classList.contains("dark")));
-    applyTheme(isDark);
-
-    const btns = document.querySelectorAll(
-      ".theme-toggle, #themeToggle, #topbarThemeToggle, .admin-theme-toggle-btn, #themeToggleBtn"
-    );
-    btns.forEach((btn) => {
-      const onclickAttr = btn.getAttribute("onclick") || "";
-      if (onclickAttr.indexOf("toggleTheme") !== -1) return;
-      if (!btn._themeAttached) {
-        btn._themeAttached = true;
-        btn.addEventListener("click", handleToggleClick);
-      }
-    });
-  }
-
-  // Delegated fallback for theme toggle buttons
-  document.addEventListener("click", function (e) {
-    const btn = e.target && e.target.closest ? e.target.closest("#topbarThemeToggle, #shellThemeToggle, .admin-theme-toggle-btn") : null;
-    if (btn) {
-      handleToggleClick(e);
-    }
-  });
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bindThemeButtons);
-  } else {
-    bindThemeButtons();
-  }
-})();
+// The theme (applyTheme, toggleTheme, following the system): views/partials/theme-init.ejs, in <head> of both
+// layouts (audit P4.11).
 
 // Legacy Admin Tab Switcher (only defined when not inside Single-DOM AppShell)
 function switchAdminSubTab(tabName, element) {
@@ -338,7 +250,9 @@ window.closeSelectBhajanModal = closeSelectBhajanModal;
 function openSelectBhajanModal() {
   const modal = document.getElementById("selectBhajanModal");
   if (modal) {
-    if (modal.parentElement !== document.body) {
+    if (window.BPModal && typeof window.BPModal.teleport === "function") {
+      window.BPModal.teleport(modal);
+    } else if (modal.parentElement !== document.body) {
       document.body.appendChild(modal);
     }
     modal.classList.add("show");
@@ -349,14 +263,8 @@ window.openSelectBhajanModal = openSelectBhajanModal;
 // ============================================================================
 // IDEMPOTENT SUBMIT FORM & MODAL ENHANCEMENTS (Works on initial load & Shell mount)
 // ============================================================================
-const globalModalObserver =
-  typeof MutationObserver !== "undefined"
-    ? new MutationObserver(() => {
-        const hasOpenModal = document.querySelector(".modal.show") !== null;
-        document.body.classList.toggle("modal-open", hasOpenModal);
-      })
-    : null;
-
+// The open-modal scroll lock, moving modals to <body> and drag-to-dismiss are native-ui.js's (one observer, one
+// drag gesture; this file had a second of each: audit P4.8).
 function initModalEnhancements(root) {
   const scope = root || document;
 
@@ -368,64 +276,6 @@ function initModalEnhancements(root) {
       if (e.target === this) {
         this.classList.remove("show");
         if (this.id === "detailsModal") this.style.display = "none";
-      }
-    });
-
-    if (globalModalObserver) {
-      globalModalObserver.observe(modal, { attributes: true, attributeFilter: ["class"] });
-    }
-  });
-
-  scope.querySelectorAll(".modal-content").forEach((content) => {
-    if (content.dataset.dragEnhanced === "1") return;
-    content.dataset.dragEnhanced = "1";
-
-    let startY = 0;
-    let currentY = 0;
-    let isDragging = false;
-
-    content.addEventListener(
-      "touchstart",
-      function (e) {
-        if (content.scrollTop === 0) {
-          startY = e.touches[0].clientY;
-          currentY = startY;
-          isDragging = true;
-        }
-      },
-      { passive: true }
-    );
-
-    content.addEventListener(
-      "touchmove",
-      function (e) {
-        if (!isDragging) return;
-        currentY = e.touches[0].clientY;
-        const deltaY = currentY - startY;
-        if (deltaY > 0) {
-          content.style.transform = `translateY(${deltaY}px)`;
-          content.style.transition = "none";
-        }
-      },
-      { passive: true }
-    );
-
-    content.addEventListener("touchend", function () {
-      if (!isDragging) return;
-      isDragging = false;
-      const deltaY = currentY - startY;
-      content.style.transition = "transform 0.24s cubic-bezier(0.16, 1, 0.3, 1)";
-      if (deltaY > 85) {
-        const modal = content.closest(".modal");
-        if (modal) {
-          modal.classList.remove("show");
-          if (modal.id === "detailsModal") modal.style.display = "none";
-        }
-        setTimeout(() => {
-          content.style.transform = "";
-        }, 280);
-      } else {
-        content.style.transform = "";
       }
     });
   });

@@ -2,7 +2,6 @@
  * Bhajan Planner - Native Experience UI Engine (public/js/native-ui.js)
  * 
  * Provides:
- * - Haptics on primary actions (navigator.vibrate fallback)
  * - BPSheet (open, close, create, confirm with promise, drag-to-dismiss, focus trap)
  * - Snap sizes for Quick Lyrics (expanded/collapsed)
  * - Keyboard-aware navigation (visualViewport listener)
@@ -12,30 +11,12 @@
 (function (window, document) {
   "use strict";
 
-  // ── 1. Haptics Engine ──────────────────────────────────────────────────────
-  var BPHaptics = {
-    tap: function (ms) {
-      try {
-        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-          navigator.vibrate(ms || 8);
-        }
-      } catch (_) {}
-    }
-  };
-  window.BPHaptics = BPHaptics;
-
-  // Global delegation for tap feedback & haptics on primary actions
-  document.addEventListener("click", function (e) {
-    var target = e.target;
-    if (!target || !target.closest) return;
-    var primaryAction = target.closest(
-      ".btn-primary, .card-action-btn-primary, .action-tool-btn-primary, " +
-      ".capsule-nav-item, .nav-tab, .tab-btn, [data-bp-haptic]"
-    );
-    if (primaryAction) {
-      BPHaptics.tap(8);
-    }
-  }, { passive: true });
+  // ── 1. Haptics: public/js/haptics.js (window.BPHaptics) ──────────────────
+  // This file used to replace window.BPHaptics with its own vibrate-only copy (so the settings page's switches
+  // did nothing until a restart) and buzz again on every click a tap had already buzzed for (audit P4.8).
+  function haptic() {
+    if (window.BPHaptics && typeof window.BPHaptics.light === "function") window.BPHaptics.light();
+  }
 
 
   // ── 2. Bottom Sheet & Confirmation System (BPSheet) ────────────────────────
@@ -315,22 +296,85 @@
   // main thread. native.css locks scrolling while a modal is open (touch-action/overflow on the
   // open modal, html.bp-sheet-lock and body.modal-open).
 
-  // Observer that teleports modals to body, enforces scroll-lock & attaches drag gesture
+  // ── Open modals move to <body> (audit P4.8) ────────────────────────────────
+  // An open .modal is moved to <body> so no pane clips it. A comment marks where it came from: once that page
+  // is gone (the router replaced it) and the modal is closed, the modal goes too, instead of piling up in <body>
+  // with the old page's handlers.
+  var teleported = [];
+
+  function teleportModal(m) {
+    if (!m || m.parentElement === document.body) return;
+    if (m.parentNode) {
+      if (m._bpHomeMarker && m._bpHomeMarker.parentNode) m._bpHomeMarker.parentNode.removeChild(m._bpHomeMarker);
+      var marker = document.createComment("bp-modal-home");
+      m.parentNode.insertBefore(marker, m);
+      m._bpHomeMarker = marker;
+      if (teleported.indexOf(m) === -1) teleported.push(m);
+    }
+    document.body.appendChild(m);
+  }
+
+  function sweepTeleported() {
+    for (var i = teleported.length - 1; i >= 0; i--) {
+      var m = teleported[i];
+      if (m.parentElement !== document.body) {
+        teleported.splice(i, 1);
+      } else if (m._bpHomeMarker && !m._bpHomeMarker.isConnected && !m.classList.contains("show")) {
+        m.parentNode.removeChild(m);
+        teleported.splice(i, 1);
+      }
+    }
+  }
+
+  function syncOpenModals() {
+    var openModals = document.querySelectorAll(".modal.show");
+    for (var i = 0; i < openModals.length; i++) {
+      var m = openModals[i];
+      teleportModal(m);
+      var content = m.querySelector(".modal-content");
+      if (content && !content._bpDragAttached) attachDragGesture(content);
+    }
+    var hasAny = openModals.length > 0 || document.querySelector(".bp-sheet-container.show") !== null;
+    document.documentElement.classList.toggle("bp-sheet-lock", hasAny);
+    document.body.classList.toggle("modal-open", hasAny);
+  }
+
+  window.BPModal = { teleport: teleportModal, sync: syncOpenModals };
+
+  function isModalLike(node) {
+    return node.nodeType === 1 && (node.classList.contains("modal") || node.classList.contains("bp-sheet-container"));
+  }
+  function holdsOpenModal(node) {
+    return node.nodeType === 1 && (isModalLike(node) || node.querySelector(".modal.show, .bp-sheet-container.show") !== null);
+  }
+
+  // The observer used to run two whole-document queries on every class change anywhere in the page; now it
+  // looks only at what changed and acts when a modal or sheet did.
   var modalLockObserver = typeof MutationObserver !== "undefined"
-    ? new MutationObserver(function () {
-        var openModals = document.querySelectorAll(".modal.show");
-        openModals.forEach(function (m) {
-          if (m.parentElement !== document.body) {
-            document.body.appendChild(m);
+    ? new MutationObserver(function (records) {
+        var check = false;
+        var sweep = false;
+        for (var i = 0; i < records.length; i++) {
+          var r = records[i];
+          if (r.type === "attributes") {
+            if (isModalLike(r.target)) {
+              check = true;
+              sweep = true;
+            }
+            continue;
           }
-          var content = m.querySelector(".modal-content");
-          if (content && !content._bpDragAttached) {
-            attachDragGesture(content);
+          for (var a = 0; a < r.addedNodes.length && !check; a++) {
+            if (holdsOpenModal(r.addedNodes[a])) check = true;
           }
-        });
-        var hasAny = openModals.length > 0 || document.querySelectorAll(".bp-sheet-container.show").length > 0;
-        document.documentElement.classList.toggle("bp-sheet-lock", hasAny);
-        document.body.classList.toggle("modal-open", hasAny);
+          if (r.removedNodes.length) {
+            sweep = true;
+            for (var d = 0; d < r.removedNodes.length && !check; d++) {
+              if (holdsOpenModal(r.removedNodes[d])) check = true;
+            }
+          }
+        }
+        if (sweep && teleported.length) sweepTeleported();
+        if (check) syncOpenModals();
       })
     : null;
 
@@ -354,16 +398,29 @@
     var startTime = 0;
     var isDragging = false;
     var currentY = 0;
-    var suppressClick = false;
 
-    // Suppress clicks triggered by touch drag release
-    window.addEventListener("click", function (e) {
-      if (suppressClick) {
+    // The window listeners exist only while a pointer is down on this sheet (they were added for every sheet
+    // ever shown and never removed; audit P4.8).
+    function listen() {
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+    }
+    function unlisten() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+    }
+    // The click a drag release fires is not a tap on whatever is under the finger.
+    function swallowNextClick() {
+      var swallow = function (e) {
         e.stopPropagation();
         e.preventDefault();
-        suppressClick = false;
-      }
-    }, true);
+        window.removeEventListener("click", swallow, true);
+      };
+      window.addEventListener("click", swallow, true);
+      setTimeout(function () { window.removeEventListener("click", swallow, true); }, 120);
+    }
 
     handle.addEventListener("pointerdown", function (e) {
       if (e.button !== 0) return;
@@ -375,9 +432,11 @@
       startTime = performance.now();
       isDragging = false;
       sheet.style.transition = "none";
+      unlisten();
+      listen();
     });
 
-    window.addEventListener("pointermove", function (e) {
+    function onMove(e) {
       if (startY === 0) return;
       var dy = e.clientY - startY;
 
@@ -394,9 +453,10 @@
           sheet.style.setProperty("--bp-y", "0px");
         }
       }
-    });
+    }
 
-    window.addEventListener("pointerup", function (e) {
+    function onUp() {
+      unlisten();
       if (startY === 0) return;
       var dy = currentY - startY;
       var dt = Math.max(1, performance.now() - startTime);
@@ -407,8 +467,7 @@
       startY = 0;
 
       if (isDragging) {
-        suppressClick = true;
-        setTimeout(function () { suppressClick = false; }, 120);
+        swallowNextClick();
 
         if (velocity > 0.55 || dy > thresholdDist) {
           // Dismiss
@@ -429,6 +488,7 @@
                 closeBtn.click();
               } else {
                 parentModal.classList.remove("show");
+                if (parentModal.id === "detailsModal") parentModal.style.display = "none";
               }
             } else {
               BPSheet.close(sheet);
@@ -446,9 +506,10 @@
         }
       }
       isDragging = false;
-    });
+    }
 
-    window.addEventListener("pointercancel", function () {
+    function onCancel() {
+      unlisten();
       if (startY !== 0 && isDragging) {
         sheet.style.transition = "transform 200ms cubic-bezier(0.32, 0.72, 0, 1)";
         sheet.style.setProperty("--bp-y", "0px");
@@ -458,7 +519,7 @@
       }
       startY = 0;
       isDragging = false;
-    });
+    }
   }
 
 
@@ -474,7 +535,7 @@
       expandBtn.setAttribute("aria-expanded", isExp ? "true" : "false");
       expandBtn.title = isExp ? "Collapse Lyrics Sheet" : "Expand Lyrics Sheet";
     }
-    BPHaptics.tap(6);
+    haptic();
   };
 
 

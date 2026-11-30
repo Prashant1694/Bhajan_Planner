@@ -83,7 +83,7 @@ test("Native Layer: Service Worker precache list includes native.css and native-
     "Service Worker should precache native.css"
   );
   assert.ok(
-    swCode.includes('"/js/native-ui.js?v=6.7"'),
+    swCode.includes('"/js/native-ui.js?v=6.8"'),
     "Service Worker should precache native-ui.js"
   );
   assert.ok(
@@ -163,15 +163,17 @@ test("Native Layer: Every table with data-mobile-cards has a thead element", () 
 });
 
 test("Native Layer: Master Bank catalog JSON omits raw lyrics and exposes has_lyrics flag", () => {
+  // The Songbook's catalog is built once in services/catalogCache.js and fetched from its versioned URL
+  // (audit P4.6); the page itself carries none.
+  const catalogCache = fs.readFileSync(path.join(__dirname, "../services/catalogCache.js"), "utf8");
+  const projection = catalogCache.slice(catalogCache.indexOf("const compactRows = lightList.map"));
+  assert.ok(
+    projection.includes("has_lyrics: !!b.has_lyrics"),
+    "The catalog JSON should project the has_lyrics boolean"
+  );
+  assert.ok(!/lyrics: b\.lyrics/.test(projection.slice(0, 800)), "The catalog JSON must not project lyrics");
   const masterBankEjs = fs.readFileSync(path.join(__dirname, "../views/master-bank.ejs"), "utf8");
-  assert.ok(
-    masterBankEjs.includes("has_lyrics: !!b.has_lyrics"),
-    "Catalog JSON in master-bank.ejs should project has_lyrics boolean"
-  );
-  assert.ok(
-    !masterBankEjs.includes("lyrics: b.lyrics || ''"),
-    "Catalog JSON in master-bank.ejs must not project lyrics: b.lyrics || ''"
-  );
+  assert.ok(!masterBankEjs.includes("safeJson(bhajans.map"), "No catalog JSON inline in the Songbook page");
 });
 
 test("Native Layer: Master Bank renders max 24 initial SSR cards and guards admin modal", async () => {

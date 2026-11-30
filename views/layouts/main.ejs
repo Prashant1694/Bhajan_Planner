@@ -79,85 +79,9 @@
   <!-- Native Polish Layer (Loaded Last) -->
   <link rel="stylesheet" href="/css/native.css?v=6.7">
 
-  <!-- Early Anti-FOUC Dark Mode Init -->
+  <%- include("../partials/theme-init") %>
+
   <script>
-    (function () {
-      try {
-        var t = localStorage.getItem('bp-theme');
-        if (t === 'dark') {
-          document.documentElement.setAttribute('data-theme', 'dark');
-          document.documentElement.classList.add('dark');
-          var m = document.querySelector('meta[name="theme-color"]');
-          if (m) m.setAttribute('content', '#12100E');
-        } else if (t === 'light') {
-          document.documentElement.removeAttribute('data-theme');
-          document.documentElement.classList.remove('dark');
-          var m = document.querySelector('meta[name="theme-color"]');
-          if (m) m.setAttribute('content', '#FAF7F2');
-        }
-      } catch (e) {}
-    })();
-
-    window.applyTheme = function (isDark) {
-      try {
-        if (isDark) {
-          document.documentElement.setAttribute('data-theme', 'dark');
-          document.documentElement.classList.add('dark');
-          if (document.body) {
-            document.body.setAttribute('data-theme', 'dark');
-            document.body.classList.add('dark');
-          }
-          localStorage.setItem('bp-theme', 'dark');
-          var ms = document.querySelectorAll('meta[name="theme-color"]');
-          ms.forEach(function (m) { m.setAttribute('content', '#12100E'); });
-        } else {
-          document.documentElement.removeAttribute('data-theme');
-          document.documentElement.classList.remove('dark');
-          if (document.body) {
-            document.body.removeAttribute('data-theme');
-            document.body.classList.remove('dark');
-          }
-          localStorage.setItem('bp-theme', 'light');
-          var ms = document.querySelectorAll('meta[name="theme-color"]');
-          ms.forEach(function (m) { m.setAttribute('content', '#FAF7F2'); });
-        }
-        var btns = document.querySelectorAll('.theme-toggle, #themeToggle, #shellThemeToggle, #topbarThemeToggle, #themeToggleBtn, .admin-theme-toggle-btn');
-        btns.forEach(function (btn) {
-          btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
-          btn.setAttribute('data-tooltip', isDark ? 'Switch to Light' : 'Switch to Dark');
-          btn.setAttribute('title', isDark ? 'Switch to Light' : 'Switch to Dark');
-        });
-        if (window.top && window.top !== window) {
-          try {
-            if (typeof window.top.applyTheme === 'function' && window.top !== window) {
-              window.top.applyTheme(isDark);
-            }
-          } catch (_) {}
-        }
-        window.dispatchEvent(new CustomEvent('themechange', { detail: { isDark: isDark } }));
-      } catch (e) {}
-    };
-
-    window.toggleTheme = function (e) {
-      if (e) {
-        if (e.preventDefault) e.preventDefault();
-        if (e.stopPropagation) e.stopPropagation();
-      }
-      var now = Date.now();
-      if (window._lastThemeToggle && (now - window._lastThemeToggle < 250)) return;
-      window._lastThemeToggle = now;
-      var stored = null;
-      try { stored = localStorage.getItem('bp-theme'); } catch (_) {}
-      var isDark = stored === 'dark' || (stored !== 'light' && (document.documentElement.getAttribute('data-theme') === 'dark' || document.documentElement.classList.contains('dark')));
-      window.applyTheme(!isDark);
-      if (window.haptics && typeof window.haptics.light === 'function') {
-        window.haptics.light();
-      }
-      if (typeof triggerToast === 'function') {
-        triggerToast(!isDark ? 'Switched to Dark Sanctum Theme' : 'Switched to Ivory Prasanthi Theme');
-      }
-    };
-
     window.toggleAdminSidebar = function (e) {
       if (e && e.preventDefault) e.preventDefault();
       if (window.innerWidth <= 1024) {
@@ -192,9 +116,8 @@
 
     // Single delegated click handler on document for theme toggle & sidebar toggles
     document.addEventListener('click', function (e) {
-      var themeBtn = e.target && e.target.closest ? e.target.closest('#topbarThemeToggle, #shellThemeToggle, .admin-theme-toggle-btn') : null;
-      if (themeBtn) {
-        window.toggleTheme(e);
+      // (Theme toggles are handled in views/partials/theme-init.ejs.)
+      if (e.target && e.target.closest && e.target.closest('#topbarThemeToggle, #shellThemeToggle, #themeToggle, #themeToggleBtn, .theme-toggle, .admin-theme-toggle-btn')) {
         return;
       }
       var sidebarCollapseBtn = e.target && e.target.closest ? e.target.closest('#sidebarToggle') : null;
@@ -290,9 +213,9 @@
   <%- include('../partials/universal-print-footer') %>
 
   <!-- Global JS (v6.6) -->
-  <script src="/js/haptics.js?v=6.5"></script>
-  <script src="/js/script.js?v=6.8"></script>
-  <script src="/js/native-ui.js?v=6.7"></script>
+  <script src="/js/haptics.js?v=6.6"></script>
+  <script src="/js/script.js?v=6.9"></script>
+  <script src="/js/native-ui.js?v=6.8"></script>
   <% if (!isEmbed) { %>
     <script src="/js/pwa.js?v=6.9"></script>
     <script src="/js/notifications.js?v=6.9"></script>

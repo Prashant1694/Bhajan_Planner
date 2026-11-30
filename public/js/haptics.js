@@ -35,8 +35,13 @@
 
   var hasVibration = typeof navigator !== "undefined" && "vibrate" in navigator;
   var isEnabled = true;
-  var isSoundEnabled = true;
+  // The click sound is off unless turned on in Settings: it was heard over the tanpura, and on iPhones (no
+  // vibration) it was the only feedback (audit P4.8).
+  var isSoundEnabled = false;
   var lastHapticTime = 0;
+  // A tap that already buzzed (pointerdown/up below) is not buzzed again by the code its click runs.
+  var GESTURE_WINDOW_MS = 600;
+  var lastGestureHaptic = 0;
   var audioCtx = null;
   var isChildFrame = false;
 
@@ -196,7 +201,7 @@
       function (e) {
         if (!e.target || typeof e.target.closest !== "function") return;
         var target = e.target.closest(
-          '[data-haptic], .nav-tab, .native-action-btn, .button, .btn, .btn-live, .deity-card, .filter-chip, .tab-btn, .hub-tab-btn, .sheet-link-pill, .bulletin-view-all-pill, .app-bulletin-card, button, input[type="submit"]'
+          '[data-haptic], [data-bp-haptic], .nav-tab, .native-action-btn, .button, .btn, .btn-primary, .card-action-btn-primary, .action-tool-btn-primary, .capsule-nav-item, .btn-live, .deity-card, .filter-chip, .tab-btn, .hub-tab-btn, .sheet-link-pill, .bulletin-view-all-pill, .app-bulletin-card, button, input[type="submit"]'
         );
         if (!target) return;
 
@@ -262,6 +267,7 @@
 
   function dispatchTargetHaptic(target) {
     if (!target) return;
+    lastGestureHaptic = Date.now();
     var custom = target.getAttribute("data-haptic");
     if (custom) {
       triggerHaptic(custom);
@@ -304,28 +310,35 @@
     }
   }
 
+  // A plain feedback call right after a tap that already buzzed: skip it (one haptic per interaction).
+  // trigger() (the settings page's test buttons) and the outcome profiles always play.
+  function tapFeedback(type) {
+    if (Date.now() - lastGestureHaptic < GESTURE_WINDOW_MS) return;
+    triggerHaptic(type);
+  }
+
   var api = {
     trigger: triggerHaptic,
     selection: function () {
-      triggerHaptic("selection");
+      tapFeedback("selection");
     },
     tick: function () {
-      triggerHaptic("selection");
+      tapFeedback("selection");
     },
     light: function () {
-      triggerHaptic("light");
+      tapFeedback("light");
     },
     medium: function () {
-      triggerHaptic("medium");
+      tapFeedback("medium");
     },
     heavy: function () {
-      triggerHaptic("heavy");
+      tapFeedback("heavy");
     },
     rigid: function () {
-      triggerHaptic("rigid");
+      tapFeedback("rigid");
     },
     toggle: function () {
-      triggerHaptic("toggle");
+      tapFeedback("toggle");
     },
     success: function () {
       triggerHaptic("success");
@@ -337,7 +350,7 @@
       triggerHaptic("error");
     },
     pop: function () {
-      triggerHaptic("pop");
+      tapFeedback("pop");
     },
     setEnabled: setHapticsEnabled,
     setSoundEnabled: setSoundEnabled,

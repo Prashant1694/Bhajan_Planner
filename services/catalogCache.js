@@ -160,6 +160,34 @@ async function loadMasterCache() {
 
   const fuzzyIndex = buildMasterIndex(lightList);
   const aggregates = buildFilterAggregates(lightList);
+  // Stemmed title -> bhajan, built once with the catalog (the history page built it again for every visit:
+  // 1,024 titles stemmed per request; audit P4.9).
+  const { cleanAndStemBhajanTitle } = require("./fuzzyMatcher");
+  const byStemmedTitle = new Map();
+  for (const item of lightList) {
+    const stemmed = cleanAndStemBhajanTitle(item.title);
+    if (stemmed && !byStemmedTitle.has(stemmed)) byStemmedTitle.set(stemmed, item);
+  }
+  // The Songbook's catalog as the browser gets it, built once, with a content version for its URL (it was
+  // ~268 KB of JSON inline in every Songbook page; audit P4.6).
+  const { getWesternScale } = require("./helpers");
+  const compactRows = lightList.map((b) => ({
+    id: b.id,
+    title: b.title,
+    deity: b.deity || "",
+    tempo: b.tempo || "",
+    raga: b.raga || "",
+    shruti: b.shruti || "",
+    shruti_female: b.shruti_female || "",
+    wm: getWesternScale(b.shruti),
+    wf: getWesternScale(b.shruti_female),
+    level: b.level || "",
+    language: b.language || "",
+    sheet_filename: b.sheet_filename || "",
+    has_lyrics: !!b.has_lyrics
+  }));
+  const catalogJson = JSON.stringify({ success: true, count: compactRows.length, bhajans: compactRows });
+  const catalogVersion = require("node:crypto").createHash("sha256").update(catalogJson).digest("hex").slice(0, 16);
 
   masterCache = {
     fullRows: Array.from(fullById.values()),
@@ -167,8 +195,11 @@ async function loadMasterCache() {
     fullById,
     byExactLowerTitle,
     byNormTitle,
+    byStemmedTitle,
     fuzzyIndex,
-    aggregates
+    aggregates,
+    catalogJson,
+    catalogVersion
   };
   masterCacheBuiltAt = Date.now();
   return masterCache;

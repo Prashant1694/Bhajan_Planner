@@ -83,11 +83,7 @@ exports.showDatabase = async (req, res) => {
     ]);
 
     const exactMap = catalog.byExactLowerTitle;
-    const stemmedMap = new Map();
-    catalog.lightRows.forEach((mb) => {
-      const stemmed = cleanAndStemBhajanTitle(mb.title);
-      if (stemmed && !stemmedMap.has(stemmed)) stemmedMap.set(stemmed, mb);
-    });
+    const stemmedMap = catalog.byStemmedTitle; // (built once with the catalog)
 
     // The stored link comes first: it still holds after the Master Bank corrected a title.
     const findMaster = (submission) => {

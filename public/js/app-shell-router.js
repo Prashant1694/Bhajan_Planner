@@ -68,6 +68,9 @@
   let currentDetailUrl = null;
   let currentDetailTitle = "";
   let historySeq = 1;
+  // Increase with every tab switch and every details page opened (see their checks after each wait).
+  let tabNavSeq = 0;
+  let detailNavSeq = 0;
   let paneAbort = null;
   let detailAbort = null;
   let progressTimer = null;
@@ -426,7 +429,11 @@
 
   // Bind zero-lag throttled global listeners
   window.addEventListener("scroll", onThrottledScroll, { passive: true });
-  document.addEventListener("scroll", onThrottledScroll, { passive: true });
+  // The panes scroll, not the window, and an element's scroll event does not bubble: the header shadow never
+  // changed (audit P4.13).
+  document.querySelectorAll(".shell-pane").forEach((pane) => {
+    pane.addEventListener("scroll", onThrottledScroll, { passive: true });
+  });
   window.addEventListener("hashchange", function () {
     syncNavIndicators(activeTab);
   });
@@ -578,10 +585,26 @@
     return detailOpen && body ? body.scrollTop : 0;
   }
 
-  function buildHistoryState(seqOverride) {
+  // History like an app's (audit P4.5): every entry knows how far it is above the first one ("depth") and
+  // which tab that first one is ("baseTab"). Leaving any tab but Home replaces the entry, so Back goes Home,
+  // then out of the app; tapping Home goes back down to it instead of adding an entry.
+  function historyDepth() {
+    const st = window.history.state;
+    return st && typeof st.depth === "number" ? st.depth : 0;
+  }
+
+  function historyBaseTab() {
+    const st = window.history.state;
+    return st && st.baseTab ? st.baseTab : activeTab;
+  }
+
+  function buildHistoryState(seqOverride, depthOverride) {
+    const depth = typeof depthOverride === "number" ? depthOverride : historyDepth();
     return {
       __bpShell: true,
       seq: typeof seqOverride === "number" ? seqOverride : historySeq,
+      depth,
+      baseTab: depth === 0 ? activeTab : historyBaseTab(),
       tab: activeTab,
       tabUrl: paneState[activeTab]?.url || TAB_DEFAULTS[activeTab],
       detailUrl: detailOpen ? currentDetailUrl : null,
@@ -604,9 +627,16 @@
     try {
       window.history.replaceState(nextState, "", activeUrl);
     } catch (_) {}
+    queueMicrotask(() => {
+      if (typeof rememberEntry === "function") rememberEntry();
+    });
   }
 
   function commitNavigationHistory(targetUrl, replace) {
+    // (rememberEntry runs after the push / replace below)
+    queueMicrotask(() => {
+      if (typeof rememberEntry === "function") rememberEntry();
+    });
     try {
       sessionStorage.setItem("bp_current_path", targetUrl);
       sessionStorage.setItem("bp_active_tab", activeTab);
@@ -623,9 +653,51 @@
     } else {
       historySeq += 1;
       try {
-        window.history.pushState(buildHistoryState(historySeq), "", targetUrl);
+        window.history.pushState(buildHistoryState(historySeq, historyDepth() + 1), "", targetUrl);
       } catch (_) {}
     }
+  }
+
+  // ── Updates (audit P4.5) ──────────────────────────────────────────────────
+  // The build this shell page came from; the server sends its own with every answer.
+  const BOOT_APP_VERSION = (document.querySelector('meta[name="bp-app-version"]') || {}).content || "";
+  let updatePending = false;
+  let updateToastShown = false;
+  if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+    // A new service worker took over (a deploy): the next navigation loads the whole app again.
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      updatePending = true;
+    });
+  }
+
+  // Live stream, a session recording, any audio element, or the tanpura: a reload would stop it.
+  function audioPlaying() {
+    try {
+      if (window.LiveStreamPlayer && window.LiveStreamPlayer.getState().isPlaying) return true;
+    } catch (_) {}
+    try {
+      if (window.BhajanTanpura && window.BhajanTanpura.getState().isPlaying) return true;
+    } catch (_) {}
+    return Array.from(document.querySelectorAll("audio, video")).some((m) => !m.paused && !m.ended);
+  }
+
+  // Any answer from the server names its build (script.js passes each one on): another build means an update.
+  function noteServerVersion(version) {
+    if (BOOT_APP_VERSION && version && version !== BOOT_APP_VERSION) updatePending = true;
+  }
+
+  // With a new build waiting: open this address as a whole page (the new app), unless audio plays.
+  function reloadForUpdate(url) {
+    if (!updatePending) return false;
+    if (audioPlaying()) {
+      if (!updateToastShown) {
+        updateToastShown = true;
+        showShellToast("A new version of the app is ready. It opens when the audio stops.");
+      }
+      return false;
+    }
+    window.location.href = url;
+    return true;
   }
 
   // ── Toast (a short message over the page, with an optional Retry) ──────────
@@ -843,6 +915,13 @@
 
       redirectedAway = Boolean(res.redirected) || extractPathname(resolvedUrl) !== extractPathname(reqUrl);
 
+      // Another build answered: this page goes to the new app (not a form's answer, not under audio).
+      const serverVersion = res.headers.get("X-App-Version");
+      if (BOOT_APP_VERSION && serverVersion && serverVersion !== BOOT_APP_VERSION) {
+        updatePending = true;
+        if (opts.method === "GET" && reloadForUpdate(resolvedUrl)) return null;
+      }
+
       // Preserve client hash if route didn't redirect elsewhere
       const hashIdx = url.indexOf("#");
       if (hashIdx >= 0 && extractPathname(resolvedUrl) === extractPathname(url) && !resolvedUrl.includes("#")) {
@@ -907,8 +986,9 @@
 
     if (abortSignal && abortSignal.aborted) return null;
 
-    // Swap container HTML
-    container.innerHTML = fragmentRoot.innerHTML;
+    // Swap in the parsed nodes themselves (setting innerHTML parsed the whole page a second time; audit P4.6).
+    const mountedHtml = fragmentRoot.innerHTML;
+    container.replaceChildren(...Array.from(fragmentRoot.childNodes).map((n) => document.adoptNode(n)));
     delete container.dataset.userEdited;
 
     await executeContainerScripts(container, pageJs);
@@ -932,7 +1012,7 @@
     const cleanResolvedUrl = normalizeInternalUrl(resolvedUrl);
     // (A page shown from the cache keeps its age: rewriting it here kept a page visited often for ever.)
     if (fresh && okAnswer) fragmentCache.set(stripHash(cleanResolvedUrl), {
-      html: fragmentRoot.innerHTML,
+      html: mountedHtml,
       pageTitle,
       pageCss,
       pageJs,
@@ -1106,6 +1186,8 @@
   async function loadDetailRoute(url, options) {
     const opts = options || {};
     const normUrl = normalizeInternalUrl(url);
+    // A newer navigation started while this one waited: this one changes nothing more (audit P4.7).
+    const navToken = ++detailNavSeq;
 
     if (!opts.fromPopState) {
       snapshotScrollToCurrentHistory();
@@ -1129,9 +1211,11 @@
     if (cached && !opts.forceReload && !alreadyShowingSame) {
       openDetailSheetDom(cached.pageTitle || "Details");
       body.innerHTML = cached.html;
+      delete body.dataset.interacted;
       if (cached.pageCss) ensureStylesheet(cached.pageCss);
       if (cached.csrfToken) setCsrfToken(cached.csrfToken);
       await executeContainerScripts(body, cached.pageJs);
+      if (navToken !== detailNavSeq) return;
 
       currentDetailUrl = cached.resolvedUrl || normUrl;
       currentDetailTitle = cached.pageTitle || "Details";
@@ -1158,7 +1242,7 @@
 
       // Stale-while-revalidate: if cache older than 60s, silently refresh in background
       if (Date.now() - cached.timestamp > 60000) {
-        revalidateDetailRoute(normUrl, body);
+        revalidateDetailRoute(normUrl, body, cached.html);
       }
       return;
     }
@@ -1178,7 +1262,8 @@
           bypassCache: Boolean(opts.forceReload)
         });
         finishProgress();
-        if (!result) return;
+        if (!result || navToken !== detailNavSeq) return;
+        delete body.dataset.interacted;
 
         // If server redirected detail URL to a tab route (e.g. /my-activity -> /singer/login)
         const resolvedPath = extractPathname(result.resolvedUrl);
@@ -1189,8 +1274,8 @@
           setActivePaneDom(redirectedTab);
           const pane = getPaneEl(redirectedTab);
           if (pane) {
-            pane.innerHTML = body.innerHTML;
-            body.innerHTML = "";
+            // The page itself moves (its scripts already ran: a copy of its HTML had dead forms; audit P4.7).
+            pane.replaceChildren(...Array.from(body.childNodes));
             if (typeof window.initPageEnhancements === "function") {
               try {
                 window.initPageEnhancements(pane, result.resolvedUrl);
@@ -1280,6 +1365,30 @@
       snapshotScrollToCurrentHistory();
     }
 
+    // A new build is waiting: this tab opens as a whole page of the new app (unless audio plays).
+    if (!opts.fromPopState && !opts.fetchOptions && reloadForUpdate(targetUrl || paneState[tabKey].url || TAB_DEFAULTS[tabKey])) {
+      return;
+    }
+
+    // Home from another tab: back down the history to the Home it started from (popstate shows it).
+    const previousTab = activeTab;
+    if (
+      !opts.fromPopState &&
+      !opts.fetchOptions &&
+      tabKey === "home" &&
+      previousTab !== "home" &&
+      historyBaseTab() === "home" &&
+      historyDepth() > 0 &&
+      (!targetUrl || stripHash(normalizeInternalUrl(targetUrl)) === TAB_DEFAULTS.home)
+    ) {
+      window.history.go(-historyDepth());
+      return;
+    }
+    // Leaving a tab other than Home: this entry is replaced, so Back does not walk through every tab.
+    if (!opts.fromPopState && previousTab !== tabKey && previousTab !== "home" && !opts.fetchOptions) {
+      opts.replace = true;
+    }
+
     if (window.haptics && typeof window.haptics.light === "function" && !opts.silentHaptic) {
       window.haptics.light();
     }
@@ -1334,6 +1443,7 @@
 
     if (paneAbort) paneAbort.abort();
     paneAbort = new AbortController();
+    const navToken = ++tabNavSeq;
     // A refresh, or a pane marked stale (signed in, a bhajan marked ...), asks the server (audit P4.2).
     const bypassCache = Boolean(opts.forceReload || paneState[tabKey].stale);
 
@@ -1364,6 +1474,9 @@
       paneState[tabKey].stale = false;
       paneState[tabKey].url = result.resolvedUrl;
       paneState[tabKey].title = result.pageTitle;
+      // (A newer tab switch started meanwhile: this pane keeps its page, but the title, the tab bar and the
+      // history are the newer one's; audit P4.7.)
+      if (navToken !== tabNavSeq) return;
 
       const targetScroll = typeof opts.restoreScroll === "number" ? opts.restoreScroll : 0;
       scrollHashOrTop(pane, result.resolvedUrl, targetScroll);
@@ -1397,12 +1510,39 @@
   }
 
   // ── Speculative Prewarming & Detail Revalidation ─────────────────────────
-  function revalidateDetailRoute(url, body) {
+  // The reader touched, scrolled or typed in the details since they opened: a fresher copy is kept for next
+  // time instead of replacing the page under them (it lost the scroll, a font size, typed text; audit P4.7).
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      const b = e.target && e.target.closest ? e.target.closest("#shellDetailBody") : null;
+      if (b) b.dataset.interacted = "1";
+    },
+    { capture: true, passive: true }
+  );
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      const b = e.target && e.target.closest ? e.target.closest("#shellDetailBody") : null;
+      if (b) b.dataset.interacted = "1";
+    },
+    true
+  );
+  document.addEventListener(
+    "scroll",
+    (e) => {
+      if (e.target && e.target.id === "shellDetailBody") e.target.dataset.interacted = "1";
+    },
+    { capture: true, passive: true }
+  );
+
+  function revalidateDetailRoute(url, body, shownHtml) {
     const reqKey = stripHash(url);
+    const navToken = detailNavSeq;
     fetch(reqKey, {
       method: "GET",
       credentials: "same-origin",
-      headers: { "X-App-Shell": "1", Accept: "text/html" }
+      headers: { "X-App-Shell": "1", Accept: "text/html", "X-Purpose": "prefetch" }
     })
       .then(async (res) => {
         if (!res.ok) return;
@@ -1428,8 +1568,11 @@
           timestamp: Date.now()
         });
 
+        const freshHtml = fragmentRoot.innerHTML;
+        if (freshHtml === shownHtml) return; // nothing changed: the page stays exactly as it is
+        if (body.dataset.interacted === "1" || navToken !== detailNavSeq) return; // kept for next time
         if (detailOpen && currentDetailUrl && stripHash(currentDetailUrl) === reqKey) {
-          body.innerHTML = fragmentRoot.innerHTML;
+          body.innerHTML = freshHtml;
           if (pageCss) ensureStylesheet(pageCss);
           if (csrfToken) setCsrfToken(csrfToken);
           await executeContainerScripts(body, pageJs);
@@ -1457,10 +1600,11 @@
     const reqKey = stripHash(normUrl);
     if (fragmentCache.has(reqKey) || inFlightPrefetches.has(reqKey)) return;
 
+    // X-Purpose: prefetch, so the activity log does not count it as a visit (audit P4.6).
     const prefetch = fetch(reqKey, {
       method: "GET",
       credentials: "same-origin",
-      headers: { "X-App-Shell": "1", Accept: "text/html" }
+      headers: { "X-App-Shell": "1", Accept: "text/html", "X-Purpose": "prefetch" }
     })
       .then(async (res) => {
         if (!res.ok) return;
@@ -1476,7 +1620,7 @@
         const pageJs = fragmentRoot.getAttribute("data-page-js") || "";
         const csrfToken = fragmentRoot.getAttribute("data-csrf-token") || "";
 
-        if (pageCss) ensureStylesheet(pageCss);
+        // (No stylesheet on a prefetch: it loads when the page opens, if it ever does.)
 
         fragmentCache.set(reqKey, {
           html: fragmentRoot.innerHTML,
@@ -1554,9 +1698,20 @@
       }
     };
 
+    // A press is a near-certain tap; a mouse resting 100 ms on a link probably one too. (Every hover and
+    // touchstart prefetched before: audit P4.6.)
     document.addEventListener("pointerdown", onIntent, { passive: true, capture: true });
-    document.addEventListener("touchstart", onIntent, { passive: true });
-    document.addEventListener("pointerenter", onIntent, { passive: true, capture: true });
+    let hoverTimer = null;
+    document.addEventListener(
+      "pointerover",
+      (e) => {
+        if (e.pointerType !== "mouse") return;
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => onIntent(e), 100);
+      },
+      { passive: true, capture: true }
+    );
+    document.addEventListener("pointerout", () => clearTimeout(hoverTimer), { passive: true, capture: true });
   }
 
   async function navigate(rawUrl, options) {
@@ -1571,6 +1726,7 @@
       window.location.href = normUrl;
       return;
     }
+    if (reloadForUpdate(normUrl)) return;
 
     // Special redirect resolver (/session-link) — fetch via shell and route according to resolved X-Shell-Url
     if (pathname.toLowerCase() === "/session-link") {
@@ -2050,9 +2206,41 @@
   });
 
   // ── Browser History Popstate Handler ─────────────────────────────────────
+  // A dialog, sheet or panel open: Back closes it and the page stays (it used to close it and also leave
+  // the page). The entry Back took away is put back.
+  const OVERLAY_SELECTOR =
+    ".modal.show, .bp-sheet-container.show, .lyrics-modal-backdrop.active, .notif-panel.open, " +
+    ".tanpura-popover.open, #shellSidebar.open, #audioMarkersModal.is-open";
+  let lastEntry = { state: window.history.state, url: window.location.href };
+  function rememberEntry() {
+    lastEntry = { state: window.history.state, url: window.location.href };
+  }
+
+  function closeOverlays() {
+    dismissActiveModals();
+    closeShellSidebar();
+    try {
+      if (typeof window.closeNotifPanel === "function") window.closeNotifPanel();
+    } catch (_) {}
+    try {
+      if (window.SessionAudioPlayer && typeof window.SessionAudioPlayer.closeMarkersMenu === "function") {
+        window.SessionAudioPlayer.closeMarkersMenu();
+      }
+    } catch (_) {}
+    document.querySelectorAll(".tanpura-popover.open").forEach((el) => el.classList.remove("open"));
+  }
+
   window.addEventListener("popstate", (e) => {
+    if (document.querySelector(OVERLAY_SELECTOR)) {
+      closeOverlays();
+      try {
+        window.history.pushState(lastEntry.state, "", lastEntry.url);
+      } catch (_) {}
+      return;
+    }
     dismissActiveModals();
     const state = e.state;
+    rememberEntry();
     const browserUrl = window.location.pathname + window.location.search + window.location.hash;
 
     if (state && state.__bpShell) {
@@ -2137,86 +2325,7 @@
     });
   }
 
-  // ── Theme Toggle Controller ──────────────────────────────────────────────
-  function applyTheme(isDark) {
-    if (isDark) {
-      document.documentElement.setAttribute("data-theme", "dark");
-      document.documentElement.classList.add("dark");
-      if (document.body) {
-        document.body.setAttribute("data-theme", "dark");
-        document.body.classList.add("dark");
-      }
-      try {
-        localStorage.setItem("bp-theme", "dark");
-      } catch (_) {}
-    } else {
-      document.documentElement.removeAttribute("data-theme");
-      document.documentElement.classList.remove("dark");
-      if (document.body) {
-        document.body.removeAttribute("data-theme");
-        document.body.classList.remove("dark");
-      }
-      try {
-        localStorage.setItem("bp-theme", "light");
-      } catch (_) {}
-    }
-    const themeBtns = document.querySelectorAll(
-      "#shellThemeToggle, .theme-toggle, #themeToggle, #topbarThemeToggle, #themeToggleBtn, .admin-theme-toggle-btn"
-    );
-    themeBtns.forEach((btn) => {
-      btn.setAttribute("aria-pressed", isDark ? "true" : "false");
-      btn.setAttribute("data-tooltip", isDark ? "Switch to Light" : "Switch to Dark");
-      btn.setAttribute("title", isDark ? "Switch to Light" : "Switch to Dark");
-    });
-    const metaThemes = document.querySelectorAll('meta[name="theme-color"]');
-    metaThemes.forEach((m) => m.setAttribute("content", isDark ? "#12100E" : "#FAF7F2"));
-    if (window.top && window.top !== window) {
-      try {
-        if (typeof window.top.applyTheme === "function" && window.top !== window) {
-          window.top.applyTheme(isDark);
-        }
-      } catch (_) {}
-    }
-    window.dispatchEvent(new CustomEvent("themechange", { detail: { isDark: isDark } }));
-  }
-
-  function handleThemeToggle(e) {
-    if (e) {
-      if (e.preventDefault) e.preventDefault();
-      if (e.stopPropagation) e.stopPropagation();
-    }
-    const now = Date.now();
-    if (window._lastThemeToggle && (now - window._lastThemeToggle < 250)) {
-      return;
-    }
-    window._lastThemeToggle = now;
-    let stored = null;
-    try { stored = localStorage.getItem("bp-theme"); } catch (_) {}
-    const isDark = stored === "dark" || (stored !== "light" && (document.documentElement.getAttribute("data-theme") === "dark" || document.documentElement.classList.contains("dark")));
-    applyTheme(!isDark);
-    if (window.haptics && typeof window.haptics.light === "function") {
-      window.haptics.light();
-    }
-    if (typeof triggerToast === "function") {
-      triggerToast(!isDark ? "Switched to Dark Sanctum Theme" : "Switched to Ivory Prasanthi Theme");
-    }
-  }
-
-  window.toggleTheme = handleThemeToggle;
-  window.applyTheme = applyTheme;
-
-  function bindThemeToggle() {
-    let stored = null;
-    try { stored = localStorage.getItem("bp-theme"); } catch (_) {}
-    const isDark = stored === "dark" || (stored !== "light" && (document.documentElement.getAttribute("data-theme") === "dark" || document.documentElement.classList.contains("dark")));
-    applyTheme(isDark);
-
-    const themeBtn = document.getElementById("shellThemeToggle");
-    if (themeBtn && !themeBtn._themeAttached) {
-      themeBtn._themeAttached = true;
-      themeBtn.addEventListener("click", handleThemeToggle);
-    }
-  }
+  // (The theme: views/partials/theme-init.ejs, in <head>; audit P4.11.)
 
   // ── Public Global API (including backward-compatible helpers) ────────────
   window.switchTab = function (tabKey, targetUrl, skipHistory) {
@@ -2257,6 +2366,7 @@
     markStale,
     invalidateCache: invalidateFragmentCache,
     toast: showShellToast,
+    noteServerVersion,
     onAuthChange,
     syncContextualWidgets,
     prefetchTab,
@@ -2324,8 +2434,6 @@
   }
 
   function boot() {
-    bindThemeToggle();
-
     const bootCfg = window.__SHELL_BOOT__ || {};
     const initialRoute = normalizeInternalUrl(
       bootCfg.initialRoute || window.location.pathname + window.location.search + window.location.hash

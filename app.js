@@ -52,6 +52,26 @@ const sessionStore = new SequelizeStore({
   expiration: SESSION_MAX_AGE_MS // 90 days persistent devotee & admin session duration
 });
 
+// A rolling session was written to the Sessions table on every request, only to move its expiry 90 days ahead
+// (audit P4.9): once per 15 minutes per session is enough. Real changes (sign-in, sign-out) save as before.
+const SESSION_TOUCH_EVERY_MS = 15 * 60 * 1000;
+const lastSessionTouch = new Map();
+const touchSession = sessionStore.touch.bind(sessionStore);
+sessionStore.touch = (sid, sess, callback) => {
+  const now = Date.now();
+  if (now - (lastSessionTouch.get(sid) || 0) < SESSION_TOUCH_EVERY_MS) {
+    if (typeof callback === "function") callback();
+    return undefined;
+  }
+  lastSessionTouch.set(sid, now);
+  return touchSession(sid, sess, callback);
+};
+const sessionTouchPrune = setInterval(() => {
+  const cutoff = Date.now() - SESSION_TOUCH_EVERY_MS;
+  for (const [sid, at] of lastSessionTouch) if (at < cutoff) lastSessionTouch.delete(sid);
+}, SESSION_TOUCH_EVERY_MS);
+if (sessionTouchPrune.unref) sessionTouchPrune.unref();
+
 const sessionStoreReady = sessionStore.sync().catch((err) => {
   logger.error({ err }, "Session store sync failed");
 });
@@ -261,7 +281,10 @@ const NO_STORE_PREFIXES = [
   "/api/notifications"
 ];
 
+// Which build answers: the app shell reloads itself when it was built by another (services/appVersion.js).
+const { APP_VERSION } = require("./services/appVersion");
 app.use((req, res, next) => {
+  res.setHeader("X-App-Version", APP_VERSION);
   res.vary("X-App-Shell");
   res.vary("Sec-Fetch-Dest");
 
@@ -338,16 +361,27 @@ const BhajanReport = require("./models/BhajanReport");
 
 const { getCachedMissingCount } = require("./services/helpers");
 const { applyBaseLocals } = require("./services/viewLocals");
+const { wantsJson } = require("./services/errorResponse");
+
+let pendingReports = { value: 0, at: 0 };
+async function cachedPendingReportCount() {
+  if (Date.now() - pendingReports.at < 30000) return pendingReports.value;
+  const value = await BhajanReport.count({ where: { status: "pending" } });
+  pendingReports = { value, at: Date.now() };
+  return value;
+}
 
 app.use(async (req, res, next) => {
   // csrfToken, pwa, page, pageCSS, the shell-fragment layout ... (services/viewLocals.js)
   applyBaseLocals(req, res);
 
-  if (res.locals.isAdminPage && req.session && req.session.admin) {
+  // The sidebar's counts: for whole admin pages only (they were counted for every admin JSON call and form
+  // post too), the pending reports kept for 30 s (audit P4.9).
+  if (res.locals.isAdminPage && req.session && req.session.admin && req.method === "GET" && !wantsJson(req)) {
     try {
       const [missingCount, pendingReportCount] = await Promise.all([
         getCachedMissingCount(),
-        BhajanReport.count({ where: { status: "pending" } })
+        cachedPendingReportCount()
       ]);
       res.locals.missingCount = missingCount;
       res.locals.pendingReportCount = pendingReportCount;
@@ -737,4 +771,14 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = { app, startServer, gracefulShutdown, sessionStore, verifyIngestUpgrade, fatalExit };
+module.exports = {
+  app,
+  startServer,
+  gracefulShutdown,
+  sessionStore,
+  verifyIngestUpgrade,
+  fatalExit,
+  __resetAdminCounts: () => {
+    pendingReports = { value: 0, at: 0 };
+  }
+};

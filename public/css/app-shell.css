@@ -950,13 +950,20 @@ a.nav-link {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  display: none;
+  /* An inactive pane keeps its layout but is not drawn: coming back to a tab no longer lays the whole page
+     out again (display: none threw the layout away; audit P4.6). Hidden from taps and screen readers. */
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+  content-visibility: hidden;
   padding-bottom: 40px;
   box-sizing: border-box;
 }
 
 .shell-pane.active-pane {
-  display: block;
+  visibility: visible;
+  pointer-events: auto;
+  content-visibility: visible;
   animation: shellPaneFadeIn 0.12s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -1780,6 +1787,11 @@ body.shell-body .tanpura-floating-widget:not(.visible):not(.is-playing) {
 
   /* If Detail Sheet is open (e.g. printing Bhajan Lyrics), print only Detail Sheet */
   body.shell-body.detail-sheet-open .shell-pane {
+    display: none !important;
+  }
+
+  /* Inactive panes are laid out (not display: none) on screen: never on paper. */
+  .shell-pane:not(.active-pane) {
     display: none !important;
   }
 

@@ -213,8 +213,9 @@ async function headerFits(browser) {
 }
 
 // ---------------------------------------------------------------- tabs
-// Q4: a bottom-nav tap is at most one fragment request and one history entry; tapping the active
-// tab again adds neither.
+// Q4: a bottom-nav tap is at most one fragment request; tapping the active tab again adds nothing.
+// P4.5: Home to a tab adds one history entry, tab to tab replaces it, and Home steps back to the first one
+// (so Back goes Home, then out of the app).
 async function tabTaps(browser) {
   const page = await newPage(browser, MOBILE);
   await page.goto(E.BASE + "/", { waitUntil: "load" });
@@ -244,9 +245,11 @@ async function tabTaps(browser) {
   }
   await tap("tab-btn-bank", "Songbook", 1);
   await tap("tab-btn-bank", "Songbook again", 0);
-  await tap("tab-btn-plan", "Plan", 1);
-  await tap("tab-btn-home", "Home", 1);
-  record("tabs", "bottom nav: one request at most per tap; a new tab adds one history entry, the active tab none", problems.length === 0, problems.length ? problems : taps);
+  await tap("tab-btn-plan", "Plan", 0);
+  await tap("tab-btn-home", "Home", 0);
+  const depth = await page.evaluate(() => (history.state && typeof history.state.depth === "number" ? history.state.depth : null));
+  if (depth !== 0) problems.push(`Home: history depth ${depth} (expected 0, the first entry)`);
+  record("tabs", "bottom nav: one request at most per tap; Home to a tab adds one history entry, tab to tab none, Home steps back", problems.length === 0, problems.length ? problems : taps);
   await page.close();
 }
 

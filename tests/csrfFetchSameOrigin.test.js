@@ -10,7 +10,7 @@ const vm = require("node:vm");
 function loadCsrfWrapper() {
   const src = fs.readFileSync(path.join(__dirname, "../public/js/script.js"), "utf8");
   const start = src.indexOf("function getGlobalCsrfToken()");
-  const end = src.indexOf("// Global Dark Mode Controller");
+  const end = src.indexOf("// The theme (applyTheme, toggleTheme");
   assert.ok(start > 0 && end > start, "CSRF section of script.js found");
   const calls = [];
   const context = {

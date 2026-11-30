@@ -124,15 +124,15 @@ test("Cache busting: asset versions synchronized and sw.js revalidates CSS/JS fe
 
   assert.ok(appShell.includes('/css/style.css?v=6.10"'));
   assert.ok(appShell.includes("/css/<%= initialPageCss %>?v=6.11"));
-  assert.ok(appShell.includes('/js/app-shell-router.js?v=6.13"'));
+  assert.ok(appShell.includes('/js/app-shell-router.js?v=6.14"'));
 
   assert.ok(mainLayout.includes('/css/style.css?v=6.10"'));
   assert.ok(mainLayout.includes("/css/<%= pageCSS %>?v=6.11"));
 
   assert.ok(routerJs.includes('const ASSET_VERSION = "6.11";'));
 
-  assert.ok(swJs.includes('const CACHE_VERSION = "v6.25";'));
+  assert.ok(swJs.includes('const CACHE_VERSION = "v6.26";'));
   assert.ok(swJs.includes('"/css/style.css?v=6.10"'));
-  assert.ok(swJs.includes('"/js/app-shell-router.js?v=6.13"'));
+  assert.ok(swJs.includes('"/js/app-shell-router.js?v=6.14"'));
   assert.ok(swJs.includes('fetch(request, { cache: "no-cache" })'));
 });

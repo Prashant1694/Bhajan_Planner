@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.25";
+const CACHE_VERSION = "v6.26";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -32,7 +32,7 @@ const PRECACHE_URLS = [
   "/css/native.css?v=6.7",
   "/css/diwali.css?v=7.2",
   "/css/style.css?v=6.10",
-  "/css/app-shell.css?v=6.11",
+  "/css/app-shell.css?v=6.12",
   "/css/dashboard-glass.css?v=6.6",
   "/css/loading.css?v=6.5",
   "/css/pwa.css?v=6.6",
@@ -40,10 +40,10 @@ const PRECACHE_URLS = [
   "/css/bulletin.css?v=6.5",
   "/css/tanpura.css?v=6.6",
   "/css/session-audio.css?v=6.5",
-  "/js/native-ui.js?v=6.7",
-  "/js/haptics.js?v=6.5",
-  "/js/app-shell-router.js?v=6.13",
-  "/js/script.js?v=6.8",
+  "/js/native-ui.js?v=6.8",
+  "/js/haptics.js?v=6.6",
+  "/js/app-shell-router.js?v=6.14",
+  "/js/script.js?v=6.9",
   "/js/loading.js?v=6.6",
   "/js/pwa.js?v=6.9",
   "/js/notifications.js?v=6.9",
@@ -179,10 +179,24 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(request);
+        // The Songbook's catalog URL names its version (?v=): that answer never changes, so once cached it is
+        // not fetched again, and a new version replaces the older ones (audit P4.6).
+        const versionedCatalog = url.pathname === "/api/master-bhajans/catalog.json" && Boolean(url.search);
+        if (cached && versionedCatalog) return cached;
         const networkPromise = fetch(request)
           .then((response) => {
             if (response && response.ok && response.status === 200) {
               cache.put(request, response.clone());
+              if (versionedCatalog) {
+                cache.keys().then((keys) => {
+                  for (const key of keys) {
+                    const keyUrl = new URL(key.url);
+                    if (keyUrl.pathname === url.pathname && keyUrl.search && keyUrl.search !== url.search) {
+                      cache.delete(key);
+                    }
+                  }
+                });
+              }
             }
             return response;
           })
@@ -407,24 +421,49 @@ self.addEventListener("push", (event) => {
   };
 
   event.waitUntil(
-    Promise.all([
-      self.registration.showNotification(data.title || "Bhajan Planner", options),
-      self.clients
-        .matchAll({ type: "window", includeUncontrolled: true })
-        .then((clientList) => {
-          for (const client of clientList) {
-            client.postMessage({
-              type: "BP_PUSH_RECEIVED",
-              title: data.title || "Bhajan Planner",
-              body: data.body || "",
-              url: data.url || "/"
-            });
-          }
-        })
-        .catch(() => {})
-    ])
+    (async () => {
+      let clientList = [];
+      try {
+        clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      } catch {}
+      // The app is open in front: the notification is still shown (Safari on iPhone ends a push subscription
+      // whose pushes show none) but without sound or vibration; the page updates its bell (audit P4.13).
+      if (clientList.some((client) => client.focused && client.visibilityState === "visible")) {
+        options.silent = true;
+        options.renotify = false;
+        delete options.vibrate;
+      }
+      for (const client of clientList) {
+        try {
+          client.postMessage({
+            type: "BP_PUSH_RECEIVED",
+            title: data.title || "Bhajan Planner",
+            body: data.body || "",
+            url: data.url || "/"
+          });
+        } catch {}
+      }
+      await self.registration.showNotification(data.title || "Bhajan Planner", options);
+    })()
   );
 });
+
+// A page with the app shell, whose router takes BP_NAVIGATE. Admin and sign-in pages are whole pages without
+// it: a tap used to focus one of those, and nothing moved (audit P4.13).
+function hasShellRouter(clientUrl) {
+  let p = "/";
+  try {
+    p = new URL(clientUrl).pathname.toLowerCase();
+  } catch {}
+  return !(
+    p === "/admin" ||
+    p.startsWith("/admin/") ||
+    p === "/admin-login" ||
+    p.startsWith("/forgot-password") ||
+    p === "/logout" ||
+    p === "/singer/logout"
+  );
+}
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
@@ -432,16 +471,30 @@ self.addEventListener("notificationclick", (event) => {
   const targetUrl = new URL(rawUrl, self.location.origin).href;
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if (client.url.includes(self.location.origin) && "focus" in client) {
-          return client.focus().then((focused) => {
-            (focused || client).postMessage({ type: "BP_NAVIGATE", url: rawUrl });
-          });
-        }
+    (async () => {
+      const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const ours = clientList.filter((client) => client.url.startsWith(self.location.origin) && "focus" in client);
+      const shell =
+        ours.find((client) => client.focused && hasShellRouter(client.url)) ||
+        ours.find((client) => hasShellRouter(client.url));
+      if (shell) {
+        const focused = await shell.focus();
+        (focused || shell).postMessage({ type: "BP_NAVIGATE", url: rawUrl });
+        return;
       }
-      return self.clients.openWindow(targetUrl);
-    })
+      // Only whole pages are open: load the target in one of them.
+      const page = ours[0];
+      if (page && "navigate" in page) {
+        try {
+          const moved = await page.navigate(targetUrl);
+          if (moved) {
+            await moved.focus();
+            return;
+          }
+        } catch {}
+      }
+      await self.clients.openWindow(targetUrl);
+    })()
   );
 });
 
