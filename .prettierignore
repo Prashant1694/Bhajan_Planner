@@ -1,0 +1,14 @@
+# Not formatted by `npm run format` (audit P8.3).
+# The Master Bank catalogue: its hash decides whether the app re-syncs the bank at start-up, so reformatting it
+# would force a full re-sync for nothing.
+master_bhajans.json
+# Data sources of the one-off scripts, music sheets, and other people's code.
+data/
+public/sheets/
+public/js/vendor/
+*.min.js
+# Generated.
+package-lock.json
+node_modules/
+coverage/
+backups/

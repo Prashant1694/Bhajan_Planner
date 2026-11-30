@@ -680,9 +680,19 @@ exports.checkSongbookStatus = async (req, res) => {
 /**
  * Toggle bookmark in personal songbook
  */
+// An admin with no singer profile passes requireSingerAuth (the hub has an admin view) but has no songbook: these
+// answered with a crash (found by the route crawl test, audit P8.1).
+function songbookSingerId(req, res) {
+  const id = req.session && req.session.singer && req.session.singer.id;
+  if (id) return id;
+  res.status(403).json({ error: "This account has no singer profile, so it has no songbook.", bookmarks: [] });
+  return null;
+}
+
 exports.toggleSongbook = async (req, res) => {
   try {
-    const singerId = req.session.singer.id;
+    const singerId = songbookSingerId(req, res);
+    if (!singerId) return;
     const { master_id, custom_scale, notes } = req.body;
 
     if (!master_id) {
@@ -733,7 +743,8 @@ exports.toggleSongbook = async (req, res) => {
  */
 exports.updateSongbookDetails = async (req, res) => {
   try {
-    const singerId = req.session.singer.id;
+    const singerId = songbookSingerId(req, res);
+    if (!singerId) return;
     const { master_id, custom_scale, notes } = req.body;
 
     const bookmark = await SingerBookmark.findOne({
@@ -765,7 +776,8 @@ exports.updateSongbookDetails = async (req, res) => {
  */
 exports.getSongbookList = async (req, res) => {
   try {
-    const singerId = req.session.singer.id;
+    const singerId = songbookSingerId(req, res);
+    if (!singerId) return;
     const bookmarks = await SingerBookmark.findAll({
       where: { singer_id: singerId },
       include: [
