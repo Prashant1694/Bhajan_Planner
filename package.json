@@ -11,11 +11,12 @@
     "test": "node scripts/run-tests.js",
     "bench": "node scripts/run-tests.js --bench tests/studioPerformance.test.js tests/studioMixer.test.js tests/studioFxCore.test.js tests/studioFlac.test.js",
     "e2e": "node tests/e2e/smoke.js",
+    "bump-asset": "node scripts/bump-asset.js",
     "seed:master": "node scripts/seed_master_bhajans.js"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "UNLICENSED",
   "engines": {
     "node": "22.x"
   },

@@ -23,9 +23,9 @@ router.post("/api/admin/add-singer", requireApiLogin, singerController.addSinger
 router.post("/api/admin/edit-singer/:id", requireApiLogin, singerController.editSinger);
 // Deleting a singer reaches every page that shows them: super admins only (audit P2.8).
 router.post("/api/admin/delete-singer/:id", requireSuperAdmin, singerController.deleteSinger);
-// A first PIN needs a one-time setup code (any admin can give one); resetting or setting a PIN lets
-// someone act as that singer, so only super admins can (audit P2.6 / P2.8).
-router.post("/api/admin/singer-setup-code/:id", requireApiLogin, singerController.issueSingerSetupCode);
+// A first PIN needs a one-time setup code. Whoever holds the code can claim the name, the same power as setting a
+// PIN, so like resetting or setting a PIN it comes from super admins only (audit P2.6 / P2.8; decided 2026-11-30).
+router.post("/api/admin/singer-setup-code/:id", requireSuperAdmin, singerController.issueSingerSetupCode);
 router.post("/api/admin/reset-singer-pin/:id", requireSuperAdmin, singerController.resetSingerPin);
 router.post("/api/admin/set-singer-pin/:id", requireSuperAdmin, singerController.setSingerPin);
 // Lifting a sign-in pause changes no PIN: any admin (audit P2.6 review).

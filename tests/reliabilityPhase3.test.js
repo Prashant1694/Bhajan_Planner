@@ -214,12 +214,12 @@ test("P3.10: logs are JSON unless pretty output is asked for; console lines beco
   assert.equal(prod.stderr.trim(), "", "nothing left as plain lines");
 });
 
-test("P3.10: visitors' IP address and browser are cleared after 30 days; stale presence rows go", async () => {
+test("P3.10: activity rows older than 30 days are deleted; newer ones keep their details; stale presence rows go", async () => {
   const sequelize = require("../config/database");
   const ActivityLog = require("../models/ActivityLog");
   const UserPresence = require("../models/UserPresence");
-  const { applyRetention, ACTIVITY_DETAILS_DAYS } = require("../services/retentionService");
-  assert.equal(ACTIVITY_DETAILS_DAYS, 30);
+  const { applyRetention, ACTIVITY_DAYS } = require("../services/retentionService");
+  assert.equal(ACTIVITY_DAYS, 30);
   const DAY = 24 * 60 * 60 * 1000;
   const base = { user_type: "user", username: "Guest User", action: "VIEW_PAGE", section: "General", page_url: "/", method: "GET" };
   const old = await ActivityLog.create({ ...base, session_id: "sess_retention_old", ip_address: "203.0.113.7", user_agent: "Old Browser" });
@@ -234,11 +234,8 @@ test("P3.10: visitors' IP address and browser are cleared after 30 days; stale p
   const here = await UserPresence.create({ session_id: "sess_presence_here", username: "Guest User", last_seen_at: new Date(Date.now() - 6 * DAY) });
 
   const result = await applyRetention();
-  assert.ok(result.cleared >= 1);
-  const oldAfter = await ActivityLog.findByPk(old.id);
-  assert.ok(oldAfter, "the row itself stays (analytics still count it)");
-  assert.equal(oldAfter.ip_address, null);
-  assert.equal(oldAfter.user_agent, null);
+  assert.ok(result.deleted >= 1);
+  assert.equal(await ActivityLog.findByPk(old.id), null, "a row older than 30 days is deleted (decided 2026-11-30)");
   const recentAfter = await ActivityLog.findByPk(recent.id);
   assert.equal(recentAfter.ip_address, "203.0.113.8");
   assert.equal(recentAfter.user_agent, "New Browser");

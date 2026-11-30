@@ -370,7 +370,8 @@ Logs are one JSON line per entry (Railway shows their levels and fields); `LOG_P
 
 ## 📄 License
 
-Distributed under the **ISC License**. See [package.json](package.json) for details.
+No licence has been chosen for this app, so none is granted and there is no licence file. (`package.json` said
+"ISC", npm's default, which was never a choice.)
 
 ---
 

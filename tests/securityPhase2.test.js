@@ -305,9 +305,14 @@ test("P2.6: no page says which names have a PIN, and a name without one is claim
   assert.equal(claim.body.needsSetupCode, true);
   assert.equal((await Singer.scope("withSecrets").findByPk(id)).pin, null);
 
-  // Any admin can give the singer a setup code. It is shown once on the Singers page, never in a URL,
-  // and only its hash is kept.
-  const admin = await loginAs("regular_admin", "AdminPass#12345", "10.26.1.2");
+  // Only a super admin gives the singer a setup code (decided 2026-11-30: whoever holds it can claim the name). A
+  // regular admin is refused and sees no button for it.
+  const regular = await loginAs("regular_admin", "AdminPass#12345", "10.26.1.2");
+  const refused = await regular.postJson(`/api/admin/singer-setup-code/${id}`);
+  assert.equal(refused.status, 403, "a regular admin gives no setup code");
+  assert.ok(!(await regular.agent.get("/admin/singers")).text.includes(`/api/admin/singer-setup-code/${id}`), "no Setup code button for regular admins");
+  // The code is shown once on the Singers page, never in a URL, and only its hash is kept.
+  const admin = await loginAs(process.env.SUPER_ADMIN_USER, process.env.SUPER_ADMIN_PASS, "10.26.1.3");
   const issued = await admin.agent.post(`/api/admin/singer-setup-code/${id}`).type("form").send({ _csrf: admin.csrf });
   assert.equal(issued.status, 302);
   assert.equal(issued.headers.location, "/admin/singers");
@@ -341,7 +346,7 @@ test("P2.6: no page says which names have a PIN, and a name without one is claim
   assert.ok(after.pin && after.setup_code_hash === null && after.setup_code_expires_at === null, "the code is used up");
   assert.equal(after.failed_attempts, 0);
   const again = await admin.postJson(`/api/admin/singer-setup-code/${id}`);
-  assert.equal(again.status, 400, "a name with a PIN gets no new code from a regular admin");
+  assert.equal(again.status, 400, "a name with a PIN gets no new code (a PIN reset gives one)");
 
   // A code expires after 7 days.
   const late = await makeSinger("Expiry Probe", null);

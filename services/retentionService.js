@@ -1,11 +1,10 @@
 /**
- * How long visitors' details are kept (audit P3.10).
+ * How long visitors' activity is kept (audit P3.10; decided 2026-11-30).
  *
- * The activity log keeps a row per page view with the visitor's IP address and browser. After
- * ACTIVITY_DETAILS_DAYS the row stays (the Activity Monitor and analytics still count it) but its IP
- * address and browser are cleared. Presence rows (who is online now) not seen for PRESENCE_DAYS are
- * removed, as the super admins' manual purge does. Deleting old activity rows themselves stays manual
- * (Activity Monitor, "Purge", super admins).
+ * The activity log keeps a row per page view with the visitor's IP address and browser. Rows older than
+ * ACTIVITY_DAYS are deleted (they were kept with the IP address and browser cleared), so the Activity Monitor
+ * counts the last 30 days. Presence rows (who is online now) not seen for PRESENCE_DAYS are removed, as the
+ * super admins' manual purge does. The admin audit log (admin_audit_log) is a separate table and is kept.
  *
  * Runs a few minutes after start-up and then every 6 hours; never under test unless called directly.
  */
@@ -13,28 +12,20 @@ const { Op } = require("sequelize");
 const ActivityLog = require("../models/ActivityLog");
 const UserPresence = require("../models/UserPresence");
 
-const ACTIVITY_DETAILS_DAYS = 30;
+const ACTIVITY_DAYS = 30;
 const PRESENCE_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FIRST_RUN_AFTER_MS = 5 * 60 * 1000;
 const RUN_EVERY_MS = 6 * 60 * 60 * 1000;
 
 async function applyRetention(now = Date.now()) {
-  const detailsBefore = new Date(now - ACTIVITY_DETAILS_DAYS * DAY_MS);
-  const [cleared] = await ActivityLog.update(
-    { ip_address: null, user_agent: null },
-    {
-      where: {
-        created_at: { [Op.lt]: detailsBefore },
-        [Op.or]: [{ ip_address: { [Op.ne]: null } }, { user_agent: { [Op.ne]: null } }]
-      },
-      silent: true // keeps updated_at: this is housekeeping, not an edit
-    }
-  );
+  const deleted = await ActivityLog.destroy({
+    where: { created_at: { [Op.lt]: new Date(now - ACTIVITY_DAYS * DAY_MS) } }
+  });
   const removedPresence = await UserPresence.destroy({
     where: { last_seen_at: { [Op.lt]: new Date(now - PRESENCE_DAYS * DAY_MS) } }
   });
-  return { cleared, removedPresence };
+  return { deleted, removedPresence };
 }
 
 let firstTimer = null;
@@ -42,10 +33,10 @@ let repeatTimer = null;
 
 function runQuietly() {
   applyRetention()
-    .then(({ cleared, removedPresence }) => {
-      if (cleared || removedPresence) {
+    .then(({ deleted, removedPresence }) => {
+      if (deleted || removedPresence) {
         console.log(
-          `[Retention] Cleared the IP address and browser of ${cleared} activity rows older than ${ACTIVITY_DETAILS_DAYS} days; removed ${removedPresence} presence rows.`
+          `[Retention] Deleted ${deleted} activity rows older than ${ACTIVITY_DAYS} days and ${removedPresence} presence rows.`
         );
       }
     })
@@ -74,6 +65,6 @@ module.exports = {
   applyRetention,
   startRetentionSchedule,
   stopRetentionSchedule,
-  ACTIVITY_DETAILS_DAYS,
+  ACTIVITY_DAYS,
   PRESENCE_DAYS
 };
