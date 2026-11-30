@@ -1,0 +1,176 @@
+/* Sandhya base (redesign R0.1): everything inside .sd-root (the body of a page built on the new system).
+   Longhand font properties only: the font shorthand would reset the lining numbers set here (a style rule the
+   token test enforces). */
+
+.sd-root {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--sd-bg);
+  color: var(--sd-ink);
+  font-family: var(--sd-font-ui);
+  font-size: var(--sd-text-md);
+  line-height: 1.5;
+  font-weight: 500;
+  /* Cormorant draws old-style numbers by default (a 1 looks like an i) */
+  font-variant-numeric: lining-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sd-root *,
+.sd-root *::before,
+.sd-root *::after {
+  box-sizing: border-box;
+}
+
+.sd-root :where(h1, h2, h3, h4, p, ul, ol, figure, blockquote, dl, dd) {
+  margin: 0;
+}
+
+.sd-root :where(ul, ol)[role="list"],
+.sd-root .sd-plain-list {
+  list-style: none;
+  padding: 0;
+}
+
+.sd-root :where(img, svg, video) {
+  display: block;
+  max-width: 100%;
+}
+
+.sd-root :where(button, input, select, textarea) {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+.sd-root :where(button) {
+  cursor: pointer;
+}
+
+/* No weight of its own (:where), so a component that is a link keeps its colours (a tile, a tab, a gold button). */
+:where(.sd-root) a {
+  color: var(--sd-link);
+  text-underline-offset: 3px;
+}
+
+/* One visible focus ring for every control (audit P5.13: some removed it). */
+.sd-root :focus-visible {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: 2px;
+}
+
+.sd-root :focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Type scale (about 11 steps). Display sizes use Cormorant Garamond. */
+.sd-display {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-6xl);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.sd-title-1 {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-5xl);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+}
+
+.sd-title-2 {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-4xl);
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+.sd-title-3 {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-3xl);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.sd-heading {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-2xl);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.sd-subheading {
+  font-size: var(--sd-text-xl);
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.sd-body-lg {
+  font-size: var(--sd-text-lg);
+}
+
+.sd-meta {
+  font-size: var(--sd-text-sm);
+  color: var(--sd-ink-2);
+}
+
+.sd-caption {
+  font-size: var(--sd-text-xs);
+  color: var(--sd-ink-2);
+}
+
+/* Uppercase labels: the only text at 11 px, always bold and spaced. */
+.sd-label {
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sd-ink-2);
+}
+
+.sd-om {
+  font-family: var(--sd-font-display);
+  font-style: italic;
+  font-weight: 600;
+  font-size: var(--sd-text-lg);
+  letter-spacing: 0.02em;
+}
+
+.sd-num {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* For screen readers only. */
+.sd-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The hidden attribute always hides, even on a component that sets its own display (two classes beat one). */
+.sd-root [hidden] {
+  display: none;
+}
+
+/* Reduced motion: every movement becomes instant or a fade. */
+@media (prefers-reduced-motion: reduce) {
+  .sd-root *,
+  .sd-root *::before,
+  .sd-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

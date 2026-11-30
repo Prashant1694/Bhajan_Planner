@@ -132,6 +132,8 @@ app.use(expressLayouts);
 app.set("layout", "layouts/main");
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
+// The redesign's icon helper, available in every view: <%- icon("home") %> (services/icons.js).
+app.locals.icon = require("./services/icons").icon;
 
 app.set("trust proxy", 1);
 app.disable("x-powered-by");

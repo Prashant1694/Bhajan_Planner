@@ -1,0 +1,1594 @@
+/* Sandhya components (redesign R0.4). Every class starts with sd-, so today's style sheets cannot reach them by class.
+   Colours, shadows and layers come only from tokens.css; fonts are set with longhands (lining numbers, base.css).
+   The style guide (/admin/design) shows each one in Day and Night. */
+
+.sd-icon {
+  flex: none;
+  display: block;
+}
+
+/* ---------- Buttons ---------- */
+.sd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sd-space-2);
+  min-height: 48px;
+  padding: 0 var(--sd-space-5);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-md);
+  font-weight: 750;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    transform var(--sd-dur-1) var(--sd-ease),
+    box-shadow var(--sd-dur-2) var(--sd-ease),
+    background-color var(--sd-dur-2) var(--sd-ease);
+}
+
+.sd-btn:active {
+  transform: scale(0.98);
+}
+
+.sd-btn[disabled],
+.sd-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.sd-btn--primary {
+  border-color: transparent;
+  background: var(--sd-primary-grad);
+  color: var(--sd-on-primary);
+  box-shadow: var(--sd-primary-shadow), var(--sd-tile-highlight);
+}
+
+.sd-btn--gold {
+  border-color: transparent;
+  background: var(--sd-gold-grad);
+  color: var(--sd-on-gold);
+  box-shadow: var(--sd-gold-shadow), var(--sd-tile-highlight);
+}
+
+.sd-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--sd-link);
+}
+
+.sd-btn--danger {
+  border-color: var(--sd-danger);
+  background: var(--sd-danger-bg);
+  color: var(--sd-danger);
+}
+
+.sd-btn--glass {
+  border-color: var(--sd-glass-edge);
+  background: var(--sd-glass);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+}
+
+.sd-btn--sm {
+  min-height: var(--sd-target);
+  padding: 0 var(--sd-space-4);
+  font-size: var(--sd-text-sm);
+}
+
+.sd-btn--lg {
+  min-height: 60px;
+  padding: 0 var(--sd-space-6);
+  font-size: var(--sd-text-lg);
+  font-weight: 800;
+}
+
+.sd-btn--block {
+  display: flex;
+  width: 100%;
+}
+
+/* Round icon-only button: always 44 px or more, always with an accessible name. */
+.sd-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--sd-target);
+  height: var(--sd-target);
+  flex: none;
+  border: 1px solid var(--sd-line);
+  border-radius: 50%;
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  position: relative;
+  text-decoration: none;
+}
+
+.sd-icon-btn--glass {
+  border-color: var(--sd-glass-edge);
+  background: var(--sd-glass);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.sd-icon-btn--on-sky {
+  border-color: var(--sd-glass-edge);
+  background: var(--sd-glass);
+  color: var(--sd-ink);
+}
+
+.sd-icon-btn .sd-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+/* ---------- Chips, keys, statuses, badges ---------- */
+/* A pill keeps its own width when it is placed in a grid. */
+.sd-chip,
+.sd-key,
+.sd-tempo,
+.sd-status,
+.sd-live-badge {
+  justify-self: start;
+}
+
+.sd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  min-height: var(--sd-target);
+  padding: 0 var(--sd-space-4);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sd-chip[aria-pressed="true"],
+.sd-chip--on {
+  border-color: transparent;
+  background: var(--sd-primary);
+  color: var(--sd-on-primary);
+}
+
+.sd-chip__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.sd-dot-sai { background: var(--sd-dot-sai); }
+.sd-dot-krishna { background: var(--sd-dot-krishna); }
+.sd-dot-shiva { background: var(--sd-dot-shiva); }
+.sd-dot-devi { background: var(--sd-dot-devi); }
+.sd-dot-rama { background: var(--sd-dot-rama); }
+.sd-dot-ganesha { background: var(--sd-dot-ganesha); }
+.sd-dot-other { background: var(--sd-dot-other); }
+
+/* Scale and key: never small (principle 2). */
+.sd-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sd-space-1);
+  padding: 6px 10px;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-primary);
+  color: var(--sd-on-primary);
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.sd-key--lg {
+  padding: 8px 14px;
+  font-size: var(--sd-text-lg);
+}
+
+.sd-key--soft {
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+}
+
+.sd-tempo {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-surface-2);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sd-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--sd-radius-pill);
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.sd-status--open { background: var(--sd-ok-bg); color: var(--sd-ok); }
+.sd-status--locked { background: var(--sd-warn-bg); color: var(--sd-warn); }
+.sd-status--published { background: var(--sd-primary-soft); color: var(--sd-primary); }
+.sd-status--live { background: var(--sd-live-fill); color: var(--sd-on-live); }
+
+.sd-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+/* The LIVE badge: a pill with a pulsing dot. */
+.sd-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-live-fill);
+  color: var(--sd-on-live);
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.sd-live-badge .sd-live-dot {
+  animation: sd-pulse 1.6s var(--sd-ease) infinite;
+}
+
+@keyframes sd-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.sd-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-live-fill);
+  color: var(--sd-on-live);
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+
+.sd-badge--dot {
+  min-width: 10px;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  box-shadow: 0 0 0 2px var(--sd-surface);
+}
+
+/* ---------- Avatars and tiles ---------- */
+.sd-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sd-deity-other);
+  color: var(--sd-on-tile);
+  font-size: var(--sd-text-xl); /* large text (19 px bold): the deity colours pass 3:1, not 4.5:1 */
+  font-weight: 800;
+  line-height: 1;
+}
+
+.sd-avatar--sm { width: 32px; height: 32px; } /* one initial */
+.sd-avatar--lg { width: 72px; height: 72px; font-size: var(--sd-text-3xl); }
+
+.sd-avatars { display: flex; }
+.sd-avatars > .sd-avatar { margin-left: -8px; box-shadow: 0 0 0 2px var(--sd-bg); }
+.sd-avatars > .sd-avatar:first-child { margin-left: 0; }
+
+.sd-tone-sai { background: var(--sd-deity-sai); }
+.sd-tone-krishna { background: var(--sd-deity-krishna); }
+.sd-tone-shiva { background: var(--sd-deity-shiva); }
+.sd-tone-devi { background: var(--sd-deity-devi); }
+.sd-tone-rama { background: var(--sd-deity-rama); }
+.sd-tone-ganesha { background: var(--sd-deity-ganesha); }
+.sd-tone-other { background: var(--sd-deity-other); }
+
+/* A coloured squircle with a white icon or a large letter (19 px or more, so 3:1 is enough). */
+.sd-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: var(--sd-radius-sm);
+  color: var(--sd-on-tile);
+  font-size: var(--sd-text-xl);
+  font-weight: 800;
+  box-shadow: var(--sd-tile-highlight), var(--sd-tile-shadow);
+}
+
+.sd-tile-icon--lg {
+  width: 62px;
+  height: 62px;
+  border-radius: 20px;
+}
+
+/* Quick-action tiles (Home): icon squircle and a label under it. */
+.sd-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--sd-space-2);
+}
+
+.sd-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sd-space-2);
+  min-height: var(--sd-target);
+  padding: var(--sd-space-1) 0;
+  border: 0;
+  background: none;
+  color: var(--sd-ink);
+  font-size: var(--sd-text-xs);
+  font-weight: 750;
+  text-decoration: none;
+}
+
+/* ---------- Cards ---------- */
+.sd-card {
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-xl);
+  background: var(--sd-surface);
+  color: var(--sd-ink); /* also on the sky, where the text around it is white */
+  box-shadow: var(--sd-shadow-2);
+}
+
+.sd-card--pad {
+  padding: var(--sd-space-4);
+}
+
+.sd-card--glass {
+  border-color: var(--sd-glass-edge);
+  background: var(--sd-glass);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: var(--sd-glass-shadow);
+}
+
+/* Session card parts: date box, countdown, "your offering". */
+.sd-datebox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 74px;
+  flex: none;
+  border-radius: 20px;
+  background: var(--sd-primary-grad);
+  color: var(--sd-on-primary);
+  box-shadow: var(--sd-primary-shadow), var(--sd-tile-highlight);
+}
+
+.sd-datebox__month,
+.sd-datebox__day {
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.sd-datebox__date {
+  font-size: var(--sd-text-3xl);
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.sd-countdown {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--sd-space-2);
+}
+
+.sd-countdown__part {
+  padding: 10px 0 9px;
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface-2);
+  text-align: center;
+}
+
+.sd-countdown__value {
+  display: block;
+  font-size: var(--sd-text-2xl);
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.sd-countdown__unit {
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sd-ink-2);
+}
+
+.sd-offer {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-3);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-surface-2);
+}
+
+.sd-offer__num {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 15px;
+  background: var(--sd-you-grad);
+  color: var(--sd-on-you);
+  font-size: var(--sd-text-2xl);
+  font-weight: 800;
+  box-shadow: var(--sd-you-shadow);
+}
+
+.sd-offer__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-offer__title {
+  margin: 3px 0 6px;
+  font-size: var(--sd-text-lg);
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.sd-offer__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sd-done {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sd-ok);
+  color: var(--sd-surface);
+}
+
+/* "Up next: you" and other highlighted rows. */
+.sd-you {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-3);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-you-grad);
+  color: var(--sd-on-you);
+  box-shadow: var(--sd-you-shadow);
+}
+
+.sd-stat {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-4);
+}
+
+.sd-stat__value {
+  display: block;
+  font-size: var(--sd-text-3xl);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.sd-stat__label {
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+  color: var(--sd-ink-2);
+}
+
+.sd-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-8) var(--sd-space-5);
+  text-align: center;
+  color: var(--sd-ink-2);
+}
+
+.sd-empty .sd-subheading {
+  color: var(--sd-ink);
+}
+
+.sd-empty__icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+}
+
+/* ---------- Lists ---------- */
+/* A list takes its width from where it is put, never from its rows: a long title stays on one line and ends in an
+   ellipsis instead of widening the page (contain: inline-size). */
+.sd-list {
+  margin: 0;
+  padding: var(--sd-space-1) 0;
+  overflow: hidden;
+  list-style: none;
+  contain: inline-size;
+}
+
+.sd-row {
+  position: relative;
+  overflow: hidden;
+}
+
+.sd-row + .sd-row .sd-row__main {
+  box-shadow: inset 0 1px 0 var(--sd-line);
+}
+
+.sd-row__main {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 64px;
+  padding: var(--sd-space-3) var(--sd-space-4);
+  background: var(--sd-surface);
+  color: inherit;
+  text-decoration: none;
+  position: relative;
+  z-index: var(--sd-z-raised); /* above the swipe actions it slides off */
+  transition: transform var(--sd-dur-2) var(--sd-ease);
+  touch-action: pan-y;
+}
+
+.sd-row__body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A row whose title is a link: the whole row answers the tap; the trailing buttons sit above it. */
+.sd-row__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sd-row__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.sd-row__link:focus-visible {
+  outline: none;
+}
+
+.sd-row__link:focus-visible::after {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: -3px;
+  border-radius: inherit;
+}
+
+.sd-row__title {
+  display: block;
+  overflow: hidden;
+  font-size: var(--sd-text-md);
+  font-weight: 750;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-row__meta {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: var(--sd-text-sm);
+  color: var(--sd-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-row__trail {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-1);
+  flex: none;
+  position: relative;
+  z-index: var(--sd-z-raised);
+  color: var(--sd-ink-2);
+}
+
+/* Swipe actions: drag the row left, or use the "more" button (keyboard and screen readers). */
+.sd-row__actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+}
+
+.sd-row__actions[hidden] {
+  display: none;
+}
+
+.sd-swipe-act {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 76px;
+  border: 0;
+  background: var(--sd-surface-2);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+}
+
+.sd-swipe-act--primary { background: var(--sd-primary); color: var(--sd-on-primary); }
+.sd-swipe-act--danger { background: var(--sd-danger); color: var(--sd-on-danger); }
+
+.sd-row.is-open .sd-row__main {
+  transform: translateX(var(--sd-swipe-width, -152px));
+}
+
+.sd-row.is-dragging .sd-row__main {
+  transition: none;
+}
+
+/* A-Z index beside a long list. */
+.sd-az {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: var(--sd-space-1) 2px;
+}
+
+.sd-az a {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  color: var(--sd-link);
+  text-decoration: none;
+}
+
+/* Timeline (Live Plan). */
+.sd-timeline {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-timeline::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 17px;
+  width: 2px;
+  background: var(--sd-line-strong);
+}
+
+.sd-timeline__item {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-4);
+  padding: var(--sd-space-2) 0;
+  position: relative;
+}
+
+.sd-timeline__num {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 2px solid var(--sd-line-strong);
+  border-radius: 50%;
+  background: var(--sd-bg);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+  position: relative;
+}
+
+.sd-timeline__item.is-done .sd-timeline__num {
+  border-color: transparent;
+  background: var(--sd-ok-bg);
+  color: var(--sd-ok);
+}
+
+/* Drag handle (admin lineup, Diwali sequences). */
+.sd-drag {
+  display: grid;
+  place-items: center;
+  width: var(--sd-target);
+  height: var(--sd-target);
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--sd-ink-2);
+  cursor: grab;
+}
+
+/* ---------- Inputs ---------- */
+.sd-field {
+  display: grid;
+  gap: 6px;
+}
+
+.sd-field__label {
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+}
+
+.sd-field__hint {
+  font-size: var(--sd-text-xs);
+  color: var(--sd-ink-2);
+}
+
+.sd-input,
+.sd-select {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 var(--sd-space-4);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-md);
+  font-weight: 600;
+}
+
+.sd-input::placeholder {
+  color: var(--sd-ink-2);
+}
+
+.sd-select {
+  appearance: none;
+  padding-right: var(--sd-space-10);
+  background-image: none;
+}
+
+.sd-select-wrap {
+  position: relative;
+}
+
+.sd-select-wrap .sd-icon {
+  position: absolute;
+  top: 50%;
+  right: var(--sd-space-4);
+  transform: translateY(-50%);
+  color: var(--sd-ink-2);
+  pointer-events: none;
+}
+
+.sd-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 50px;
+  padding: 0 var(--sd-space-4);
+  border: 1px solid var(--sd-glass-edge);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-glass);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  color: var(--sd-ink-2);
+}
+
+.sd-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--sd-ink);
+  font-size: var(--sd-text-md);
+  font-weight: 600;
+}
+
+.sd-search input:focus {
+  outline: none;
+}
+
+.sd-search:focus-within {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: 2px;
+}
+
+/* Switch: a checkbox drawn as a toggle. */
+.sd-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: var(--sd-target);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sd-toggle input {
+  appearance: none;
+  width: 50px;
+  height: 30px;
+  margin: 0;
+  flex: none;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-line-strong);
+  position: relative;
+  transition: background-color var(--sd-dur-2) var(--sd-ease);
+}
+
+.sd-toggle input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-1);
+  transition: transform var(--sd-dur-2) var(--sd-ease-spring);
+}
+
+.sd-toggle input:checked {
+  background: var(--sd-primary);
+}
+
+.sd-toggle input:checked::after {
+  transform: translateX(20px);
+}
+
+/* Segmented control: real radio buttons, so arrow keys and screen readers work without script. */
+.sd-segmented {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 4px;
+  position: relative;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface-2);
+}
+
+.sd-segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sd-segmented label {
+  display: grid;
+  place-items: center;
+  min-height: var(--sd-target);
+  padding: 0 var(--sd-space-2);
+  border-radius: var(--sd-radius-sm);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 750;
+  text-align: center;
+  cursor: pointer;
+}
+
+.sd-segmented input:checked + label {
+  background: var(--sd-surface);
+  color: var(--sd-primary);
+  box-shadow: var(--sd-shadow-1);
+}
+
+.sd-segmented input:focus-visible + label {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: 1px;
+}
+
+/* Pitch dial: a real range input carries the value and the keys; the lens and labels follow it. */
+.sd-dial {
+  position: relative;
+  padding-top: var(--sd-space-1);
+}
+
+.sd-dial__stops {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  position: relative;
+}
+
+.sd-dial__stop {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-height: 64px;
+  padding-top: 12px;
+  border: 0;
+  border-radius: 20px;
+  background: none;
+  color: var(--sd-ink-2);
+  position: relative;
+  transition: color var(--sd-dur-2) var(--sd-ease);
+}
+
+.sd-dial__value {
+  font-size: var(--sd-text-md);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.sd-dial__note {
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+}
+
+.sd-dial__stop.is-selected {
+  background: var(--sd-primary-grad);
+  color: var(--sd-on-primary);
+  box-shadow: var(--sd-primary-shadow), var(--sd-tile-highlight);
+}
+
+.sd-dial__stop.is-selected .sd-dial__value {
+  font-size: var(--sd-text-xl);
+}
+
+/* The range input lies over the stops, invisible: a tap or a drag along the dial moves it, the arrow keys step it, and
+   screen readers hear its aria-valuetext ("Scale 5, G"). */
+.sd-dial__range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.sd-dial:has(.sd-dial__range:focus-visible) {
+  border-radius: 22px;
+  outline: 3px solid var(--sd-focus);
+  outline-offset: 4px;
+}
+
+/* PIN entry: four dots and a number pad. */
+.sd-pin {
+  display: flex;
+  justify-content: center;
+  gap: var(--sd-space-5);
+}
+
+.sd-pin__dot {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--sd-line-strong);
+  border-radius: 50%;
+}
+
+.sd-pin__dot.is-filled {
+  border-color: transparent;
+  background: var(--sd-primary);
+  box-shadow: 0 0 0 3px var(--sd-primary-soft);
+}
+
+.sd-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sd-space-2) var(--sd-space-4);
+}
+
+.sd-pad__key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  border: 0;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-surface-2);
+  color: var(--sd-ink);
+}
+
+.sd-pad__digit {
+  font-size: var(--sd-text-2xl);
+  font-weight: 650;
+  line-height: 1;
+}
+
+.sd-pad__letters {
+  min-height: 10px;
+  margin-top: 2px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--sd-ink-2);
+}
+
+.sd-pad__key--ghost {
+  background: transparent;
+}
+
+/* ---------- Navigation ---------- */
+.sd-appbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 56px;
+}
+
+.sd-appbar__brand {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  min-width: 0;
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+}
+
+.sd-appbar__brand img {
+  width: 36px;
+  height: 36px;
+}
+
+.sd-large-title {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-5xl);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+/* The dock: a floating glass tab bar and a separate round Mark button. */
+.sd-dock {
+  position: fixed;
+  right: var(--sd-space-3);
+  bottom: calc(var(--sd-space-5) + env(safe-area-inset-bottom, 0px));
+  left: var(--sd-space-3);
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sd-space-3);
+  z-index: var(--sd-z-dock);
+  pointer-events: none;
+}
+
+.sd-dock > * {
+  pointer-events: auto;
+}
+
+.sd-dock--static {
+  position: static;
+}
+
+.sd-tabbar {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-height: 66px;
+  padding: 5px;
+  border: 1px solid var(--sd-glass-edge);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-glass);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  backdrop-filter: blur(26px) saturate(170%);
+  box-shadow: var(--sd-glass-shadow);
+}
+
+.sd-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 56px;
+  border-radius: var(--sd-radius-pill);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-label);
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.sd-tab[aria-current="page"] {
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+}
+
+.sd-fab {
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 66px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sd-gold-grad);
+  color: var(--sd-on-gold);
+  box-shadow: var(--sd-gold-shadow), var(--sd-tile-highlight);
+  text-decoration: none;
+}
+
+/* Desktop rail for the singer side (R1.6). */
+.sd-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sd-space-1);
+  width: 232px;
+  padding: var(--sd-space-5) var(--sd-space-3);
+}
+
+.sd-rail__item {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: var(--sd-target);
+  padding: 0 var(--sd-space-3);
+  border-radius: var(--sd-radius-sm);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-md);
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.sd-rail__item[aria-current="page"] {
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+}
+
+/* ---------- Now playing (above the tab bar) ---------- */
+.sd-nowplaying {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 62px;
+  padding: 0 9px;
+  border: 1px solid var(--sd-glass-edge);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-glass);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  backdrop-filter: blur(26px) saturate(170%);
+  box-shadow: var(--sd-glass-shadow);
+}
+
+.sd-nowplaying__art {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--sd-on-tile);
+  box-shadow: var(--sd-tile-highlight);
+}
+
+.sd-nowplaying__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-nowplaying__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.sd-nowplaying__sub {
+  display: block;
+  overflow: hidden;
+  font-size: var(--sd-text-xs);
+  color: var(--sd-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-nowplaying .sd-live-dot {
+  color: var(--sd-live);
+}
+
+.sd-wave {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  color: var(--sd-primary);
+}
+
+.sd-wave i {
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.sd-wave i:nth-child(1) { height: 8px; }
+.sd-wave i:nth-child(2) { height: 18px; }
+.sd-wave i:nth-child(3) { height: 24px; }
+.sd-wave i:nth-child(4) { height: 12px; }
+.sd-wave i:nth-child(5) { height: 20px; }
+
+.sd-play {
+  display: grid;
+  place-items: center;
+  width: var(--sd-target);
+  height: var(--sd-target);
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sd-primary-grad);
+  color: var(--sd-on-primary);
+}
+
+/* ---------- Sheets, dialogs, toasts, placeholders ---------- */
+.sd-sheet {
+  width: min(100%, 640px);
+  max-width: 100%;
+  max-height: 92vh;
+  margin: auto auto 0;
+  padding: 10px var(--sd-space-5) calc(var(--sd-space-5) + env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-radius: 34px 34px 0 0;
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  box-shadow: var(--sd-shadow-3);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.sd-sheet::backdrop {
+  background: var(--sd-dim);
+}
+
+.sd-sheet[open] {
+  animation: sd-sheet-in var(--sd-dur-3) var(--sd-ease-spring);
+}
+
+@keyframes sd-sheet-in {
+  from { transform: translateY(40px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+.sd-sheet.is-dragging {
+  animation: none;
+  transition: none;
+}
+
+/* The grabber is for pointers only (aria-hidden); the sheet's close button and Escape do the same for everyone. */
+.sd-sheet__grab {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 10px 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sd-sheet__grab::before {
+  content: "";
+  display: block;
+  width: 40px;
+  height: 5px;
+  margin: 0 auto;
+  border-radius: 3px;
+  background: var(--sd-line-strong);
+}
+
+.sd-sheet__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sd-space-3);
+  margin-bottom: var(--sd-space-4);
+}
+
+.sd-dialog {
+  width: min(100% - 32px, 420px);
+  padding: var(--sd-space-6);
+  border: 0;
+  border-radius: var(--sd-radius-xl);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  box-shadow: var(--sd-shadow-3);
+}
+
+.sd-dialog::backdrop {
+  background: var(--sd-dim);
+}
+
+.sd-toasts {
+  position: fixed;
+  right: var(--sd-space-3);
+  bottom: calc(110px + env(safe-area-inset-bottom, 0px));
+  left: var(--sd-space-3);
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-2);
+  z-index: var(--sd-z-toast);
+  pointer-events: none;
+}
+
+.sd-toast {
+  max-width: 480px;
+  padding: var(--sd-space-3) var(--sd-space-5);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-ink);
+  color: var(--sd-bg);
+  font-size: var(--sd-text-sm);
+  font-weight: 750;
+  box-shadow: var(--sd-shadow-3);
+  pointer-events: auto;
+  animation: sd-toast-in var(--sd-dur-3) var(--sd-ease-spring);
+}
+
+@keyframes sd-toast-in {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+.sd-skeleton {
+  border-radius: var(--sd-radius-sm);
+  background: var(--sd-skeleton);
+  background-size: 300% 100%;
+  animation: sd-shimmer 1.4s linear infinite;
+}
+
+@keyframes sd-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+/* ---------- Sky hero and banner ---------- */
+.sd-sky {
+  position: relative;
+  overflow: hidden;
+  background: var(--sd-sky);
+  color: var(--sd-on-sky);
+}
+
+/* Labels take the colour of a coloured surface they sit on (the sky, the "you" card, the date box). */
+.sd-sky .sd-label,
+.sd-you .sd-label,
+.sd-datebox .sd-label {
+  color: inherit;
+}
+
+.sd-sky .sd-sky__accent,
+.sd-sky__accent {
+  color: var(--sd-on-sky-accent);
+}
+
+.sd-sky__photo {
+  position: absolute;
+  right: -24px;
+  bottom: 0;
+  width: min(58%, 320px);
+  height: auto;
+  pointer-events: none;
+}
+
+.sd-banner {
+  min-height: 200px;
+  padding: var(--sd-space-6) var(--sd-space-8);
+  border-radius: var(--sd-radius-2xl);
+  box-shadow: var(--sd-shadow-2);
+}
+
+/* ---------- Admin ---------- */
+/* Wraps on narrow screens rather than hiding steps off the edge. */
+.sd-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-2) var(--sd-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-flow__step {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  flex: none;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-flow__num {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--sd-line-strong);
+  border-radius: 50%;
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+}
+
+.sd-flow__step.is-done .sd-flow__num {
+  border-color: transparent;
+  background: var(--sd-ok);
+  color: var(--sd-surface);
+}
+
+.sd-flow__step[aria-current="step"] {
+  color: var(--sd-ink);
+}
+
+.sd-flow__step[aria-current="step"] .sd-flow__num {
+  border-color: transparent;
+  background: var(--sd-primary);
+  color: var(--sd-on-primary);
+}
+
+/* The line between two steps (drawn, so the list holds only the steps). */
+.sd-flow__step + .sd-flow__step::before {
+  content: "";
+  width: 20px;
+  height: 2px;
+  flex: none;
+  background: var(--sd-line-strong);
+}
+
+.sd-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.sd-table th {
+  padding: var(--sd-space-3) var(--sd-space-2);
+  border-bottom: 1px solid var(--sd-line-strong);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.sd-table td {
+  padding: var(--sd-space-3) var(--sd-space-2);
+  border-bottom: 1px solid var(--sd-line);
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+  vertical-align: middle;
+}
+
+/* Below 720 px a table becomes one card per row; each cell shows its column name (data-label). */
+@media (max-width: 719px) {
+  .sd-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .sd-table,
+  .sd-table tbody,
+  .sd-table tr,
+  .sd-table td {
+    display: block;
+  }
+
+  .sd-table tr {
+    margin-bottom: var(--sd-space-3);
+    padding: var(--sd-space-2) var(--sd-space-4);
+    border: 1px solid var(--sd-line);
+    border-radius: var(--sd-radius-lg);
+    background: var(--sd-surface);
+  }
+
+  .sd-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--sd-space-4);
+    padding: var(--sd-space-2) 0;
+  }
+
+  .sd-table td:last-child {
+    border-bottom: 0;
+  }
+
+  .sd-table td::before {
+    content: attr(data-label);
+    color: var(--sd-ink-2);
+    font-size: var(--sd-text-xs);
+    font-weight: 800;
+  }
+}
+
+.sd-checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-checklist li {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 52px;
+  border-top: 1px solid var(--sd-line);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-checklist li:first-child {
+  border-top: 0;
+}
+
+.sd-checklist__mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: var(--sd-radius-xs);
+  background: var(--sd-surface-2);
+  color: var(--sd-ink-2);
+}
+
+.sd-checklist li.is-done .sd-checklist__mark {
+  background: var(--sd-ok);
+  color: var(--sd-surface);
+}
+
+.sd-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 260px;
+  padding: var(--sd-space-5) var(--sd-space-4);
+  background: var(--sd-surface);
+  border-right: 1px solid var(--sd-line);
+}
+
+.sd-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 72px;
+}

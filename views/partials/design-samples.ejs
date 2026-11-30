@@ -1,0 +1,400 @@
+<%
+  // One column of the style guide (/admin/design): every Sandhya component with sample content.
+  // m is "day" or "night" (keeps ids unique); modeLabel is "Day" or "Night".
+  const id = (name) => m + "-" + name;
+  const keyRows = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"]];
+  const dialStops = [["4", "F"], ["4.5", "F#"], ["5", "G"], ["5.5", "G#"], ["6", "A"]];
+%>
+<section class="sd-guide__group" aria-labelledby="<%= id('type') %>">
+  <h3 class="sd-label" id="<%= id('type') %>">Type</h3>
+  <p class="sd-display">Sandhya</p>
+  <p class="sd-title-1">Thursday bhajans</p>
+  <p class="sd-title-2">Live Plan</p>
+  <p class="sd-title-3">Songbook</p>
+  <p class="sd-heading">Your offering</p>
+  <p class="sd-subheading">Govinda Gopala</p>
+  <p class="sd-body-lg">Marking opens on Thursday at 8 PM.</p>
+  <p>The plan is published once the lineup is locked.</p>
+  <p class="sd-meta">Krishna · Medium · 5 · G</p>
+  <p class="sd-caption">Updated 2 minutes ago</p>
+  <p class="sd-label">Up next</p>
+  <p class="sd-num">0123456789</p>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('colours') %>">
+  <h3 class="sd-label" id="<%= id('colours') %>">Colours</h3>
+  <ul class="sd-guide__swatches">
+    <% ["bg", "surface", "surface-2", "primary", "primary-grad", "gold-grad", "you-grad", "live", "ok", "warn", "danger", "sky",
+        "sai", "krishna", "shiva", "devi", "rama", "ganesha", "other"].forEach(function (name) { %>
+    <li><span class="sd-guide__swatch sd-guide__swatch--<%= name %>"></span><%= name %></li>
+    <% }) %>
+  </ul>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('buttons') %>">
+  <h3 class="sd-label" id="<%= id('buttons') %>">Buttons</h3>
+  <div class="sd-guide__wrap">
+    <button type="button" class="sd-btn sd-btn--primary">Mark this bhajan</button>
+    <button type="button" class="sd-btn">Secondary</button>
+    <button type="button" class="sd-btn sd-btn--ghost">Ghost</button>
+    <button type="button" class="sd-btn sd-btn--danger">Remove</button>
+    <button type="button" class="sd-btn sd-btn--gold"><%- icon("plus") %>Mark</button>
+  </div>
+  <div class="sd-guide__wrap">
+    <button type="button" class="sd-btn sd-btn--sm">Small</button>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--lg">Large</button>
+    <button type="button" class="sd-btn" disabled>Disabled</button>
+    <a class="sd-btn sd-btn--ghost sd-btn--sm" href="#<%= id('buttons') %>"><%- icon("chevron-left") %>Back</a>
+  </div>
+  <div class="sd-guide__wrap">
+    <button type="button" class="sd-icon-btn"><%- icon("search", { label: "Search" }) %></button>
+    <button type="button" class="sd-icon-btn sd-icon-btn--glass"><%- icon("share", { label: "Share" }) %></button>
+    <button type="button" class="sd-icon-btn" aria-label="Notifications, 3 new"><%- icon("bell") %><span class="sd-badge" aria-hidden="true">3</span></button>
+    <button type="button" class="sd-icon-btn" aria-label="Messages, new"><%- icon("note") %><span class="sd-badge sd-badge--dot" aria-hidden="true"></span></button>
+  </div>
+  <button type="button" class="sd-btn sd-btn--primary sd-btn--block">Block button</button>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('chips') %>">
+  <h3 class="sd-label" id="<%= id('chips') %>">Chips, keys and statuses</h3>
+  <div class="sd-guide__wrap" role="group" aria-label="Filter by deity">
+    <button type="button" class="sd-chip" aria-pressed="true" data-action="toggle-pressed">All</button>
+    <% [["sai", "Sai"], ["krishna", "Krishna"], ["shiva", "Shiva"], ["devi", "Devi"]].forEach(function (d) { %>
+    <button type="button" class="sd-chip" aria-pressed="false" data-action="toggle-pressed"><span class="sd-chip__dot sd-dot-<%= d[0] %>"></span><%= d[1] %></button>
+    <% }) %>
+  </div>
+  <div class="sd-guide__wrap">
+    <span class="sd-key">5 · G</span>
+    <span class="sd-key sd-key--lg">5 · G</span>
+    <span class="sd-key sd-key--soft">1.5 · C#</span>
+    <span class="sd-tempo">Medium</span>
+  </div>
+  <div class="sd-guide__wrap">
+    <span class="sd-status sd-status--open"><span class="sd-live-dot"></span>Marking open</span>
+    <span class="sd-status sd-status--locked"><%- icon("lock", { size: 14 }) %>Locked</span>
+    <span class="sd-status sd-status--live">Live</span>
+    <span class="sd-status sd-status--published">Published</span>
+    <span class="sd-live-badge"><span class="sd-live-dot"></span>LIVE</span>
+  </div>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('people') %>">
+  <h3 class="sd-label" id="<%= id('people') %>">Avatars and tiles</h3>
+  <div class="sd-guide__wrap">
+    <span class="sd-avatar sd-avatar--lg sd-tone-krishna" role="img" aria-label="Ravi Kumar">RK</span>
+    <span class="sd-avatar sd-tone-devi" role="img" aria-label="Meera Shah">MS</span>
+    <span class="sd-avatar sd-avatar--sm sd-tone-rama" role="img" aria-label="Anand">A</span>
+    <div class="sd-avatars" role="img" aria-label="Ravi, Meera, Anand and 5 more">
+      <span class="sd-avatar sd-avatar--sm sd-tone-sai">R</span>
+      <span class="sd-avatar sd-avatar--sm sd-tone-shiva">M</span>
+      <span class="sd-avatar sd-avatar--sm sd-tone-ganesha">A</span>
+      <span class="sd-avatar sd-avatar--sm">+5</span>
+    </div>
+  </div>
+  <div class="sd-tiles">
+    <a class="sd-tile" href="#<%= id('people') %>"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-sai"><%- icon("tanpura", { size: 28 }) %></span>Tanpura</a>
+    <a class="sd-tile" href="#<%= id('people') %>"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-krishna"><%- icon("book", { size: 28 }) %></span>Songbook</a>
+    <a class="sd-tile" href="#<%= id('people') %>"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-shiva"><%- icon("plan", { size: 28 }) %></span>Live Plan</a>
+    <a class="sd-tile" href="#<%= id('people') %>"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-devi"><%- icon("megaphone", { size: 28 }) %></span>Bulletins</a>
+  </div>
+  <div class="sd-guide__wrap" aria-hidden="true">
+    <% [["sai", "S"], ["krishna", "K"], ["shiva", "S"], ["devi", "D"], ["rama", "R"], ["ganesha", "G"], ["other", "O"]].forEach(function (t) { %>
+    <span class="sd-tile-icon sd-tone-<%= t[0] %>"><%= t[1] %></span>
+    <% }) %>
+  </div>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('cards') %>">
+  <h3 class="sd-label" id="<%= id('cards') %>">Cards</h3>
+  <article class="sd-card sd-card--pad sd-guide__stack" aria-labelledby="<%= id('session') %>">
+    <div class="sd-guide__row">
+      <div class="sd-datebox" aria-hidden="true"><span class="sd-datebox__month">DEC</span><span class="sd-datebox__date">4</span><span class="sd-datebox__day">THU</span></div>
+      <div>
+        <p class="sd-label">Next session</p>
+        <h4 class="sd-subheading" id="<%= id('session') %>">Thursday, 4 December</h4>
+        <p class="sd-meta">7:30 PM · Sai Centre</p>
+      </div>
+    </div>
+    <span class="sd-status sd-status--open"><span class="sd-live-dot"></span>Marking open</span>
+    <div class="sd-countdown" role="timer" aria-label="Starts in 2 days, 4 hours, 30 minutes">
+      <% [["02", "days"], ["04", "hrs"], ["30", "min"], ["15", "sec"]].forEach(function (p) { %>
+      <span class="sd-countdown__part" aria-hidden="true"><span class="sd-countdown__value"><%= p[0] %></span><span class="sd-countdown__unit"><%= p[1] %></span></span>
+      <% }) %>
+    </div>
+    <div class="sd-offer">
+      <span class="sd-offer__num" aria-hidden="true">3</span>
+      <div class="sd-offer__body">
+        <p class="sd-label">Your offering · 3rd</p>
+        <p class="sd-offer__title">Govinda Gopala</p>
+        <div class="sd-offer__chips"><span class="sd-key">5 · G</span><span class="sd-tempo">Medium</span></div>
+      </div>
+      <span class="sd-done"><%- icon("check", { size: 18, label: "Confirmed" }) %></span>
+    </div>
+  </article>
+
+  <div class="sd-you">
+    <%- icon("mic") %>
+    <div class="sd-row__body">
+      <p class="sd-label">Up next: you</p>
+      <p class="sd-offer__title">Govinda Gopala</p>
+    </div>
+    <span class="sd-num">5 · G</span>
+  </div>
+
+  <div class="sd-guide__grid2">
+    <div class="sd-card sd-stat"><span class="sd-tile-icon sd-tone-krishna"><%- icon("book") %></span><div><span class="sd-stat__value">1,248</span><span class="sd-stat__label">Bhajans</span></div></div>
+    <div class="sd-card sd-stat"><span class="sd-tile-icon sd-tone-sai"><%- icon("users") %></span><div><span class="sd-stat__value">36</span><span class="sd-stat__label">Singers</span></div></div>
+  </div>
+
+  <article class="sd-card sd-card--pad sd-guide__stack" aria-labelledby="<%= id('bulletin') %>">
+    <div class="sd-guide__row">
+      <span class="sd-tile-icon sd-tone-devi"><%- icon("megaphone") %></span>
+      <div>
+        <h4 class="sd-subheading" id="<%= id('bulletin') %>">Navaratri bhajans</h4>
+        <p class="sd-meta">From the admins · 2 hours ago</p>
+      </div>
+    </div>
+    <p>All nine evenings at 7 PM. The lineup opens on Monday.</p>
+  </article>
+
+  <div class="sd-sky sd-guide__sky">
+    <p class="sd-label sd-sky__accent">Om Sai Ram</p>
+    <p class="sd-title-2">Good evening</p>
+    <div class="sd-card sd-card--glass sd-card--pad sd-guide__row">
+      <button type="button" class="sd-icon-btn sd-icon-btn--on-sky"><%- icon("play", { label: "Play the tanpura" }) %></button>
+      <div>
+        <p class="sd-subheading">Glass card</p>
+        <p class="sd-meta">Over the evening sky</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sd-card sd-empty">
+    <span class="sd-empty__icon"><%- icon("search") %></span>
+    <p class="sd-subheading">No bhajans found</p>
+    <p class="sd-meta">Try another deity, or clear the filters.</p>
+    <button type="button" class="sd-btn sd-btn--sm">Clear filters</button>
+  </div>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('lists') %>">
+  <h3 class="sd-label" id="<%= id('lists') %>">Lists</h3>
+  <div class="sd-guide__list-az">
+    <ul class="sd-card sd-list" aria-label="Sample songbook rows">
+      <li class="sd-row">
+        <div class="sd-row__main">
+          <span class="sd-tile-icon sd-tone-sai" aria-hidden="true">S</span>
+          <a class="sd-row__body sd-row__link" href="#<%= id('lists') %>"><span class="sd-row__title">Sai Ram Sai Shyam</span><span class="sd-row__meta">Sai · Fast</span></a>
+          <span class="sd-row__trail"><span class="sd-key sd-key--soft">4 · F</span><%- icon("chevron-right", { size: 18 }) %></span>
+        </div>
+      </li>
+      <li class="sd-row">
+        <div class="sd-row__main">
+          <span class="sd-tile-icon sd-tone-krishna" aria-hidden="true">K</span>
+          <a class="sd-row__body sd-row__link" href="#<%= id('lists') %>"><span class="sd-row__title">Govinda Gopala</span><span class="sd-row__meta">Krishna · Medium · swipe left</span></a>
+          <span class="sd-row__trail">
+            <button type="button" class="sd-icon-btn" data-action="row-more" aria-expanded="false" aria-label="More for Govinda Gopala"><%- icon("dots") %></button>
+          </span>
+        </div>
+        <div class="sd-row__actions" hidden>
+          <button type="button" class="sd-swipe-act sd-swipe-act--primary" data-action="toast" data-message="Pinned to your list"><%- icon("pin") %>Pin</button>
+          <button type="button" class="sd-swipe-act sd-swipe-act--danger" data-action="toast" data-message="Removed"><%- icon("trash") %>Remove</button>
+        </div>
+      </li>
+      <li class="sd-row">
+        <div class="sd-row__main">
+          <span class="sd-tile-icon sd-tone-shiva" aria-hidden="true">S</span>
+          <a class="sd-row__body sd-row__link" href="#<%= id('lists') %>"><span class="sd-row__title">Shiva Shiva Shiva Shambho Mahadeva Shambho</span><span class="sd-row__meta">Shiva · Slow · long titles end with an ellipsis</span></a>
+          <span class="sd-row__trail"><span class="sd-key sd-key--soft">1.5 · C#</span></span>
+        </div>
+      </li>
+    </ul>
+    <nav class="sd-az" aria-label="Jump to a letter">
+      <% ["A", "G", "K", "M", "S", "V"].forEach(function (l) { %>
+      <a href="#<%= id('lists') %>"><%= l %></a>
+      <% }) %>
+    </nav>
+  </div>
+
+  <ol class="sd-timeline" aria-label="Sample lineup">
+    <li class="sd-timeline__item is-done">
+      <span class="sd-timeline__num"><%- icon("check", { size: 16, label: "Sung" }) %></span>
+      <div><p class="sd-row__title">Gajanana</p><p class="sd-row__meta">Ganesha · Ravi · 3 · E</p></div>
+    </li>
+    <li class="sd-timeline__item">
+      <span class="sd-timeline__num">2</span>
+      <div class="sd-you sd-guide__grow"><div class="sd-row__body"><p class="sd-label">Now singing</p><p class="sd-offer__title">Govinda Gopala</p></div></div>
+    </li>
+    <li class="sd-timeline__item">
+      <span class="sd-timeline__num">3</span>
+      <div><p class="sd-row__title">Jaya Jagadamba</p><p class="sd-row__meta">Devi · Meera · 6 · A</p></div>
+    </li>
+  </ol>
+
+  <ul class="sd-card sd-list" aria-label="Sample lineup to reorder">
+    <li class="sd-row"><div class="sd-row__main"><button type="button" class="sd-drag"><%- icon("grip", { label: "Move Gajanana" }) %></button><span class="sd-row__body"><span class="sd-row__title">Gajanana</span></span></div></li>
+    <li class="sd-row"><div class="sd-row__main"><button type="button" class="sd-drag"><%- icon("grip", { label: "Move Jaya Jagadamba" }) %></button><span class="sd-row__body"><span class="sd-row__title">Jaya Jagadamba</span></span></div></li>
+  </ul>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('inputs') %>">
+  <h3 class="sd-label" id="<%= id('inputs') %>">Inputs</h3>
+  <label class="sd-search"><%- icon("search") %><span class="sd-visually-hidden">Search bhajans</span><input type="search" placeholder="Search bhajans"></label>
+  <div class="sd-field">
+    <label class="sd-field__label" for="<%= id('name') %>">Your name</label>
+    <input class="sd-input" id="<%= id('name') %>" type="text" autocomplete="off" placeholder="As the admins added it" aria-describedby="<%= id('name-hint') %>">
+    <p class="sd-field__hint" id="<%= id('name-hint') %>">Ask an admin if your name is missing.</p>
+  </div>
+  <div class="sd-field">
+    <label class="sd-field__label" for="<%= id('deity') %>">Deity</label>
+    <div class="sd-select-wrap">
+      <select class="sd-select" id="<%= id('deity') %>"><option>Sai</option><option>Krishna</option><option>Shiva</option><option>Devi</option></select>
+      <%- icon("chevron-down", { size: 18 }) %>
+    </div>
+  </div>
+  <label class="sd-toggle"><input type="checkbox" checked>Tell me when the plan is published</label>
+  <div class="sd-segmented" role="radiogroup" aria-label="Tempo">
+    <% ["Slow", "Medium", "Fast"].forEach(function (t) { %>
+    <input type="radio" id="<%= id('tempo-' + t) %>" name="<%= id('tempo') %>" value="<%= t %>"<%= t === "Medium" ? " checked" : "" %>><label for="<%= id('tempo-' + t) %>"><%= t %></label>
+    <% }) %>
+  </div>
+  <div class="sd-dial" data-dial>
+    <input type="hidden" data-dial-value value="5">
+    <ol class="sd-dial__stops" aria-hidden="true">
+      <% dialStops.forEach(function (s) { %>
+      <li class="sd-dial__stop" data-value="<%= s[0] %>" data-text="Scale <%= s[0] %>, <%= s[1] %>"><span class="sd-dial__value"><%= s[0] %></span><span class="sd-dial__note"><%= s[1] %></span></li>
+      <% }) %>
+    </ol>
+    <input class="sd-dial__range" type="range" min="0" max="<%= dialStops.length - 1 %>" step="1" value="2" aria-label="Scale">
+  </div>
+  <div class="sd-guide__pin" data-pin data-length="4">
+    <input type="hidden" data-pin-value value="">
+    <div class="sd-pin" aria-hidden="true"><span class="sd-pin__dot"></span><span class="sd-pin__dot"></span><span class="sd-pin__dot"></span><span class="sd-pin__dot"></span></div>
+    <p class="sd-visually-hidden" aria-live="polite" data-pin-status></p>
+    <div class="sd-pad" role="group" aria-label="PIN pad">
+      <% keyRows.forEach(function (k) { %>
+      <button type="button" class="sd-pad__key" data-digit="<%= k[0] %>"><span class="sd-pad__digit"><%= k[0] %></span><span class="sd-pad__letters" aria-hidden="true"><%= k[1] %></span></button>
+      <% }) %>
+      <span aria-hidden="true"></span>
+      <button type="button" class="sd-pad__key" data-digit="0"><span class="sd-pad__digit">0</span><span class="sd-pad__letters" aria-hidden="true"></span></button>
+      <button type="button" class="sd-pad__key sd-pad__key--ghost" data-pin-back><%- icon("chevron-left", { label: "Delete the last digit" }) %></button>
+    </div>
+  </div>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('nav') %>">
+  <h3 class="sd-label" id="<%= id('nav') %>">Navigation</h3>
+  <div class="sd-appbar">
+    <div class="sd-appbar__brand"><img src="/images/icons/icon-192x192.png" alt="" width="36" height="36">SSSSO Gandhinagar</div>
+    <button type="button" class="sd-icon-btn" aria-label="Notifications, new"><%- icon("bell") %><span class="sd-badge sd-badge--dot" aria-hidden="true"></span></button>
+  </div>
+  <p class="sd-large-title">Songbook</p>
+  <div class="sd-dock sd-dock--static">
+    <nav class="sd-tabbar" aria-label="Sample tab bar, <%= modeLabel %>">
+      <a class="sd-tab" href="#<%= id('nav') %>" aria-current="page"><%- icon("home-fill") %>Home</a>
+      <a class="sd-tab" href="#<%= id('nav') %>"><%- icon("book") %>Songbook</a>
+      <a class="sd-tab" href="#<%= id('nav') %>"><%- icon("plan") %>Live Plan</a>
+      <a class="sd-tab" href="#<%= id('nav') %>"><%- icon("user") %>My Hub</a>
+    </nav>
+    <a class="sd-fab" href="#<%= id('nav') %>"><%- icon("plus", { size: 28, label: "Mark a bhajan" }) %></a>
+  </div>
+  <nav class="sd-rail sd-card" aria-label="Sample rail, <%= modeLabel %>">
+    <a class="sd-rail__item" href="#<%= id('nav') %>" aria-current="page"><%- icon("home-fill") %>Home</a>
+    <a class="sd-rail__item" href="#<%= id('nav') %>"><%- icon("book") %>Songbook</a>
+    <a class="sd-rail__item" href="#<%= id('nav') %>"><%- icon("plan") %>Live Plan</a>
+    <a class="sd-rail__item" href="#<%= id('nav') %>"><%- icon("user") %>My Hub</a>
+    <a class="sd-btn sd-btn--gold" href="#<%= id('nav') %>"><%- icon("plus") %>Mark a bhajan</a>
+  </nav>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('media') %>">
+  <h3 class="sd-label" id="<%= id('media') %>">Now playing</h3>
+  <div class="sd-nowplaying" role="group" aria-label="Now playing, <%= modeLabel %>">
+    <span class="sd-nowplaying__art sd-tone-sai"><%- icon("tanpura") %></span>
+    <div class="sd-nowplaying__text">
+      <p class="sd-nowplaying__title"><span class="sd-live-dot"></span>Tanpura · Pa</p>
+      <p class="sd-nowplaying__sub">Scale 5 · G · Medium</p>
+    </div>
+    <span class="sd-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <button type="button" class="sd-play"><%- icon("pause", { label: "Pause" }) %></button>
+  </div>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('overlays') %>">
+  <h3 class="sd-label" id="<%= id('overlays') %>">Sheets, dialogs, toasts</h3>
+  <div class="sd-guide__wrap">
+    <button type="button" class="sd-btn" data-action="sheet-open" data-target="<%= id('sheet') %>" aria-haspopup="dialog">Open a sheet</button>
+    <button type="button" class="sd-btn sd-btn--danger" data-action="sheet-open" data-target="<%= id('dialog') %>" aria-haspopup="dialog">Remove…</button>
+    <button type="button" class="sd-btn" data-action="toast" data-message="Saved">Show a toast</button>
+  </div>
+  <div class="sd-guide__stack" aria-hidden="true">
+    <span class="sd-skeleton sd-guide__skeleton sd-guide__skeleton--title"></span>
+    <span class="sd-skeleton sd-guide__skeleton"></span>
+    <span class="sd-skeleton sd-guide__skeleton sd-guide__skeleton--short"></span>
+  </div>
+  <dialog class="sd-sheet" id="<%= id('sheet') %>" aria-labelledby="<%= id('sheet-title') %>">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <p class="sd-label">Bhajan</p>
+        <h2 class="sd-heading" id="<%= id('sheet-title') %>">Govinda Gopala</h2>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <div class="sd-guide__stack">
+      <div class="sd-offer__chips"><span class="sd-key sd-key--lg">5 · G</span><span class="sd-tempo">Medium</span></div>
+      <p>Govinda Gopala, Gopi Lola. Swipe the grabber down, tap outside, press Escape or use the close button.</p>
+      <button type="button" class="sd-btn sd-btn--primary sd-btn--block" data-action="toast" data-message="Marked for Thursday">Mark this bhajan</button>
+    </div>
+  </dialog>
+  <dialog class="sd-dialog" id="<%= id('dialog') %>" aria-labelledby="<%= id('dialog-title') %>" aria-describedby="<%= id('dialog-text') %>">
+    <form method="dialog" class="sd-guide__stack">
+      <h2 class="sd-heading" id="<%= id('dialog-title') %>">Remove this bhajan?</h2>
+      <p id="<%= id('dialog-text') %>">Govinda Gopala leaves Thursday's lineup. You can mark it again while marking is open.</p>
+      <div class="sd-guide__wrap sd-guide__end">
+        <button class="sd-btn" value="keep">Keep</button>
+        <button class="sd-btn sd-btn--danger" value="remove">Remove</button>
+      </div>
+    </form>
+  </dialog>
+</section>
+
+<section class="sd-guide__group" aria-labelledby="<%= id('admin') %>">
+  <h3 class="sd-label" id="<%= id('admin') %>">Admin</h3>
+  <div class="sd-sky sd-banner">
+    <p class="sd-label sd-sky__accent">This Thursday</p>
+    <p class="sd-title-2">4 December</p>
+    <p>12 bhajans marked · 3 open places</p>
+  </div>
+  <ol class="sd-flow" aria-label="Session progress">
+    <li class="sd-flow__step is-done"><span class="sd-flow__num"><%- icon("check", { size: 14 }) %></span>Created<span class="sd-visually-hidden"> (done)</span></li>
+    <li class="sd-flow__step is-done"><span class="sd-flow__num"><%- icon("check", { size: 14 }) %></span>Marking open<span class="sd-visually-hidden"> (done)</span></li>
+    <li class="sd-flow__step" aria-current="step"><span class="sd-flow__num">3</span>Locked</li>
+    <li class="sd-flow__step"><span class="sd-flow__num">4</span>Live</li>
+    <li class="sd-flow__step"><span class="sd-flow__num">5</span>Published</li>
+  </ol>
+  <table class="sd-table">
+    <caption class="sd-visually-hidden">Sample lineup, <%= modeLabel %></caption>
+    <thead><tr><th scope="col">No.</th><th scope="col">Bhajan</th><th scope="col">Singer</th><th scope="col">Scale</th><th scope="col">Status</th></tr></thead>
+    <tbody>
+      <tr><td data-label="No.">1</td><td data-label="Bhajan">Gajanana</td><td data-label="Singer">Ravi</td><td data-label="Scale"><span class="sd-key sd-key--soft">3 · E</span></td><td data-label="Status"><span class="sd-status sd-status--published">Sung</span></td></tr>
+      <tr><td data-label="No.">2</td><td data-label="Bhajan">Govinda Gopala</td><td data-label="Singer">Meera</td><td data-label="Scale"><span class="sd-key sd-key--soft">5 · G</span></td><td data-label="Status"><span class="sd-status sd-status--live">Now</span></td></tr>
+      <tr><td data-label="No.">3</td><td data-label="Bhajan">Jaya Jagadamba</td><td data-label="Singer">Anand</td><td data-label="Scale"><span class="sd-key sd-key--soft">6 · A</span></td><td data-label="Status"><span class="sd-status sd-status--locked">Next</span></td></tr>
+    </tbody>
+  </table>
+  <ul class="sd-card sd-card--pad sd-checklist" aria-label="Before you lock">
+    <li class="is-done"><span class="sd-checklist__mark"><%- icon("check", { size: 16 }) %></span>Every place has a singer<span class="sd-visually-hidden"> (done)</span></li>
+    <li class="is-done"><span class="sd-checklist__mark"><%- icon("check", { size: 16 }) %></span>No bhajan twice<span class="sd-visually-hidden"> (done)</span></li>
+    <li><span class="sd-checklist__mark"></span>Scales checked</li>
+  </ul>
+  <div class="sd-topbar sd-guide__wrap">
+    <p class="sd-title-3 sd-guide__grow">Sessions</p>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--sm"><%- icon("plus") %>New session</button>
+  </div>
+  <nav class="sd-sidebar sd-card" aria-label="Sample admin sidebar, <%= modeLabel %>">
+    <a class="sd-rail__item" href="#<%= id('admin') %>" aria-current="page"><%- icon("calendar") %>Sessions</a>
+    <a class="sd-rail__item" href="#<%= id('admin') %>"><%- icon("book") %>Master Bank</a>
+    <a class="sd-rail__item" href="#<%= id('admin') %>"><%- icon("users") %>Singers</a>
+    <a class="sd-rail__item" href="#<%= id('admin') %>"><%- icon("chart") %>Reports</a>
+  </nav>
+</section>

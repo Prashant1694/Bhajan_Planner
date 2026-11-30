@@ -1,0 +1,378 @@
+/* Sandhya UI behaviour (redesign R0.4): the few things markup and CSS cannot do alone.
+   One delegated listener per event type for the whole document, so content the app shell swaps in works without
+   any setup step; call BPUI.init(root) after inserting markup that holds a dial, a PIN pad or the theme switch.
+   No inline script anywhere: a page registers its actions with BPUI.on(name, handler).
+   - data-action="name" on a control calls the handler registered for that name. Built in: sheet-open
+     (data-target="<dialog id>"), sheet-close, toggle-pressed, row-more, toast (data-message).
+   - Sheets and dialogs are <dialog class="sd-sheet|sd-dialog">: showModal keeps focus inside and Escape closes;
+     a tap on the backdrop or a downward swipe on the grabber closes too; focus goes back to the control that opened it.
+   - One toast host for the whole app: BPUI.toast("Saved").
+   - Pitch dial: a range input lies over the stops and carries the value and the arrow keys; the stops follow it.
+   - Swipe rows: drag a row left for its actions (touch and pen), or use the row's "more" button.
+   - PIN pad: digits fill a hidden input; "bp:pin" fires on the pad when every digit is in.
+   - The Day / Night / Auto switch, shown only where the server allows it (the development site). */
+(function () {
+  "use strict";
+
+  var doc = document;
+  var handlers = Object.create(null);
+  var drag = null; // the sheet or row being dragged
+  var openRow = null; // the swipe row showing its actions
+  var suppressClick = false; // set when a row swipe ends, so the swipe does not also count as a tap
+
+  function closest(el, selector) {
+    return el && el.nodeType === 1 && el.closest ? el.closest(selector) : null;
+  }
+
+  function isOverlay(el) {
+    return Boolean(el && el.classList && (el.classList.contains("sd-sheet") || el.classList.contains("sd-dialog")));
+  }
+
+  /* ---------- Actions ---------- */
+  function on(name, handler) {
+    handlers[name] = handler;
+  }
+
+  // Runs before every other click listener (window, capture phase), the app shell's link handling included.
+  window.addEventListener(
+    "click",
+    function (e) {
+      if (!suppressClick) return;
+      suppressClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true
+  );
+
+  doc.addEventListener("click", function (e) {
+    var el = closest(e.target, "[data-action]");
+    if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
+    var handler = handlers[el.getAttribute("data-action")];
+    if (handler) handler(el, e);
+  });
+
+  /* ---------- Sheets and dialogs ---------- */
+  var openers = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  function openSheet(dialog, from) {
+    if (!dialog || dialog.open) return;
+    if (openers) openers.set(dialog, from || doc.activeElement);
+    dialog.style.transform = "";
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }
+
+  function closeSheet(dialog) {
+    if (!dialog || !dialog.open) return;
+    if (typeof dialog.close === "function") {
+      dialog.close();
+    } else {
+      dialog.removeAttribute("open");
+      dialog.dispatchEvent(new Event("close"));
+    }
+  }
+
+  on("sheet-open", function (el) {
+    openSheet(doc.getElementById(el.getAttribute("data-target") || ""), el);
+  });
+  on("sheet-close", function (el) {
+    closeSheet(closest(el, "dialog"));
+  });
+
+  // "close" does not bubble: listen in the capture phase to see every dialog's.
+  doc.addEventListener(
+    "close",
+    function (e) {
+      var dialog = e.target;
+      if (!isOverlay(dialog)) return;
+      dialog.style.transform = "";
+      dialog.style.transition = "";
+      var back = openers && openers.get(dialog);
+      if (openers) openers.delete(dialog);
+      if (back && back.isConnected && typeof back.focus === "function") back.focus();
+    },
+    true
+  );
+
+  // A tap on the backdrop lands on the dialog element itself, outside its box.
+  doc.addEventListener("click", function (e) {
+    var dialog = e.target;
+    if (!isOverlay(dialog) || !dialog.open || e.detail === 0) return;
+    var r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeSheet(dialog);
+  });
+
+  /* ---------- Toasts ---------- */
+  function toastHost() {
+    // Over an open modal the page behind is inert, so the toast goes inside the top dialog.
+    var dialogs = doc.querySelectorAll("dialog[open]");
+    var scope = dialogs.length ? dialogs[dialogs.length - 1] : doc.body;
+    var host = scope.querySelector(".sd-toasts");
+    if (!host || (scope === doc.body && closest(host, "dialog"))) {
+      host = doc.createElement("div");
+      host.className = "sd-toasts";
+      host.setAttribute("role", "status");
+      host.setAttribute("aria-live", "polite");
+      scope.appendChild(host);
+    }
+    return host;
+  }
+
+  function toast(message, options) {
+    var el = doc.createElement("div");
+    el.className = "sd-toast";
+    el.textContent = String(message);
+    toastHost().appendChild(el);
+    var ms = (options && options.timeout) || 3500;
+    setTimeout(function () {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, ms);
+    return el;
+  }
+
+  on("toast", function (el) {
+    toast(el.getAttribute("data-message") || "");
+  });
+
+  /* ---------- Pressed chips ---------- */
+  on("toggle-pressed", function (el) {
+    el.setAttribute("aria-pressed", el.getAttribute("aria-pressed") === "true" ? "false" : "true");
+  });
+
+  /* ---------- Pitch dial ---------- */
+  function syncDial(dial) {
+    var range = dial.querySelector(".sd-dial__range");
+    if (!range) return;
+    var index = Number(range.value);
+    var stops = dial.querySelectorAll(".sd-dial__stop");
+    for (var i = 0; i < stops.length; i++) {
+      var selected = i === index;
+      stops[i].classList.toggle("is-selected", selected);
+      if (selected) {
+        var text = stops[i].getAttribute("data-text");
+        if (text) range.setAttribute("aria-valuetext", text);
+        var field = dial.querySelector("[data-dial-value]");
+        if (field) field.value = stops[i].getAttribute("data-value") || "";
+      }
+    }
+  }
+
+  doc.addEventListener("input", function (e) {
+    var dial = closest(e.target, "[data-dial]");
+    if (dial && e.target.classList.contains("sd-dial__range")) syncDial(dial);
+  });
+
+  /* ---------- Swipe rows ---------- */
+  function rowParts(row) {
+    return {
+      main: row.querySelector(".sd-row__main"),
+      actions: row.querySelector(".sd-row__actions"),
+      more: row.querySelector('[data-action="row-more"]')
+    };
+  }
+
+  function setRow(row, open) {
+    var parts = rowParts(row);
+    if (!parts.main || !parts.actions) return;
+    parts.main.style.transform = "";
+    row.classList.remove("is-dragging");
+    if (open) {
+      if (openRow && openRow !== row) setRow(openRow, false);
+      parts.actions.hidden = false;
+      row.style.setProperty("--sd-swipe-width", -parts.actions.offsetWidth + "px");
+      row.classList.add("is-open");
+      openRow = row;
+    } else {
+      row.classList.remove("is-open");
+      if (openRow === row) openRow = null;
+      setTimeout(function () {
+        if (!row.classList.contains("is-open") && !row.classList.contains("is-dragging")) parts.actions.hidden = true;
+      }, 240);
+    }
+    if (parts.more) parts.more.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  on("row-more", function (el) {
+    var row = closest(el, ".sd-row");
+    if (!row) return;
+    var open = !row.classList.contains("is-open");
+    setRow(row, open);
+    if (open) {
+      var first = row.querySelector(".sd-row__actions button, .sd-row__actions a");
+      if (first) first.focus();
+    }
+  });
+
+  doc.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && openRow && openRow.contains(doc.activeElement)) {
+      var more = rowParts(openRow).more;
+      setRow(openRow, false);
+      if (more) more.focus();
+    }
+  });
+
+  /* ---------- Dragging: sheets (grabber) and rows ---------- */
+  doc.addEventListener("pointerdown", function (e) {
+    suppressClick = false;
+    if (openRow && !openRow.contains(e.target)) setRow(openRow, false);
+
+    var grab = closest(e.target, ".sd-sheet__grab");
+    var sheet = grab && closest(grab, ".sd-sheet");
+    if (sheet) {
+      drag = { kind: "sheet", el: sheet, y: e.clientY, t: e.timeStamp, dy: 0 };
+      sheet.classList.add("is-dragging");
+      if (grab.setPointerCapture) grab.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    var main = closest(e.target, ".sd-row__main");
+    var row = main && closest(main, ".sd-row");
+    if (row && e.pointerType !== "mouse" && row.querySelector(".sd-row__actions")) {
+      drag = { kind: "row", el: row, main: main, x: e.clientX, y: e.clientY, started: false, open: row.classList.contains("is-open") };
+    }
+  });
+
+  doc.addEventListener("pointermove", function (e) {
+    if (!drag) return;
+    if (drag.kind === "sheet") {
+      drag.dy = Math.max(0, e.clientY - drag.y);
+      drag.el.style.transform = "translateY(" + drag.dy + "px)";
+      return;
+    }
+    var dx = e.clientX - drag.x;
+    var dy = e.clientY - drag.y;
+    if (!drag.started) {
+      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
+        drag = null; // a scroll, not a swipe
+        return;
+      }
+      if (Math.abs(dx) < 8) return;
+      var actions = rowParts(drag.el).actions;
+      actions.hidden = false;
+      drag.width = actions.offsetWidth;
+      drag.started = true;
+      drag.el.classList.add("is-dragging");
+    }
+    var base = drag.open ? -drag.width : 0;
+    var x = Math.min(0, Math.max(-drag.width * 1.15, base + dx));
+    drag.x2 = x;
+    drag.main.style.transform = "translateX(" + x + "px)";
+  });
+
+  function endDrag(e) {
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    if (d.kind === "sheet") {
+      d.el.classList.remove("is-dragging");
+      var quick = d.dy > 40 && e.timeStamp - d.t < 250;
+      if (d.dy > 110 || quick) {
+        d.el.style.transition = "transform var(--sd-dur-2) var(--sd-ease)";
+        d.el.style.transform = "translateY(100%)";
+        setTimeout(function () {
+          closeSheet(d.el);
+        }, 200);
+      } else {
+        d.el.style.transform = "";
+      }
+      return;
+    }
+    if (!d.started) return;
+    // Browsers seldom send a click after a drag; when one comes, it is swallowed (cleared by the next touch).
+    suppressClick = true;
+    setTimeout(function () {
+      suppressClick = false;
+    }, 400);
+    setRow(d.el, typeof d.x2 === "number" && d.x2 < -d.width / 2);
+  }
+
+  doc.addEventListener("pointerup", endDrag);
+  doc.addEventListener("pointercancel", endDrag);
+
+  /* ---------- PIN pad ---------- */
+  function pinValue(box) {
+    var field = box.querySelector("[data-pin-value]");
+    return field ? field.value : "";
+  }
+
+  function setPin(box, value) {
+    var length = Number(box.getAttribute("data-length")) || 4;
+    value = String(value).replace(/\D/g, "").slice(0, length);
+    var field = box.querySelector("[data-pin-value]");
+    if (field) field.value = value;
+    var dots = box.querySelectorAll(".sd-pin__dot");
+    for (var i = 0; i < dots.length; i++) dots[i].classList.toggle("is-filled", i < value.length);
+    var status = box.querySelector("[data-pin-status]");
+    if (status) status.textContent = value.length + " of " + length + " digits entered";
+    if (value.length === length) {
+      box.dispatchEvent(new CustomEvent("bp:pin", { bubbles: true, detail: { pin: value } }));
+    }
+  }
+
+  doc.addEventListener("click", function (e) {
+    var key = closest(e.target, "[data-digit], [data-pin-back]");
+    var box = key && closest(key, "[data-pin]");
+    if (!box) return;
+    if (key.hasAttribute("data-pin-back")) setPin(box, pinValue(box).slice(0, -1));
+    else setPin(box, pinValue(box) + key.getAttribute("data-digit"));
+  });
+
+  doc.addEventListener("keydown", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var box = closest(e.target, "[data-pin]");
+    if (!box && e.target === doc.body) {
+      var boxes = doc.querySelectorAll("[data-pin]");
+      if (boxes.length === 1) box = boxes[0];
+    }
+    if (!box) return;
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      setPin(box, pinValue(box) + e.key);
+    } else if (e.key === "Backspace") {
+      e.preventDefault();
+      setPin(box, pinValue(box).slice(0, -1));
+    }
+  });
+
+  /* ---------- Day / Night / Auto switch (testing only) ---------- */
+  doc.addEventListener("change", function (e) {
+    var box = closest(e.target, "[data-theme-switch]");
+    if (box && e.target.type === "radio" && window.BPTheme) window.BPTheme.set(e.target.value);
+  });
+
+  function initThemeSwitch(box) {
+    var api = window.BPTheme;
+    if (!api || !api.switchOn) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    var radio = box.querySelector('input[value="' + api.current().mode + '"]');
+    if (radio) radio.checked = true;
+  }
+
+  /* ---------- Set up markup (on load, and after the shell inserts a page) ---------- */
+  function init(root) {
+    var scope = root || doc;
+    var i;
+    var dials = scope.querySelectorAll("[data-dial]");
+    for (i = 0; i < dials.length; i++) syncDial(dials[i]);
+    var pins = scope.querySelectorAll("[data-pin]");
+    for (i = 0; i < pins.length; i++) setPin(pins[i], pinValue(pins[i]));
+    var switches = scope.querySelectorAll("[data-theme-switch]");
+    for (i = 0; i < switches.length; i++) initThemeSwitch(switches[i]);
+  }
+
+  window.BPUI = {
+    on: on,
+    init: init,
+    toast: toast,
+    openSheet: openSheet,
+    closeSheet: closeSheet,
+    setRow: setRow
+  };
+
+  if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", function () { init(doc); });
+  else init(doc);
+})();

@@ -1,0 +1,45 @@
+<%
+  // The Sandhya page frame (redesign R0.4): the style guide uses it now, rebuilt pages from R1 on.
+  // A view adds tags to <head> by ending with contentFor("head") and the tags (express-ejs-layouts).
+  // No inline script: the theme is set before the first paint by /js/ui/theme-init.js, and the form token is in a meta.
+  // Keep each ?v= literal, so `npm run bump-asset` can raise it.
+  const sdPwa = locals.pwa || {};
+%>
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#3a1d70">
+  <% if (sdPwa.isDevelopmentPwa) { %>
+  <meta name="bp-theme-switch" content="1">
+  <% } %>
+  <meta name="bp-pwa-variant" content="<%= sdPwa.variant || 'production' %>">
+  <meta name="csrf-token" content="<%= locals.csrfToken || '' %>">
+  <meta name="format-detection" content="telephone=no">
+  <title><%= locals.pageTitle || "Bhajan Planner" %></title>
+  <% if (sdPwa.manifestPath) { %>
+  <link rel="manifest" href="<%= sdPwa.manifestPath %>">
+  <% } %>
+  <% if (sdPwa.icon192Path) { %>
+  <link rel="icon" type="image/png" href="<%= sdPwa.icon192Path %>">
+  <% } %>
+  <% if (sdPwa.appleTouchIconPath) { %>
+  <link rel="apple-touch-icon" href="<%= sdPwa.appleTouchIconPath %>">
+  <% } %>
+  <script src="/js/ui/theme-init.js?v=1"></script>
+  <link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/cormorant-garamond-v21-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/sandhya/fonts.css?v=1">
+  <link rel="stylesheet" href="/css/sandhya/tokens.css?v=1">
+  <link rel="stylesheet" href="/css/sandhya/base.css?v=1">
+  <link rel="stylesheet" href="/css/sandhya/components.css?v=1">
+  <%- defineContent("head") %>
+  <script src="/js/ui/ui.js?v=1" defer></script>
+</head>
+<body class="sd-root">
+  <%- body %>
+  <div class="sd-toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

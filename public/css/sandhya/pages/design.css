@@ -1,0 +1,205 @@
+/* The style guide page (/admin/design, redesign R0.4): its layout only. The components come from components.css. */
+
+.sd-guide {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: var(--sd-space-4) var(--sd-space-4) var(--sd-space-16);
+}
+
+.sd-guide__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sd-space-3);
+  margin-bottom: var(--sd-space-6);
+}
+
+.sd-guide__switch {
+  display: grid;
+  gap: var(--sd-space-2);
+  max-width: 360px;
+}
+
+.sd-guide__cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sd-space-5);
+}
+
+@media (min-width: 900px) {
+  .sd-guide__cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sd-guide__col {
+  min-width: 0;
+  padding: var(--sd-space-5) var(--sd-space-4);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-2xl);
+}
+
+.sd-guide__col-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-guide__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sd-space-3);
+  margin-top: var(--sd-space-5);
+  padding-top: var(--sd-space-5);
+  border-top: 1px solid var(--sd-line);
+}
+
+.sd-guide__stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sd-space-3);
+}
+
+.sd-guide__wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-guide__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+}
+
+.sd-guide__grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-guide__end {
+  justify-content: flex-end;
+}
+
+.sd-guide__grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sd-space-3);
+}
+
+.sd-guide__list-az {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-2);
+}
+
+.sd-guide__list-az > .sd-list {
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-guide__sky {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-5);
+  border-radius: var(--sd-radius-xl);
+}
+
+.sd-guide__pin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sd-space-5);
+  justify-self: center;
+  width: min(100%, 320px);
+  margin-top: var(--sd-space-2);
+}
+
+.sd-guide__skeleton {
+  display: block;
+  height: 14px;
+}
+
+.sd-guide__skeleton--title {
+  width: 60%;
+  height: 22px;
+}
+
+.sd-guide__skeleton--short {
+  width: 40%;
+}
+
+/* Colour swatches */
+.sd-guide__swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: var(--sd-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+}
+
+.sd-guide__swatch {
+  display: block;
+  height: 44px;
+  margin-bottom: var(--sd-space-1);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-xs);
+}
+
+.sd-guide__swatch--bg { background: var(--sd-bg); }
+.sd-guide__swatch--surface { background: var(--sd-surface); }
+.sd-guide__swatch--surface-2 { background: var(--sd-surface-2); }
+.sd-guide__swatch--primary { background: var(--sd-primary); }
+.sd-guide__swatch--primary-grad { background: var(--sd-primary-grad); }
+.sd-guide__swatch--gold-grad { background: var(--sd-gold-grad); }
+.sd-guide__swatch--you-grad { background: var(--sd-you-grad); }
+.sd-guide__swatch--live { background: var(--sd-live-fill); }
+.sd-guide__swatch--ok { background: var(--sd-ok); }
+.sd-guide__swatch--warn { background: var(--sd-warn); }
+.sd-guide__swatch--danger { background: var(--sd-danger); }
+.sd-guide__swatch--sky { background: var(--sd-sky); }
+.sd-guide__swatch--sai { background: var(--sd-deity-sai); }
+.sd-guide__swatch--krishna { background: var(--sd-deity-krishna); }
+.sd-guide__swatch--shiva { background: var(--sd-deity-shiva); }
+.sd-guide__swatch--devi { background: var(--sd-deity-devi); }
+.sd-guide__swatch--rama { background: var(--sd-deity-rama); }
+.sd-guide__swatch--ganesha { background: var(--sd-deity-ganesha); }
+.sd-guide__swatch--other { background: var(--sd-deity-other); }
+
+/* Icons */
+.sd-guide__icons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sd-space-3);
+  margin-top: var(--sd-space-8);
+}
+
+.sd-guide__icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--sd-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-guide__icon-grid li {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: var(--sd-space-3) var(--sd-space-1);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-sm);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-xs);
+  text-align: center;
+}
+
+.sd-guide__icon-grid span {
+  color: var(--sd-ink-2);
+}

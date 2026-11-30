@@ -1,0 +1,49 @@
+<%
+  // The Sandhya style guide (redesign R0.4), for super admins: every component by day and by night, side by side
+  // (one column each on a phone), and the icon set. Nothing on this page changes data.
+%>
+<div class="sd-guide">
+  <header class="sd-guide__head">
+    <div class="sd-appbar">
+      <div class="sd-appbar__brand"><img src="/images/icons/icon-192x192.png" alt="" width="36" height="36">SSSSO Gandhinagar</div>
+      <a class="sd-btn sd-btn--sm" href="/admin"><%- icon("chevron-left") %>Admin</a>
+    </div>
+    <h1 class="sd-title-1">Sandhya design</h1>
+    <p class="sd-meta">Every component of the new design, by day and by night. The app itself changes page by page from R1 on.</p>
+    <% if (locals.pwa && pwa.isDevelopmentPwa) { %>
+    <div class="sd-guide__switch">
+      <p class="sd-label" id="themeSwitchLabel">This page (testing only)</p>
+      <div class="sd-segmented" role="radiogroup" aria-labelledby="themeSwitchLabel" data-theme-switch hidden>
+        <input type="radio" id="sdThemeAuto" name="sd-theme" value="auto"><label for="sdThemeAuto">Auto</label>
+        <input type="radio" id="sdThemeDay" name="sd-theme" value="day"><label for="sdThemeDay">Day</label>
+        <input type="radio" id="sdThemeNight" name="sd-theme" value="night"><label for="sdThemeNight">Night</label>
+      </div>
+    </div>
+    <% } %>
+  </header>
+
+  <main>
+    <div class="sd-guide__cols">
+      <section class="sd-root sd-guide__col" data-theme="light" aria-labelledby="dayTitle">
+        <h2 class="sd-heading sd-guide__col-title" id="dayTitle"><%- icon("sun") %>Day</h2>
+        <%- include("partials/design-samples", { m: "day", modeLabel: "Day" }) %>
+      </section>
+      <section class="sd-root sd-guide__col" data-theme="dark" aria-labelledby="nightTitle">
+        <h2 class="sd-heading sd-guide__col-title" id="nightTitle"><%- icon("moon") %>Night</h2>
+        <%- include("partials/design-samples", { m: "night", modeLabel: "Night" }) %>
+      </section>
+    </div>
+
+    <section class="sd-guide__icons" aria-labelledby="iconsTitle">
+      <h2 class="sd-heading" id="iconsTitle">Icons (<%= iconNames.length %>)</h2>
+      <p class="sd-meta">One sprite, 24 px grid, 1.9 stroke. In a view the icon() helper takes a name, and a label when the icon is all a control shows.</p>
+      <ul class="sd-guide__icon-grid">
+        <% iconNames.forEach(function (name) { %>
+        <li><%- icon(name, { size: 24 }) %><span><%= name %></span></li>
+        <% }) %>
+      </ul>
+    </section>
+  </main>
+</div>
+<%- contentFor("head") %>
+<link rel="stylesheet" href="/css/sandhya/pages/design.css?v=1">

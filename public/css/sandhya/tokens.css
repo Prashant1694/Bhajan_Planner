@@ -1,0 +1,179 @@
+/* Sandhya design tokens (redesign R0.1).
+   Day is Lavender, Night is Midnight Aarti. Components use only these names, never raw colours.
+   - The theme attribute keeps the values "light" and "dark", so pages not yet rebuilt switch together with new ones.
+   - A data-theme attribute on any element gives its subtree that mode (the style guide shows both side by side).
+   - Every text/background pair passes the contrast test in tests/sandhyaTokens.test.js; change a colour only with it.
+   - No cascade layers: today's unlayered style sheets would otherwise beat these rules regardless of specificity. */
+
+:root {
+  /* Type */
+  --sd-font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --sd-font-ui: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --sd-text-label: 11px; /* uppercase labels only */
+  --sd-text-xs: 12.5px;
+  --sd-text-sm: 13.5px;
+  --sd-text-md: 15px; /* body */
+  --sd-text-lg: 16.5px;
+  --sd-text-xl: 19px;
+  --sd-text-2xl: 22px;
+  --sd-text-3xl: 27px;
+  --sd-text-4xl: 32px;
+  --sd-text-5xl: 38px;
+  --sd-text-6xl: 46px;
+
+  /* Space: a 4 px base */
+  --sd-space-1: 4px;
+  --sd-space-2: 8px;
+  --sd-space-3: 12px;
+  --sd-space-4: 16px;
+  --sd-space-5: 20px;
+  --sd-space-6: 24px;
+  --sd-space-8: 32px;
+  --sd-space-10: 40px;
+  --sd-space-12: 48px;
+  --sd-space-16: 64px;
+
+  /* Corners */
+  --sd-radius-xs: 10px;
+  --sd-radius-sm: 14px;
+  --sd-radius-md: 18px;
+  --sd-radius-lg: 22px;
+  --sd-radius-xl: 26px;
+  --sd-radius-2xl: 30px;
+  --sd-radius-pill: 999px;
+
+  /* Layers (audit P5.8): nothing else uses a z-index */
+  --sd-z-raised: 10;
+  --sd-z-sticky: 20;
+  --sd-z-dock: 40;
+  --sd-z-sheet: 60;
+  --sd-z-dialog: 70;
+  --sd-z-toast: 80;
+  --sd-z-overlay: 90;
+
+  /* Motion */
+  --sd-dur-1: 120ms;
+  --sd-dur-2: 200ms;
+  --sd-dur-3: 320ms;
+  --sd-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --sd-ease-spring: cubic-bezier(0.34, 1.3, 0.5, 1);
+
+  /* Touch target */
+  --sd-target: 44px;
+
+  /* The LIVE badge: white text needs a darker red than the live dot, in both modes */
+  --sd-live-fill: #d92d20;
+  --sd-on-live: #ffffff;
+
+  /* Text and icons on the deity and tile gradients; their top highlight */
+  --sd-on-tile: #ffffff;
+  --sd-tile-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  --sd-tile-shadow: 0 10px 20px -10px rgba(0, 0, 0, 0.4);
+
+  /* Deity and tile colours: white icons and text keep 3:1 or more on both ends (contrast test). */
+  --sd-deity-sai: linear-gradient(140deg, #e8740f, #b8420e);
+  --sd-deity-krishna: linear-gradient(140deg, #4c6fe8, #2e46b8);
+  --sd-deity-shiva: linear-gradient(140deg, #14a391, #0e6f69);
+  --sd-deity-devi: linear-gradient(140deg, #e0416b, #a82d55);
+  --sd-deity-rama: linear-gradient(140deg, #2e9d58, #1f6e3e);
+  --sd-deity-ganesha: linear-gradient(140deg, #c27c08, #8f5a05);
+  --sd-deity-other: linear-gradient(140deg, #7a4be0, #5b2ea6);
+  --sd-dot-sai: #e8740f;
+  --sd-dot-krishna: #4c6fe8;
+  --sd-dot-shiva: #14a391;
+  --sd-dot-devi: #e0416b;
+  --sd-dot-rama: #2e9d58;
+  --sd-dot-ganesha: #c27c08;
+  --sd-dot-other: #7a4be0;
+}
+
+/* Day: Lavender */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --sd-bg: #f7f3fe;
+  --sd-surface: #ffffff;
+  --sd-surface-2: #f2ecfd;
+  --sd-glass: rgba(250, 247, 255, 0.72);
+  --sd-glass-edge: rgba(255, 255, 255, 0.9);
+  --sd-ink: #24163f;
+  --sd-ink-2: #6a5d84;
+  --sd-line: rgba(80, 50, 140, 0.1);
+  --sd-line-strong: rgba(80, 50, 140, 0.2);
+  --sd-primary: #5b2ea6;
+  --sd-primary-grad: linear-gradient(135deg, #7a4be0, #5b2ea6);
+  --sd-on-primary: #ffffff;
+  --sd-primary-soft: rgba(91, 46, 166, 0.1);
+  --sd-link: #6a3fd0;
+  --sd-gold-grad: linear-gradient(135deg, #ffd47e, #f2a93b);
+  --sd-on-gold: #3a2306;
+  --sd-you-grad: linear-gradient(135deg, #c2416a, #8e2f7e);
+  --sd-on-you: #ffffff;
+  --sd-live: #e5281f;
+  --sd-ok: #167a44;
+  --sd-ok-bg: rgba(22, 122, 68, 0.12);
+  --sd-warn: #9a440c;
+  --sd-warn-bg: rgba(154, 68, 12, 0.12);
+  --sd-danger: #c62828;
+  --sd-danger-bg: rgba(198, 40, 40, 0.1);
+  --sd-on-danger: #ffffff;
+  --sd-focus: #6a3fd0;
+  --sd-sky: linear-gradient(180deg, #1d113e 0%, #3a1d70 28%, #7440a6 55%, #c46fa6 78%, #f4b3a4 92%, #f7f3fe 100%);
+  --sd-on-sky: #ffffff;
+  --sd-on-sky-accent: #ffd47e;
+  --sd-dim: rgba(14, 8, 30, 0.42);
+  --sd-shadow-1: 0 1px 2px rgba(40, 20, 80, 0.06), 0 4px 12px -6px rgba(40, 20, 80, 0.18);
+  --sd-shadow-2: 0 18px 40px -22px rgba(80, 40, 160, 0.5), 0 2px 6px -2px rgba(80, 40, 160, 0.12);
+  --sd-shadow-3: 0 30px 60px -20px rgba(40, 10, 80, 0.45);
+  --sd-glass-shadow: 0 16px 34px -16px rgba(60, 20, 120, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --sd-primary-shadow: 0 14px 26px -12px rgba(91, 46, 166, 0.65);
+  --sd-gold-shadow: 0 16px 28px -12px rgba(242, 169, 59, 0.75);
+  --sd-you-shadow: 0 14px 28px -14px rgba(142, 47, 126, 0.6);
+  --sd-skeleton: linear-gradient(90deg, #ebe4f9 25%, #f6f2fd 45%, #ebe4f9 65%);
+  --sd-theme-color: #3a1d70;
+}
+
+/* Night: Midnight Aarti */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --sd-bg: #0b0c1d;
+  --sd-surface: #14162f;
+  --sd-surface-2: #1d2045;
+  --sd-glass: rgba(32, 34, 70, 0.62);
+  --sd-glass-edge: rgba(255, 255, 255, 0.14);
+  --sd-ink: #f5efe0;
+  --sd-ink-2: #a6a9c8;
+  --sd-line: rgba(255, 255, 255, 0.08);
+  --sd-line-strong: rgba(255, 255, 255, 0.16);
+  --sd-primary: #f2a93b;
+  --sd-primary-grad: linear-gradient(135deg, #ffd683, #f2a93b);
+  --sd-on-primary: #2a1a04;
+  --sd-primary-soft: rgba(245, 185, 66, 0.14);
+  --sd-link: #f5b942;
+  --sd-gold-grad: linear-gradient(135deg, #ffd683, #f2a93b);
+  --sd-on-gold: #2a1a04;
+  --sd-you-grad: linear-gradient(135deg, #c2416a, #9a3078);
+  --sd-on-you: #ffffff;
+  --sd-live: #ff453a;
+  --sd-ok: #4ade9a;
+  --sd-ok-bg: rgba(74, 222, 154, 0.14);
+  --sd-warn: #f5b942;
+  --sd-warn-bg: rgba(245, 185, 66, 0.14);
+  --sd-danger: #ff6b6b;
+  --sd-danger-bg: rgba(255, 107, 107, 0.12);
+  --sd-on-danger: #2a0707;
+  --sd-focus: #f5b942;
+  --sd-sky: linear-gradient(180deg, #05061a 0%, #121848 36%, #272466 62%, #3b285c 80%, #0b0c1d 100%);
+  --sd-on-sky: #f5efe0;
+  --sd-on-sky-accent: #f5b942;
+  --sd-dim: rgba(0, 0, 0, 0.55);
+  --sd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 12px -6px rgba(0, 0, 0, 0.6);
+  --sd-shadow-2: 0 22px 44px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --sd-shadow-3: 0 30px 60px -20px rgba(0, 0, 0, 0.8);
+  --sd-glass-shadow: 0 16px 34px -14px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --sd-primary-shadow: 0 12px 24px -12px rgba(242, 169, 59, 0.6);
+  --sd-gold-shadow: 0 0 34px -4px rgba(245, 185, 66, 0.65);
+  --sd-you-shadow: 0 14px 28px -14px rgba(194, 65, 106, 0.55);
+  --sd-skeleton: linear-gradient(90deg, #1a1d40 25%, #252a55 45%, #1a1d40 65%);
+  --sd-theme-color: #05061a;
+}

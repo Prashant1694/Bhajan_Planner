@@ -13,7 +13,10 @@
 //   links   on a phone, a bhajan link opened directly and the Songbook's details button both show
 //           the bhajan;
 //   admin   login, a locked session refuses submissions, a published bulletin is escaped, the report
-//           reaches the admin list, Back after logout shows no admin page.
+//           reaches the admin list, Back after logout shows no admin page;
+//   design  the Sandhya style guide on a phone: it fits the screen, a sheet works by keyboard, the
+//           pitch dial by arrow keys, the PIN pad by taps and keys, a swipe row by its More button and
+//           by a swipe, and the testing-only theme switch (this is a development server).
 // Findings listed in known-issues.js are reported as KNOWN and do not fail the run; anything else
 // does (exit code 1). The full report is written to <E2E_RUN>/smoke-report.json.
 // Needs Chrome or Edge (E2E_CHROME=<path> to choose one) and the puppeteer-core dev dependency.
@@ -529,6 +532,89 @@ async function adminJourney(adminPage, singerPage, sessionDate) {
   record("admin", "Back after logout shows no admin page", !/E2E Super Admin/.test(back), adminPage.url().replace(E.BASE, ""));
 }
 
+// ---------------------------------------------------------------- design
+// Redesign R0.4: the style guide's components work without a mouse. Signed in as the super admin (the
+// browser's pages share the session).
+async function designGuide(browser) {
+  const page = await newPage(browser, MOBILE);
+  const state = (fn) => page.evaluate(fn);
+  try {
+    await page.goto(E.BASE + "/admin/design?theme=day", { waitUntil: "load", timeout: 60000 });
+    await page.waitForNetworkIdle({ idleTime: 300, timeout: 8000 }).catch(() => {});
+    const overflow = await state(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    record("design", "the style guide fits a 390 px phone", overflow <= 0, { overflow });
+
+    await page.focus('[data-target="day-sheet"]');
+    await page.keyboard.press("Enter");
+    await sleep(400);
+    const opened = await state(() => {
+      const d = document.getElementById("day-sheet");
+      return d.open && d.contains(document.activeElement);
+    });
+    await page.keyboard.press("Escape");
+    await sleep(300);
+    const closed = await state(
+      () => !document.getElementById("day-sheet").open && document.activeElement.getAttribute("data-target") === "day-sheet"
+    );
+    record("design", "a sheet opens with Enter and closes with Escape, focus back on its button", opened && closed, { opened, closed });
+
+    await page.focus(".sd-dial .sd-dial__range");
+    await page.keyboard.press("ArrowRight");
+    const dial = await state(() => document.querySelector(".sd-dial .sd-dial__range").getAttribute("aria-valuetext"));
+    record("design", "the pitch dial steps with the arrow keys and says the scale", dial === "Scale 5.5, G#", dial);
+
+    for (const digit of ["1", "2", "3"]) await page.click(`.sd-guide__pin [data-digit="${digit}"]`);
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("7");
+    const pin = await state(() => ({
+      value: document.querySelector(".sd-guide__pin [data-pin-value]").value,
+      dots: document.querySelectorAll(".sd-guide__pin .sd-pin__dot.is-filled").length
+    }));
+    record("design", "the PIN pad fills from taps and keys", pin.value === "127" && pin.dots === 3, pin);
+
+    const row = () =>
+      state(() => {
+        const r = document.querySelector('[data-action="row-more"]').closest(".sd-row");
+        return { open: r.classList.contains("is-open"), shown: !r.querySelector(".sd-row__actions").hidden };
+      });
+    await page.click('[data-action="row-more"]');
+    await sleep(300);
+    const byButton = await row();
+    await page.keyboard.press("Escape");
+    await sleep(400);
+    const shut = await row();
+    record("design", "a swipe row opens by its More button and closes with Escape", byButton.open && byButton.shown && !shut.open && !shut.shown, { byButton, shut });
+
+    const start = await state(() => {
+      const main = document.querySelector('[data-action="row-more"]').closest(".sd-row").querySelector(".sd-row__main");
+      main.scrollIntoView({ block: "center" });
+      const r = main.getBoundingClientRect();
+      return { x: r.x + r.width * 0.6, y: r.y + r.height / 2 };
+    });
+    const cdp = await page.target().createCDPSession();
+    const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await touch("touchStart", start.x, start.y);
+    for (let i = 1; i <= 10; i++) {
+      await touch("touchMove", start.x - i * 18, start.y);
+      await sleep(16);
+    }
+    await touch("touchEnd");
+    await sleep(400);
+    const swiped = await row();
+    record("design", "a left swipe shows a row's actions", swiped.open && swiped.shown, swiped);
+
+    await page.click('label[for="sdThemeNight"]');
+    const night = await state(() => document.documentElement.getAttribute("data-theme"));
+    await page.click('label[for="sdThemeAuto"]');
+    const auto = await state(() => [document.documentElement.getAttribute("data-theme-mode"), localStorage.getItem("bp-theme-choice")]);
+    record("design", "the testing-only theme switch sets Night, then back to Auto", night === "dark" && auto[0] === "auto" && auto[1] === null, { night, auto });
+  } catch (err) {
+    record("design", "the style guide checks ran", false, String((err && err.message) || err).slice(0, 300));
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- main
 (async () => {
   const chrome = E.findChrome();
@@ -599,12 +685,13 @@ async function adminJourney(adminPage, singerPage, sessionDate) {
       "/admin/activity-logs", "/admin/rules", "/admin/import-sessions", "/admin/admin-users", "/admin/admin-users/new",
       "/admin/analytics", "/admin/singers", "/admin/singer-dictionary", "/admin/bulletins", "/admin/bulletins/new",
       `/admin/bulletins/${data.bulletinId}/edit`, "/admin/notifications", "/admin/reports", "/admin/archived-master-bhajans",
-      "/admin/diwali", "/admin/diwali/entry", "/admin/diwali/import", "/admin/diwali/sequence/editor"
+      "/admin/diwali", "/admin/diwali/entry", "/admin/diwali/import", "/admin/diwali/sequence/editor", "/admin/design"
     ];
     // The studio page connects to the local audio bridge; never touch a real one.
     if (await portOpen(BRIDGE_PORT)) record("crawl", "admin /admin/live-stream skipped: a real audio bridge is running", true);
     else adminRoutes.push("/admin/live-stream");
     await crawl(adminPage, "admin", adminRoutes);
+    await designGuide(browser);
     await liveStream(browser, adminPage);
     await adminJourney(adminPage, singerPage, sessionDate || dates.next);
   } catch (err) {

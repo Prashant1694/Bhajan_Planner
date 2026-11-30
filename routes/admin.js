@@ -3,6 +3,7 @@ const router = express.Router();
 
 const adminController = require("../controllers/adminController");
 const activityController = require("../controllers/activityController");
+const designController = require("../controllers/designController");
 const { backupDownloadLimit } = require("../middleware/security");
 const {
   requireLogin,
@@ -40,6 +41,8 @@ router.post(
   requireSuperAdmin,
   adminController.dangerResetHistory
 );
+// The Sandhya style guide (redesign R0.4).
+router.get("/admin/design", requireSuperAdmin, designController.showDesign);
 // The page asks for the password again; the POST answers with the file (audit P2.11).
 router.get("/admin/download-backup", requireSuperAdmin, adminController.showDownloadBackup);
 router.post("/admin/download-backup", requireSuperAdmin, backupDownloadLimit, adminController.downloadBackup);
