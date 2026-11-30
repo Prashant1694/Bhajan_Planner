@@ -12,8 +12,6 @@ const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const {
   getThursdaySubmissionStatus,
   getLocalDateStr,
-  deityOrderKey,
-  SPEED_ORDER,
   normalizeName,
   getWesternScale,
   getDeityIcon
@@ -22,6 +20,7 @@ const { DEITY_ALIASES, DEITY_TITLE_MATCHERS } = require("../config/constants");
 const { escapeHtml } = require("../services/securityHelpers");
 const { VALID_DEITIES } = require("../config/constants");
 const { generateToken } = require("../middleware/csrfProtection");
+const { compareLineup } = require("../services/lineup");
 const {
   getMasterCatalog,
   getSingersCatalog,
@@ -731,22 +730,7 @@ async function buildPlanViewData(rawDateInput) {
     })
   ]);
 
-  const sorted = results.sort((a, b) => {
-    if (a.list_order > 0 || b.list_order > 0) {
-      if (a.list_order === 0) return 1;
-      if (b.list_order === 0) return -1;
-      return a.list_order - b.list_order;
-    }
-    const deityCompare = deityOrderKey(a.deity) - deityOrderKey(b.deity);
-    if (deityCompare !== 0) return deityCompare;
-    const speedCompare =
-      (SPEED_ORDER[(a.speed || "").toLowerCase()] || 1) -
-      (SPEED_ORDER[(b.speed || "").toLowerCase()] || 1);
-    if (speedCompare !== 0) return speedCompare;
-    return (a.singer_name || "")
-      .toLowerCase()
-      .localeCompare((b.singer_name || "").toLowerCase());
-  });
+  const sorted = results.sort(compareLineup);
 
   const timestampMap = new Map();
   if (sessionAudio && sessionAudio.timestamps) {
@@ -914,16 +898,8 @@ exports.exportSessionIcs = async (req, res) => {
       where: { session_date: sessionDate },
       raw: true
     });
-    const sorted = submissions.sort((a, b) => {
-      if (a.list_order > 0 || b.list_order > 0) {
-        if (a.list_order === 0) return 1;
-        if (b.list_order === 0) return -1;
-        return a.list_order - b.list_order;
-      }
-      const dCmp = deityOrderKey(a.deity) - deityOrderKey(b.deity);
-      if (dCmp !== 0) return dCmp;
-      return (a.singer_name || "").localeCompare(b.singer_name || "");
-    });
+    // The plan's order (services/lineup.js): the calendar file lists the bhajans as the plan page does.
+    const sorted = submissions.sort(compareLineup);
 
     const compactDate = sessionDate.replace(/-/g, "");
     const dtStamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
@@ -1029,23 +1005,7 @@ exports.getPlan = async (req, res) => {
       raw: true
     });
 
-    const sorted = results.sort((a, b) => {
-      if (a.list_order > 0 || b.list_order > 0) {
-        if (a.list_order === 0) return 1;
-        if (b.list_order === 0) return -1;
-        return a.list_order - b.list_order;
-      }
-
-      const deityCompare = deityOrderKey(a.deity) - deityOrderKey(b.deity);
-      if (deityCompare !== 0) return deityCompare;
-
-      const speedCompare =
-        (SPEED_ORDER[(a.speed || "").toLowerCase()] || 1) -
-        (SPEED_ORDER[(b.speed || "").toLowerCase()] || 1);
-      if (speedCompare !== 0) return speedCompare;
-
-      return a.singer_name.toLowerCase().localeCompare(b.singer_name.toLowerCase());
-    });
+    const sorted = results.sort(compareLineup);
 
     const plan = sorted.map((item, index) => ({
       order: index + 1,

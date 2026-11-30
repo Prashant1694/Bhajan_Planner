@@ -213,12 +213,12 @@ test("Views & Route: /my-reports composer prefill and entry links across views",
 
   const viewsRoot = path.join(__dirname, "..", "views");
   const masterBankHtml = fs.readFileSync(path.join(viewsRoot, "master-bank.ejs"), "utf8");
-  const siteFooterHtml = fs.readFileSync(path.join(viewsRoot, "partials", "site-footer.ejs"), "utf8");
+  const homeHtml = fs.readFileSync(path.join(viewsRoot, "dashboard.ejs"), "utf8");
   const singerHubHtml = fs.readFileSync(path.join(viewsRoot, "singer-hub.ejs"), "utf8");
   const adminReportsHtml = fs.readFileSync(path.join(viewsRoot, "admin-reports.ejs"), "utf8");
 
   assert.ok(masterBankHtml.includes("/my-reports?new=1"));
-  assert.ok(siteFooterHtml.includes("/my-reports?new=1"));
+  assert.ok(homeHtml.includes("/my-reports?new=1"));
   assert.ok(singerHubHtml.includes("/my-reports?new=1"));
   assert.ok(adminReportsHtml.includes('name="type"'));
   assert.ok(adminReportsHtml.includes('value="missing_bhajan"'));

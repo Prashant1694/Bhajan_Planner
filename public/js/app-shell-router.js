@@ -1305,6 +1305,8 @@
       setActivePaneDom(tabKey);
       syncNavIndicators(tabKey);
       syncContextualWidgets();
+      // Pages that run something while they show (Home's countdown) pause and resume on it.
+      if (previousTab !== tabKey) window.dispatchEvent(new CustomEvent("bp:tabchange", { detail: { tab: tabKey, from: previousTab } }));
     };
     // Another tab cross-fades in (View Transitions, redesign R1.4), unless motion is reduced or the browser cannot.
     const reduceMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);

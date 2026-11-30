@@ -14,6 +14,8 @@
   var context = "/";
   var scheduled = false;
   var shown = null; // the source the bar shows
+  // A source a page asked the sheet for by name (Home's Tanpura tile: data-source="tanpura"), shown while it is open.
+  var asked = null;
 
   var ICONS = { live: "live", session: "headphones", tanpura: "tanpura" };
   var TONES = { live: "sd-tone-devi", session: "sd-tone-krishna", tanpura: "sd-tone-sai" };
@@ -57,7 +59,7 @@
     var tanpura = safe(function () {
       return window.BhajanTanpura && window.BhajanTanpura.getState();
     });
-    if (tanpura && (tanpura.isPlaying || musicPage())) {
+    if (tanpura && (tanpura.isPlaying || musicPage() || asked === "tanpura")) {
       list.push({
         key: "tanpura",
         playing: Boolean(tanpura.isPlaying),
@@ -170,16 +172,27 @@
     schedule();
   }
 
-  function openSheet(opener) {
+  function openSheet(opener, want) {
+    asked = want === "tanpura" ? want : null;
     render();
     var sheet = $("sdPlayerSheet");
     if (sheet && window.BPUI) window.BPUI.openSheet(sheet, opener);
   }
 
   window.addEventListener("bp:media", schedule);
+  var playerSheet = $("sdPlayerSheet");
+  if (playerSheet) {
+    playerSheet.addEventListener("close", function () {
+      if (!asked) return;
+      asked = null;
+      schedule();
+    });
+  }
   if (window.BPUI) {
     window.BPUI.on("player-toggle", toggle);
-    window.BPUI.on("player-open", openSheet);
+    window.BPUI.on("player-open", function (el) {
+      openSheet(el, el && el.getAttribute ? el.getAttribute("data-source") : null);
+    });
   }
 
   window.BPNowPlaying = {
@@ -189,6 +202,7 @@
       schedule();
     },
     refresh: schedule,
+    // open(opener, "tanpura"): the sheet with the tanpura's controls, even where it does not wait (Home).
     open: openSheet,
     getState: function () {
       return { shown: shown ? shown.key : null, playing: Boolean(shown && shown.playing), sources: sources().map(function (s) { return s.key; }) };

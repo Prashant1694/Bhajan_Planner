@@ -44,5 +44,11 @@ module.exports = {
   // The welcome screen (redesign R2.1).
   "signin-name": "views/singer-login.ejs",
   "signin-pad": "views/singer-login.ejs",
-  "signin-alert": "views/singer-login.ejs"
+  "signin-alert": "views/singer-login.ejs",
+  // Home (redesign R2.2).
+  "home-session": "views/dashboard.ejs",
+  "home-offering": "views/dashboard.ejs",
+  "home-mark": "views/dashboard.ejs",
+  "home-pill": "views/dashboard.ejs",
+  "home-tanpura": "views/dashboard.ejs"
 };

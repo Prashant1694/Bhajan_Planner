@@ -301,10 +301,15 @@ async function fontsAndWarmLoad(browser) {
   const fonts = await page.evaluate(async () => {
     await document.fonts.ready;
     const loaded = [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/"/g, "")} ${f.style}`);
-    return { loaded: [...new Set(loaded)], inter: document.fonts.check('600 16px "Inter"'), fraunces: document.fonts.check('700 20px "Fraunces"') };
+    return {
+      loaded: [...new Set(loaded)],
+      jakarta: document.fonts.check('600 16px "Plus Jakarta Sans"'),
+      cormorant: document.fonts.check('700 20px "Cormorant Garamond"')
+    };
   });
-  const familiesLoaded = fonts.loaded.some((f) => f.startsWith("Inter")) && fonts.loaded.some((f) => f.startsWith("Fraunces"));
-  record("cache", "the home page renders in Inter and Fraunces from this site", familiesLoaded && fonts.inter && fonts.fraunces, fonts);
+  // Home is on Sandhya (redesign R2.2): Plus Jakarta Sans and Cormorant Garamond, from this site.
+  const familiesLoaded = fonts.loaded.some((f) => f.startsWith("Plus Jakarta Sans")) && fonts.loaded.some((f) => f.startsWith("Cormorant Garamond"));
+  record("cache", "the home page renders in Plus Jakarta Sans and Cormorant Garamond from this site", familiesLoaded && fonts.jakarta && fonts.cormorant, fonts);
 
   // What reaches the server is logged by request-log-preload.js (the worker's own requests too).
   const logFile = path.join(E.RUN, "requests.log");
@@ -651,6 +656,49 @@ async function dockChecks(browser) {
     );
   } catch (err) {
     record("dock", "the dock checks ran", false, String((err && err.message) || err).slice(0, 300));
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+// ---------------------------------------------------------------- home
+// Redesign R2.2: Home's countdown ticks, and its Tanpura tile opens the player on the tanpura (which leaves the
+// now-playing bar again when the sheet closes without playing).
+async function homeChecks(browser) {
+  const page = await newPage(browser, MOBILE);
+  try {
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    await page.waitForSelector(tid("home-session"), { timeout: 10000 });
+    const secs = () => page.evaluate(() => {
+      const el = document.querySelector('[data-testid="home-session"] [data-unit="secs"]');
+      return el ? el.textContent : null;
+    });
+    const first = await secs();
+    await sleep(2200);
+    const later = await secs();
+    record("home", "the session card's countdown ticks", first === null || first !== later, { first, later });
+
+    await page.click(tid("home-tanpura"));
+    await sleep(500);
+    const opened = await page.evaluate(() => {
+      const sheet = document.getElementById("sdPlayerSheet");
+      const slot = document.getElementById("sdPlayerTanpura");
+      return { open: Boolean(sheet && sheet.open), tanpura: Boolean(slot && !slot.hidden && slot.querySelector("#tanpuraDrawerPanel")) };
+    });
+    await page.keyboard.press("Escape");
+    await sleep(500);
+    const closed = await page.evaluate(() => ({
+      open: document.getElementById("sdPlayerSheet").open,
+      bar: !document.querySelector('[data-testid="now-playing"]').hidden
+    }));
+    record(
+      "home",
+      "the Tanpura tile opens the player on the tanpura; closed unplayed, the bar goes away",
+      opened.open && opened.tanpura && !closed.open && !closed.bar,
+      { opened, closed }
+    );
+  } catch (err) {
+    record("home", "the Home checks ran", false, String((err && err.message) || err).slice(0, 300));
   } finally {
     await page.close().catch(() => {});
   }
@@ -1031,6 +1079,7 @@ async function designGuide(browser) {
     await dockChecks(browser);
     await promptChecks(browser);
     await welcomeScreen(browser, data);
+    await homeChecks(browser);
     await liveStream(browser, adminPage);
     await adminJourney(adminPage, singerPage, sessionDate || dates.next);
   } catch (err) {
