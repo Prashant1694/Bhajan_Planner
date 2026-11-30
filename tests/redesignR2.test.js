@@ -255,3 +255,36 @@ test("R2.3: mark.js reads scales the way singers write them; script.js no longer
   assert.match(script, /window\.BPMark\.init\(root, url\)/);
   assert.ok(script.length < 50000, `script.js is ${script.length} bytes`);
 });
+
+test("R2.4: the Live Plan: the lineup with its keys large, the singer's own marked, the live card waiting, paper apart", async () => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const { addDays } = require("../services/sessionTimes");
+  const { getThursdaySubmissionStatus } = require("../services/helpers");
+  const thu = getThursdaySubmissionStatus();
+  const date = addDays(thu.openThursday || thu.nextThursdayDate, 14);
+  const rows = await BhajanSubmission.bulkCreate([
+    { session_date: date, singer_name: "Other Singer", gender: "Female", partner_name: "Thulasi", title: "R24 Ganesha First", deity: "Ganesha", scale: "5P", speed: "Medium" },
+    { session_date: date, singer_name: "Test Singer", gender: "Male", title: "R24 Shiva Mine", deity: "Shiva", scale: "4.5", speed: "Fast" }
+  ]);
+  const agent = await signedInSinger();
+  const page = pageOf((await agent.get(`/plan-view?session_date=${date}`)).text);
+  assert.match(page, /<div class="sd-chrome sd-page sd-plan" data-plan-root data-session="\d{4}-\d{2}-\d{2}" data-today="">/);
+  assert.match(page, /<h1 class="sd-title-2">Thursday bhajans<\/h1>/);
+  assert.match(page, /<p class="sd-meta">2 bhajans · from 7:30 PM<\/p>/);
+  const list = page.slice(page.indexOf('data-role="plan-list"'), page.indexOf("<!-- On paper -->"));
+  const ids = [...list.matchAll(/<li class="sd-row sd-plan__row(?: is-you)?" id="bhajan-step-(\d)" data-id="(\d+)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(ids, [["1", String(rows[0].id)], ["2", String(rows[1].id)]], "the plan's order, with the rows' ids for the live card");
+  assert.match(list, /<span class="sd-key sd-key--lg sd-plan__key">5P · G<\/span>/);
+  assert.match(list, /class="sd-row sd-plan__row is-you"[^>]*data-title="R24 Shiva Mine"[^>]*data-you="1"/);
+  assert.match(list, /<span class="sd-status sd-status--published">You<\/span>/);
+  assert.equal((list.match(/is-you/g) || []).length, 1, "only the singer's own row");
+  assert.match(page, /<section class="sd-card sd-plan__live no-print" data-role="plan-live" data-testid="plan-live" aria-labelledby="planLiveTitle" hidden>/);
+  assert.match(page, /href="\/plan-view\/session\.ics\?session_date=\d{4}-\d{2}-\d{2}"/);
+  assert.match(page, /id="planDownloadPdfBtn"/);
+  assert.match(page, /<div class="sd-plan__print plan-table-container" id="planTable">/);
+  assert.match(page, /<small class="plan-partner-sub">with Thulasi<\/small>/);
+  const markup = markupOf(page);
+  assert.doesNotMatch(markup, /\son[a-z]+=/, "no inline handlers");
+  assert.doesNotMatch(markup, /\sstyle="/, "no inline styles");
+  await BhajanSubmission.destroy({ where: { session_date: date } });
+});

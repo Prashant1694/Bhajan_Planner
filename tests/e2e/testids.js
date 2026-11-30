@@ -50,5 +50,7 @@ module.exports = {
   "home-offering": "views/dashboard.ejs",
   "home-mark": "views/dashboard.ejs",
   "home-pill": "views/dashboard.ejs",
-  "home-tanpura": "views/dashboard.ejs"
+  "home-tanpura": "views/dashboard.ejs",
+  // The Live Plan (redesign R2.4).
+  "plan-live": "views/plan-view.ejs"
 };

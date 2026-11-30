@@ -668,12 +668,17 @@ async function buildPlanViewData(rawDateInput) {
 
   const dateOptionsList = [];
   const seenDates = new Set();
+  // A session in words for the picker (redesign R2.4): "Thu 3 Dec 2026 · this Thursday".
+  const dayWords = (d) => {
+    const [y, m, dd] = d.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, dd, 12)).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  };
 
   if (status.isThursdayLiveActive) {
     seenDates.add(status.todayStr);
     dateOptionsList.push({
       date: status.todayStr,
-      label: `${status.todayStr} (Today's Live Session — 7:30 PM to 8:30 PM)`,
+      label: `${dayWords(status.todayStr)} · today, 7:30 to 8:30 PM`,
       isCurrent: false
     });
   }
@@ -683,7 +688,7 @@ async function buildPlanViewData(rawDateInput) {
     seenDates.add(upcomingThursday);
     dateOptionsList.push({
       date: upcomingThursday,
-      label: `${upcomingThursday} (Upcoming Thursday)`,
+      label: `${dayWords(upcomingThursday)} · this Thursday`,
       isCurrent: false
     });
   }
@@ -693,7 +698,7 @@ async function buildPlanViewData(rawDateInput) {
       seenDates.add(d);
       dateOptionsList.push({
         date: d,
-        label: `${d} (${meta.label}${meta.desc ? " - " + meta.desc : ""})`,
+        label: `${dayWords(d)} · ${meta.desc || meta.label}`,
         isCurrent: false
       });
     }
@@ -703,7 +708,7 @@ async function buildPlanViewData(rawDateInput) {
     const d = p.session_date;
     if (!seenDates.has(d)) {
       seenDates.add(d);
-      dateOptionsList.push({ date: d, label: `${d} (Past Session)`, isCurrent: false });
+      dateOptionsList.push({ date: d, label: dayWords(d), isCurrent: false });
     }
   });
 
@@ -728,7 +733,7 @@ async function buildPlanViewData(rawDateInput) {
     opt.isCurrent = opt.date === sessionDate;
   });
   if (!seenDates.has(sessionDate)) {
-    dateOptionsList.unshift({ date: sessionDate, label: sessionDate, isCurrent: true });
+    dateOptionsList.unshift({ date: sessionDate, label: dayWords(sessionDate), isCurrent: true });
   }
 
   const [results, sessionAudio] = await Promise.all([
@@ -837,7 +842,9 @@ async function buildPlanViewData(rawDateInput) {
     dateOptionsList,
     sorted,
     whatsappItems,
-    sessionAudio
+    sessionAudio,
+    // The session's own entry (a special session's label and description), for the Live Plan's head (redesign R2.4).
+    sessionMeta: availableDatesMap.get(sessionDate) || null
   };
 }
 
@@ -850,7 +857,8 @@ exports.planView = async (req, res) => {
       dateOptionsList,
       sorted,
       whatsappItems,
-      sessionAudio
+      sessionAudio,
+      sessionMeta
     } = await buildPlanViewData(req.query.session_date);
 
     const protocol = req.protocol || "http";
@@ -867,9 +875,22 @@ exports.planView = async (req, res) => {
 
     const isAdmin = Boolean(req.session && (req.session.admin || req.session.adminUserId));
 
+    // The session in words (redesign R2.4): its day, its name and when it starts.
+    const [py, pm, pd] = sessionDate.split("-").map(Number);
+    const planDay = new Date(Date.UTC(py, pm - 1, pd, 12));
+    const isThursdaySession = planDay.getUTCDay() === 4;
+    const special = !isThursdaySession && sessionMeta;
+    const planTimes = sessionTimes(sessionDate, { special: Boolean(special), description: (sessionMeta && sessionMeta.desc) || "" });
+
     res.render("plan-view", {
-      pageTitle: `Live Plan – ${sessionDateHuman}`,
+      pageTitle: "Live Plan",
       page: "plan-view",
+      isToday: sessionDate === getLocalDateStr(),
+      longDate: planDay.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }),
+      sessionTitle: isThursdaySession ? "Thursday bhajans" : (special && (special.desc || special.label)) || "Special session",
+      startTime: planTimes.startsAt
+        ? planTimes.startsAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })
+        : "",
       sessionDate,
       sessionDateHuman,
       planItems,

@@ -541,6 +541,22 @@ async function liveStream(browser, adminPage) {
     { npLive, livePlaying, onSongbook, liveStopped }
   );
 
+  // R2.4: the Live Plan of the session being streamed shows what the coordinators set as Now Singing.
+  const nsSet = await postJson(adminPage, "/api/admin/live-stream/now-singing", { title: "Smoke Test Now Singing", singer_name: "Aarti Sharma" });
+  const streamDate = await page.evaluate(() => window.LiveStreamPlayer.getState().sessionDate).catch(() => null);
+  let planLive = null;
+  if (streamDate) {
+    await page.goto(E.BASE + "/plan-view?session_date=" + streamDate, { waitUntil: "load" });
+    planLive = await page
+      .waitForFunction(() => {
+        const card = document.querySelector('[data-testid="plan-live"]');
+        return card && !card.hidden && card.textContent.includes("Smoke Test Now Singing") ? card.textContent.replace(/\s+/g, " ").trim() : false;
+      }, { timeout: 10000 })
+      .then((h) => h.jsonValue())
+      .catch(() => null);
+  }
+  record("live", "the Live Plan shows what the coordinators set as Now Singing", Boolean(planLive && /Aarti Sharma/.test(planLive)), { nsSet: nsSet.status, streamDate, planLive });
+
   await postJson(adminPage, "/api/admin/live-stream/stop", {});
   const pillGone = await page
     .waitForFunction(() => {
