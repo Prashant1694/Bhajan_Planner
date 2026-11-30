@@ -291,10 +291,10 @@ test("Push lifecycle: subscribe upgrades cleanly, resists in_app downgrade, send
     assert.strictEqual(testDeviceRes.body.status, "sent");
     assert.strictEqual(calls.length, 1);
     assert.strictEqual(calls[0].sub.endpoint, nativeSubPayload.endpoint);
-    assert.deepStrictEqual(calls[0].options, { TTL: 86400, urgency: "high" });
+    assert.deepStrictEqual(calls[0].options, { TTL: 86400, urgency: "high", timeout: 10000 });
     assert.strictEqual(calls[0].payload.title, "Bhajan Planner");
 
-    // Expired subscription (HTTP 410 Gone) should auto-remove dead row
+    // Expired subscription (HTTP 410 Gone): the device keeps its record, in the app only (audit P3.8)
     webpush.sendNotification = async () => {
       const err = new Error("Gone");
       err.statusCode = 410;
@@ -309,7 +309,9 @@ test("Push lifecycle: subscribe upgrades cleanly, resists in_app downgrade, send
     assert.strictEqual(goneRes.status, "gone");
 
     const afterGone = await PushSubscription.findOne({ where: { device_id: deviceId } });
-    assert.strictEqual(afterGone, null, "Expired 410 push subscription must be deleted");
+    assert.ok(afterGone, "the device keeps its record");
+    assert.strictEqual(afterGone.endpoint, `in_app_${deviceId}`);
+    assert.strictEqual(notificationService.isNativePushSubscription(afterGone), false, "no push to a dead address again");
   } finally {
     webpush.sendNotification = origSend;
   }

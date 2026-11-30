@@ -584,10 +584,12 @@ test("P2.8: only super admins delete singers, notify every device, replace or re
   assert.match(refused.body.error, /super admin/);
   const one = await regular.postJson("/admin/notifications/send-custom", { ...everyone, target_type: "singer", singer_id: 1 });
   assert.equal(one.status, 200, one.text);
-  assert.equal((await regular.postJson("/admin/notifications/test")).status, 403);
+  // (A test to every device is gone for everyone: the Quick Test goes to the admin's own device, P3.8.)
+  assert.equal((await superAdmin.postJson("/admin/notifications/test")).status, 404);
   assert.equal((await superAdmin.postJson("/admin/notifications/send-custom", everyone)).status, 200);
   const notifPage = await regular.agent.get("/admin/notifications");
-  assert.ok(!notifPage.text.includes('value="all"') && !notifPage.text.includes("Send Quick Test"), "not offered");
+  assert.ok(!notifPage.text.includes('value="all"'), "not offered");
+  assert.ok(notifPage.text.includes("Send Quick Test (this device)"), "a test to the admin's own device is");
 
   // A session's published recording: editing it is open, replacing or removing it is not. (The bucket
   // settings are a test's: signing an upload URL needs no request to R2.)
@@ -1292,6 +1294,7 @@ test("P2.7: a bad live-stream frame or an odd upgrade request cannot take the se
     const handler = server.listeners("upgrade")[0];
     const fake = new EventEmitter();
     fake.write = () => {};
+    fake.end = () => {}; // (an unknown token now goes through the handshake: P3.3's 4401)
     fake.destroy = () => {
       fake.destroyed = true;
     };

@@ -13,12 +13,11 @@
     style="padding:9px 18px; border:none; border-radius:8px; background:var(--primary); color:#fff; font-weight:600; cursor:pointer; font-size:13.5px; display:inline-flex; align-items:center; gap:6px;">
     Send Custom Notification
   </button>
-  <% if (canBroadcast) { %>
-  <button type="button" onclick="sendTestNotification()" class="button secondary"
-    style="padding:9px 16px; font-size:13px;">
-    Send Quick Test
+  <%# A test goes to this device only (audit P3.8), so every admin can send one. %>
+  <button type="button" id="btnQuickTest" onclick="sendTestNotification()" class="button secondary"
+    style="padding:9px 16px; font-size:13px;" title="Sends a test push to this device only">
+    Send Quick Test (this device)
   </button>
-  <% } %>
   <% const isVapidActive = typeof vapidConfigured !== 'undefined' ? vapidConfigured : false; %>
   <span class="admin-bulletin-status <%= isVapidActive ? 'published' : 'draft' %>" style="font-size:12px;">
     <%= isVapidActive ? 'Web Push Active' : 'VAPID Keys Not Configured' %>
@@ -199,6 +198,16 @@
                   <%= (n.body || '' ).substring(0, 80) %>
                     <%= n.body && n.body.length> 80 ? '...' : '' %>
                 </div>
+                <% const delivery = (function () { try { const m = JSON.parse(n.metadata || '{}'); return m && m.delivery; } catch (e) { return null; } })(); %>
+                <% if (delivery && delivery.total) { %>
+                  <div style="font-size:11px; color:#888; margin-top:2px;" data-role="push-delivery">
+                    <% if (delivery.finishedAt) { %>
+                      Push: <%= delivery.sent || 0 %> of <%= delivery.total %> sent<% if (delivery.failed) { %> · <%= delivery.failed %> failed<% } %><% if (delivery.gone) { %> · <%= delivery.gone %> expired (in the app only now)<% } %><% if (delivery.inAppOnly) { %> · <%= delivery.inAppOnly %> in the app only<% } %>
+                    <% } else { %>
+                      Push: sending to <%= delivery.total %> device(s)…
+                    <% } %>
+                  </div>
+                <% } %>
               </td>
               <td
                 style="font-size:10px; color:#aaa; font-family:monospace; max-width:200px; overflow:hidden; text-overflow:ellipsis;">
@@ -288,18 +297,38 @@
       });
   }
 
-  function sendTestNotification() {
-    fetch('/admin/notifications/test', { method: 'POST' })
-      .then(r => r.json())
-      .then(data => {
-        if (data.success) {
-          alert(data.message || 'Test notification sent!');
-          location.reload();
-        } else {
-          alert('Failed: ' + (data.error || 'Unknown error'));
-        }
-      })
-      .catch(err => alert('Error: ' + err.message));
+  // To this device only: its id and push address prove it is this browser (audit P2.12, P3.8).
+  async function currentPushEndpoint() {
+    try {
+      if (!('serviceWorker' in navigator)) return '';
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+      return sub && sub.endpoint ? sub.endpoint : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function sendTestNotification() {
+    const btn = document.getElementById('btnQuickTest');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch('/api/notifications/test-device', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ device_id: window.BP_DEVICE_ID || '', endpoint: await currentPushEndpoint() })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        alert('Test push sent to this device. Check its notification bar.');
+      } else {
+        alert((data.error || 'The test push could not be sent.') + (res.status === 403 ? ' (Turn notifications on for this device in Notification settings.)' : ''));
+      }
+    } catch (err) {
+      alert('Error: ' + err.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   async function deleteNotification(id) {

@@ -70,6 +70,18 @@ const LiveStream = sequelize.define(
       allowNull: false,
       defaultValue: 0
     },
+    // SHA-256 of the broadcaster's current ingest token: its studio can resume the stream after the app
+    // restarted (audit P3.3). The token itself is never stored.
+    ingest_token_hash: {
+      type: DataTypes.STRING(64),
+      allowNull: true
+    },
+    // Why it ended: stopped, replaced, broadcaster_lost, no_broadcaster or restart (the last two of
+    // "restart" and "broadcaster_lost" can be resumed for a while).
+    end_reason: {
+      type: DataTypes.STRING(30),
+      allowNull: true
+    },
     created_at: {
       type: DataTypes.DATE,
       defaultValue: DataTypes.NOW

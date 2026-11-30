@@ -620,6 +620,14 @@ async function gracefulShutdown(signal) {
     logger.error({ err }, "Error flushing activity buffer during shutdown");
   }
 
+  // Pushes still queued (services/pushQueue.js) get a few seconds to go out.
+  try {
+    const { whenIdle } = require("./services/pushQueue");
+    await Promise.race([whenIdle(), new Promise((resolve) => setTimeout(resolve, 4000).unref())]);
+  } catch {
+    // the shutdown goes on
+  }
+
   // Railway sends SIGKILL 15 s after SIGTERM (railway.json drainingSeconds; its default is 0 s, which
   // cut every shutdown short): finish or give up before that.
   const forceExitTimer = setTimeout(() => {
@@ -679,13 +687,17 @@ async function fatalExit(kind, err) {
   fatalInProgress = true;
   try {
     logger.fatal({ err, kind }, kind === "start-up" ? "Server start-up failed" : "Uncaught exception: the app exits and restarts");
-  } catch (_) {}
+  } catch {
+    // nothing more to do while exiting
+  }
   require("./services/crashReport").writeCrashNote(kind, err);
   setTimeout(() => process.exit(1), 3000);
   try {
     const { flushActivityBuffer } = require("./middleware/activityTracker");
     await flushActivityBuffer();
-  } catch (_) {}
+  } catch {
+    // nothing more to do while exiting
+  }
   process.exit(1);
 }
 

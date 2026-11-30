@@ -60,16 +60,15 @@
   background: #ffffff;
 }
 
+/* Opacity and transform only: the compositor draws them without repainting the page (audit P3.4). */
 @keyframes bpLiveDotPulse {
   0%, 100% {
     opacity: 1;
     transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5);
   }
   50% {
-    opacity: 0.6;
-    transform: scale(0.85);
-    box-shadow: 0 0 0 5px rgba(239, 68, 68, 0);
+    opacity: 0.55;
+    transform: scale(0.8);
   }
 }
 

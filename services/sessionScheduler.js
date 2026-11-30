@@ -105,7 +105,9 @@ async function checkDeadlineReminders() {
         title: "🔔 Bhajan Submission Reminder",
         body: `The bhajan submission window for ${dayName}'s session (${dateFormatted}) will close soon. Please submit your bhajan before the deadline.`,
         link: `/session-link?session_date=${session.date}`,
-        eventKey
+        eventKey,
+        // Worthless once the window has closed: a phone that comes online later does not get it.
+        ttlSeconds: Math.max(60, Math.floor((sessionMidnight - now) / 1000))
       });
 
       if (result.created) {

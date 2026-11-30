@@ -484,6 +484,23 @@ async function syncMasterBhajans() {
   }
 }
 
+// Before anything reads live_streams: the model selects these columns (audit P3.3).
+async function ensureLiveStreamColumns() {
+  try {
+    const [columns] = await sequelize.query("PRAGMA table_info(live_streams)");
+    if (!columns.length) return;
+    if (!columns.some((column) => column.name === "ingest_token_hash")) {
+      await sequelize.query("ALTER TABLE live_streams ADD COLUMN ingest_token_hash VARCHAR(64)");
+    }
+    if (!columns.some((column) => column.name === "end_reason")) {
+      await sequelize.query("ALTER TABLE live_streams ADD COLUMN end_reason VARCHAR(30)");
+    }
+    await sequelize.query("CREATE INDEX IF NOT EXISTS idx_live_streams_token_hash ON live_streams(ingest_token_hash)");
+  } catch (err) {
+    console.error("[Database] Could not add the live stream resume columns:", err && err.message);
+  }
+}
+
 async function ensureSingerGenderColumn() {
   try {
     const [columns] = await sequelize.query("PRAGMA table_info(singer_dictionary)");
@@ -760,6 +777,32 @@ async function ensureDatabaseIndexes() {
       // Safe if an optional table (e.g. Sessions before sync) does not yet exist
     }
   }
+  await ensureSessionAudioUniqueDate();
+}
+
+// One published recording per session date (audit P3.6): the app reads "the" row of a date, so a second row
+// was never shown. The unique index is made only when no date has two rows already (it would fail, and a
+// second row may hold a link worth keeping); otherwise the start-up names the dates, every time, until an
+// admin removes the extra row. Publishing itself runs in a transaction, which makes no new duplicates.
+async function ensureSessionAudioUniqueDate() {
+  try {
+    const [dups] = await sequelize.query(
+      "SELECT session_date, COUNT(*) AS n FROM session_audios GROUP BY session_date HAVING COUNT(*) > 1"
+    );
+    if (dups.length) {
+      console.warn(
+        `⚠️  [Database] session_audios has more than one row for ${dups.map((d) => d.session_date).join(", ")}: one recording per date is not enforced until the extra rows are removed.`
+      );
+      return false;
+    }
+    await sequelize.query(
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_session_audios_date_unique ON session_audios(session_date)"
+    );
+    return true;
+  } catch (err) {
+    console.error("[Database] Could not make session dates unique in session_audios:", err && err.message);
+    return false;
+  }
 }
 
 async function repairEscapedBulletinTitles() {
@@ -865,8 +908,10 @@ async function initializeDatabase() {
     await sequelize.sync();
     // Before anything reads submissions: the model selects this column.
     await ensureSubmissionMasterLink();
+    await ensureLiveStreamColumns();
+    // A stream still marked live was cut by this restart: its studio may resume it (audit P3.3).
     await LiveStream.update(
-      { status: "offline", ended_at: new Date(), updated_at: new Date() },
+      { status: "offline", ended_at: new Date(), end_reason: "restart", updated_at: new Date() },
       { where: { status: "live" } }
     );
     await ensureAdminUserColumns();
@@ -911,6 +956,7 @@ async function initializeDatabase() {
 
 module.exports = {
   initializeDatabase,
+  ensureSessionAudioUniqueDate,
   initializeSuperAdmin,
   reviewAdminSingerLinks,
   ensureWalMode,

@@ -426,7 +426,9 @@ test("AWS SigV4 R2 Presigner generates compliant signed PUT URL", async () => {
   assert.equal(signed.key, "recordings/2026-11-25/session-master.mp3");
 });
 
-test("StudioProject CRUD API, Auto end_seconds calculation & CSS/CSP guardrails", async () => {
+test("StudioProject CRUD API, Auto end_seconds calculation & CSS/CSP guardrails", async (testCtx) => {
+  // Publishing by storage key needs the bucket's public address (audit P3.6).
+  useCdnPublicUrl(testCtx);
   const css = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   assert.equal(css.includes("!important"), false, "CSS must never contain !important overrides");
 

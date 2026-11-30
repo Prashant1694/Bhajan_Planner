@@ -2,6 +2,14 @@
  * Bhajan Planner - Persistent Devotee Live Audio Player
  * Lives at top-level App Shell so live bhajan audio continues uninterrupted
  * while devotees switch tabs, read lyrics, or lock their phone screen.
+ *
+ * Keeping it playing (audit P3.4): "wantPlaying" is the listener's wish (Play until Stop); the audio
+ * connection under it can end, fail or stall and is replaced without the listener doing anything:
+ *  - the server ends each answer before Railway's 15-minute limit: the player reconnects at once, and the
+ *    listener id (lid) makes the server continue from the very byte the last answer ended at;
+ *  - an error: the status is checked first (stream over? sign-in needed?), then a retry after 2 to 30 s;
+ *  - no progress for 15 s: the source is loaded again;
+ *  - the stream goes offline (the app restarting): it resumes by itself if back within 3 minutes.
  */
 (function (window, document) {
   "use strict";
@@ -17,11 +25,39 @@
     listenerCount: 0
   };
   let userDismissedBar = false;
+  // What the play button shows: the listener wants the stream (it may be reconnecting underneath).
   let isPlaying = false;
+  let wantPlaying = false;
+  let resumeUntil = 0;
+  let retryAttempt = 0;
   let reconnectTimer = null;
+  let stallTimer = null;
+  let lastProgressAt = 0;
+  let lastCurrentTime = 0;
+  let ownPause = false;
+  let checking = false;
   let sse = null;
   let statusPollTimer = null;
   const STATUS_POLL_MS = 60000;
+  const STALL_MS = 15000;
+  const RESUME_AFTER_OFFLINE_MS = 3 * 60 * 1000;
+  const LISTENER_ID = makeListenerId();
+
+  function makeListenerId() {
+    const bytes = new Uint8Array(12);
+    try {
+      window.crypto.getRandomValues(bytes);
+    } catch {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return "p" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // 2 s, 4 s, 8 s ... up to 30 s, each somewhere in its upper half so phones in one hall do not retry together.
+  function retryDelayMs(attempt) {
+    const base = Math.min(30000, 2000 * Math.pow(2, Math.max(0, attempt)));
+    return Math.round(base * (0.5 + Math.random() * 0.5));
+  }
 
   function ensureLiveBarDom() {
     if (document.getElementById("stickyLiveStreamBar")) return;
@@ -125,7 +161,9 @@
       navigator.mediaSession.setActionHandler("play", startPlayback);
       navigator.mediaSession.setActionHandler("pause", stopPlayback);
       navigator.mediaSession.setActionHandler("stop", stopPlayback);
-    } catch (_) {}
+    } catch {
+      // ignore
+    }
   }
 
   function renderStateUi() {
@@ -143,7 +181,8 @@
     if (header) header.classList.toggle("is-live", Boolean(currentState.isLive));
 
     if (!currentState.isLive) {
-      if (isPlaying) stopPlayback();
+      // The audio stops; a listener who wanted it gets it back by itself if the stream returns soon.
+      if (liveAudio && !liveAudio.paused) releaseAudio();
       hideBarDom();
       return;
     }
@@ -185,75 +224,162 @@
     if (isPlaying) updateMediaSession();
   }
 
+  function goToSignIn() {
+    if (window.AppShell && typeof window.AppShell.navigate === "function") {
+      window.AppShell.navigate("/singer/login");
+    } else {
+      window.location.href = "/singer/login";
+    }
+  }
+
+  function ensureAudio() {
+    if (liveAudio) return liveAudio;
+    liveAudio = new Audio();
+    liveAudio.preload = "none";
+    liveAudio.addEventListener("playing", function () {
+      retryAttempt = 0;
+      lastProgressAt = Date.now();
+      isPlaying = true;
+      updatePlayButtonUi();
+      renderStateUi();
+      syncConnections();
+    });
+    liveAudio.addEventListener("timeupdate", function () {
+      if (liveAudio.currentTime !== lastCurrentTime) {
+        lastCurrentTime = liveAudio.currentTime;
+        lastProgressAt = Date.now();
+      }
+    });
+    // A pause the listener made (the phone's media controls, unplugged earphones) is a stop; the end of an
+    // answer, or a pause of our own, is not.
+    liveAudio.addEventListener("pause", function () {
+      if (ownPause || liveAudio.ended) return;
+      stopPlayback();
+    });
+    // The server ended this answer (at 14 minutes, or the stream ended): continue at once if still live.
+    liveAudio.addEventListener("ended", function () {
+      if (!wantPlaying) return;
+      if (currentState.isLive) connectAudio();
+      else checkAndRetry();
+    });
+    liveAudio.addEventListener("error", function () {
+      if (wantPlaying) checkAndRetry();
+    });
+    return liveAudio;
+  }
+
+  // A new answer from the server, continuing where the last one ended.
+  function connectAudio() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    const audio = ensureAudio();
+    const volEl = document.getElementById("liveBarVol");
+    if (volEl) audio.volume = Math.max(0, Math.min(1, Number(volEl.value) / 100));
+    lastProgressAt = Date.now();
+    lastCurrentTime = 0;
+    audio.src = `/api/live-stream/audio?lid=${LISTENER_ID}&t=${Date.now()}`;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        // Not allowed to play without a tap (or it failed): the listener presses Play again.
+        if (wantPlaying && audio.paused && !audio.error) stopPlayback();
+      });
+    }
+  }
+
+  // The audio element is stopped and emptied; the listener's wish stays as it is.
+  function releaseAudio() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    if (!liveAudio) return;
+    ownPause = true;
+    try {
+      liveAudio.pause();
+      liveAudio.removeAttribute("src");
+      liveAudio.load();
+    } catch {
+      // ignore
+    }
+    ownPause = false;
+  }
+
+  // After an error: is the stream still on, and may this device listen? Then try again a little later.
+  async function checkAndRetry() {
+    if (checking || reconnectTimer) return;
+    checking = true;
+    let next = null;
+    try {
+      const res = await fetch("/api/live-stream/status", { credentials: "same-origin" });
+      if (res.ok) next = await res.json();
+    } catch {
+      next = null;
+    }
+    checking = false;
+    if (!wantPlaying) return;
+    if (next) handleIncomingState(next, false);
+    if (!wantPlaying) return;
+    if (next && next.isLive && next.canListen === false) {
+      // A stream for signed-in singers: no retrying, the bar says to sign in.
+      stopPlayback();
+      return;
+    }
+    if (next && !next.isLive) {
+      releaseAudio();
+      return; // handleIncomingState resumes when it comes back
+    }
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = null;
+      if (wantPlaying && currentState.isLive) connectAudio();
+    }, retryDelayMs(retryAttempt++));
+  }
+
+  // No progress for 15 s while it should be playing: load the source again.
+  function startStallWatch() {
+    if (stallTimer) return;
+    stallTimer = setInterval(function () {
+      if (!wantPlaying || !currentState.isLive || !liveAudio || reconnectTimer || checking) return;
+      if (Date.now() - lastProgressAt > STALL_MS) connectAudio();
+    }, 5000);
+  }
+
+  function stopStallWatch() {
+    if (stallTimer) clearInterval(stallTimer);
+    stallTimer = null;
+  }
+
   function startPlayback() {
     if (!currentState.isLive) return;
     if (currentState.canListen === false) {
-      if (window.AppShell && typeof window.AppShell.navigate === "function") {
-        window.AppShell.navigate("/singer/login");
-      } else {
-        window.location.href = "/singer/login";
-      }
+      goToSignIn();
       return;
     }
 
     if (window.SessionAudioPlayer && typeof window.SessionAudioPlayer.close === "function") {
       try {
         window.SessionAudioPlayer.close();
-      } catch (_) {}
+      } catch {
+      // ignore
+    }
     }
 
     showBarDom();
-    if (!liveAudio) {
-      liveAudio = new Audio();
-      liveAudio.preload = "none";
-      liveAudio.addEventListener("playing", function () {
-        isPlaying = true;
-        updatePlayButtonUi();
-        renderStateUi();
-        syncConnections();
-      });
-      liveAudio.addEventListener("pause", function () {
-        isPlaying = false;
-        updatePlayButtonUi();
-        syncConnections();
-      });
-      liveAudio.addEventListener("error", function () {
-        if (isPlaying && currentState.isLive) {
-          clearTimeout(reconnectTimer);
-          reconnectTimer = setTimeout(() => {
-            if (currentState.isLive && isPlaying) startPlayback();
-          }, 2200);
-        }
-      });
-    }
-
-    const volEl = document.getElementById("liveBarVol");
-    if (volEl) liveAudio.volume = Math.max(0, Math.min(1, Number(volEl.value) / 100));
-
-    liveAudio.src = `/api/live-stream/audio?t=${Date.now()}`;
-    const playPromise = liveAudio.play();
-    if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {
-        isPlaying = false;
-        updatePlayButtonUi();
-      });
-    }
+    wantPlaying = true;
+    resumeUntil = 0;
+    retryAttempt = 0;
     isPlaying = true;
+    connectAudio();
+    startStallWatch();
     updateMediaSession();
     renderStateUi();
     syncConnections();
   }
 
   function stopPlayback() {
-    clearTimeout(reconnectTimer);
+    wantPlaying = false;
+    resumeUntil = 0;
     isPlaying = false;
-    if (liveAudio) {
-      try {
-        liveAudio.pause();
-        liveAudio.removeAttribute("src");
-        liveAudio.load();
-      } catch (_) {}
-    }
+    stopStallWatch();
+    releaseAudio();
     updatePlayButtonUi();
     renderStateUi();
     syncConnections();
@@ -282,8 +408,21 @@
   function handleIncomingState(nextState, autoOpenIfRequested) {
     if (!nextState) return;
     const becameLive = !currentState.isLive && Boolean(nextState.isLive);
+    const wentOffline = currentState.isLive && !nextState.isLive;
     currentState = Object.assign({}, currentState, nextState);
     if (becameLive) userDismissedBar = false;
+    if (wentOffline && wantPlaying) {
+      // Perhaps the app is restarting: back within 3 minutes, and it plays on by itself.
+      resumeUntil = Date.now() + RESUME_AFTER_OFFLINE_MS;
+      releaseAudio();
+    }
+    if (!currentState.isLive && wantPlaying && resumeUntil && Date.now() > resumeUntil) {
+      stopPlayback();
+    }
+    if (becameLive && wantPlaying && Date.now() <= resumeUntil && currentState.canListen !== false) {
+      resumeUntil = 0;
+      connectAudio();
+    }
     if (currentState.isLive && (autoOpenIfRequested || !userDismissedBar)) {
       showBarDom();
     }
@@ -299,7 +438,9 @@
   // open even in the back/forward cache, used up the browser's six connections to the server and
   // froze navigation for up to a minute. Otherwise a visible page asks for the status once a minute.
   function wantEvents() {
-    return Boolean(currentState.isLive) && (document.visibilityState === "visible" || isPlaying);
+    // While a listener waits for the stream to come back, the event stream tells it when.
+    return (Boolean(currentState.isLive) || (wantPlaying && Date.now() <= resumeUntil)) &&
+      (document.visibilityState === "visible" || isPlaying);
   }
 
   function openEvents() {
@@ -308,7 +449,9 @@
     sse.addEventListener("status", function (ev) {
       try {
         handleIncomingState(JSON.parse(ev.data), false);
-      } catch (_) {}
+      } catch {
+      // ignore
+    }
     });
   }
 
@@ -316,7 +459,9 @@
     if (!sse) return;
     try {
       sse.close();
-    } catch (_) {}
+    } catch {
+      // ignore
+    }
     sse = null;
   }
 
@@ -346,7 +491,9 @@
         handleIncomingState(await res.json(), autoOpen);
         return;
       }
-    } catch (_) {}
+    } catch {
+      // ignore
+    }
     syncConnections();
   }
 

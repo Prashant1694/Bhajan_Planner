@@ -5,17 +5,64 @@ const LiveStream = require("../models/LiveStream");
 const ALLOWED_BITRATES = new Set([128, 192, 256, 320]);
 const MAX_BURST_BYTES = 160 * 1024; // ~4 seconds at 320 kbps
 const MAX_LISTENER_QUEUE_BYTES = 192 * 1024;
-const STALLED_LISTENER_QUEUE_BYTES = 512 * 1024;
-const BROADCASTER_GRACE_MS = 25 * 1000;
-// Relay health (overridable in tests):
+// Listener limits (audit P3.4). A listener whose connection cannot take the stream is skipped while more
+// than MAX_LISTENER_QUEUE_BYTES wait for it, and dropped after SLOW_LISTENER_MS of that (it was skipped
+// forever: the old 512 KB threshold could never be reached). An event-stream client with more than
+// MAX_SSE_QUEUE_BYTES waiting is dropped (its browser reconnects).
+const MAX_SSE_QUEUE_BYTES = 64 * 1024;
+// One hall's singers share a Wi-Fi address, so the per-address caps are wide: they stop one machine from
+// opening thousands of connections, not a hall from listening.
+const LISTENER_CAPS = { audio: 1000, audioPerAddress: 100, events: 3000, eventsPerAddress: 200 };
+// Status events go out at most once a second (each join or leave sent one to everyone: N x N).
+const STATUS_EVENT_MIN_MS = 1000;
+// Railway ends an HTTP response after 15 minutes: each listener's audio answer ends cleanly before that, at
+// the start of an MP3 frame, and the player continues from that byte (a listener id and the burst buffer),
+// so no audio is lost or repeated. The event stream ends at the same age; browsers reconnect it at once.
+const AUDIO_RESPONSE_MAX_MS = 14 * 60 * 1000;
+const EVENTS_RESPONSE_MAX_MS = 14 * 60 * 1000;
+const RESUME_CURSOR_MS = 60 * 1000;
+const LISTENER_ID = /^[A-Za-z0-9_-]{8,64}$/;
+// Relay health and the stream's lifetime (overridable in tests):
 //  - heartbeat: ping the broadcaster; no pong by the next ping means the laptop's connection is gone
 //    (a network drop often closes nothing), so it is terminated and the reconnect grace period starts.
 //  - stall: connected but no audio for this long -> listeners see sourceState "stalled".
+//  - grace: after the broadcaster's connection drops, how long the stream waits for it. 25 s ended every
+//    broadcast a short Wi-Fi drop interrupted (audit P3.3).
+//  - connectDeadline: after "Go live", the studio's socket must connect within this, or the stream ends
+//    (it stayed "live (waiting)" forever).
+//  - resumeWindow: a stream cut by a restart of the app, or whose broadcaster was lost, can be resumed by
+//    its studio for this long: the same stream and listeners' links, and no second notification.
+//  - slowListener, audioResponseMax, eventsResponseMax, statusEventMin: the listener limits above.
 const relayTiming = {
+  slowListenerMs: 5 * 1000,
+  audioResponseMaxMs: AUDIO_RESPONSE_MAX_MS,
+  eventsResponseMaxMs: EVENTS_RESPONSE_MAX_MS,
+  statusEventMinMs: STATUS_EVENT_MIN_MS,
+  ssePingMs: 25 * 1000,
   heartbeatMs: 15 * 1000,
   stallMs: 5 * 1000,
-  watchdogMs: 1000
+  watchdogMs: 1000,
+  graceMs: 120 * 1000,
+  connectDeadlineMs: 60 * 1000,
+  resumeWindowMs: 15 * 60 * 1000
 };
+const RESUMABLE_END_REASONS = new Set(["restart", "broadcaster_lost"]);
+// The relay accepts the studio's socket and closes it with this code when its token is not the live
+// stream's (the app restarted, or the stream ended): the studio can tell that from a network drop and ask
+// to resume, instead of retrying a raw 401 that browsers only report as 1006.
+const UNKNOWN_STREAM_CLOSE_CODE = 4401;
+
+class LiveStreamError extends Error {
+  constructor(status, message, code) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(String(token)).digest("hex");
+}
 let heartbeatTimer = null;
 let watchdogTimer = null;
 
@@ -194,15 +241,122 @@ const state = {
   bytesReceived: 0,
   lastChunkAt: null,
   broadcasterConnectedAt: null,
-  sourceStalled: false
+  sourceStalled: false,
+  // Bumped by every start and stop: a timer or a socket of an earlier stream then changes nothing.
+  generation: 0,
+  connectDeadlineTimer: null
 };
+
+// Start and stop run one at a time, in order (two clicks, or a stop racing a start, used to interleave).
+let lifecycle = Promise.resolve();
+function serialized(fn) {
+  const run = lifecycle.then(fn, fn);
+  lifecycle = run.then(
+    () => {},
+    () => {}
+  );
+  return run;
+}
+
+function clearConnectDeadline() {
+  if (state.connectDeadlineTimer) {
+    clearTimeout(state.connectDeadlineTimer);
+    state.connectDeadlineTimer = null;
+  }
+}
+
+function armConnectDeadline() {
+  clearConnectDeadline();
+  const generation = state.generation;
+  state.connectDeadlineTimer = setTimeout(() => {
+    state.connectDeadlineTimer = null;
+    serialized(async () => {
+      if (state.generation === generation && state.isLive && !state.broadcasterConnectedAt) {
+        await stopStreamNow({ reason: "no_broadcaster" });
+      }
+    }).catch(() => {});
+  }, relayTiming.connectDeadlineMs);
+  if (state.connectDeadlineTimer.unref) state.connectDeadlineTimer.unref();
+}
 
 let burstChunks = [];
 let burstBytes = 0;
+// The stream offset of the burst buffer's first byte, and the synced burst kept until the next chunk
+// (every new listener used to concatenate the whole buffer again).
+let burstStartOffset = 0;
+let cachedSyncedBurst = null;
 
 const audioListeners = new Set();
 const sseClients = new Set();
 let wssInstance = null;
+// Per listener: { address, since, lid, slowSince }; per address: open connections.
+const listenerInfo = new WeakMap();
+const audioPerAddress = new Map();
+const eventsPerAddress = new Map();
+// Where a listener's last answer ended (listener id -> { offset, at }), so its next answer continues there.
+const resumeCursors = new Map();
+
+function countUp(map, key) {
+  map.set(key, (map.get(key) || 0) + 1);
+}
+
+function countDown(map, key) {
+  const n = (map.get(key) || 0) - 1;
+  if (n > 0) map.set(key, n);
+  else map.delete(key);
+}
+
+/** Whether one more listener (kind "audio" or "events") from this address is accepted. */
+function canAccept(kind, address) {
+  if (kind === "audio") {
+    return audioListeners.size < LISTENER_CAPS.audio && (audioPerAddress.get(address) || 0) < LISTENER_CAPS.audioPerAddress;
+  }
+  return sseClients.size < LISTENER_CAPS.events && (eventsPerAddress.get(address) || 0) < LISTENER_CAPS.eventsPerAddress;
+}
+
+function dropAudioListener(res) {
+  if (!audioListeners.delete(res)) return false;
+  const info = listenerInfo.get(res);
+  if (info) countDown(audioPerAddress, info.address);
+  scheduleStatusEvent();
+  return true;
+}
+
+function dropSseClient(res) {
+  if (!sseClients.delete(res)) return false;
+  const info = listenerInfo.get(res);
+  if (info) {
+    countDown(eventsPerAddress, info.address);
+    clearInterval(info.pingTimer);
+  }
+  return true;
+}
+
+function destroyQuietly(res) {
+  try {
+    res.destroy();
+  } catch {
+    // ignore socket cleanup error
+  }
+}
+
+let statusTimer = null;
+let lastStatusEventAt = 0;
+// At most one status event per statusEventMinMs: the first at once, the rest folded into one at the end of
+// the interval.
+function scheduleStatusEvent() {
+  if (statusTimer) return;
+  const wait = lastStatusEventAt + relayTiming.statusEventMinMs - Date.now();
+  if (wait <= 0) {
+    broadcastSseEvent("status");
+    return;
+  }
+  statusTimer = setTimeout(() => {
+    statusTimer = null;
+    broadcastSseEvent("status");
+  }, wait);
+  if (statusTimer.unref) statusTimer.unref();
+}
 
 function findMpegSyncOffset(buf) {
   if (!buf || buf.length < 2) return -1;
@@ -216,19 +370,38 @@ function findMpegSyncOffset(buf) {
 
 function getSyncedBurstBuffer() {
   if (burstChunks.length === 0) return null;
+  if (cachedSyncedBurst) return cachedSyncedBurst;
   const combined = Buffer.concat(burstChunks);
   const syncOffset = findMpegSyncOffset(combined);
   if (syncOffset < 0) return null;
-  return syncOffset === 0 ? combined : combined.subarray(syncOffset);
+  cachedSyncedBurst = syncOffset === 0 ? combined : combined.subarray(syncOffset);
+  return cachedSyncedBurst;
+}
+
+// The burst bytes from a stream offset on, or null when that offset has left the buffer.
+function burstFrom(offset) {
+  const end = burstStartOffset + burstBytes;
+  if (!Number.isFinite(offset) || offset < burstStartOffset || offset > end) return null;
+  return Buffer.concat(burstChunks).subarray(offset - burstStartOffset);
 }
 
 function appendBurstChunk(buf) {
   burstChunks.push(buf);
   burstBytes += buf.length;
+  cachedSyncedBurst = null;
   while (burstBytes > MAX_BURST_BYTES && burstChunks.length > 1) {
     const removed = burstChunks.shift();
     burstBytes -= removed.length;
+    burstStartOffset += removed.length;
   }
+}
+
+function clearBurst() {
+  burstChunks = [];
+  burstBytes = 0;
+  burstStartOffset = 0;
+  cachedSyncedBurst = null;
+  resumeCursors.clear();
 }
 
 function clearGraceTimer() {
@@ -270,13 +443,25 @@ function listenerState() {
 }
 
 function broadcastSseEvent(eventName = "status") {
+  if (eventName === "status") {
+    lastStatusEventAt = Date.now();
+    if (statusTimer) {
+      clearTimeout(statusTimer);
+      statusTimer = null;
+    }
+  }
   if (sseClients.size === 0) return;
   const payload = `event: ${eventName}\ndata: ${JSON.stringify(listenerState())}\n\n`;
   for (const res of sseClients) {
+    if (res.writableEnded || res.destroyed || res.writableLength > MAX_SSE_QUEUE_BYTES) {
+      dropSseClient(res);
+      destroyQuietly(res);
+      continue;
+    }
     try {
       res.write(payload);
     } catch {
-      sseClients.delete(res);
+      dropSseClient(res);
     }
   }
 }
@@ -286,41 +471,66 @@ function broadcastAudioChunk(chunk) {
   const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
   if (buf.length === 0) return;
 
+  const chunkOffset = state.bytesReceived; // the stream offset of this chunk's first byte
   state.bytesReceived += buf.length;
-  state.lastChunkAt = Date.now();
+  const now = Date.now();
+  state.lastChunkAt = now;
   if (state.sourceStalled) {
     state.sourceStalled = false;
     broadcastSseEvent("status");
   }
   appendBurstChunk(buf);
+  // Where a frame starts in this chunk: an answer that is old enough ends there.
+  let frameStart = null;
 
   for (const res of audioListeners) {
     if (res.writableEnded || res.destroyed) {
-      audioListeners.delete(res);
+      dropAudioListener(res);
       continue;
     }
-    if (res.writableLength > STALLED_LISTENER_QUEUE_BYTES) {
-      audioListeners.delete(res);
-      try {
-        res.destroy();
-      } catch {
-        // ignore socket cleanup error
+    const info = listenerInfo.get(res) || {};
+    if (res.writableLength > MAX_LISTENER_QUEUE_BYTES) {
+      // Skipped while its connection cannot keep up; dropped if that lasts (its player reconnects).
+      if (!info.slowSince) info.slowSince = now;
+      if (now - info.slowSince > relayTiming.slowListenerMs) {
+        dropAudioListener(res);
+        destroyQuietly(res);
       }
       continue;
     }
-    if (res.writableLength > MAX_LISTENER_QUEUE_BYTES) {
-      continue;
+    info.slowSince = null;
+    if (info.since && now - info.since > relayTiming.audioResponseMaxMs) {
+      if (frameStart === null) frameStart = findMpegSyncOffset(buf);
+      if (frameStart >= 0) {
+        try {
+          if (frameStart > 0) res.write(buf.subarray(0, frameStart));
+          if (info.lid) resumeCursors.set(info.lid, { offset: chunkOffset + frameStart, at: now });
+          res.end();
+        } catch {
+          // ignore: the listener reconnects either way
+        }
+        dropAudioListener(res);
+        continue;
+      }
     }
     try {
       res.write(buf);
     } catch {
-      audioListeners.delete(res);
+      dropAudioListener(res);
     }
+  }
+  for (const [lid, cursor] of resumeCursors) {
+    if (now - cursor.at > RESUME_CURSOR_MS) resumeCursors.delete(lid);
   }
 }
 
-function addAudioListener(req, res) {
+// options: { address, lid } (the listener's address for the caps, and its player's listener id).
+function addAudioListener(req, res, options = {}) {
+  const address = options.address || "unknown";
+  const lid = typeof options.lid === "string" && LISTENER_ID.test(options.lid) ? options.lid : null;
   audioListeners.add(res);
+  listenerInfo.set(res, { address, since: Date.now(), lid, slowSince: null });
+  countUp(audioPerAddress, address);
   if (audioListeners.size > state.peakListeners) {
     state.peakListeners = audioListeners.size;
     if (state.streamId) {
@@ -331,22 +541,24 @@ function addAudioListener(req, res) {
     }
   }
 
-  const initialBurst = getSyncedBurstBuffer();
+  // A player continuing after its answer ended gets the stream from exactly that byte; others the burst.
+  const cursor = lid ? resumeCursors.get(lid) : null;
+  if (cursor) resumeCursors.delete(lid);
+  const continued = cursor ? burstFrom(cursor.offset) : null;
+  const initialBurst = continued || getSyncedBurstBuffer();
   if (initialBurst && initialBurst.length > 0 && !res.writableEnded && !res.destroyed) {
     try {
       res.write(initialBurst);
     } catch {
-      audioListeners.delete(res);
+      dropAudioListener(res);
       return;
     }
   }
 
-  broadcastSseEvent("status");
+  scheduleStatusEvent();
 
   const cleanup = () => {
-    if (audioListeners.delete(res)) {
-      broadcastSseEvent("status");
-    }
+    dropAudioListener(res);
   };
   req.on("close", cleanup);
   req.on("aborted", cleanup);
@@ -354,40 +566,58 @@ function addAudioListener(req, res) {
   res.on("error", cleanup);
 }
 
-function addSseClient(req, res) {
+// options: { address } (for the caps).
+function addSseClient(req, res, options = {}) {
+  const address = options.address || "unknown";
+  const since = Date.now();
   sseClients.add(res);
+  const info = { address, since, pingTimer: null };
+  listenerInfo.set(res, info);
+  countUp(eventsPerAddress, address);
   try {
-    res.write(`event: status\ndata: ${JSON.stringify(listenerState())}\n\n`);
+    // retry: the browser reconnects 2 s after this answer ends (at 14 minutes, or a restart).
+    res.write(`retry: 2000\nevent: status\ndata: ${JSON.stringify(listenerState())}\n\n`);
   } catch {
-    sseClients.delete(res);
+    dropSseClient(res);
     return;
   }
 
-  const pingTimer = setInterval(() => {
-    if (res.writableEnded || res.destroyed) {
-      clearInterval(pingTimer);
-      sseClients.delete(res);
+  info.pingTimer = setInterval(() => {
+    if (res.writableEnded || res.destroyed || res.writableLength > MAX_SSE_QUEUE_BYTES) {
+      dropSseClient(res);
+      destroyQuietly(res);
+      return;
+    }
+    if (Date.now() - since > relayTiming.eventsResponseMaxMs) {
+      dropSseClient(res);
+      try {
+        res.end();
+      } catch {
+        // ignore
+      }
       return;
     }
     try {
       res.write(": ping\n\n");
     } catch {
-      clearInterval(pingTimer);
-      sseClients.delete(res);
+      dropSseClient(res);
     }
-  }, 25000);
-  if (pingTimer.unref) pingTimer.unref();
+  }, relayTiming.ssePingMs);
+  if (info.pingTimer.unref) info.pingTimer.unref();
 
   const cleanup = () => {
-    clearInterval(pingTimer);
-    sseClients.delete(res);
+    dropSseClient(res);
   };
   req.on("close", cleanup);
   req.on("aborted", cleanup);
   res.on("close", cleanup);
 }
 
-async function startStream({
+function startStream(options = {}) {
+  return serialized(() => (options && options.resumeToken ? resumeStreamNow(options.resumeToken) : startStreamNow(options)));
+}
+
+async function startStreamNow({
   title,
   sessionDate = null,
   bitrateKbps = 320,
@@ -396,7 +626,7 @@ async function startStream({
   adminName = "Admin"
 } = {}) {
   if (state.isLive) {
-    await stopStream("Replaced by new broadcast session");
+    await stopStreamNow({ reason: "replaced" });
   }
 
   clearGraceTimer();
@@ -417,6 +647,7 @@ async function startStream({
     started_by_name: adminName || "Admin",
     started_at: now,
     peak_listeners: 0,
+    ingest_token_hash: hashToken(cleanToken),
     created_at: now,
     updated_at: now
   });
@@ -438,19 +669,88 @@ async function startStream({
   state.lastChunkAt = null;
   state.broadcasterConnectedAt = null;
   state.sourceStalled = false;
-  burstChunks = [];
-  burstBytes = 0;
+  clearBurst();
+  state.generation += 1;
+  armConnectDeadline();
 
   broadcastSseEvent("status");
 
   return {
     ingestToken: cleanToken,
-    stream: getPublicState()
+    stream: getPublicState(),
+    resumed: false
   };
 }
 
-async function stopStream() {
+/**
+ * The studio's stream again, after its socket was refused (4401): the app restarted, or the grace period
+ * ran out. Same stream row and listeners' links, a new token, no new notification (audit P3.3).
+ */
+async function resumeStreamNow(resumeToken) {
+  // Still live (only the socket dropped): the token works as it is.
+  if (state.isLive && tokensMatch(resumeToken, state.ingestToken)) {
+    return { ingestToken: state.ingestToken, stream: getPublicState(), resumed: true };
+  }
+  if (state.isLive) {
+    throw new LiveStreamError(409, "Another broadcast is live now. Stop it before resuming this one.", "another_stream_live");
+  }
+  const row = await LiveStream.findOne({ where: { ingest_token_hash: hashToken(resumeToken) }, order: [["id", "DESC"]] });
+  const endedAt = row && row.ended_at ? new Date(row.ended_at).getTime() : 0;
+  if (
+    !row ||
+    row.status !== "offline" ||
+    !RESUMABLE_END_REASONS.has(row.end_reason) ||
+    Date.now() - endedAt > relayTiming.resumeWindowMs
+  ) {
+    throw new LiveStreamError(410, "This broadcast has ended. Go live again to start a new one.", "stream_ended");
+  }
+
   clearGraceTimer();
+  const newToken = crypto.randomBytes(32).toString("hex");
+  await row.update({ status: "live", ended_at: null, end_reason: null, ingest_token_hash: hashToken(newToken), updated_at: new Date() });
+
+  state.isLive = true;
+  state.streamId = row.id;
+  state.title = row.title;
+  state.sessionDate = row.session_date || null;
+  state.bitrateKbps = ALLOWED_BITRATES.has(Number(row.bitrate_kbps)) ? Number(row.bitrate_kbps) : 320;
+  state.accessMode = row.access_mode === "singers_only" ? "singers_only" : "public";
+  state.startedAt = row.started_at ? new Date(row.started_at).toISOString() : new Date().toISOString();
+  state.startedByName = row.started_by_name || "Admin";
+  state.nowSinging = row.current_bhajan_title
+    ? {
+        submissionId: row.current_submission_id || null,
+        title: row.current_bhajan_title,
+        singerName: row.current_singer_name || "",
+        masterId: row.current_master_id || null
+      }
+    : null;
+  state.ingestToken = newToken;
+  state.broadcasterWs = null;
+  state.broadcasterConnected = false;
+  state.peakListeners = Number(row.peak_listeners) || 0;
+  state.bytesReceived = 0;
+  state.lastChunkAt = null;
+  state.broadcasterConnectedAt = null;
+  state.sourceStalled = false;
+  clearBurst();
+  state.generation += 1;
+  armConnectDeadline();
+
+  broadcastSseEvent("status");
+  return { ingestToken: newToken, stream: getPublicState(), resumed: true };
+}
+
+function stopStream(options) {
+  return serialized(() => stopStreamNow(options));
+}
+
+// options: { reason } (stopped, replaced, broadcaster_lost, no_broadcaster), kept on the stream's row.
+async function stopStreamNow(options) {
+  const reason = (options && typeof options === "object" && options.reason) || "stopped";
+  clearGraceTimer();
+  clearConnectDeadline();
+  state.generation += 1;
   const prevStreamId = state.streamId;
   const prevPeak = state.peakListeners;
 
@@ -458,8 +758,7 @@ async function stopStream() {
   state.ingestToken = null;
   state.broadcasterConnected = false;
   state.nowSinging = null;
-  burstChunks = [];
-  burstBytes = 0;
+  clearBurst();
 
   if (state.broadcasterWs) {
     try {
@@ -470,14 +769,14 @@ async function stopStream() {
     state.broadcasterWs = null;
   }
 
-  for (const res of audioListeners) {
+  for (const res of [...audioListeners]) {
     try {
       if (!res.writableEnded) res.end();
     } catch {
       // ignore listener close error
     }
+    dropAudioListener(res);
   }
-  audioListeners.clear();
 
   state.streamId = null;
 
@@ -488,6 +787,7 @@ async function stopStream() {
           status: "offline",
           ended_at: new Date(),
           peak_listeners: prevPeak,
+          end_reason: String(reason).slice(0, 30),
           updated_at: new Date()
         },
         { where: { id: prevStreamId } }
@@ -596,6 +896,10 @@ function __setRelayTimingForTest(overrides) {
   if (heartbeatTimer || watchdogTimer) startRelayHealthTimers();
 }
 
+function __relayTimingForTest() {
+  return { ...relayTiming };
+}
+
 // options.verifyUpgrade(req) -> Promise<boolean>: besides the stream's token, the upgrade must come
 // from an admin's session on this site (audit P2.18: the token alone was a bearer key in a URL).
 function attachLiveStreamWebSocket(httpServer, options = {}) {
@@ -637,14 +941,19 @@ function attachLiveStreamWebSocket(httpServer, options = {}) {
     }
 
     const token = parsedUrl.searchParams.get("token") || "";
-    if (!state.isLive || !tokensMatch(token, state.ingestToken)) {
-      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-
+    // (After the admin check below.) A token that is not the live stream's: the socket is accepted and
+    // closed with 4401, so the studio knows to resume rather than retry (audit P3.3).
     const accept = () =>
       wss.handleUpgrade(req, socket, head, (ws) => {
+        if (!state.isLive || !tokensMatch(token, state.ingestToken)) {
+          ws.on("error", () => {});
+          try {
+            ws.close(UNKNOWN_STREAM_CLOSE_CODE, "This broadcast is not live on the server");
+          } catch {
+            ws.terminate();
+          }
+          return;
+        }
         wss.emit("connection", ws, req);
       });
     if (!verifyUpgrade) return accept();
@@ -664,6 +973,7 @@ function attachLiveStreamWebSocket(httpServer, options = {}) {
 
   wss.on("connection", (ws) => {
     clearGraceTimer();
+    clearConnectDeadline();
     if (state.broadcasterWs && state.broadcasterWs !== ws) {
       try {
         state.broadcasterWs.close(4001, "Superseded by reconnected broadcaster");
@@ -708,25 +1018,30 @@ function attachLiveStreamWebSocket(httpServer, options = {}) {
       }
     });
 
+    const generation = state.generation;
     ws.on("close", (code) => {
       if (state.broadcasterWs !== ws) return;
       state.broadcasterWs = null;
       state.broadcasterConnected = false;
 
-      if (!state.isLive) return;
+      if (!state.isLive || state.generation !== generation) return;
 
       if (code === 1000) {
-        stopStream().catch(() => {});
+        serialized(async () => {
+          if (state.generation === generation && state.isLive) await stopStreamNow({ reason: "stopped" });
+        }).catch(() => {});
         return;
       }
 
       broadcastSseEvent("status");
       clearGraceTimer();
       state.disconnectGraceTimer = setTimeout(() => {
-        if (state.isLive && !state.broadcasterConnected) {
-          stopStream().catch(() => {});
-        }
-      }, BROADCASTER_GRACE_MS);
+        serialized(async () => {
+          if (state.generation === generation && state.isLive && !state.broadcasterConnected) {
+            await stopStreamNow({ reason: "broadcaster_lost" });
+          }
+        }).catch(() => {});
+      }, relayTiming.graceMs);
       if (state.disconnectGraceTimer.unref) {
         state.disconnectGraceTimer.unref();
       }
@@ -738,6 +1053,7 @@ function attachLiveStreamWebSocket(httpServer, options = {}) {
 
 function shutdownLiveStream() {
   clearGraceTimer();
+  clearConnectDeadline();
   stopRelayHealthTimers();
   state.sourceStalled = false;
   state.isLive = false;
@@ -753,23 +1069,28 @@ function shutdownLiveStream() {
     state.broadcasterWs = null;
   }
 
-  for (const res of audioListeners) {
+  for (const res of [...audioListeners]) {
     try {
       res.end();
     } catch {
       // ignore
     }
+    dropAudioListener(res);
   }
-  audioListeners.clear();
 
-  for (const res of sseClients) {
+  for (const res of [...sseClients]) {
     try {
       res.end();
     } catch {
       // ignore
     }
+    dropSseClient(res);
   }
-  sseClients.clear();
+  if (statusTimer) {
+    clearTimeout(statusTimer);
+    statusTimer = null;
+  }
+  clearBurst();
 
   if (wssInstance) {
     try {
@@ -782,6 +1103,10 @@ function shutdownLiveStream() {
 }
 
 module.exports = {
+  LISTENER_CAPS,
+  canAccept,
+  LiveStreamError,
+  UNKNOWN_STREAM_CLOSE_CODE,
   ALLOWED_BITRATES,
   DEFAULT_PRESETS,
   findMpegSyncOffset,
@@ -795,5 +1120,6 @@ module.exports = {
   broadcastAudioChunk,
   checkSourceStall,
   shutdownLiveStream,
-  __setRelayTimingForTest
+  __setRelayTimingForTest,
+  __relayTimingForTest
 };

@@ -5,6 +5,7 @@ const NotificationTombstone = require("../models/NotificationTombstone");
 const PushSubscription = require("../models/PushSubscription");
 const { Sequelize } = require("sequelize");
 const { getPwaMetadata } = require("./pwaConfig");
+const { enqueuePush, whenIdle: whenPushesSent } = require("./pushQueue");
 
 const VAPID_PUBLIC_KEY = (process.env.VAPID_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY || "").trim();
@@ -27,6 +28,18 @@ if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
 
 function isVapidConfigured() {
   return vapidConfigured;
+}
+
+// Each send waits at most this long for the device's push service: it used to wait without limit, so one
+// stalled service held up the admin's request (audit P3.8).
+const PUSH_TIMEOUT_MS = 10000;
+// How long a push service keeps trying to deliver to a phone that is off. A notification can say less
+// (a reminder for a window that closes in 6 hours is worthless after that).
+const DEFAULT_TTL_SECONDS = 24 * 60 * 60;
+
+function ttlFor(ttlSeconds) {
+  const ttl = Math.floor(Number(ttlSeconds));
+  return Number.isFinite(ttl) && ttl > 0 ? Math.min(ttl, DEFAULT_TTL_SECONDS) : DEFAULT_TTL_SECONDS;
 }
 
 // A notification link is a page on this site and nothing else. A stored "javascript:…" or
@@ -133,7 +146,7 @@ async function createNotification({
   }
 }
 
-async function dispatchBatchedPush(subscriptions, payload, batchSize = 15) {
+async function dispatchBatchedPush(subscriptions, payload, batchSize = 15, ttlSeconds = DEFAULT_TTL_SECONDS) {
   const summary = {
     total: subscriptions.length,
     sent: 0,
@@ -145,7 +158,7 @@ async function dispatchBatchedPush(subscriptions, payload, batchSize = 15) {
 
   for (let i = 0; i < subscriptions.length; i += batchSize) {
     const batch = subscriptions.slice(i, i + batchSize);
-    const batchRes = await Promise.allSettled(batch.map((sub) => sendPush(sub, payload)));
+    const batchRes = await Promise.allSettled(batch.map((sub) => sendPush(sub, payload, ttlSeconds)));
     for (const r of batchRes) {
       if (r.status === "fulfilled" && r.value) {
         if (r.value.status === "sent") summary.sent++;
@@ -160,37 +173,82 @@ async function dispatchBatchedPush(subscriptions, payload, batchSize = 15) {
   return summary;
 }
 
-async function sendPushToAll(notification) {
+async function deliverTo(where, notification, ttlSeconds) {
   if (!vapidConfigured) {
     return { total: 0, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: false };
   }
-
-  const subscriptions = await PushSubscription.findAll({ where: { enabled: true } });
+  const subscriptions = await PushSubscription.findAll({ where });
   if (subscriptions.length === 0) {
     return { total: 0, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: true };
   }
-
-  const payload = buildPushPayload(notification);
-  return dispatchBatchedPush(subscriptions, payload, 15);
+  return dispatchBatchedPush(subscriptions, buildPushPayload(notification), 15, ttlFor(ttlSeconds));
 }
 
-async function sendPushToSinger(singerId, notification) {
-  if (!vapidConfigured) {
-    return { total: 0, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: false };
-  }
+// Sends now and waits (scripts and tests); the app itself queues sends (queueDelivery).
+async function sendPushToAll(notification, { ttlSeconds } = {}) {
+  return deliverTo({ enabled: true }, notification, ttlSeconds);
+}
 
-  const subscriptions = await PushSubscription.findAll({
-    where: { singer_id: singerId, enabled: true }
+async function sendPushToSinger(singerId, notification, { ttlSeconds } = {}) {
+  return deliverTo({ singer_id: singerId, enabled: true }, notification, ttlSeconds);
+}
+
+// The outcome of a notification's pushes, kept in its metadata for the admin list (audit P3.8).
+async function recordDelivery(notification, delivery) {
+  try {
+    let meta = {};
+    try {
+      meta = notification.metadata ? JSON.parse(notification.metadata) : {};
+    } catch {
+      meta = {};
+    }
+    if (!meta || typeof meta !== "object" || Array.isArray(meta)) meta = {};
+    meta.delivery = delivery;
+    const metadata = JSON.stringify(meta);
+    await Notification.update({ metadata }, { where: { id: notification.id } });
+    notification.metadata = metadata;
+  } catch (err) {
+    console.error("[Push] Could not record a notification's delivery:", err && err.message);
+  }
+}
+
+/**
+ * Queues the pushes for a notification and answers at once with how many devices they go to
+ * ({ queued: true, total }); the counts of sent, failed and gone come later, in its metadata.
+ */
+async function queueDelivery(notification, where, ttlSeconds) {
+  if (!vapidConfigured) {
+    return { total: 0, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: false, queued: false };
+  }
+  const total = await PushSubscription.count({ where });
+  const queuedAt = new Date().toISOString();
+  await recordDelivery(notification, { total, queuedAt });
+  enqueuePush(`notification ${notification.id}`, async () => {
+    const summary = await deliverTo(where, notification, ttlSeconds);
+    const { vapidConfigured: _configured, ...counts } = summary;
+    await recordDelivery(notification, { ...counts, queuedAt, finishedAt: new Date().toISOString() });
+    if (summary.total) {
+      console.log(
+        `[Push] ${notification.event_key}: sent ${summary.sent} of ${summary.total} (in-app only ${summary.inAppOnly}, gone ${summary.gone}, failed ${summary.failed}).`
+      );
+    }
   });
-  if (subscriptions.length === 0) {
-    return { total: 0, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: true };
-  }
-
-  const payload = buildPushPayload(notification);
-  return dispatchBatchedPush(subscriptions, payload, 15);
+  return { total, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: true, queued: true };
 }
 
-async function sendPush(sub, payload) {
+// A push address that no longer works for us: the browser dropped it (404, 410), or it belongs to other
+// keys than ours (401, 403). The device keeps its record, its singer and its read marks, and gets
+// notifications in the app; its browser subscribes again on its next visit (notifications.js
+// autoSyncIfGranted). Deleting it lost the device altogether (audit P3.8).
+async function downgradeToInApp(sub) {
+  try {
+    await sub.update({ endpoint: `in_app_${sub.device_id}`, p256dh: null, auth: null });
+  } catch (err) {
+    console.error(`[Push] Could not switch subscription ${sub.id} to in-app only:`, err && err.message);
+  }
+}
+
+async function sendPush(sub, payload, ttlSeconds = DEFAULT_TTL_SECONDS) {
   if (!isNativePushSubscription(sub)) {
     return { status: "in_app_only" };
   }
@@ -205,12 +263,12 @@ async function sendPush(sub, payload) {
         keys: { p256dh: sub.p256dh, auth: sub.auth }
       },
       payload,
-      { TTL: 86400, urgency: "high" }
+      { TTL: ttlFor(ttlSeconds), urgency: "high", timeout: PUSH_TIMEOUT_MS }
     );
     return { status: "sent" };
   } catch (error) {
-    if (error.statusCode === 404 || error.statusCode === 410) {
-      await sub.destroy();
+    if ([401, 403, 404, 410].includes(error.statusCode)) {
+      await downgradeToInApp(sub);
       return { status: "gone", statusCode: error.statusCode };
     }
     const detail = error.body ? ` (${String(error.body).slice(0, 160)})` : "";
@@ -368,7 +426,7 @@ async function markAllRead(deviceId, singerId = null) {
   return true;
 }
 
-async function createAndBroadcast({ type, title, body, link, eventKey, metadata = null }) {
+async function createAndBroadcast({ type, title, body, link, eventKey, metadata = null, ttlSeconds }) {
   const { notification, created, suppressed = false } = await createNotification({
     type,
     title,
@@ -380,7 +438,7 @@ async function createAndBroadcast({ type, title, body, link, eventKey, metadata 
   });
   let pushSummary = null;
   if (created && notification) {
-    pushSummary = await sendPushToAll(notification);
+    pushSummary = await queueDelivery(notification, { enabled: true }, ttlSeconds);
   }
   return { notification, created, pushSummary, suppressed };
 }
@@ -392,7 +450,8 @@ async function createPersonalized({
   link,
   eventKey,
   singerId,
-  metadata = null
+  metadata = null,
+  ttlSeconds
 }) {
   const { notification, created, suppressed = false } = await createNotification({
     type,
@@ -405,7 +464,7 @@ async function createPersonalized({
   });
   let pushSummary = null;
   if (created && notification) {
-    pushSummary = await sendPushToSinger(singerId, notification);
+    pushSummary = await queueDelivery(notification, { singer_id: singerId, enabled: true }, ttlSeconds);
   }
   return { notification, created, pushSummary, suppressed };
 }
@@ -450,5 +509,8 @@ module.exports = {
   markAllRead,
   getAllNotifications,
   deleteNotification,
+  whenPushesSent,
+  PUSH_TIMEOUT_MS,
+  DEFAULT_TTL_SECONDS,
   VAPID_PUBLIC_KEY
 };

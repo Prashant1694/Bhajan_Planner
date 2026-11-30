@@ -158,6 +158,8 @@
   let audioCtx = null;
   let workletNode = null;
   let isLive = Boolean(streamState.isLive);
+  // The broadcast controller's own status (live, reconnecting ...): the header says which (audit P3.3).
+  let broadcastStatus = isLive ? "live" : "idle";
   let meterRaf = null;
   let backupDownloadUrl = null;
   let eventSource = null;
@@ -2724,6 +2726,7 @@
       return `${proto}//${window.location.host}/ws/live-stream/ingest?token=${encodeURIComponent(token)}`;
     },
     onState: (state) => {
+      broadcastStatus = state.status;
       isLive = state.status === "live" || state.status === "reconnecting";
       studioStore.set({ broadcast: state });
       updateHeroStatusUi();
@@ -2758,7 +2761,9 @@
       listenerChip.classList.toggle("live-active", Boolean(isLive));
     }
     if (statusText) {
-      if (isLive) {
+      if (isLive && broadcastStatus === "reconnecting") {
+        statusText.textContent = "ON AIR · Reconnecting to the relay…";
+      } else if (isLive) {
         statusText.textContent = "ON AIR · Streaming Live";
       } else if (audioCtx) {
         statusText.textContent = "Soundcheck Active (Offline)";

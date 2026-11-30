@@ -4,6 +4,7 @@
  * uploads and records the published SessionAudio + bhajan timestamps for the session date. Controller
  * handlers only map HTTP to these functions (controllers/liveStreamController.js).
  */
+const sequelize = require("../config/database");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
@@ -14,9 +15,10 @@ const notificationService = require("./notificationService");
 const { safeRedirect } = require("./securityHelpers");
 
 class UploadError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    if (code) this.code = code;
   }
 }
 
@@ -276,8 +278,19 @@ async function completeUpload(input, ctx) {
   validateUploadId(uploadId);
   validateCompletedParts(parts);
   await refuseReplacingPublished(cleanKey, ctx);
-  const completed = await audioStorageService.completeMultipartUpload({ key: cleanKey, uploadId, parts });
-  return { key: completed.key, publicUrl: completed.publicUrl, etag: completed.etag };
+  let completed;
+  try {
+    completed = await audioStorageService.completeMultipartUpload({ key: cleanKey, uploadId, parts });
+  } catch (err) {
+    if (err && err.code === "no_such_upload") throw new UploadError(409, err.message, "no_such_upload");
+    throw err;
+  }
+  return {
+    key: completed.key,
+    publicUrl: completed.publicUrl,
+    etag: completed.etag,
+    ...(completed.alreadyCompleted ? { alreadyCompleted: true } : {})
+  };
 }
 
 // Best effort: an abort that fails leaves an incomplete upload that R2 lifecycle rules clean up.
@@ -337,7 +350,7 @@ async function publishSessionAudio(input, ctx) {
     (audio_url && String(audio_url).trim()) ||
     (cleanKey ? audioStorageService.getPublicUrlForKey(cleanKey) : "");
 
-  if (!resolvedUrl) {
+  if (!resolvedUrl && !cleanKey) {
     throw new UploadError(400, "audio_url or storage_key is required.");
   }
 
@@ -355,147 +368,165 @@ async function publishSessionAudio(input, ctx) {
       throw new UploadError(400, rejection);
     }
   }
+  if (!resolvedUrl) {
+    throw new UploadError(
+      503,
+      "The bucket's public address (CLOUDFLARE_R2_PUBLIC_URL) is not set on the server, so the recording would have no working link. Set it, then publish again.",
+      "no_public_url"
+    );
+  }
   const role = FINAL_ARTIFACT_ROLE;
   const cleanChecksum = checksum_sha256 ? String(checksum_sha256).trim().slice(0, 64) : null;
 
-  const existingBefore = await SessionAudio.findOne({ where: { session_date: cleanDate } });
-  if (existingBefore && existingBefore.audio_url && existingBefore.audio_url !== resolvedUrl && !(ctx && ctx.canReplace)) {
-    throw new UploadError(403, "This session already has a published recording. Only a super admin can replace it.");
-  }
-  const idempotentRetry = Boolean(
-    existingBefore &&
-    cleanKey &&
-    existingBefore.storage_key === cleanKey &&
-    existingBefore.audio_url === resolvedUrl &&
-    existingBefore.title === cleanTitle &&
-    (cleanDuration === 0 || existingBefore.duration_seconds === cleanDuration) &&
-    (cleanSize == null || existingBefore.file_size_bytes === cleanSize)
-  );
-
-  const [audio, created] = await SessionAudio.findOrCreate({
-    where: { session_date: cleanDate },
-    defaults: {
-      session_date: cleanDate,
-      title: cleanTitle,
-      audio_url: resolvedUrl,
-      storage_key: cleanKey,
-      duration_seconds: cleanDuration,
-      file_size_bytes: cleanSize,
-      is_published: publishedFlag
+  // One transaction: the recording's row and its bhajan timestamps change together or not at all (a
+  // failure between deleting the old timestamps and writing the new ones left none, audit P3.6). The
+  // write lock it takes also stops two publishes of one date from both creating a row.
+  const outcome = await sequelize.transaction(async (transaction) => {
+    const existingBefore = await SessionAudio.findOne({ where: { session_date: cleanDate }, transaction });
+    if (existingBefore && existingBefore.audio_url && existingBefore.audio_url !== resolvedUrl && !(ctx && ctx.canReplace)) {
+      throw new UploadError(403, "This session already has a published recording. Only a super admin can replace it.");
     }
-  });
+    const idempotentRetry = Boolean(
+      existingBefore &&
+      cleanKey &&
+      existingBefore.storage_key === cleanKey &&
+      existingBefore.audio_url === resolvedUrl &&
+      existingBefore.title === cleanTitle &&
+      (cleanDuration === 0 || existingBefore.duration_seconds === cleanDuration) &&
+      (cleanSize == null || existingBefore.file_size_bytes === cleanSize)
+    );
 
-  if (!created) {
-    audio.title = cleanTitle;
-    audio.audio_url = resolvedUrl;
-    audio.storage_key = cleanKey;
-    if (cleanDuration > 0) audio.duration_seconds = cleanDuration;
-    if (cleanSize != null && cleanSize > 0) audio.file_size_bytes = cleanSize;
-    audio.is_published = publishedFlag;
-    await audio.save();
-  }
-
-  let createdTimestamps = [];
-  let preservedTimestamps = false;
-  const hasIncomingTimestamps = Array.isArray(timestamps) && timestamps.length > 0;
-  const shouldClearTimestamps = clear_timestamps === true || clear_timestamps === "true";
-
-  if (hasIncomingTimestamps || shouldClearTimestamps) {
-    await SessionAudioTimestamp.destroy({ where: { session_audio_id: audio.id } });
-    const rows = [];
-    const seenKeys = new Map();
-    const inputList = Array.isArray(timestamps) ? timestamps : [];
-    // The plan of this session date: timestamps link to these rows (by id, or by title when typed in the DAW).
-    const planRows = await BhajanSubmission.findAll({
+    const [audio, created] = await SessionAudio.findOrCreate({
       where: { session_date: cleanDate },
-      attributes: ["id", "title", "singer_name", "deity", "list_order"],
-      order: [["list_order", "ASC"], ["id", "ASC"]],
-      raw: true
+      defaults: {
+        session_date: cleanDate,
+        title: cleanTitle,
+        audio_url: resolvedUrl,
+        storage_key: cleanKey,
+        duration_seconds: cleanDuration,
+        file_size_bytes: cleanSize,
+        is_published: publishedFlag
+      },
+      transaction
     });
-    const planById = new Map(planRows.map((r) => [Number(r.id), r]));
-    const planMatcher = createPlanMatcher(planRows);
-    const startOf = (t) =>
-      audioStorageService.parseTimestampToSeconds(t.start_timestamp != null ? t.start_timestamp : t.start_seconds);
-    // Explicit ids are claimed first so a typed title never takes a bhajan another marker already picked.
-    for (const t of inputList) {
-      const id = t && t.submission_id ? parseInt(t.submission_id, 10) : 0;
-      if (planById.has(id)) planMatcher.claim(id);
-    }
-    const resolvedPlan = new Map();
-    inputList
-      .map((t, idx) => ({ t, idx }))
-      .filter(({ t }) => t && t.bhajan_title)
-      .sort((a, b) => startOf(a.t) - startOf(b.t))
-      .forEach(({ t, idx }) => {
-        const id = t.submission_id ? parseInt(t.submission_id, 10) : 0;
-        resolvedPlan.set(idx, planById.get(id) || planMatcher.match(t.bhajan_title, t.singer_name));
-      });
 
-    for (let i = 0; i < inputList.length; i++) {
-      const t = inputList[i];
-      if (!t || !t.bhajan_title) continue;
-      const bhajanTitle = String(t.bhajan_title).trim().slice(0, 140);
-      if (!bhajanTitle) continue;
-      const startSec = startOf(t);
-      const explicitEnd = t.end_timestamp != null || t.end_seconds != null
-        ? audioStorageService.parseTimestampToSeconds(t.end_timestamp != null ? t.end_timestamp : t.end_seconds)
-        : null;
-      const planRow = resolvedPlan.get(i) || null;
-      const typedSinger = String(t.singer_name || "").trim();
-      const singer =
-        typedSinger && typedSinger.toLowerCase() !== GENERIC_SINGER
-          ? typedSinger
-          : (planRow && planRow.singer_name) || typedSinger || "Samiti Singer";
-      const dedupKey = `${bhajanTitle.toLowerCase()}::${startSec}`;
-      const row = {
-        session_audio_id: audio.id,
-        submission_id: planRow ? Number(planRow.id) : null,
-        bhajan_title: bhajanTitle,
-        singer_name: String(singer).trim().slice(0, 100),
-        deity: t.deity ? String(t.deity).trim().slice(0, 60) : (planRow && planRow.deity) || null,
-        start_seconds: startSec,
-        end_seconds: explicitEnd,
-        order_index: typeof t.order_index === "number" ? t.order_index : i
-      };
-      if (seenKeys.has(dedupKey)) {
-        const idx = seenKeys.get(dedupKey);
-        rows[idx] = Object.assign({}, rows[idx], row, {
-          submission_id: row.submission_id || rows[idx].submission_id
-        });
-      } else {
-        seenKeys.set(dedupKey, rows.length);
-        rows.push(row);
-      }
+    if (!created) {
+      audio.title = cleanTitle;
+      audio.audio_url = resolvedUrl;
+      audio.storage_key = cleanKey;
+      if (cleanDuration > 0) audio.duration_seconds = cleanDuration;
+      if (cleanSize != null && cleanSize > 0) audio.file_size_bytes = cleanSize;
+      audio.is_published = publishedFlag;
+      await audio.save({ transaction });
     }
-    rows.sort((a, b) => a.start_seconds - b.start_seconds);
-    for (let i = 0; i < rows.length; i++) {
-      rows[i].order_index = i;
-      if (rows[i].end_seconds == null) {
-        if (i + 1 < rows.length && rows[i + 1].start_seconds > rows[i].start_seconds) {
-          rows[i].end_seconds = rows[i + 1].start_seconds;
-        } else if (cleanDuration > rows[i].start_seconds) {
-          rows[i].end_seconds = cleanDuration;
+
+    let createdTimestamps = [];
+    let preservedTimestamps = false;
+    const hasIncomingTimestamps = Array.isArray(timestamps) && timestamps.length > 0;
+    const shouldClearTimestamps = clear_timestamps === true || clear_timestamps === "true";
+
+    if (hasIncomingTimestamps || shouldClearTimestamps) {
+      await SessionAudioTimestamp.destroy({ where: { session_audio_id: audio.id }, transaction });
+      const rows = [];
+      const seenKeys = new Map();
+      const inputList = Array.isArray(timestamps) ? timestamps : [];
+      // The plan of this session date: timestamps link to these rows (by id, or by title when typed in the DAW).
+      const planRows = await BhajanSubmission.findAll({
+        where: { session_date: cleanDate },
+        attributes: ["id", "title", "singer_name", "deity", "list_order"],
+        order: [["list_order", "ASC"], ["id", "ASC"]],
+        raw: true,
+        transaction
+      });
+      const planById = new Map(planRows.map((r) => [Number(r.id), r]));
+      const planMatcher = createPlanMatcher(planRows);
+      const startOf = (t) =>
+        audioStorageService.parseTimestampToSeconds(t.start_timestamp != null ? t.start_timestamp : t.start_seconds);
+      // Explicit ids are claimed first so a typed title never takes a bhajan another marker already picked.
+      for (const t of inputList) {
+        const id = t && t.submission_id ? parseInt(t.submission_id, 10) : 0;
+        if (planById.has(id)) planMatcher.claim(id);
+      }
+      const resolvedPlan = new Map();
+      inputList
+        .map((t, idx) => ({ t, idx }))
+        .filter(({ t }) => t && t.bhajan_title)
+        .sort((a, b) => startOf(a.t) - startOf(b.t))
+        .forEach(({ t, idx }) => {
+          const id = t.submission_id ? parseInt(t.submission_id, 10) : 0;
+          resolvedPlan.set(idx, planById.get(id) || planMatcher.match(t.bhajan_title, t.singer_name));
+        });
+
+      for (let i = 0; i < inputList.length; i++) {
+        const t = inputList[i];
+        if (!t || !t.bhajan_title) continue;
+        const bhajanTitle = String(t.bhajan_title).trim().slice(0, 140);
+        if (!bhajanTitle) continue;
+        const startSec = startOf(t);
+        const explicitEnd = t.end_timestamp != null || t.end_seconds != null
+          ? audioStorageService.parseTimestampToSeconds(t.end_timestamp != null ? t.end_timestamp : t.end_seconds)
+          : null;
+        const planRow = resolvedPlan.get(i) || null;
+        const typedSinger = String(t.singer_name || "").trim();
+        const singer =
+          typedSinger && typedSinger.toLowerCase() !== GENERIC_SINGER
+            ? typedSinger
+            : (planRow && planRow.singer_name) || typedSinger || "Samiti Singer";
+        const dedupKey = `${bhajanTitle.toLowerCase()}::${startSec}`;
+        const row = {
+          session_audio_id: audio.id,
+          submission_id: planRow ? Number(planRow.id) : null,
+          bhajan_title: bhajanTitle,
+          singer_name: String(singer).trim().slice(0, 100),
+          deity: t.deity ? String(t.deity).trim().slice(0, 60) : (planRow && planRow.deity) || null,
+          start_seconds: startSec,
+          end_seconds: explicitEnd,
+          order_index: typeof t.order_index === "number" ? t.order_index : i
+        };
+        if (seenKeys.has(dedupKey)) {
+          const idx = seenKeys.get(dedupKey);
+          rows[idx] = Object.assign({}, rows[idx], row, {
+            submission_id: row.submission_id || rows[idx].submission_id
+          });
+        } else {
+          seenKeys.set(dedupKey, rows.length);
+          rows.push(row);
         }
       }
-    }
-    if (rows.length > 0) {
-      createdTimestamps = await SessionAudioTimestamp.bulkCreate(rows);
-    }
-  } else {
-    const existingRows = await SessionAudioTimestamp.findAll({
-      where: { session_audio_id: audio.id },
-      order: [["order_index", "ASC"], ["start_seconds", "ASC"]]
-    });
-    if (existingRows.length > 0) {
-      preservedTimestamps = true;
-      const lastRow = existingRows[existingRows.length - 1];
-      if (lastRow && lastRow.end_seconds == null && cleanDuration > lastRow.start_seconds) {
-        lastRow.end_seconds = cleanDuration;
-        await lastRow.save().catch(() => { });
+      rows.sort((a, b) => a.start_seconds - b.start_seconds);
+      for (let i = 0; i < rows.length; i++) {
+        rows[i].order_index = i;
+        if (rows[i].end_seconds == null) {
+          if (i + 1 < rows.length && rows[i + 1].start_seconds > rows[i].start_seconds) {
+            rows[i].end_seconds = rows[i + 1].start_seconds;
+          } else if (cleanDuration > rows[i].start_seconds) {
+            rows[i].end_seconds = cleanDuration;
+          }
+        }
       }
-      createdTimestamps = existingRows;
+      if (rows.length > 0) {
+        createdTimestamps = await SessionAudioTimestamp.bulkCreate(rows, { transaction });
+      }
+    } else {
+      const existingRows = await SessionAudioTimestamp.findAll({
+        where: { session_audio_id: audio.id },
+        order: [["order_index", "ASC"], ["start_seconds", "ASC"]],
+        transaction
+      });
+      if (existingRows.length > 0) {
+        preservedTimestamps = true;
+        const lastRow = existingRows[existingRows.length - 1];
+        if (lastRow && lastRow.end_seconds == null && cleanDuration > lastRow.start_seconds) {
+          lastRow.end_seconds = cleanDuration;
+          await lastRow.save({ transaction }).catch(() => { });
+        }
+        createdTimestamps = existingRows;
+      }
     }
-  }
+
+    return { existingBefore, audio, idempotentRetry, createdTimestamps, preservedTimestamps };
+  });
+  const { existingBefore, audio, idempotentRetry, createdTimestamps, preservedTimestamps } = outcome;
 
   let revisionsCount = 0;
   if (project_uid) {
@@ -569,7 +600,8 @@ async function publishSessionAudio(input, ctx) {
   }
 
   let pushSummary = null;
-  if (publishedFlag && (notify_devotees === true || notify_devotees === "true")) {
+  // A retry of a publish that went through notifies nobody again (audit P3.6).
+  if (publishedFlag && !idempotentRetry && (notify_devotees === true || notify_devotees === "true")) {
     try {
       const pushRes = await notificationService.createAndBroadcast({
         type: "session_audio_published",

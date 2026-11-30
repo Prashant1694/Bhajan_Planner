@@ -4,6 +4,12 @@
  * injectable, so reconnect/backoff and stop ordering are unit-tested (tests/studioBroadcast.test.js).
  *
  *   idle -> starting -> live <-> reconnecting -> stopping -> idle
+ *                                  reconnecting -> idle (gave up, or the relay says the stream ended)
+ *
+ * Reconnecting (audit P3.3): retries come quickly (at most 3 s apart), a connection that answers nothing
+ * for 5 s counts as lost, and the studio gives up after the relay's own grace period (120 s; 60 s for a
+ * first connection). A relay that no longer knows the stream (the app restarted) closes the socket with
+ * 4401, and the studio asks it to resume the same stream.
  *
  * Encoded MP3 chunks go to listeners through the ingest socket and, byte for byte, to the SSD stream copy
  * (recorder.pushStreamChunk) whether or not the socket is connected, so a network drop leaves no gap in
@@ -26,12 +32,23 @@
     STOPPING: "stopping"
   });
   const SOCKET_OPEN = 1;
+  const SOCKET_CONNECTING = 0;
   // Close code the relay sends to a broadcaster replaced by a newer connection (services/liveStreamService.js).
   const SUPERSEDED_CLOSE_CODE = 4001;
+  // ... and to a socket whose token is not the live stream's: resume the stream.
+  const UNKNOWN_STREAM_CLOSE_CODE = 4401;
   const RECONNECT_BASE_MS = 1000;
-  const RECONNECT_MAX_MS = 15000;
+  // Every second of waiting is silence for the listeners, and the relay keeps the stream for 120 s.
+  const RECONNECT_MAX_MS = 3000;
+  // The relay answers the ping sent every second: nothing heard for this long means the connection is
+  // gone, even when the browser has not noticed (a Wi-Fi drop often closes nothing).
+  const ANSWER_DEADLINE_MS = 5000;
+  // A socket still connecting after this is abandoned and tried again.
+  const CONNECTING_DEADLINE_MS = 10000;
+  const RECONNECT_GIVE_UP_MS = 120000;
+  const FIRST_CONNECT_DEADLINE_MS = 60000;
 
-  // Exponential backoff with a little jitter: 1 s, 2 s, 4 s ... capped at 15 s.
+  // Exponential backoff with a little jitter: 1 s, 2 s, then 3 s (the cap).
   function reconnectDelayMs(attempt, random = Math.random) {
     const exp = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, Math.max(0, attempt)));
     return Math.round(exp + random() * 250);
@@ -77,6 +94,16 @@
     let reconnectTimer = null;
     let telemetryTimer = null;
     let flushWaiter = null;
+    // Bumped by start, stop and every ending: an await that comes back to an older generation does nothing.
+    let generation = 0;
+    // Since when the studio has had no working connection (null while connected), and whether this
+    // broadcast ever had one.
+    let lostAt = null;
+    let everConnected = false;
+    let lastHeardAt = 0;
+    let socketOpenedAt = 0;
+    // The message for the relay's first answer on a new socket (a socket it refuses also opens first).
+    let pendingAnnouncement = null;
 
     function getState() {
       return Object.assign({}, st);
@@ -119,10 +146,45 @@
       sock.onclose = null;
       try {
         sock.close(code, reason);
-      } catch (_) { }
+      } catch { }
+    }
+
+    function giveUpAfterMs() {
+      return everConnected ? RECONNECT_GIVE_UP_MS : FIRST_CONNECT_DEADLINE_MS;
+    }
+
+    function gaveUp() {
+      return lostAt != null && timers.now() - lostAt >= giveUpAfterMs();
+    }
+
+    // The broadcast ends here (the relay ends its side by itself). Nothing is sent to the server: its stop
+    // ends whatever stream is live, which may by now be another one.
+    function endBroadcast(message) {
+      generation += 1;
+      stopTimers();
+      closeSocket();
+      terminateEncoder();
+      token = null;
+      lostAt = null;
+      setStatus(STATUS.IDLE, { startedAt: null, reconnectAttempts: 0 });
+      onMessage(message, true);
+      stopStreamCopy();
+    }
+
+    function endAfterGivingUp() {
+      endBroadcast(
+        everConnected
+          ? "The connection to the broadcast relay could not be restored within 2 minutes, so the broadcast ended. Press Go Live to start again."
+          : "Could not connect to the broadcast relay within a minute, so the broadcast did not start. Check the connection and press Go Live again."
+      );
     }
 
     function scheduleReconnect() {
+      if (lostAt == null) lostAt = timers.now();
+      if (gaveUp()) {
+        endAfterGivingUp();
+        return;
+      }
       const attempt = st.reconnectAttempts;
       const delay = reconnectDelayMs(attempt, random);
       setStatus(STATUS.RECONNECTING, { reconnectAttempts: attempt + 1 });
@@ -134,26 +196,79 @@
       }, delay);
     }
 
+    // The relay no longer knows this stream (4401: the app restarted, or its grace period ended): ask it to
+    // resume the same stream with this token; it answers with a new one.
+    async function resumeStream() {
+      const gen = generation;
+      if (lostAt == null) lostAt = timers.now();
+      if (gaveUp()) {
+        endAfterGivingUp();
+        return;
+      }
+      setStatus(STATUS.RECONNECTING, { reconnectAttempts: st.reconnectAttempts + 1 });
+      onMessage("The broadcast relay restarted: resuming the stream...", true);
+      let outcome = null;
+      try {
+        outcome = await postJson("/api/admin/live-stream/start", { resume_token: token });
+      } catch { }
+      if (gen !== generation || !token) return;
+      const res = outcome && outcome.res;
+      const data = (outcome && outcome.data) || {};
+      if (res && res.ok && data.success && data.ingestToken) {
+        token = data.ingestToken;
+        openSocket();
+        return;
+      }
+      if (res && [401, 403, 409, 410].includes(res.status)) {
+        endBroadcast(
+          res.status === 401
+            ? "Your admin session has ended, so the broadcast could not be resumed. Sign in again and press Go Live."
+            : `${data.error || "The broadcast ended on the server."} Press Go Live to start again.`
+        );
+        return;
+      }
+      scheduleReconnect(); // the relay is not reachable yet: the next socket asks again
+    }
+
+    // A socket that answers nothing (or never finishes connecting) is replaced.
+    function dropDeadSocket(reason) {
+      closeSocket(4000, reason);
+      if (token && isLive()) scheduleReconnect();
+    }
+
     function openSocket() {
       if (!token || !WebSocketImpl) return;
       closeSocket();
       const sock = new WebSocketImpl(ingestUrl(token));
       sock.binaryType = "arraybuffer";
       ws = sock;
+      socketOpenedAt = timers.now();
       sock.onopen = () => {
         if (ws !== sock) return;
         const wasReconnecting = st.status === STATUS.RECONNECTING;
+        // (The outage ends with the relay's first answer, below: a socket it closes at once with 4401
+        // also opens first.)
+        lastHeardAt = timers.now();
         if (wasReconnecting) setStatus(STATUS.LIVE, { reconnectAttempts: 0 });
-        onMessage(wasReconnecting ? "Reconnected to the broadcast relay." : "Connected to broadcast relay — streaming live audio!", false);
+        pendingAnnouncement = wasReconnecting ? "Reconnected to the broadcast relay." : "Connected to broadcast relay — streaming live audio!";
       };
       sock.onmessage = (ev) => {
+        if (ws === sock) {
+          lastHeardAt = timers.now();
+          everConnected = true;
+          lostAt = null;
+          if (pendingAnnouncement) {
+            onMessage(pendingAnnouncement, false);
+            pendingAnnouncement = null;
+          }
+        }
         try {
           const msg = JSON.parse(ev.data);
           if (msg && msg.type === "pong" && typeof msg.listeners === "number") {
             st.listeners = msg.listeners;
             onListeners(msg.listeners);
           }
-        } catch (_) { }
+        } catch { }
       };
       sock.onclose = (ev) => {
         if (ws !== sock) return;
@@ -164,19 +279,35 @@
           standDown();
           return;
         }
+        if (ev && ev.code === UNKNOWN_STREAM_CLOSE_CODE) {
+          if (token && isLive()) resumeStream();
+          return;
+        }
         if (token && isLive()) scheduleReconnect();
       };
     }
 
+    // Once a second: stats, the ping the relay answers, and the connection's health.
     function startTelemetry() {
       timers.clearInterval(telemetryTimer);
       telemetryTimer = timers.setInterval(() => {
-        if (st.startedAt) onStats({ elapsedMs: timers.now() - st.startedAt, bytesSent: st.bytesSent });
+        const now = timers.now();
+        if (st.startedAt) onStats({ elapsedMs: now - st.startedAt, bytesSent: st.bytesSent });
         if (ws && ws.readyState === SOCKET_OPEN) {
+          if (now - lastHeardAt > ANSWER_DEADLINE_MS) {
+            dropDeadSocket("No answer from the relay");
+            return;
+          }
           try {
             ws.send(JSON.stringify({ type: "ping" }));
-          } catch (_) { }
+          } catch { }
+          return;
         }
+        if (ws && ws.readyState === SOCKET_CONNECTING && now - socketOpenedAt > CONNECTING_DEADLINE_MS) {
+          dropDeadSocket("Connecting took too long");
+          return;
+        }
+        if (isLive() && gaveUp()) endAfterGivingUp();
       }, 1000);
     }
 
@@ -191,7 +322,7 @@
       if (!encoder) return;
       try {
         encoder.terminate();
-      } catch (_) { }
+      } catch { }
       encoder = null;
     }
 
@@ -228,14 +359,14 @@
       let data = {};
       try {
         data = await res.json();
-      } catch (_) { }
+      } catch { }
       return { res, data };
     }
 
     async function notifyServerStopped() {
       try {
         await postJson("/api/admin/live-stream/stop", {});
-      } catch (_) { }
+      } catch { }
     }
 
     async function stopStreamCopy() {
@@ -256,8 +387,12 @@
       if (st.status !== STATUS.IDLE) throw new Error("A broadcast is already running.");
       if (!fetchImpl) throw new Error("Network requests are unavailable in this browser.");
       const kbps = Number(opts.bitrateKbps) || 320;
+      const gen = ++generation;
+      everConnected = false;
+      lostAt = null;
       setStatus(STATUS.STARTING, { bytesSent: 0, listeners: 0, reconnectAttempts: 0, startedAt: null, bitrateKbps: kbps });
 
+      let started = null;
       try {
         const { res, data } = await postJson("/api/admin/live-stream/start", {
           title: opts.title || "Live Bhajan Session",
@@ -267,11 +402,17 @@
           notify_devotees: Boolean(opts.notifyDevotees)
         });
         if (!res.ok || !data.success) throw new Error(data.error || "Failed to start broadcast");
-        token = data.ingestToken;
+        started = data.ingestToken;
       } catch (err) {
-        setStatus(STATUS.IDLE);
+        if (gen === generation) setStatus(STATUS.IDLE);
         throw err;
       }
+      // Stopped while the server was starting the stream: it is ours, so it is stopped again.
+      if (gen !== generation) {
+        await notifyServerStopped();
+        return getState();
+      }
+      token = started;
 
       const rec = getRecorder();
       if (rec && typeof rec.startStreamCopy === "function") {
@@ -280,6 +421,10 @@
         } catch (copyErr) {
           onMessage("Live stream copy could not be saved to the SSD: " + copyErr.message, true);
         }
+      }
+      if (gen !== generation) {
+        await stopStreamCopy();
+        return getState();
       }
 
       try {
@@ -298,6 +443,7 @@
       }
 
       setStatus(STATUS.LIVE, { startedAt: timers.now() });
+      lostAt = timers.now(); // not connected yet: the first connection has a minute
       openSocket();
       startTelemetry();
       return getState();
@@ -313,6 +459,7 @@
     // Superseded by another studio window: stop locally without telling the server (the stream continues
     // from the other window). The SSD stream copy of this window is finalized.
     function standDown() {
+      generation += 1;
       stopTimers();
       terminateEncoder();
       token = null;
@@ -326,6 +473,8 @@
       if (st.status === STATUS.IDLE || st.status === STATUS.STOPPING) {
         return { streamCopy: null, alreadyStopped: true };
       }
+      generation += 1;
+      lostAt = null;
       setStatus(STATUS.STOPPING);
       stopTimers();
       await flushEncoder();
@@ -340,6 +489,7 @@
 
     // Immediate teardown (page unload / tests). Does not contact the server.
     function dispose() {
+      generation += 1;
       stopTimers();
       closeSocket();
       terminateEncoder();
@@ -351,5 +501,14 @@
     return { start, stop, pushPcm, getState, isLive, dispose };
   }
 
-  return { STATUS, SUPERSEDED_CLOSE_CODE, reconnectDelayMs, createBroadcastController };
+  return {
+    STATUS,
+    SUPERSEDED_CLOSE_CODE,
+    UNKNOWN_STREAM_CLOSE_CODE,
+    ANSWER_DEADLINE_MS,
+    RECONNECT_GIVE_UP_MS,
+    FIRST_CONNECT_DEADLINE_MS,
+    reconnectDelayMs,
+    createBroadcastController
+  };
 });

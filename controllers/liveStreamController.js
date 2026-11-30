@@ -42,6 +42,7 @@ function buildPresetList(customRows) {
 // Cloudflare publishing (validation, presign, multipart, SessionAudio publish) lives in the service.
 const r2Upload = require("../services/r2UploadService");
 const { serverFailed } = require("../services/errorResponse");
+const { ipKey } = require("../middleware/security");
 
 // Maps service results / UploadError to HTTP. Unexpected errors are logged and returned as 500.
 async function respondWithUpload(res, label, fallbackMessage, work) {
@@ -50,7 +51,7 @@ async function respondWithUpload(res, label, fallbackMessage, work) {
     return res.json(Object.assign({ success: true }, result));
   } catch (err) {
     if (err instanceof r2Upload.UploadError) {
-      return res.status(err.status).json({ success: false, error: err.message });
+      return res.status(err.status).json({ success: false, error: err.message, ...(err.code ? { code: err.code } : {}) });
     }
     console.error(`${label} error:`, err);
     return res.status(500).json({ success: false, error: (err && err.message) || fallbackMessage });
@@ -155,8 +156,12 @@ exports.startBroadcast = async (req, res) => {
       session_date,
       bitrate_kbps,
       access_mode,
-      notify_devotees
+      notify_devotees,
+      resume_token
     } = req.body || {};
+    // The studio's earlier token: resume that stream (after a restart of the app, or a long drop) instead
+    // of starting a new one (audit P3.3).
+    const resumeToken = typeof resume_token === "string" && /^[a-f0-9]{64}$/.test(resume_token) ? resume_token : null;
 
     const cleanDate = session_date && /^\d{4}-\d{2}-\d{2}$/.test(String(session_date).trim())
       ? String(session_date).trim()
@@ -169,11 +174,13 @@ exports.startBroadcast = async (req, res) => {
       bitrateKbps: Number(bitrate_kbps) || 320,
       accessMode: access_mode === "singers_only" ? "singers_only" : "public",
       adminId: req.session?.adminUserId || req.session?.admin?.id || null,
-      adminName
+      adminName,
+      resumeToken
     });
 
     let pushSummary = null;
-    if (notify_devotees === true || notify_devotees === "true") {
+    // A resumed stream was announced when it started.
+    if (!result.resumed && (notify_devotees === true || notify_devotees === "true")) {
       try {
         const pushRes = await notificationService.createAndBroadcast({
           type: "live_stream",
@@ -181,7 +188,9 @@ exports.startBroadcast = async (req, res) => {
           body: `${result.stream.title} is now streaming live in high quality. Tap to listen.`,
           link: "/?live=1",
           eventKey: `live_stream:${result.stream.streamId}:${Date.now()}`,
-          metadata: { streamId: result.stream.streamId }
+          metadata: { streamId: result.stream.streamId },
+          // A phone that comes online hours later would announce a stream that has ended.
+          ttlSeconds: 3 * 60 * 60
         });
         pushSummary = pushRes.pushSummary || null;
       } catch (pushErr) {
@@ -194,9 +203,13 @@ exports.startBroadcast = async (req, res) => {
       ingestToken: result.ingestToken,
       wsPath: "/ws/live-stream/ingest",
       stream: result.stream,
+      resumed: Boolean(result.resumed),
       pushSummary
     });
   } catch (error) {
+    if (error instanceof liveStreamService.LiveStreamError) {
+      return res.status(error.status).json({ success: false, error: error.message, code: error.code });
+    }
     console.error("startBroadcast error:", error);
     res.status(500).json({ error: "Failed to start live broadcast." });
   }
@@ -374,7 +387,15 @@ exports.getStatus = (req, res) => {
   });
 };
 
+// Too many connections from one address, or in all (audit P3.4): the client tries again later.
+function tooManyListeners(res) {
+  res.setHeader("Retry-After", "30");
+  return res.status(503).json({ error: "Too many listeners right now. Please try again in a moment.", code: "too_many_listeners" });
+}
+
 exports.subscribeEvents = (req, res) => {
+  const address = ipKey(req);
+  if (!liveStreamService.canAccept("events", address)) return tooManyListeners(res);
   res.status(200);
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
@@ -383,7 +404,7 @@ exports.subscribeEvents = (req, res) => {
   if (typeof res.flushHeaders === "function") {
     res.flushHeaders();
   }
-  liveStreamService.addSseClient(req, res);
+  liveStreamService.addSseClient(req, res, { address });
 };
 
 // icy-name carries the stream title for players that show it. HTTP header values must be printable
@@ -415,6 +436,8 @@ exports.streamAudio = (req, res) => {
       error: "This live stream is restricted to signed-in singers. Please sign in via Singer Hub."
     });
   }
+  const address = ipKey(req);
+  if (!liveStreamService.canAccept("audio", address)) return tooManyListeners(res);
 
   res.status(200);
   res.setHeader("Content-Type", "audio/mpeg");
@@ -428,7 +451,8 @@ exports.streamAudio = (req, res) => {
     res.flushHeaders();
   }
 
-  liveStreamService.addAudioListener(req, res);
+  // lid: the player's listener id, so its next answer continues where this one ends (audit P3.4).
+  liveStreamService.addAudioListener(req, res, { address, lid: typeof req.query.lid === "string" ? req.query.lid : null });
 };
 
 exports.getR2Status = (req, res) => {

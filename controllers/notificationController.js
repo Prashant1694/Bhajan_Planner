@@ -465,14 +465,15 @@ exports.sendCustomNotification = async (req, res) => {
       await recordAudit(req, "NOTIFY_ALL_DEVICES", "all devices", `${cleanTitle}: ${cleanBody} -> ${cleanLink}`);
     }
 
+    // The pushes go out after this answer (audit P3.8): the history shows how many arrived.
     const ps = result.pushSummary || {};
-    let msg = "Custom notification saved in-app!";
+    let msg;
     if (!notificationService.isVapidConfigured()) {
-      msg = "Notification saved in-app, but Web Push VAPID keys are not configured on the server.";
-    } else if (ps.sent > 0) {
-      msg = `Notification sent! Delivered native bar push to ${ps.sent} device(s)${ps.inAppOnly ? ` (${ps.inAppOnly} in-app only)` : ""}.`;
+      msg = "Notification saved in the app, but push notifications are not configured on the server (VAPID keys).";
+    } else if (ps.total > 0) {
+      msg = `Notification saved. Sending it to ${ps.total} device(s) now; the history below shows how many received it.`;
     } else {
-      msg = `Notification saved in-app, but 0 native Web Push devices are registered yet${ps.inAppOnly ? ` (${ps.inAppOnly} in-app only)` : ""}.`;
+      msg = "Notification saved in the app. No device has push notifications turned on yet.";
     }
 
     res.json({
@@ -484,34 +485,6 @@ exports.sendCustomNotification = async (req, res) => {
   } catch (error) {
     console.error(`[Req ${req.id || ""}] sendCustomNotification error:`, error);
     res.status(500).json({ error: "Failed to send notification." });
-  }
-};
-
-// ── Admin: Send test notification ────────────────────────────
-exports.sendTestNotification = async (req, res) => {
-  try {
-    const eventKey = `test:${Date.now()}`;
-    const result = await notificationService.createAndBroadcast({
-      type: "test",
-      title: "🔔 Test Notification",
-      body: "This is a test notification from the Bhajan Planner admin panel.",
-      link: "/",
-      eventKey
-    });
-    await recordAudit(req, "NOTIFY_ALL_DEVICES", "all devices", "Test notification");
-    const ps = result.pushSummary || {};
-    let message = "Test notification sent!";
-    if (!notificationService.isVapidConfigured()) {
-      message = "Test saved in-app, but Web Push VAPID keys are not configured on the server.";
-    } else if (ps.sent > 0) {
-      message = `Test notification sent! Delivered native push to ${ps.sent} device(s).`;
-    } else {
-      message = `Test saved in-app, but 0 native Web Push devices are subscribed yet${ps.inAppOnly ? ` (${ps.inAppOnly} in-app only)` : ""}.`;
-    }
-    res.json({ success: true, created: result.created, pushSummary: ps, message });
-  } catch (error) {
-    console.error(`[Req ${req.id || ""}] sendTestNotification error:`, error);
-    res.status(500).json({ error: "Failed to send test notification." });
   }
 };
 

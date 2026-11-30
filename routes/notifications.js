@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const notificationController = require("../controllers/notificationController");
-const { requireLogin, requireApiLogin, requireApiSuperAdmin } = require("../middleware/auth");
+const { requireLogin, requireApiLogin } = require("../middleware/auth");
 const { testPushLimit } = require("../middleware/security");
 
 // ── Public API routes (use device_id for identity) ───────────
@@ -27,12 +27,8 @@ router.post(
   requireApiLogin,
   notificationController.sendCustomNotification
 );
-// The test goes to every device, like a custom notification to all: super admins only (audit P2.8).
-router.post(
-  "/admin/notifications/test",
-  requireApiSuperAdmin,
-  notificationController.sendTestNotification
-);
+// (The admin page's "Send Quick Test" goes to the admin's own device, /api/notifications/test-device:
+// a test to every device is gone, audit P3.8.)
 router.post(
   "/admin/notifications/:id/delete",
   requireApiLogin,

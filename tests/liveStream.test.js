@@ -142,16 +142,14 @@ test("Live Stream E2E: WebSocket 320kbps MP3 ingest, aligned burst, multi-listen
   try {
     const { agent, csrf } = await loginAdminAgent(baseUrl);
 
-    // 1. Unauthorized WebSocket upgrade must fail
-    await new Promise((resolve) => {
+    // 1. A token that is not the live stream's: the socket is closed with 4401, so a studio can tell it
+    //    from a network drop and resume (audit P3.3; it was a raw 401, which browsers report as 1006).
+    const closeCode = await new Promise((resolve) => {
       const badWs = new WebSocket(`ws://127.0.0.1:${port}/ws/live-stream/ingest?token=invalidtoken`);
-      badWs.on("unexpected-response", (req, res) => {
-        assert.strictEqual(res.statusCode, 401);
-        badWs.close();
-        resolve();
-      });
-      badWs.on("error", () => resolve());
+      badWs.on("close", (code) => resolve(code));
+      badWs.on("error", () => {});
     });
+    assert.strictEqual(closeCode, 4401);
 
     // 2. Start 320kbps public broadcast
     const startRes = await agent

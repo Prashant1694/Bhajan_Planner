@@ -10,7 +10,8 @@ const {
   ListObjectsV2Command,
   CreateMultipartUploadCommand,
   CompleteMultipartUploadCommand,
-  AbortMultipartUploadCommand
+  AbortMultipartUploadCommand,
+  HeadObjectCommand
 } = require("@aws-sdk/client-s3");
 
 let s3ClientInstance = null;
@@ -63,6 +64,8 @@ function isCloudflareConfigured() {
 /**
  * Derives public streaming URL for an object key
  */
+// Without CLOUDFLARE_R2_PUBLIC_URL there is no address the public can play: "" (the old fallback made
+// "https://recordings/...", a link that never worked, audit P3.6).
 function getPublicUrlForKey(key) {
   if (!key) return "";
   const publicBase = (process.env.CLOUDFLARE_R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
@@ -70,15 +73,20 @@ function getPublicUrlForKey(key) {
     const cleanKey = key.replace(/^\/+/, "");
     return `${publicBase}/${cleanKey}`;
   }
-  // Fallback if no public domain configured yet
-  return key.startsWith("http") ? key : `https://${key}`;
+  return /^https?:\/\//i.test(key) ? key : "";
 }
+
+// The listing reads the whole bucket, page by page (it read only the first 150 keys in name order, so new
+// recordings were missing once the bucket grew, audit P3.6), and keeps the newest LIST_MAX audio files.
+const LIST_PAGE = 1000;
+const LIST_MAX_PAGES = 20;
+const LIST_MAX = 500;
 
 /**
  * Lists available audio recordings in the Cloudflare R2 bucket.
  * Returns empty array with status if credentials are not yet configured.
  */
-async function listR2AudioFiles() {
+async function listR2AudioFiles({ prefix } = {}) {
   const bucketName = process.env.CLOUDFLARE_R2_BUCKET_NAME;
   const client = getS3Client();
 
@@ -91,13 +99,23 @@ async function listR2AudioFiles() {
   }
 
   try {
-    const cmd = new ListObjectsV2Command({
-      Bucket: bucketName,
-      MaxKeys: 150
-    });
-
-    const response = await client.send(cmd);
-    const contents = response.Contents || [];
+    const contents = [];
+    let token;
+    let truncated = false;
+    for (let page = 0; page < LIST_MAX_PAGES; page++) {
+      const response = await client.send(
+        new ListObjectsV2Command({
+          Bucket: bucketName,
+          MaxKeys: LIST_PAGE,
+          ...(prefix ? { Prefix: prefix } : {}),
+          ...(token ? { ContinuationToken: token } : {})
+        })
+      );
+      contents.push(...(response.Contents || []));
+      token = response.IsTruncated ? response.NextContinuationToken : null;
+      if (!token) break;
+      if (page === LIST_MAX_PAGES - 1) truncated = true;
+    }
 
     // Filter to audio extensions
     const audioRegex = /\.(mp3|m4a|aac|wav|ogg|flac|opus)$/i;
@@ -120,12 +138,14 @@ async function listR2AudioFiles() {
           url: publicUrl
         };
       })
-      .sort((a, b) => new Date(b.lastModified) - new Date(a.lastModified));
+      .sort((a, b) => new Date(b.lastModified) - new Date(a.lastModified))
+      .slice(0, LIST_MAX);
 
     return {
       configured: true,
       files: files,
-      count: files.length
+      count: files.length,
+      ...(truncated ? { truncated: true } : {})
     };
   } catch (err) {
     console.error("Cloudflare R2 ListObjects error:", err.message);
@@ -349,6 +369,32 @@ async function completeMultipartUpload({ key, uploadId, parts }) {
       etag: res && res.ETag ? res.ETag : ""
     };
   } catch (err) {
+    // A retry of a completion that went through (the answer was lost): R2 no longer knows the upload,
+    // but the file is there. Anything else without the upload: the caller starts again (audit P3.6).
+    if (isNoSuchUpload(err)) {
+      const head = await headObject(client, bucket, cleanKey);
+      if (head) {
+        return { key: cleanKey, publicUrl: getPublicUrlForKey(cleanKey), etag: head.ETag || "", alreadyCompleted: true };
+      }
+      const gone = new Error("This upload is no longer open: it expired or was cancelled. Start the upload again.");
+      gone.code = "no_such_upload";
+      throw gone;
+    }
+    throw formatR2Error(err);
+  }
+}
+
+function isNoSuchUpload(err) {
+  return Boolean(err && (err.name === "NoSuchUpload" || err.Code === "NoSuchUpload" || err.code === "NoSuchUpload"));
+}
+
+// The object's metadata, or null when it is not there.
+async function headObject(client, bucket, key) {
+  try {
+    return await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+  } catch (err) {
+    const status = err && err.$metadata && err.$metadata.httpStatusCode;
+    if (status === 404 || (err && (err.name === "NotFound" || err.name === "NoSuchKey"))) return null;
     throw formatR2Error(err);
   }
 }
