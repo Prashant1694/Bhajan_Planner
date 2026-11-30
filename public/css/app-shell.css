@@ -991,10 +991,7 @@ a.nav-link {
 
 /* ── WP1.4 Mobile Backdrop-Filter & Sacred Orbs Policy ── */
 @media (max-width: 1023px), (hover: none) {
-  *:not(.bp-blur) {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
+  /* (Blur itself is switched off in native.css, for every page: audit P5.5.) */
   .sacred-orb {
     animation: none !important;
   }

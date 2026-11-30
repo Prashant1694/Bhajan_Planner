@@ -174,3 +174,10 @@ test("P5.4: the Activity Monitor's table cells are styled", () => {
     assert.ok(admin.includes(`body.admin-page ${cls} {`), `${cls} has a rule`);
   }
 });
+
+test("P5.5: on phones and touch tablets only .bp-blur surfaces are blurred, on every page", () => {
+  const native = read("public/css/native.css");
+  assert.match(native, /@media \(max-width: 1023px\), \(hover: none\) \{\s*html body \*:not\(\.bp-blur\):not\(#bp-keep-blur\) \{\s*backdrop-filter: none !important;/);
+  const shell = read("public/css/app-shell.css");
+  assert.doesNotMatch(shell, /\*:not\(\.bp-blur\) \{\s*backdrop-filter: none !important;/, "one switch, in native.css (admin pages load it too)");
+});

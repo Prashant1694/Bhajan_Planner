@@ -1043,3 +1043,15 @@ html body :is(a, button, summary, select, [role="button"], [tabindex]:not(input)
     display: none !important;
   }
 }
+
+/* Blur is costly on phones and touch tablets (every frame redraws what is behind it): off everywhere except the
+   surfaces marked .bp-blur (the bottom nav, the quick lyrics sheet). The switch was in app-shell.css, so admin
+   pages did not have it, and the header's, the dialogs' and submit-glass.css's !important blurs beat it (audit
+   P5.5). The surfaces it reaches are 92-96% opaque, so they look the same without it. (:not(#bp-keep-blur)
+   matches every element and gives the rule an id's weight, over admin.css's own !important blurs.) */
+@media (max-width: 1023px), (hover: none) {
+  html body *:not(.bp-blur):not(#bp-keep-blur) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
