@@ -102,6 +102,16 @@
   let asioSocket = null;
   let bridgeInputOffThread = false;
   let bridgeMonitorSocket = null;
+  // Reconnecting to the laptop's audio bridge (audit P3.5): each socket comes back by itself with growing
+  // waits, and a banner says so meanwhile. "capture" keeps what a new live-input socket needs: the input
+  // node its audio goes into, and the handlers.
+  const bridgeReconnect = {
+    capture: { timer: null, attempt: 0, node: null, channels: 2, onmessage: null, onclose: null },
+    monitor: { timer: null, attempt: 0 },
+    storage: { timer: null, attempt: 0 }
+  };
+  let lastBridgeInfoMeta = null;
+  const reconnectDelayMs = (attempt, maxMs) => Math.min(maxMs, 1000 * Math.pow(2, Math.max(0, attempt)));
   // The laptop's recordings folder through the bridge's storage channel (live-stream-bridge-storage.js).
   let bridgeStorage = null;
   let bridgeStorageConnecting = false;
@@ -825,11 +835,15 @@
         bridgeStorage.onClose(() => {
           window.LiveStudioRecorder.setBridgeStorageRoot(null);
           onBridgeStorageChanged({ connected: false });
+          scheduleStorageReconnect();
+          updateBridgeBanner();
         });
       }
       const info = await bridgeStorage.connect();
       window.LiveStudioRecorder.setBridgeStorageRoot(bridgeStorage.rootHandle(), (info && info.storage) || {});
       onBridgeStorageChanged({ connected: true, info });
+      bridgeReconnect.storage.attempt = 0;
+      updateBridgeBanner();
     } catch (_) {
       // not available: keep the current default storage
     } finally {
@@ -915,6 +929,49 @@
     return sock;
   }
 
+  // While the studio needs the bridge and a connection to it is down: what the operator should know.
+  function updateBridgeBanner() {
+    const banner = $("lsBridgeBanner");
+    if (!banner) return;
+    const captureDown = activeSourceMode === "asio" && Boolean(audioCtx) && !(asioSocket && asioSocket.readyState === 1);
+    const caps = (lastBridgeInfoMeta && lastBridgeInfoMeta.capabilities) || [];
+    const storageDown = Boolean(bridgeStorage) && caps.includes("storage") && !bridgeStorage.isOpen();
+    const recording = Boolean(window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording && window.LiveStudioRecorder.isRecording());
+    const show = captureDown || (storageDown && (recording || activeSourceMode === "asio"));
+    banner.classList.toggle("ls-is-hidden", !show);
+    if (show) {
+      banner.textContent = recording
+        ? "The audio bridge on this laptop is not connected. Reconnecting… The bridge goes on recording the stems meanwhile."
+        : "The audio bridge on this laptop is not connected. Reconnecting…";
+    }
+  }
+
+  function scheduleStorageReconnect() {
+    const r = bridgeReconnect.storage;
+    if (r.timer || !lastBridgeInfoMeta) return;
+    r.timer = setTimeout(async () => {
+      r.timer = null;
+      await ensureBridgeStorage(lastBridgeInfoMeta);
+      if (bridgeStorage && bridgeStorage.isOpen()) r.attempt = 0;
+      else scheduleStorageReconnect();
+      updateBridgeBanner();
+    }, reconnectDelayMs(r.attempt++, 8000));
+  }
+
+  // Waits (up to ms) for the bridge's storage connection, connecting it again if it dropped: a short drop
+  // must neither turn a bridge recording into a browser one nor leave the bridge recording after Stop.
+  async function waitForBridgeStorage(ms) {
+    if (bridgeStorage && bridgeStorage.isOpen()) return true;
+    if (!lastBridgeInfoMeta) return false;
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      await ensureBridgeStorage(lastBridgeInfoMeta);
+      if (bridgeStorage && bridgeStorage.isOpen()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return Boolean(bridgeStorage && bridgeStorage.isOpen());
+  }
+
   function bridgeStemsAvailable() {
     const caps = ((studioStore.get().bridge || {}).capabilities) || [];
     return Boolean(bridgeStorage && bridgeStorage.isOpen() && caps.includes("record-stems"));
@@ -922,6 +979,7 @@
 
   function handleBridgeInfoMeta(meta) {
     if (!meta || meta.type !== "bridge-info") return;
+    lastBridgeInfoMeta = meta;
     // Version handshake: warn once per bridge version if the laptop bridge and this page differ.
     const versionCheck = BridgeProto.checkBridgeVersion(meta);
     const versionKey = `${versionCheck.version}|${versionCheck.bridgeVersion || ""}`;
@@ -2310,26 +2368,7 @@
         sock.onopen = () => {
           asioSocket = sock;
           clearTimeout(connTimer);
-          if (preferredBridgeDeviceId && preferredBridgeDeviceId !== "none") {
-            try {
-              sock.send(JSON.stringify({ type: "select-device", deviceId: preferredBridgeDeviceId }));
-            } catch (_) { }
-          }
-          if (rawMcSubscribers.size > 0) {
-            try {
-              sock.send(JSON.stringify({ type: "set-multichannel-tap", enabled: true }));
-            } catch (_) { }
-          }
-          try {
-            lastSentBridgeRouting = `${activeConfig.ch1InputSource}|${activeConfig.ch2InputSource}`;
-            sock.send(
-              JSON.stringify({
-                type: "set-routing",
-                ch1: activeConfig.ch1InputSource,
-                ch2: activeConfig.ch2InputSource
-              })
-            );
-          } catch (_) { }
+          sendBridgeCaptureSetup(sock);
           helloWaitTimer = setTimeout(() => {
             if (!settled) {
               settled = true;
@@ -2545,12 +2584,23 @@
           }
         }
       };
-      asioSocket.onclose = () => {
+      // A dropped live input reconnects into this same node (audit P3.5: it only showed "disconnected").
+      const onCaptureClose = () => {
         if (soundcheckSession && window.LiveStreamSoundcheck) {
           window.LiveStreamSoundcheck.markDisconnected(soundcheckSession, "ASIO bridge disconnected");
           refreshSoundcheckUi();
         }
+        showStudioMessage("The audio bridge disconnected. Reconnecting…", true);
+        scheduleCaptureReconnect();
       };
+      asioSocket.onclose = onCaptureClose;
+      Object.assign(bridgeReconnect.capture, {
+        node: asioNode,
+        channels: hwChannels,
+        onmessage: asioSocket.onmessage,
+        onclose: onCaptureClose,
+        attempt: 0
+      });
       source = asioNode;
     } else {
       source = audioCtx.createMediaStreamSource(mediaStream);
@@ -2652,6 +2702,7 @@
   }
 
   async function releaseAudioEngine() {
+    stopCaptureReconnect();
     if (meterRaf) {
       window.cancelAnimationFrame(meterRaf);
       meterRaf = null;
@@ -3153,6 +3204,78 @@
     bpmc: (_pkt, raw) => dispatchBpmcBinaryPacket(raw)
   });
 
+  // What a new live-input socket tells the bridge: the device, the multichannel tap, the routing.
+  function sendBridgeCaptureSetup(sock) {
+    if (preferredBridgeDeviceId && preferredBridgeDeviceId !== "none") {
+      try {
+        sock.send(JSON.stringify({ type: "select-device", deviceId: preferredBridgeDeviceId }));
+      } catch (_) { }
+    }
+    if (rawMcSubscribers.size > 0) {
+      try {
+        sock.send(JSON.stringify({ type: "set-multichannel-tap", enabled: true }));
+      } catch (_) { }
+    }
+    try {
+      lastSentBridgeRouting = `${activeConfig.ch1InputSource}|${activeConfig.ch2InputSource}`;
+      sock.send(
+        JSON.stringify({
+          type: "set-routing",
+          ch1: activeConfig.ch1InputSource,
+          ch2: activeConfig.ch2InputSource
+        })
+      );
+    } catch (_) { }
+  }
+
+  // The live-input socket dropped while the engine runs on the bridge: a new one, into the same input node.
+  function scheduleCaptureReconnect() {
+    const r = bridgeReconnect.capture;
+    if (r.timer || !audioCtx || activeSourceMode !== "asio" || !r.node) return;
+    updateBridgeBanner();
+    r.timer = setTimeout(() => {
+      r.timer = null;
+      if (!audioCtx || activeSourceMode !== "asio" || !r.node) return;
+      if (asioSocket && asioSocket.readyState === 1) return;
+      const sock = openBridgeInputSocket(BridgeProto.bridgeUrl());
+      sock.onopen = () => {
+        if (!audioCtx || activeSourceMode !== "asio" || !r.node) {
+          try { sock.close(); } catch { }
+          return;
+        }
+        asioSocket = sock;
+        r.attempt = 0;
+        sendBridgeCaptureSetup(sock);
+        bridgeInputOffThread = typeof sock.attachPcmPort === "function" && sock.attachPcmPort(r.node, r.channels);
+        sock.onmessage = r.onmessage;
+        sock.onclose = r.onclose;
+        updateBridgeBanner();
+        showStudioMessage("The audio bridge is connected again.", false);
+      };
+      sock.onerror = () => { };
+      sock.onclose = () => scheduleCaptureReconnect(); // not open yet: try again a little later
+    }, reconnectDelayMs(r.attempt++, 8000));
+  }
+
+  function stopCaptureReconnect() {
+    const r = bridgeReconnect.capture;
+    clearTimeout(r.timer);
+    r.timer = null;
+    r.attempt = 0;
+    r.node = null;
+    r.onmessage = null;
+    r.onclose = null;
+  }
+
+  function scheduleMonitorReconnect() {
+    const r = bridgeReconnect.monitor;
+    if (r.timer || $("lsCaptureBackendSelect")?.value !== "asio" || audioCtx) return;
+    r.timer = setTimeout(() => {
+      r.timer = null;
+      connectPassiveBridgeMonitor();
+    }, reconnectDelayMs(r.attempt++, 15000));
+  }
+
   function connectPassiveBridgeMonitor() {
     if (asioSocket && asioSocket.readyState === 1) return;
     if (bridgeMonitorSocket && (bridgeMonitorSocket.readyState === 0 || bridgeMonitorSocket.readyState === 1)) return;
@@ -3162,6 +3285,7 @@
       sock.binaryType = "arraybuffer";
       bridgeMonitorSocket = sock;
       sock.onopen = () => {
+        bridgeReconnect.monitor.attempt = 0;
         try {
           sock.send(JSON.stringify({ type: "set-client-mode", mode: "monitor" }));
           if (rawMcSubscribers.size > 0) {
@@ -3175,8 +3299,10 @@
       };
       sock.onclose = () => {
         if (bridgeMonitorSocket === sock) bridgeMonitorSocket = null;
-        // the bridge went away (stopped, or the laptop's launcher restarted it): offer to start it
+        // the bridge went away (stopped, or the laptop's launcher restarted it): offer to start it, and
+        // look for it again now and then (audit P3.5: the monitor stayed gone until the page was reloaded)
         if (!(asioSocket && asioSocket.readyState === 1)) setBridgeStartButton(false);
+        scheduleMonitorReconnect();
       };
     } catch (_) { }
   }
@@ -4203,6 +4329,11 @@
         // Bridge mode: the bridge writes CH1 / CH2 itself, straight from the interface (bit-exact, on the
         // interface clock, unaffected by the browser). If it cannot, the browser records them as before.
         let bridgeStemNote = "";
+        // A storage connection that just dropped comes back first (up to 5 s), rather than the stems
+        // quietly going to the browser instead of the bridge (audit P3.5).
+        if (activeSourceMode === "asio" && (lastBridgeInfoMeta?.capabilities || []).includes("record-stems")) {
+          await waitForBridgeStorage(5000);
+        }
         if (activeSourceMode === "asio" && bridgeStemsAvailable()) {
           // The bridge starts first, into a folder of this take's own: if it refuses, nothing exists yet
           // that would need cleaning up (a failed start once deleted the live stream copy's whole folder).
@@ -4427,6 +4558,8 @@
         let bridgeStop = null;
         if (window.LiveStudioRecorder.getState().externalStems) {
           try {
+            // The stop must reach the bridge, or it goes on recording: wait for its connection (up to 15 s).
+            await waitForBridgeStorage(15000);
             const stopped = await bridgeStorage.recordStop();
             bridgeStop = (stopped && stopped.recording) || null;
             window.LiveStudioRecorder.updateExternalStemProgress((stopped && stopped.recording) || {});

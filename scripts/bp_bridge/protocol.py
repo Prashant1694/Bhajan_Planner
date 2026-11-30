@@ -15,7 +15,7 @@ import struct
 #   2 = protocolVersion + capabilities in the hello, capture stats in input-levels / pong
 #   3 = bit-exact stem recording in the bridge + the recordings-folder storage channel (?mode=storage)
 PROTOCOL_VERSION = 3
-BRIDGE_VERSION = "2026.11.30.2"
+BRIDGE_VERSION = "2026.11.30.3"
 LEGACY_PROTOCOL_NAME = "BPAS-v1"
 CAPABILITIES = (
     "bpas",

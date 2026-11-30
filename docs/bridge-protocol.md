@@ -51,6 +51,20 @@ its own (recording and storage never wait for it), it shows one site at a time (
 meanwhile), at most 3 dialogs in 10 minutes, and **No** is the default button; a No holds until the bridge
 restarts. The bridge listens on `127.0.0.1` only: `--host` with any other address is refused at start-up.
 
+**Slow connections and long requests** (bridge 2026.11.30.3). Each capture or monitor connection has a queue of
+its own, sent in order by a task of its own: one connection that cannot keep up no longer holds up the others'
+audio. A connection whose oldest waiting message is 2 s old (or that has 16 MB waiting) is closed, and the studio
+connects again. On the storage connection, requests that can take long (`choose-folder`, `vst3-editor`,
+`vst3-scan`, `vst3-add-folder`, `vst3-describe`, `hash`, `copy`) run beside the others, so their answers can come
+after the answers of later requests: every answer carries its request `id`. File writes and reads keep their order.
+
+**Reconnecting** (the studio). A capture, monitor or storage connection that drops is opened again by the studio
+after 1, 2, 4 ... seconds (at most 8 s; the monitor at most 15 s). The capture connection goes back into the same
+audio input of the running engine, with the routing and multichannel tap sent again. While the studio needs the
+bridge and a connection is down, a banner says so. Starting a recording waits up to 5 s for the storage
+connection (rather than recording the stems in the browser), and stopping one up to 15 s (the bridge goes on
+recording until the stop reaches it).
+
 ## Bridge -> studio (text frames, JSON)
 
 **`bridge-info`** (hello, sent on connect and after any device / routing change):

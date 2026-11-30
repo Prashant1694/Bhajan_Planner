@@ -239,6 +239,9 @@
 
   <div class="ls-warning-banner" id="lsStudioNotice" style="display:none;"></div>
 
+  <%# Shown while the studio needs the laptop's audio bridge and a connection to it is down (audit P3.5). %>
+  <div class="ls-warning-banner ls-is-hidden" id="lsBridgeBanner" role="status" aria-live="polite"></div>
+
   <div class="ls-warning-banner" id="lsMonoWarning" style="display:none;">
     <strong>Mono Input Detected:</strong> Windows gave Chrome only <strong>1 mono channel</strong>. Set Windows Sound
     Recording Format to <strong>2 channel, 24-bit, 48000 Hz</strong> and disable Exclusive Mode, OR select <strong>Local Native ASIO Bridge</strong>.
@@ -2114,4 +2117,4 @@
 <script src="/js/live-stream-finish-session.js?v=1.1"></script>
 <script src="/js/live-stream-export-sinks.js?v=1.0"></script>
 <script src="/js/live-stream-daw-ui.js?v=10.3"></script>
-<script src="/js/live-stream-studio.js?v=10.3"></script>
+<script src="/js/live-stream-studio.js?v=10.4"></script>

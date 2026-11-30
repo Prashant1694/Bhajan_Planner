@@ -21,6 +21,7 @@ import asyncio
 import base64
 import ctypes
 from ctypes import wintypes
+import collections
 import hashlib
 import json
 import math
@@ -900,6 +901,87 @@ def _ws_unmask(payload, mask_key):
     except Exception:
         key = (bytes(mask_key) * (n // 4 + 1))[:n]
         return (int.from_bytes(payload, "little") ^ int.from_bytes(key, "little")).to_bytes(n, "little")
+
+
+# A studio connection that cannot take the audio as fast as it comes (a busy browser, a stalled tab) is
+# dropped once its oldest waiting message is this old; it reconnects. It used to hold up every other client:
+# the audio was sent to each in turn, waiting for each (audit P3.5).
+SEND_LAG_LIMIT_S = 2.0
+OUTBOX_MAX_BYTES = 16 * 1024 * 1024
+
+
+class ClientOutbox:
+    """What waits to be sent to one client, sent in order by a task of its own.
+
+    send(payload, is_text) is a coroutine that sends one message; on_drop(reason) is called once when the
+    client falls SEND_LAG_LIMIT_S behind (or its send fails), and nothing more is sent to it."""
+
+    def __init__(self, send, on_drop, clock=time.monotonic, lag_limit_s=SEND_LAG_LIMIT_S, max_bytes=OUTBOX_MAX_BYTES):
+        self._send = send
+        self._on_drop = on_drop
+        self._clock = clock
+        self._lag_limit_s = lag_limit_s
+        self._max_bytes = max_bytes
+        self._items = collections.deque()
+        self._bytes = 0
+        self._wakeup = asyncio.Event()
+        self.closed = False
+        self.dropped = None
+        self._task = asyncio.ensure_future(self._run())
+
+    def put(self, payload, is_text=False):
+        """Queues a message; False when the client is (now) dropped."""
+        if self.closed:
+            return False
+        now = self._clock()
+        if self._items and now - self._items[0][2] > self._lag_limit_s:
+            self._drop(f"{self._lag_limit_s:g} s behind")
+            return False
+        if self._bytes + len(payload) > self._max_bytes:
+            self._drop("too much waiting")
+            return False
+        self._items.append((payload, is_text, now))
+        self._bytes += len(payload)
+        self._wakeup.set()
+        return True
+
+    def waiting(self):
+        return len(self._items)
+
+    async def _run(self):
+        try:
+            while not self.closed:
+                if not self._items:
+                    self._wakeup.clear()
+                    await self._wakeup.wait()
+                    continue
+                payload, is_text, _ = self._items.popleft()
+                self._bytes -= len(payload)
+                await self._send(payload, is_text)
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            self._drop("send failed")
+
+    def _drop(self, reason):
+        if self.closed:
+            return
+        self.closed = True
+        self.dropped = reason
+        self._items.clear()
+        self._bytes = 0
+        self._wakeup.set()
+        try:
+            self._on_drop(reason)
+        except Exception:
+            pass
+
+    def close(self):
+        self.closed = True
+        self._items.clear()
+        self._wakeup.set()
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
 
 
 class StdlibWsClient:
@@ -2324,31 +2406,74 @@ async def run_bridge(
     multichannel_clients = set()
     local_programs = set()  # connections without an Origin header: programs on this laptop, not web pages
 
+    # Per studio connection: its outbox (audio, levels, hello and replies, in order) and a lock so that
+    # only one message is being sent to it at a time (storage replies can come from background requests).
+    outboxes = {}
+    send_locks = {}
+
     def _discard_client(c):
         clients.discard(c)
         monitor_only_clients.discard(c)
         multichannel_clients.discard(c)
         raw_mc_state["enabled"] = len(multichannel_clients) > 0
 
+    def _lock_for(client):
+        lock = send_locks.get(client)
+        if lock is None:
+            lock = send_locks[client] = asyncio.Lock()
+        return lock
+
     async def send_text_to_client(client, text_msg):
-        if hasattr(client, "send_text"):
-            await client.send_text(text_msg)
-        else:
-            await client.send(text_msg)
+        async with _lock_for(client):
+            if hasattr(client, "send_text"):
+                await client.send_text(text_msg)
+            else:
+                await client.send(text_msg)
 
     async def send_binary_to_client(client, payload):
-        if hasattr(client, "send_binary"):
-            await client.send_binary(payload)
-        else:
-            await client.send(payload)
+        async with _lock_for(client):
+            if hasattr(client, "send_binary"):
+                await client.send_binary(payload)
+            else:
+                await client.send(payload)
+
+    def open_outbox(client):
+        async def send(payload, is_text):
+            if is_text:
+                await send_text_to_client(client, payload)
+            else:
+                await send_binary_to_client(client, payload)
+
+        def on_drop(reason):
+            print(f"[BhajanPlanner Audio Bridge] Dropped a studio connection that could not keep up ({reason}); it reconnects.")
+            _discard_client(client)
+            try:
+                if hasattr(client, "writer"):
+                    client.close()
+                    client.writer.close()
+                else:
+                    asyncio.ensure_future(client.close(code=1013, reason="too slow"))
+            except Exception:
+                pass
+
+        outboxes[client] = ClientOutbox(send, on_drop)
+
+    def close_outbox(client):
+        box = outboxes.pop(client, None)
+        if box is not None:
+            box.close()
+        send_locks.pop(client, None)
+
+    # Never waits for the client: the message goes to its outbox.
+    def queue_send(client, payload, is_text):
+        box = outboxes.get(client)
+        if box is not None:
+            box.put(payload, is_text)
 
     async def broadcast_hello():
         msg = build_hello()
         for c in list(clients):
-            try:
-                await send_text_to_client(c, msg)
-            except Exception:
-                _discard_client(c)
+            queue_send(c, msg, True)
 
     # ---- storage channel (?mode=storage): recordings-folder file operations + stem recording ------------
     def storage_hello():
@@ -2555,6 +2680,27 @@ async def run_bridge(
         except Exception as err:
             await storage_reply(client, rid, False, error=str(err), code="io")
 
+    # Requests that can take long (a dialog, a plugin's editor window, scanning plugins, hashing or copying a
+    # big file) run beside the others: they held up every later request on the same connection, record start
+    # and stop included (audit P3.5). Replies carry the request id, so their order does not matter.
+    LONG_STORAGE_OPS = {"choose-folder", "vst3-editor", "vst3-scan", "vst3-add-folder", "vst3-describe", "hash", "copy"}
+
+    async def dispatch_storage_text(client, raw_text, background):
+        try:
+            op = str((json.loads(raw_text) or {}).get("op") or "")
+        except Exception:
+            op = ""
+        if op in LONG_STORAGE_OPS:
+            task = asyncio.ensure_future(handle_storage_text(client, raw_text))
+            background.add(task)
+            task.add_done_callback(background.discard)
+            return
+        await handle_storage_text(client, raw_text)
+
+    def cancel_background(background):
+        for task in list(background):
+            task.cancel()
+
     async def handle_storage_binary(client, payload):
         parsed = parse_file_write(payload)
         if parsed is None:
@@ -2588,7 +2734,7 @@ async def run_bridge(
             return
         ctype = cmd.get("type")
         if ctype == "ping":
-            await send_text_to_client(client, json.dumps({"type": "pong", **capture_stats()}))
+            queue_send(client, json.dumps({"type": "pong", **capture_stats()}), True)
         elif ctype == "set-client-mode":
             if str(cmd.get("mode", "")).lower() == "monitor":
                 monitor_only_clients.add(client)
@@ -2628,7 +2774,7 @@ async def run_bridge(
             await broadcast_hello()
         elif ctype == "open-asio-panel":
             opened = controller.open_asio_panel()
-            await send_text_to_client(
+            queue_send(
                 client,
                 json.dumps(
                     {
@@ -2639,6 +2785,7 @@ async def run_bridge(
                         else "Driver panel only applies when an ASIO driver is active.",
                     }
                 ),
+                True,
             )
 
     async def broadcast_loop():
@@ -2647,25 +2794,15 @@ async def run_bridge(
             try:
                 pkt = pcm_queue.get_nowait()
                 did_work = True
-                audio_clients = [c for c in list(clients) if c not in monitor_only_clients]
-                if audio_clients:
-                    for c in audio_clients:
-                        try:
-                            await send_binary_to_client(c, pkt)
-                        except Exception:
-                            _discard_client(c)
+                for c in [c for c in list(clients) if c not in monitor_only_clients]:
+                    queue_send(c, pkt, False)
             except queue.Empty:
                 pass
             try:
                 mc_pkt = raw_mc_queue.get_nowait()
                 did_work = True
-                mc_targets = [c for c in list(multichannel_clients) if c in clients]
-                if mc_targets:
-                    for c in mc_targets:
-                        try:
-                            await send_binary_to_client(c, mc_pkt)
-                        except Exception:
-                            _discard_client(c)
+                for c in [c for c in list(multichannel_clients) if c in clients]:
+                    queue_send(c, mc_pkt, False)
             except queue.Empty:
                 pass
             if not did_work:
@@ -2721,10 +2858,7 @@ async def run_bridge(
                     }
                 )
             for c in list(clients):
-                try:
-                    await send_text_to_client(c, payload)
-                except Exception:
-                    _discard_client(c)
+                queue_send(c, payload, True)
 
     async def refresh_device_list():
         """Re-reads the devices (a hot-plug, or the studio's refresh). While stems are being recorded the
@@ -2775,20 +2909,24 @@ async def run_bridge(
                 if mode == "storage":
                     storage_clients.add(ws)
                     await ws.send(storage_hello())
+                    background = set()
                     try:
                         async for raw in ws:
                             if isinstance(raw, (bytes, bytearray)):
                                 await handle_storage_binary(ws, raw)
                             else:
-                                await handle_storage_text(ws, raw)
+                                await dispatch_storage_text(ws, raw, background)
                     finally:
+                        cancel_background(background)
                         storage_clients.discard(ws)
                         local_programs.discard(ws)
+                        send_locks.pop(ws, None)
                     return
+                await ws.send(build_hello())
                 clients.add(ws)
                 if mode == "monitor":
                     monitor_only_clients.add(ws)
-                await ws.send(build_hello())
+                open_outbox(ws)
                 await acquire_device()
                 try:
                     async for raw in ws:
@@ -2796,6 +2934,7 @@ async def run_bridge(
                             await handle_client_command(ws, raw)
                 finally:
                     _discard_client(ws)
+                    close_outbox(ws)
                     local_programs.discard(ws)
                     schedule_release()
 
@@ -2858,19 +2997,24 @@ async def run_bridge(
                     if mode == "storage":
                         storage_clients.add(client)
                         await client.send_text(storage_hello())
-                        while not client.closed and not stop_event.is_set():
-                            msg = await client.read_message()
-                            if msg is None:
-                                break
-                            if isinstance(msg, (bytes, bytearray)):
-                                await handle_storage_binary(client, msg)
-                            elif msg:
-                                await handle_storage_text(client, msg)
+                        background = set()
+                        try:
+                            while not client.closed and not stop_event.is_set():
+                                msg = await client.read_message()
+                                if msg is None:
+                                    break
+                                if isinstance(msg, (bytes, bytearray)):
+                                    await handle_storage_binary(client, msg)
+                                elif msg:
+                                    await dispatch_storage_text(client, msg, background)
+                        finally:
+                            cancel_background(background)
                         return
+                    await client.send_text(build_hello())
                     clients.add(client)
                     if mode == "monitor":
                         monitor_only_clients.add(client)
-                    await client.send_text(build_hello())
+                    open_outbox(client)
                     await acquire_device()
                     while not client.closed and not stop_event.is_set():
                         msg = await client.read_message()
@@ -2884,6 +3028,7 @@ async def run_bridge(
                     if client is not None:
                         client.close()
                         _discard_client(client)
+                        close_outbox(client)
                         storage_clients.discard(client)
                         local_programs.discard(client)
                     for c in list(clients):

@@ -156,6 +156,8 @@ class BridgeServerTests(unittest.TestCase):
         if self.task is not None:
             self.loop.call_soon_threadsafe(self.task.cancel)
         self.thread.join(5)
+        if not self.thread.is_alive():
+            self.loop.close()
         (bridge._list_hardware_audio_devices, bridge.enumerate_windows_asio_registry, bridge._get_active_capture_endpoint_ids, bridge._TEST_SOURCE) = self.saved
         if self.saved_env is None:
             os.environ.pop("APPDATA", None)
