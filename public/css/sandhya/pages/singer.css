@@ -1,0 +1,209 @@
+/* The singer pages built on Sandhya (redesign R2): the page frame, the evening sky's art, then each page's own parts.
+   The components are in components.css and the colours in tokens.css: this file keeps to the same rules (no raw
+   colour, no font shorthand, layers from the scale), which the token test checks. */
+
+/* ---------- A page in the app ---------- */
+.sd-page {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: var(--sd-space-4) var(--sd-space-4) var(--sd-space-8);
+}
+
+/* ---------- The evening sky's art: the mandir, Swami, the lotus (views/partials/sd-hero-art.ejs) ---------- */
+/* Swami's body sits left of the photo's middle (the letters in his hand reach right): the photo moves right so that
+   he is over the lotus's middle, and its cropped lower edge goes behind the lotus. */
+.sd-hero-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 50 / 43;
+}
+
+.sd-hero-art__mandir {
+  position: absolute;
+  bottom: 18%;
+  left: -14%;
+  width: 128%;
+  height: auto;
+  fill: var(--sd-on-sky);
+  opacity: 0.16;
+}
+
+.sd-hero-art picture {
+  position: absolute;
+  bottom: 5%;
+  left: 21.9%;
+  width: 76%;
+}
+
+.sd-hero-art__photo {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sd-hero-art__lotus {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: auto;
+}
+
+.sd-hero-art__heart {
+  fill: var(--sd-lotus-heart);
+  opacity: 0.6;
+}
+
+.sd-hero-art__petal {
+  fill: var(--sd-lotus);
+}
+
+.sd-hero-art__petal--deep {
+  fill: var(--sd-lotus-deep);
+}
+
+.sd-hero-art__petal--front {
+  stroke: var(--sd-lotus-deep);
+  stroke-width: 1.2;
+}
+
+/* ---------- Sign in (views/singer-login.ejs, R2.1) ---------- */
+.sd-signin {
+  max-width: 560px;
+  padding-top: var(--sd-space-3);
+}
+
+.sd-signin__hero {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-1);
+  padding: var(--sd-space-6) var(--sd-space-5) 0;
+  border-radius: var(--sd-radius-2xl);
+  text-align: center;
+}
+
+.sd-signin__hero-text {
+  position: relative;
+  z-index: var(--sd-z-raised);
+  display: grid;
+  gap: var(--sd-space-1);
+}
+
+.sd-signin__org {
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+}
+
+.sd-signin__art {
+  width: min(100%, 340px);
+  margin-top: var(--sd-space-2);
+}
+
+.sd-signin__card {
+  position: relative;
+  z-index: var(--sd-z-raised);
+  display: grid;
+  gap: var(--sd-space-4);
+  margin: calc(-1 * var(--sd-space-6)) var(--sd-space-2) 0;
+  padding: var(--sd-space-5) var(--sd-space-4);
+}
+
+.sd-signin__greeting {
+  text-align: center;
+}
+
+.sd-signin form,
+.sd-signin__pinpart {
+  display: grid;
+  gap: var(--sd-space-4);
+}
+
+.sd-signin__who {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-3);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-surface-2);
+}
+
+.sd-signin__who-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-signin__who .sd-subheading {
+  overflow: hidden;
+  font-size: var(--sd-text-lg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-signin__pinhead {
+  display: grid;
+  gap: var(--sd-space-1);
+  text-align: center;
+}
+
+.sd-signin__pin {
+  display: grid;
+  gap: var(--sd-space-5);
+  justify-self: center;
+  width: min(100%, 320px);
+  padding: var(--sd-space-1);
+  border-radius: var(--sd-radius-lg);
+}
+
+.sd-signin__code {
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.sd-signin__toggle {
+  justify-self: center;
+}
+
+.sd-signin__trust {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-signin__help {
+  text-align: center;
+}
+
+.sd-signin__alert,
+.sd-signin__note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-3) var(--sd-space-4);
+  border-radius: var(--sd-radius-md);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-signin__alert {
+  background: var(--sd-danger-bg);
+  color: var(--sd-danger);
+}
+
+.sd-signin__alert.is-ok {
+  background: var(--sd-ok-bg);
+  color: var(--sd-ok);
+}
+
+.sd-signin__note {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+.sd-signin__note .sd-icon {
+  flex: none;
+  margin-top: 1px;
+}

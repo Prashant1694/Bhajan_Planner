@@ -656,6 +656,61 @@ async function dockChecks(browser) {
   }
 }
 
+// ---------------------------------------------------------------- welcome
+// Redesign R2.1: a singer signs in on the welcome screen with the PIN pad, in a browser profile of its own (the
+// other pages share a signed-in session). A wrong PIN first: the pad empties and says why; then the right one.
+async function welcomeScreen(browser, data) {
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await page.setViewport(MOBILE);
+    await page.setUserAgent(MOBILE_UA);
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("bp_update_popup_2026_10_03", "true");
+        localStorage.setItem("pwa-install-dismissed", String(Date.now()));
+        localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+      } catch (_) {}
+    });
+    await page.goto(E.BASE + "/singer/login", { waitUntil: "load", timeout: 60000 });
+    const singerId = String(data.singerIds["Esha Mehta"]);
+    await page.select(tid("signin-name"), singerId);
+    await page.waitForSelector(tid("signin-pad"), { visible: true, timeout: 5000 });
+    const tap = async (digits) => {
+      for (const d of digits) {
+        await page.click(tid("signin-pad", ` [data-digit="${d}"]`));
+        await sleep(60);
+      }
+    };
+    await tap("9999");
+    await page.waitForSelector(tid("signin-alert"), { visible: true, timeout: 8000 }).catch(() => null);
+    const refused = await page.evaluate(() => ({
+      alert: (document.querySelector('[data-testid="signin-alert"]') || {}).textContent || "",
+      dots: document.querySelectorAll('[data-testid="signin-pad"] .sd-pin__dot.is-filled').length,
+      path: location.pathname
+    }));
+    await tap("1234");
+    const moved = await page
+      .waitForFunction(() => location.pathname !== "/singer/login", { timeout: 15000 })
+      .then(() => true, () => false);
+    await sleep(800);
+    const after = await page.evaluate(() => ({
+      path: location.pathname,
+      initial: (document.getElementById("shellSingerPillInitial") || {}).textContent || ""
+    }));
+    record(
+      "welcome",
+      "a singer signs in on the welcome screen with the PIN pad (a wrong PIN first)",
+      refused.alert.length > 0 && refused.dots === 0 && refused.path === "/singer/login" && moved && after.initial.trim() === "E",
+      { refused, moved, after }
+    );
+  } catch (err) {
+    record("welcome", "the welcome screen check ran", false, String((err && err.message) || err).slice(0, 300));
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- prompts
 // Redesign R1.5: the install, reminders and what-is-new prompts are sheets, one a browser session at most, only on
 // Home, never over a shared link. Each check opens a new tab (its own browser session). newPage's start-up script
@@ -975,6 +1030,7 @@ async function designGuide(browser) {
     await designGuide(browser);
     await dockChecks(browser);
     await promptChecks(browser);
+    await welcomeScreen(browser, data);
     await liveStream(browser, adminPage);
     await adminJourney(adminPage, singerPage, sessionDate || dates.next);
   } catch (err) {

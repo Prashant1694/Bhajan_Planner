@@ -79,7 +79,7 @@ exports.showLoginPage = async (req, res) => {
     const isExpired = req.query.expired === "true";
 
     res.render("singer-login", {
-      pageTitle: "Singer Verification | Bhajan Planner",
+      pageTitle: "Sign in",
       singers: singers.map((s) => ({
         id: s.id,
         name: s.name,

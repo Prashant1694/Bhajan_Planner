@@ -1,0 +1,33 @@
+<%
+  // The evening sky's art (redesign R2.1 and R2.2): a mandir drawn in code behind, Swami's photo (public domain; its
+  // credits are in public/images/swami/credits.json and on the About page), and a lotus drawn in code under him.
+  // heroSizes: how wide the photo is shown, for the browser to pick a file; heroEager: the photo is in the first view
+  // (loaded at once); heroClass: a class for the page's own layout. The drawings are decoration (aria-hidden).
+  const heroPhoto = locals.swamiHero || {};
+  const heroSizes = locals.heroSizes || "(min-width: 600px) 280px, 64vw";
+%>
+<div class="sd-hero-art<%= locals.heroClass ? ' ' + locals.heroClass : '' %>">
+  <svg class="sd-hero-art__mandir" viewBox="0 0 360 140" aria-hidden="true" focusable="false">
+    <rect x="0" y="122" width="360" height="18"/>
+    <path d="M20 124V80l8-16 8 16v44zM324 124V80l8-16 8 16v44z"/>
+    <rect x="56" y="90" width="56" height="34"/>
+    <rect x="248" y="90" width="56" height="34"/>
+    <path d="M62 91c-4-20 18-30 22-32 4 2 26 12 22 32zM254 91c-4-20 18-30 22-32 4 2 26 12 22 32z"/>
+    <rect x="82.5" y="46" width="3" height="14"/>
+    <rect x="274.5" y="46" width="3" height="14"/>
+    <rect x="110" y="72" width="140" height="52"/>
+    <path d="M128 73c-10-30 22-50 52-52 30 2 62 22 52 52z"/>
+    <rect x="178.5" y="6" width="3" height="16"/>
+    <circle cx="180" cy="6" r="4"/>
+  </svg>
+  <picture>
+    <% if (heroPhoto.avif) { %><source type="image/avif" srcset="<%= heroPhoto.avif %>" sizes="<%= heroSizes %>"><% } %>
+    <img class="sd-hero-art__photo" src="/images/swami/brindavan-640.webp" srcset="<%= heroPhoto.webp || '' %>" sizes="<%= heroSizes %>" width="640" height="650" alt="<%= heroPhoto.alt || 'Sri Sathya Sai Baba' %>" decoding="async"<%- locals.heroEager ? ' fetchpriority="high"' : ' loading="lazy"' %>>
+  </picture>
+  <svg class="sd-hero-art__lotus" viewBox="0 0 240 80" aria-hidden="true" focusable="false">
+    <ellipse class="sd-hero-art__heart" cx="120" cy="74" rx="84" ry="7"/>
+    <path class="sd-hero-art__petal sd-hero-art__petal--deep" d="M120 74c-36 0-78-10-100-30 34-4 74 8 100 30zM120 74c36 0 78-10 100-30-34-4-74 8-100 30z"/>
+    <path class="sd-hero-art__petal" d="M120 74c-26-10-52-32-54-52 28 6 48 28 54 52zM120 74c26-10 52-32 54-52-28 6-48 28-54 52z"/>
+    <path class="sd-hero-art__petal sd-hero-art__petal--front" d="M120 74c-17-18-18-44 0-66 18 22 17 48 0 66z"/>
+  </svg>
+</div>

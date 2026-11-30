@@ -73,6 +73,8 @@ html.sd-shell body.shell-body {
   pointer-events: none;
   content-visibility: hidden;
   padding-bottom: var(--sd-dock-space);
+  /* What a page scrolls into view (a field, a PIN pad) stops above the dock, not under it. */
+  scroll-padding-bottom: var(--sd-dock-space);
 }
 
 .sd-shell .shell-pane.active-pane {
@@ -373,6 +375,7 @@ html.sd-shell body.shell-body {
   /* Pages get a comfortable width beside the rail. */
   .sd-shell .shell-pane {
     padding-bottom: calc(var(--sd-np-h) + var(--sd-space-8));
+    scroll-padding-bottom: calc(var(--sd-np-h) + var(--sd-space-8));
   }
 
   /* The bar repeats neither the brand nor the destinations the rail shows. */

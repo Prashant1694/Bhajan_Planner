@@ -40,5 +40,9 @@ module.exports = {
   "prompt-reminders": "views/partials/shell-prompts.ejs",
   "prompt-whats-new": "views/partials/shell-prompts.ejs",
   "prompt-whats-new-ok": "views/partials/shell-prompts.ejs",
-  "notifications-sheet": "views/partials/notification-bell.ejs"
+  "notifications-sheet": "views/partials/notification-bell.ejs",
+  // The welcome screen (redesign R2.1).
+  "signin-name": "views/singer-login.ejs",
+  "signin-pad": "views/singer-login.ejs",
+  "signin-alert": "views/singer-login.ejs"
 };

@@ -25,13 +25,22 @@ test("Native Layer: native.css comes after today's sheets in both layouts; only 
     return cssLinks.slice(nativeAt + 1).map((l) => (l.match(/href="([^"?]+)/) || [])[1]);
   }
 
-  assert.deepStrictEqual(sheetsAfterNative(mainLayout, "views/layouts/main.ejs"), ["/css/legacy-bridge.css"]);
+  // Redesign R2: pages rebuilt on Sandhya also render here (a page opened on its own, the tests).
+  assert.deepStrictEqual(sheetsAfterNative(mainLayout, "views/layouts/main.ejs"), [
+    "/css/legacy-bridge.css",
+    "/css/sandhya/fonts.css",
+    "/css/sandhya/tokens.css",
+    "/css/sandhya/base.css",
+    "/css/sandhya/components.css",
+    "/css/sandhya/pages/singer.css"
+  ]);
   assert.deepStrictEqual(sheetsAfterNative(appShell, "views/app-shell.ejs"), [
     "/css/legacy-bridge.css",
     "/css/sandhya/tokens.css",
     "/css/sandhya/base.css",
     "/css/sandhya/components.css",
-    "/css/sandhya/shell.css"
+    "/css/sandhya/shell.css",
+    "/css/sandhya/pages/singer.css"
   ]);
 });
 

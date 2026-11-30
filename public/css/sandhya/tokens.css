@@ -132,6 +132,10 @@
   --sd-you-shadow: 0 14px 28px -14px rgba(142, 47, 126, 0.6);
   --sd-skeleton: linear-gradient(90deg, #ebe4f9 25%, #f6f2fd 45%, #ebe4f9 65%);
   --sd-theme-color: #f7f3fe;
+  /* The evening sky's drawn lotus (views/partials/sd-hero-art.ejs) */
+  --sd-lotus: #f9c2d6;
+  --sd-lotus-deep: #e783aa;
+  --sd-lotus-heart: #ffd47e;
 }
 
 /* Night: Midnight Aarti */
@@ -177,4 +181,7 @@
   --sd-you-shadow: 0 14px 28px -14px rgba(194, 65, 106, 0.55);
   --sd-skeleton: linear-gradient(90deg, #1a1d40 25%, #252a55 45%, #1a1d40 65%);
   --sd-theme-color: #0b0c1d;
+  --sd-lotus: #e9a6c6;
+  --sd-lotus-deep: #b9628f;
+  --sd-lotus-heart: #f5b942;
 }

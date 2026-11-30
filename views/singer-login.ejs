@@ -1,161 +1,92 @@
-<% const uid = 'sl_' + Math.random().toString(36).slice(2, 9); %>
-<div class="container" data-singer-login-root id="<%= uid %>_root" style="max-width: 520px; margin: 40px auto; padding: 24px 20px 32px 20px;">
+<%
+  // Redesign R2.1: the welcome screen. Swami on the lotus over the evening sky, then the singer's name and the 4-digit
+  // PIN pad. The endpoints are the same (/api/singer/login: name, setup code for a first PIN, PIN and its
+  // confirmation, the trusted device, lockouts in services/singerPinService.js).
+  const uid = 'sl_' + Math.random().toString(36).slice(2, 9);
+  const padKeys = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"]];
+%>
+<div class="sd-chrome sd-page sd-signin" data-singer-login-root id="<%= uid %>_root">
 
-  <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 32px 28px; box-shadow: var(--shadow); position: relative; overflow: hidden;">
-
-    <!-- Top Accent Bar -->
-    <div style="position: absolute; top: 0; left: 0; right: 0; height: 5px; background: linear-gradient(90deg, #ea580c 0%, #f59e0b 100%);"></div>
-
-    <!-- Header -->
-    <div style="text-align: center; margin-bottom: 26px;">
-      <div style="width: 48px; height: 48px; margin: 0 auto 12px; background: var(--saffron-bg); color: var(--primary); border-radius: 12px; display: flex; align-items: center; justify-content: center;">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
-      </div>
-      <h1 style="font-size: 24px; font-weight: 800; color: var(--ink); margin: 0 0 6px 0;">Singer Verification</h1>
-      <p style="font-size: 13.5px; color: var(--ink-soft); margin: 0; line-height: 1.5;">
-        Sri Sathya Sai Seva Organisation, Gandhinagar
-      </p>
+  <section class="sd-sky sd-signin__hero" aria-labelledby="<%= uid %>_title">
+    <div class="sd-signin__hero-text">
+      <p class="sd-om sd-sky__accent">Om Sri Sai Ram</p>
+      <h1 class="sd-title-1" id="<%= uid %>_title">Bhajan Planner</h1>
+      <p class="sd-signin__org">Sri Sathya Sai Seva Organisation, Gandhinagar</p>
     </div>
+    <%- include('partials/sd-hero-art', { heroClass: 'sd-signin__art', heroSizes: '(min-width: 600px) 300px, 66vw', heroEager: true }) %>
+  </section>
+
+  <div class="sd-card sd-signin__card">
+    <h2 class="sd-heading sd-signin__greeting" data-role="greeting">Sai Ram! Welcome</h2>
 
     <% if (isExpired) { %>
-      <div style="background: var(--warning-light); border: 1px solid var(--warning-border); color: var(--warning-text); padding: 12px 14px; border-radius: 10px; font-size: 13px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        <span>For your security, 90 days have elapsed since your last PIN verification. Please re-enter your 4-digit PIN to continue.</span>
-      </div>
+      <p class="sd-signin__note" role="status"><%- icon("clock", { size: 18 }) %><span>It has been 90 days since you last typed your PIN on this device. Please type it again.</span></p>
     <% } %>
 
-    <div id="<%= uid %>_alertBox" data-role="login-alert-box" style="display: none; padding: 12px 14px; border-radius: 10px; font-size: 13px; margin-bottom: 20px;"></div>
+    <p class="sd-signin__alert" id="<%= uid %>_alertBox" data-role="login-alert-box" data-testid="signin-alert" role="alert" hidden></p>
 
-    <form id="<%= uid %>_form" data-role="singer-login-form">
+    <form id="<%= uid %>_form" data-role="singer-login-form" novalidate>
       <input type="hidden" id="<%= uid %>_redirect" data-role="login-redirect" value="<%= redirectUrl %>">
 
-      <!-- Singer Select -->
-      <div class="form-group" style="margin-bottom: 20px;">
-        <label for="<%= uid %>_singerSelect" style="display: block; font-weight: 700; font-size: 13.5px; color: var(--ink); margin-bottom: 8px;">
-          Select Your Name <span style="color: #ef4444;">*</span>
-        </label>
-        <select
-          id="<%= uid %>_singerSelect"
-          data-role="singer-select"
-          required
-          style="width: 100%; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 14.5px; background: var(--surface); color: var(--ink);"
-        >
-          <option value="">— Search or Select Singer —</option>
-          <% singers.forEach(function(s) { %>
-            <option value="<%= s.id %>" data-gender="<%= s.gender || '' %>">
-              <%= s.name %> <%= s.gender ? `(${s.gender})` : '' %>
-            </option>
-          <% }); %>
-        </select>
-        <small style="color: var(--ink-soft); font-size: 12px; margin-top: 4px; display: block;">
-          Select your name as listed in the Samiti Singer Dictionary.
-        </small>
+      <!-- Who signed in on this device last (shown when the name is still in the list) -->
+      <div class="sd-signin__who" data-role="known-singer" hidden>
+        <span class="sd-avatar sd-tone-other" data-role="known-initial" aria-hidden="true"></span>
+        <div class="sd-signin__who-text">
+          <p class="sd-subheading" data-role="known-name"></p>
+          <p class="sd-meta">Singer</p>
+        </div>
+        <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-role="not-you">Not you?</button>
       </div>
 
-      <!-- PIN Input Section (Shown after singer selected) -->
-      <div id="<%= uid %>_pinSection" data-role="pin-section" style="display: none; margin-bottom: 22px;">
-        <div style="background: var(--paper); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px;">
-          <div id="<%= uid %>_pinTitle" data-role="pin-title" style="font-weight: 700; font-size: 14px; color: var(--ink); margin-bottom: 4px;">
-            Enter Your 4-Digit PIN
-          </div>
-          <div id="<%= uid %>_pinSubtitle" data-role="pin-subtitle" style="font-size: 12.5px; color: var(--muted); line-height: 1.4;">
-            Please enter your private 4-digit security PIN.
-          </div>
+      <div class="sd-field" data-role="name-field">
+        <label class="sd-field__label" for="<%= uid %>_singerSelect">Your name</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="<%= uid %>_singerSelect" data-role="singer-select" data-testid="signin-name" required>
+            <option value="">Choose your name</option>
+            <% singers.forEach(function (s) { %>
+            <option value="<%= s.id %>" data-gender="<%= s.gender || '' %>"><%= s.name %><%= s.gender ? ` (${s.gender})` : '' %></option>
+            <% }); %>
+          </select>
+          <%- icon("chevron-down", { size: 18 }) %>
+        </div>
+        <p class="sd-field__hint">As the coordinators listed it.</p>
+      </div>
+
+      <div class="sd-signin__pinpart" id="<%= uid %>_pinSection" data-role="pin-section" hidden>
+        <div class="sd-signin__pinhead">
+          <p class="sd-subheading" id="<%= uid %>_pinTitle" data-role="pin-title">Your 4-digit PIN</p>
+          <p class="sd-meta" id="<%= uid %>_pinSubtitle" data-role="pin-subtitle">Type your PIN.</p>
         </div>
 
         <!-- First sign-in only: the one-time setup code from a coordinator -->
-        <div id="<%= uid %>_setupGroup" data-role="setup-group" style="display: none; margin-bottom: 14px;">
-          <label for="<%= uid %>_setupCode" style="display: block; font-weight: 700; font-size: 13px; color: var(--ink); margin-bottom: 6px;">
-            Setup Code from Your Coordinator <span style="color: #ef4444;">*</span>
-          </label>
-          <input
-            type="text"
-            id="<%= uid %>_setupCode"
-            data-role="setup-code"
-            autocomplete="one-time-code"
-            autocapitalize="characters"
-            spellcheck="false"
-            maxlength="12"
-            placeholder="XXXX-XXXX"
-            style="width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 18px; letter-spacing: 3px; text-align: center; font-family: monospace; font-weight: 800; text-transform: uppercase; background: var(--surface); color: var(--ink);"
-          >
-          <small style="color: var(--ink-soft); font-size: 11.5px; margin-top: 4px; display: block;">
-            A coordinator gives each singer this code once, so that nobody else can create a PIN for your name.
-          </small>
+        <div class="sd-field" id="<%= uid %>_setupGroup" data-role="setup-group" hidden>
+          <label class="sd-field__label" for="<%= uid %>_setupCode">Setup code from your coordinator</label>
+          <input class="sd-input sd-signin__code" type="text" id="<%= uid %>_setupCode" data-role="setup-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">
+          <p class="sd-field__hint">A coordinator gives each singer this code once, so that nobody else can make a PIN for your name.</p>
         </div>
 
-        <div class="form-group" style="margin-bottom: 14px;">
-          <label for="<%= uid %>_singerPin" data-role="pin-label" style="display: block; font-weight: 700; font-size: 13px; color: var(--ink); margin-bottom: 6px;">
-            4-Digit PIN <span style="color: #ef4444;">*</span>
-          </label>
-          <div style="position: relative;">
-            <input
-              type="password"
-              id="<%= uid %>_singerPin"
-              data-role="singer-pin"
-              inputmode="numeric"
-              pattern="[0-9]{4}"
-              maxlength="4"
-              placeholder="••••"
-              required
-              autocomplete="current-password"
-              style="width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 20px; letter-spacing: 8px; text-align: center; font-family: monospace; font-weight: 800; background: var(--surface); color: var(--ink);"
-            >
+        <div class="sd-signin__pin" data-pin data-length="4" data-role="pin-box" data-testid="signin-pad" tabindex="-1" aria-labelledby="<%= uid %>_pinTitle" aria-describedby="<%= uid %>_pinSubtitle">
+          <input type="hidden" id="<%= uid %>_singerPin" data-pin-value data-role="singer-pin" value="">
+          <div class="sd-pin" aria-hidden="true"><span class="sd-pin__dot"></span><span class="sd-pin__dot"></span><span class="sd-pin__dot"></span><span class="sd-pin__dot"></span></div>
+          <p class="sd-visually-hidden" aria-live="polite" data-pin-status></p>
+          <div class="sd-pad" role="group" aria-label="PIN pad">
+            <% padKeys.forEach(function (k) { %>
+            <button type="button" class="sd-pad__key" data-digit="<%= k[0] %>"><span class="sd-pad__digit"><%= k[0] %></span><span class="sd-pad__letters" aria-hidden="true"><%= k[1] %></span></button>
+            <% }); %>
+            <span aria-hidden="true"></span>
+            <button type="button" class="sd-pad__key" data-digit="0"><span class="sd-pad__digit">0</span><span class="sd-pad__letters" aria-hidden="true"></span></button>
+            <button type="button" class="sd-pad__key sd-pad__key--ghost" data-pin-back><%- icon("chevron-left", { label: "Delete the last number" }) %></button>
           </div>
         </div>
 
-        <!-- Confirm PIN (Only for first-time creation) -->
-        <div id="<%= uid %>_confirmGroup" data-role="confirm-pin-group" style="display: none; margin-bottom: 14px;">
-          <label for="<%= uid %>_confirmPin" style="display: block; font-weight: 700; font-size: 13px; color: var(--ink); margin-bottom: 6px;">
-            Confirm 4-Digit PIN <span style="color: #ef4444;">*</span>
-          </label>
-          <input
-            type="password"
-            id="<%= uid %>_confirmPin"
-            data-role="confirm-pin"
-            inputmode="numeric"
-            pattern="[0-9]{4}"
-            maxlength="4"
-            placeholder="••••"
-            style="width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 20px; letter-spacing: 8px; text-align: center; font-family: monospace; font-weight: 800; background: var(--surface); color: var(--ink);"
-          >
-          <small style="color: #16a34a; font-size: 11.5px; margin-top: 4px; display: block;">
-            Remember this PIN. You will use it whenever submitting bhajans or opening your Singer Hub. Easy guesses such as 1234 or 1111 are not accepted.
-          </small>
-        </div>
-
-        <button type="button" data-role="setup-toggle" style="background: none; border: none; padding: 0; margin: 0 0 14px 0; color: #ea580c; font-weight: 700; font-size: 12.5px; cursor: pointer; text-align: left;">
-          First time here? I have a setup code
-        </button>
-
-        <!-- 90-day badge reminder -->
-        <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); background: var(--paper); border: 1px solid var(--border-soft); padding: 8px 12px; border-radius: 8px;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>Your login stays secure and remembered on this device for <strong>90 days</strong>.</span>
-        </div>
+        <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm sd-signin__toggle" data-role="setup-toggle">First time here? I have a setup code</button>
+        <p class="sd-caption sd-signin__trust"><%- icon("shield", { size: 16 }) %><span>You stay signed in on this device for 90 days.</span></p>
       </div>
 
-      <!-- Action Button -->
-      <button
-        type="submit"
-        id="<%= uid %>_submitBtn"
-        data-role="login-submit-btn"
-        disabled
-        style="width: 100%; padding: 12px; font-size: 15px; font-weight: 700; border-radius: 10px; justify-content: center;"
-      >
-        Select your name to continue
-      </button>
-
+      <button type="submit" class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" id="<%= uid %>_submitBtn" data-role="login-submit-btn" disabled>Choose your name to continue</button>
     </form>
 
-    <!-- Footer Help -->
-    <div style="margin-top: 24px; text-align: center; font-size: 12.5px; color: var(--ink-soft); border-top: 1px solid var(--border); padding-top: 16px;">
-      Forgot your PIN, need a setup code, or don't see your name?
-      <div style="margin-top: 4px; font-weight: 600; color: #ea580c;">
-        Please speak to the Bhajan Coordinator or Admin.
-      </div>
-    </div>
-
+    <p class="sd-caption sd-signin__help">Forgot your PIN, need a setup code, or cannot find your name? Ask a bhajan coordinator: they can give you a new setup code.</p>
   </div>
 </div>
 
@@ -171,35 +102,48 @@
   // Whether a name has a PIN is not sent to the page (audit P2.6). The page asks for the PIN; the
   // first sign-in uses the one-time setup code from a coordinator ("First time here?").
   let setupMode = false;
+  // While making a first PIN: the PIN chosen, kept while it is typed a second time.
+  let firstPin = '';
+  let busy = false;
 
-  const alertBox = root.querySelector('[data-role="login-alert-box"]');
-  const form = root.querySelector('[data-role="singer-login-form"]');
-  const redirectInput = root.querySelector('[data-role="login-redirect"]');
-  const singerSelect = root.querySelector('[data-role="singer-select"]');
-  const pinSection = root.querySelector('[data-role="pin-section"]');
-  const pinTitle = root.querySelector('[data-role="pin-title"]');
-  const pinSubtitle = root.querySelector('[data-role="pin-subtitle"]');
-  const pinInput = root.querySelector('[data-role="singer-pin"]');
-  const confirmGroup = root.querySelector('[data-role="confirm-pin-group"]');
-  const confirmInput = root.querySelector('[data-role="confirm-pin"]');
-  const setupGroup = root.querySelector('[data-role="setup-group"]');
-  const setupInput = root.querySelector('[data-role="setup-code"]');
-  const setupToggle = root.querySelector('[data-role="setup-toggle"]');
-  const btn = root.querySelector('[data-role="login-submit-btn"]');
+  const part = (role) => root.querySelector('[data-role="' + role + '"]');
+  const alertBox = part('login-alert-box');
+  const form = part('singer-login-form');
+  const redirectInput = part('login-redirect');
+  const greeting = part('greeting');
+  const known = part('known-singer');
+  const knownName = part('known-name');
+  const knownInitial = part('known-initial');
+  const notYou = part('not-you');
+  const nameField = part('name-field');
+  const singerSelect = part('singer-select');
+  const pinSection = part('pin-section');
+  const pinTitle = part('pin-title');
+  const pinSubtitle = part('pin-subtitle');
+  const pinBox = part('pin-box');
+  const pinInput = part('singer-pin');
+  const setupGroup = part('setup-group');
+  const setupInput = part('setup-code');
+  const setupToggle = part('setup-toggle');
+  const btn = part('login-submit-btn');
 
   function showAlert(msg, type) {
     if (!alertBox) return;
     alertBox.textContent = msg;
-    alertBox.style.display = 'block';
-    if (type === 'error') {
-      alertBox.style.background = 'var(--danger-light)';
-      alertBox.style.border = '1px solid var(--danger-border)';
-      alertBox.style.color = 'var(--danger-text)';
-    } else {
-      alertBox.style.background = 'var(--success-light)';
-      alertBox.style.border = '1px solid var(--success-border)';
-      alertBox.style.color = 'var(--success-text)';
-    }
+    alertBox.classList.toggle('is-ok', type !== 'error');
+    alertBox.hidden = false;
+  }
+
+  function hideAlert() {
+    if (alertBox) alertBox.hidden = true;
+  }
+
+  // Empties the pad: its hidden field, its dots and what it told a screen reader.
+  function clearPin() {
+    if (pinInput) pinInput.value = '';
+    root.querySelectorAll('.sd-pin__dot').forEach((dot) => dot.classList.remove('is-filled'));
+    const status = root.querySelector('[data-pin-status]');
+    if (status) status.textContent = '';
   }
 
   function selectedName() {
@@ -208,90 +152,129 @@
   }
 
   function submitLabel() {
-    return setupMode ? 'Create PIN & Enter' : 'Verify PIN & Enter';
+    return setupMode ? 'Make my PIN and sign in' : 'Sign in';
   }
 
   function applyMode() {
     const name = selectedName();
     if (setupMode) {
-      if (pinTitle) pinTitle.textContent = 'Create Your 4-Digit PIN';
-      if (pinSubtitle) pinSubtitle.textContent = 'Enter the setup code your coordinator gave you, then choose a 4-digit PIN you will remember' + (name ? ' for ' + name : '') + '.';
-      if (setupGroup) setupGroup.style.display = 'block';
+      if (pinTitle) pinTitle.textContent = firstPin ? 'Type the same PIN again' : 'Choose a 4-digit PIN';
+      if (pinSubtitle) {
+        pinSubtitle.textContent = firstPin
+          ? 'So we know it is the one you meant.'
+          : 'First the setup code from your coordinator, then a PIN you will remember' + (name ? ' for ' + name : '') + '. Not an easy one such as 1234 or 1111.';
+      }
+      if (setupGroup) setupGroup.hidden = false;
       if (setupInput) setupInput.setAttribute('required', 'required');
-      if (confirmGroup) confirmGroup.style.display = 'block';
-      if (confirmInput) confirmInput.setAttribute('required', 'required');
       if (setupToggle) setupToggle.textContent = 'I already have a PIN';
     } else {
-      if (pinTitle) pinTitle.textContent = 'Enter Your 4-Digit PIN';
-      if (pinSubtitle) pinSubtitle.textContent = 'Please enter your 4-digit PIN' + (name ? ' for ' + name : '') + '.';
-      if (setupGroup) setupGroup.style.display = 'none';
+      if (pinTitle) pinTitle.textContent = 'Your 4-digit PIN';
+      if (pinSubtitle) pinSubtitle.textContent = 'Type your PIN' + (name ? ' for ' + name : '') + '.';
+      if (setupGroup) setupGroup.hidden = true;
       if (setupInput) setupInput.removeAttribute('required');
-      if (confirmGroup) confirmGroup.style.display = 'none';
-      if (confirmInput) confirmInput.removeAttribute('required');
       if (setupToggle) setupToggle.textContent = 'First time here? I have a setup code';
     }
-    if (btn && !btn.disabled) btn.textContent = submitLabel();
+    if (btn && !busy && singerSelect && singerSelect.value) btn.textContent = submitLabel();
   }
 
-  function onSingerSelected(singerId) {
-    if (alertBox) alertBox.style.display = 'none';
+  // Only on screen: the app may load this page in a tab that is not showing.
+  function onScreen() {
+    const pane = root.closest('.shell-pane');
+    return Boolean(pinBox) && (!pane || pane.classList.contains('active-pane'));
+  }
+
+  function focusPad() {
+    if (onScreen()) setTimeout(() => pinBox.focus({ preventScroll: true }), 60);
+  }
+
+  // On a phone the pad starts below the fold: bring it into view (above the dock: the pane's scroll padding).
+  function revealPad() {
+    if (!onScreen()) return;
+    const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(() => pinBox.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' }), 80);
+  }
+
+  // focus: move to the pad (after a name is chosen; not when the page opens, where typing reaches the pad anyway).
+  function onSingerSelected(singerId, focus) {
+    hideAlert();
+    clearPin();
+    firstPin = '';
+    setupMode = false;
+    if (setupInput) setupInput.value = '';
 
     if (!singerId) {
-      if (pinSection) pinSection.style.display = 'none';
+      if (pinSection) pinSection.hidden = true;
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Select your name to continue';
+        btn.textContent = 'Choose your name to continue';
       }
       return;
     }
 
-    if (pinSection) pinSection.style.display = 'block';
+    if (pinSection) pinSection.hidden = false;
     if (btn) btn.disabled = false;
-    if (pinInput) pinInput.value = '';
-    if (confirmInput) confirmInput.value = '';
-    if (setupInput) setupInput.value = '';
-    setupMode = false;
     applyMode();
-
-    if (pinInput) setTimeout(() => pinInput.focus(), 100);
+    revealPad();
+    if (focus !== false) focusPad();
   }
 
-  async function handleSingerLogin(e) {
-    e.preventDefault();
-    if (alertBox) alertBox.style.display = 'none';
+  // The name used on this device last time, if it is still in the list: "Sai Ram! Welcome back".
+  function showKnownSinger() {
+    let savedId = '';
+    try {
+      savedId = localStorage.getItem('bp_singer_id') || '';
+    } catch (_) {}
+    if (!savedId || !singerSelect || !singerSelect.querySelector('option[value="' + CSS.escape(savedId) + '"]')) return;
+    singerSelect.value = savedId;
+    const name = selectedName();
+    if (knownName) knownName.textContent = name;
+    if (knownInitial) knownInitial.textContent = name.charAt(0).toUpperCase();
+    if (known) known.hidden = false;
+    if (nameField) nameField.hidden = true;
+    if (greeting) greeting.textContent = 'Sai Ram! Welcome back';
+    onSingerSelected(savedId, false);
+  }
+
+  async function handleSingerLogin() {
+    if (busy) return;
+    hideAlert();
 
     const singerId = singerSelect ? singerSelect.value : '';
-    const pin = pinInput ? pinInput.value.trim() : '';
-    const confirmPinVal = confirmInput ? confirmInput.value.trim() : '';
+    const pin = setupMode ? firstPin : (pinInput ? pinInput.value : '');
+    const confirmPinVal = setupMode && pinInput ? pinInput.value : '';
     const setupCode = setupInput ? setupInput.value.trim() : '';
     const redirect = redirectInput ? redirectInput.value : '';
 
     if (!singerId) {
-      showAlert('Please select your name.', 'error');
+      showAlert('Choose your name first.', 'error');
       return;
     }
-
-    if (!/^\d{4}$/.test(pin)) {
-      showAlert('PIN must be exactly 4 digits.', 'error');
-      return;
-    }
-
     if (setupMode && !setupCode) {
-      showAlert('Please enter the setup code from your coordinator.', 'error');
+      showAlert('Type the setup code from your coordinator first.', 'error');
+      if (setupInput) setupInput.focus();
+      return;
+    }
+    if (!/^\d{4}$/.test(pin) || (setupMode && !/^\d{4}$/.test(confirmPinVal))) {
+      showAlert(setupMode ? 'Type your new PIN twice, 4 numbers each time.' : 'Type all 4 numbers of your PIN.', 'error');
+      focusPad();
+      return;
+    }
+    if (setupMode && pin !== confirmPinVal) {
+      firstPin = '';
+      clearPin();
+      applyMode();
+      showAlert('The two PINs were not the same. Choose your PIN again.', 'error');
+      focusPad();
       return;
     }
 
-    if (setupMode && pin !== confirmPinVal) {
-      showAlert('PINs do not match. Please verify both entries.', 'error');
-      return;
+    busy = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Checking…';
     }
 
     try {
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Verifying...';
-      }
-
       const body = { singer_id: singerId, pin: pin, redirect: redirect };
       if (setupMode) {
         body.setup_code = setupCode;
@@ -306,12 +289,9 @@
       const data = await res.json();
 
       if (!res.ok) {
-        // A name without a PIN yet: switch to creating it with the setup code.
-        if (data && data.needsSetupCode && !setupMode) {
-          setupMode = true;
-          applyMode();
-        }
-        throw new Error((data && data.error) || 'Verification failed');
+        // A name without a PIN yet: switch to making it with the setup code.
+        if (data && data.needsSetupCode && !setupMode) setupMode = true;
+        throw new Error((data && data.error) || 'That did not work. Please try again.');
       }
 
       // Save singer name in localStorage & sync Single-DOM AppShell
@@ -334,13 +314,17 @@
       }
 
       window.location.href = target;
-
     } catch (err) {
+      busy = false;
+      firstPin = '';
+      clearPin();
+      applyMode();
       showAlert(err.message, 'error');
       if (btn) {
         btn.disabled = false;
         btn.textContent = submitLabel();
       }
+      focusPad();
     }
   }
 
@@ -350,18 +334,52 @@
     });
   }
 
+  if (notYou) {
+    notYou.addEventListener('click', function() {
+      if (known) known.hidden = true;
+      if (nameField) nameField.hidden = false;
+      if (greeting) greeting.textContent = 'Sai Ram! Welcome';
+      if (singerSelect) {
+        singerSelect.value = '';
+        singerSelect.focus();
+      }
+      onSingerSelected('');
+    });
+  }
+
   if (setupToggle) {
     setupToggle.addEventListener('click', function() {
       setupMode = !setupMode;
-      if (alertBox) alertBox.style.display = 'none';
+      firstPin = '';
+      clearPin();
+      hideAlert();
       applyMode();
-      const focusTarget = setupMode ? setupInput : pinInput;
-      if (focusTarget) setTimeout(() => focusTarget.focus(), 50);
+      if (setupMode && setupInput) setTimeout(() => setupInput.focus(), 50);
+      else focusPad();
+    });
+  }
+
+  // Four numbers on the pad (ui.js fires bp:pin): sign in, or, making a first PIN, ask for it a second time.
+  if (pinBox) {
+    pinBox.addEventListener('bp:pin', function(e) {
+      if (busy) return;
+      if (setupMode && !firstPin) {
+        firstPin = e.detail.pin;
+        clearPin();
+        applyMode();
+        return;
+      }
+      handleSingerLogin();
     });
   }
 
   if (form) {
-    form.addEventListener('submit', handleSingerLogin);
+    form.addEventListener('submit', function(e) {
+      e.preventDefault();
+      handleSingerLogin();
+    });
   }
+
+  showKnownSinger();
 })();
 </script>

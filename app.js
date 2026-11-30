@@ -134,6 +134,16 @@ app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 // The redesign's icon helper, available in every view: <%- icon("home") %> (services/icons.js).
 app.locals.icon = require("./services/icons").icon;
+// Swami's photo on the evening sky (the welcome screen and Home: views/partials/sd-hero-art.ejs), with its alt text
+// and a srcset per format; its credits are in public/images/swami/credits.json (services/photoCredits.js).
+{
+  const photoCredits = require("./services/photoCredits");
+  app.locals.swamiHero = {
+    ...photoCredits.photo("brindavan"),
+    avif: photoCredits.srcset("brindavan", "avif"),
+    webp: photoCredits.srcset("brindavan", "webp")
+  };
+}
 
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
