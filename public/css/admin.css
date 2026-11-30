@@ -748,40 +748,6 @@ body.sidebar-collapsed .sidebar:hover .sidebar-badge-dot {
   flex-shrink: 0;
 }
 
-.page-title-wrap {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.topbar-breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--text-light);
-  font-weight: 500;
-  margin-bottom: 2px;
-}
-
-.topbar-breadcrumb a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.topbar-breadcrumb a:hover {
-  color: var(--primary);
-}
-
-.breadcrumb-sep {
-  opacity: 0.5;
-}
-
-.breadcrumb-current {
-  color: var(--text);
-  font-weight: 600;
-}
-
 .page-title {
   font-size: 20px;
   font-weight: 700;
@@ -931,23 +897,6 @@ body.sidebar-collapsed .sidebar:hover .sidebar-badge-dot {
 
 [data-theme="dark"] .role-badge.role-super {
   color: #fbbf24;
-}
-
-.topbar-theme-toggle:hover {
-  transform: translateY(-1px) scale(1.04) !important;
-  border-color: var(--accent) !important;
-  background: var(--bg) !important;
-}
-
-.topbar-theme-toggle:active {
-  transform: scale(0.95) !important;
-}
-
-.topbar-theme-toggle::before {
-  top: calc(100% + 8px) !important;
-  right: 50% !important;
-  left: auto !important;
-  transform: translateX(50%) !important;
 }
 
 /* ==========================================================================
@@ -1434,28 +1383,6 @@ body.sidebar-collapsed .sidebar:hover .sidebar-badge-dot {
   flex-shrink: 0;
 }
 
-.stat-content h3 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text);
-  font-family: var(--font-display);
-}
-
-.stat-content p {
-  margin-top: 4px;
-  color: var(--text-light);
-  font-size: 13px;
-}
-
-/* ==========================================================================
-   TABLE
-   ========================================================================== */
-
-.table-wrapper {
-  overflow-x: auto;
-}
-
 .admin-table {
   width: 100%;
   border-collapse: collapse;
@@ -1504,36 +1431,6 @@ body.sidebar-collapsed .sidebar:hover .sidebar-badge-dot {
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
-}
-
-.badge-success {
-  background: var(--success-bg);
-  color: var(--success);
-}
-
-.badge-warning {
-  background: #fcf2dc;
-  color: #9c7414;
-}
-
-.badge-danger {
-  background: var(--danger-bg);
-  color: var(--danger);
-}
-
-.badge-admin {
-  background: rgba(125, 47, 69, 0.1);
-  color: var(--accent-dark);
-}
-
-/* ==========================================================================
-   ACTION BUTTONS
-   ========================================================================== */
-
-.action-buttons {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .btn {
@@ -2297,30 +2194,6 @@ body.sidebar-collapsed .sidebar:hover .sidebar-badge-dot {
   margin-top: 26px;
 }
 
-.page-btn {
-  width: 38px;
-  height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-light);
-  text-decoration: none;
-  transition: var(--transition);
-}
-
-.page-btn:hover {
-  background: var(--bg);
-}
-
-.page-btn.active {
-  background: var(--accent);
-  color: #fff;
-  border: none;
-}
-
 /* ==========================================================================
    MODAL (wrapper variant used alongside style.css's .modal)
    ========================================================================== */
@@ -2353,35 +2226,6 @@ body.sidebar-collapsed .sidebar:hover .sidebar-badge-dot {
 
 .dropdown {
   position: relative;
-}
-
-.dropdown-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  min-width: 210px;
-  background: var(--surface);
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
-  z-index: 200;
-}
-
-.dropdown-menu a {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 13px 16px;
-  color: var(--text-light);
-  text-decoration: none;
-  font-size: 13.5px;
-  transition: var(--transition);
-}
-
-.dropdown-menu a:hover {
-  background: var(--bg);
-  color: var(--accent);
 }
 
 /* ==========================================================================
@@ -2487,58 +2331,6 @@ body.sidebar-collapsed .sidebar:hover .sidebar-badge-dot {
 
 .align-center {
   align-items: center;
-}
-
-.gap-10 {
-  gap: 10px;
-}
-
-.gap-20 {
-  gap: 20px;
-}
-
-.gap-30 {
-  gap: 30px;
-}
-
-.mt-0 {
-  margin-top: 0;
-}
-
-.mt-10 {
-  margin-top: 10px;
-}
-
-.mt-20 {
-  margin-top: 20px;
-}
-
-.mt-30 {
-  margin-top: 30px;
-}
-
-.mt-40 {
-  margin-top: 40px;
-}
-
-.mb-0 {
-  margin-bottom: 0;
-}
-
-.mb-10 {
-  margin-bottom: 10px;
-}
-
-.mb-20 {
-  margin-bottom: 20px;
-}
-
-.mb-30 {
-  margin-bottom: 30px;
-}
-
-.mb-40 {
-  margin-bottom: 40px;
 }
 
 .p-20 {
@@ -5149,302 +4941,6 @@ body.admin-page.dark {
   margin: 20px auto;
 }
 
-/* ── Admin Users & Identity Styles ───────────────────────── */
-.admin-user-cell {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.admin-avatar-pill {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 15px;
-  color: #ffffff;
-  flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
-}
-
-.admin-avatar-super {
-  background: linear-gradient(135deg, #7c3aed, #4f46e5);
-}
-
-.admin-avatar-std {
-  background: linear-gradient(135deg, #0284c7, #2563eb);
-}
-
-.admin-name-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 700;
-  font-size: 13.5px;
-  color: var(--text);
-  line-height: 1.2;
-}
-
-.admin-meta-sub {
-  font-size: 11.5px;
-  color: var(--text-light);
-  margin-top: 3px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.admin-code-badge {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 3px 8px;
-  border-radius: 6px;
-  font-family: var(--font-mono, monospace);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-[data-theme="dark"] .admin-code-badge {
-  background: #1c2132;
-  border-color: #2b3348;
-  color: #f1f5f9;
-}
-
-/* ── Activity Monitor & User Hub ─────────────────────────── */
-.activity-users-deck {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 16px 18px;
-  margin-bottom: 14px;
-  box-shadow: var(--shadow-sm);
-}
-
-[data-theme="dark"] .activity-users-deck {
-  background: #151824;
-  border-color: #262d40;
-}
-
-.activity-users-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-
-.activity-users-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.activity-users-subtitle {
-  margin: 2px 0 0 0;
-  font-size: 12px;
-  color: var(--text-light);
-}
-
-.activity-user-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 10px;
-  max-height: 240px;
-  overflow-y: auto;
-  padding: 2px;
-}
-
-.activity-user-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  cursor: pointer;
-  transition: transform var(--transition), opacity var(--transition), background-color var(--transition), border-color var(--transition), box-shadow var(--transition);
-}
-
-.activity-user-card:hover {
-  border-color: var(--primary);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-sm);
-}
-
-.activity-user-card.is-active-filter {
-  border-color: var(--primary);
-  background: rgba(217, 138, 43, 0.08);
-  box-shadow: 0 0 0 1.5px var(--primary);
-}
-
-[data-theme="dark"] .activity-user-card {
-  background: #1a1f2e;
-  border-color: #262d40;
-}
-
-[data-theme="dark"] .activity-user-card.is-active-filter {
-  background: rgba(245, 158, 11, 0.12);
-  border-color: #f59e0b;
-}
-
-.activity-user-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 14px;
-  color: #fff;
-  flex-shrink: 0;
-}
-
-.activity-user-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.activity-user-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.activity-user-meta {
-  font-size: 11px;
-  color: var(--text-light);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 2px;
-}
-
-/* ── Embedded Frame Admin Normalization (No duplicate chrome) ── */
-.in-iframe #adminTopBar,
-.in-iframe .admin-topbar,
-.in-iframe .topbar,
-.in-iframe #adminSidebar,
-.in-iframe .sidebar,
-.in-iframe #sidebarOverlay,
-.in-iframe .sidebar-overlay {
-  display: none !important;
-  visibility: hidden !important;
-  height: 0 !important;
-  overflow: hidden !important;
-  pointer-events: none !important;
-}
-
-.in-iframe .admin-layout {
-  display: block !important;
-  height: auto !important;
-  width: 100% !important;
-  overflow: visible !important;
-}
-
-.admin-main-fullwidth,
-.in-iframe .admin-main-fullwidth,
-.in-iframe .main-content {
-  width: 100% !important;
-  max-width: 100% !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  height: auto !important;
-  min-height: 100% !important;
-  overflow: visible !important;
-}
-
-.admin-main-fullwidth .page-body {
-  padding-top: 14px;
-  max-width: 100%;
-}
-
-/* ── Admin Sidebar Off-Canvas Drawer (When used in shell or standalone) ── */
-.admin-shell-sidebar-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  z-index: 2400;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.admin-shell-sidebar-overlay.open {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.admin-shell-sidebar {
-  position: fixed !important;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  width: 290px;
-  max-width: 86vw;
-  height: 100vh !important;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  box-shadow: 6px 0 30px rgba(0, 0, 0, 0.25);
-  z-index: 2401 !important;
-  transform: translateX(-100%);
-  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1) !important;
-  display: flex !important;
-  flex-direction: column !important;
-  overflow-y: auto !important;
-  -webkit-overflow-scrolling: touch;
-}
-
-.admin-shell-sidebar.open {
-  transform: translateX(0) !important;
-}
-
-.admin-shell-sidebar .sidebar-close-btn {
-  background: var(--surface-raised, rgba(0, 0, 0, 0.05));
-  border: 1px solid var(--border);
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: var(--text);
-  font-size: 15px;
-  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.admin-shell-sidebar .sidebar-close-btn:hover {
-  background: rgba(239, 68, 68, 0.12);
-  color: #ef4444;
-  border-color: rgba(239, 68, 68, 0.3);
-}
-
-/* ── Admin Header Hamburger Button in App Shell ── */
-.admin-sidebar-btn {
-  display: none !important;
-}
-
-body.in-admin-tab .admin-sidebar-btn {
-  display: inline-flex !important;
-}
-
 /* Eliminate duplicate topbar brand logo on desktop when sidebar already owns branding */
 @media (min-width: 1025px) {
   body.admin-page:not(.in-iframe) #adminTopBar .native-top-brand-link {
@@ -5938,77 +5434,6 @@ body.admin-page .adm-missing-title {
   font-weight: 700;
 }
 
-body.admin-page .adm-missing-match-lbl {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-light);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-body.admin-page .adm-missing-match-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 14px;
-}
-
-body.admin-page .adm-missing-match-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  flex: 1;
-}
-
-body.admin-page .adm-missing-match-title {
-  font-size: 14px;
-  color: var(--text);
-}
-
-body.admin-page .adm-missing-match-raga {
-  font-size: 11.5px;
-  color: var(--text-light);
-}
-
-body.admin-page .adm-missing-score {
-  font-size: 10.5px;
-  padding: 2px 7px;
-}
-
-body.admin-page .adm-missing-btn-sm {
-  height: 32px;
-  font-size: 12px;
-  padding: 0 14px;
-}
-
-body.admin-page .adm-missing-add-row {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-body.admin-page .adm-missing-none-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  background: var(--surface-raised);
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border-soft);
-}
-
 body.admin-page .adm-empty-synced {
   padding: 48px 20px;
   text-align: center;
@@ -6112,4 +5537,181 @@ body.admin-page .adm-actions-group {
 body.admin-page .adm-icon-btn-sm {
   padding: 4px 9px;
   font-size: 11.5px;
+}
+
+/* ==========================================================================
+   Activity Monitor table (audit P5.4: its cells' classes had no rules, so each cell was plain stacked text).
+   The same look as the account cards above the table.
+   ========================================================================== */
+body.admin-page .adm-act-idx {
+  color: var(--text-light, #8b8394);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+body.admin-page .adm-act-user-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+body.admin-page .adm-act-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #64748b;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+body.admin-page .adm-act-avatar.adm-role-admin {
+  background: #4f46e5;
+}
+
+body.admin-page .adm-act-avatar.adm-role-singer {
+  background: #ec4899;
+}
+
+body.admin-page .adm-act-username {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text, #221e2a);
+  overflow-wrap: anywhere;
+}
+
+body.admin-page .adm-act-role-pill {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+body.admin-page .adm-act-role-pill.adm-role-pill-admin {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+body.admin-page .adm-act-role-pill.adm-role-pill-singer {
+  background: #fdf2f8;
+  color: #be185d;
+}
+
+body.admin-page .adm-act-detail {
+  font-size: 13px;
+  color: var(--text, #221e2a);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+body.admin-page .adm-act-action-code {
+  margin-top: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-light, #8b8394);
+  overflow-wrap: anywhere;
+}
+
+body.admin-page .adm-act-section-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface-raised, #f7f3eb);
+  border: 1px solid var(--border, #e7e0d2);
+  color: var(--ink-soft, #4a4456);
+}
+
+body.admin-page .adm-act-date {
+  font-size: 12px;
+  color: var(--text-light, #8b8394);
+}
+
+body.admin-page .adm-act-ip-col {
+  text-align: right;
+}
+
+body.admin-page .adm-act-method {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+body.admin-page .adm-act-method.adm-act-method-post {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+body.admin-page .adm-act-ip {
+  margin-top: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-light, #8b8394);
+}
+
+html[data-theme="dark"] body.admin-page .adm-act-role-pill,
+body.dark.admin-page .adm-act-role-pill {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] body.admin-page .adm-act-role-pill.adm-role-pill-admin,
+body.dark.admin-page .adm-act-role-pill.adm-role-pill-admin {
+  background: rgba(99, 102, 241, 0.2);
+  color: #c7d2fe;
+}
+
+html[data-theme="dark"] body.admin-page .adm-act-role-pill.adm-role-pill-singer,
+body.dark.admin-page .adm-act-role-pill.adm-role-pill-singer {
+  background: rgba(236, 72, 153, 0.18);
+  color: #fbcfe8;
+}
+
+html[data-theme="dark"] body.admin-page .adm-act-method,
+body.dark.admin-page .adm-act-method {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+html[data-theme="dark"] body.admin-page .adm-act-method.adm-act-method-post,
+body.dark.admin-page .adm-act-method.adm-act-method-post {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+}
+
+/* The account cards above the table: their light background was inline, so in dark mode they stayed white
+   under light text (audit P5.3). */
+body.admin-page .adm-act-account {
+  background: #f8fafc;
+}
+
+body.admin-page .adm-act-account.is-selected {
+  background: #f5f3ff;
+}
+
+html[data-theme="dark"] body.admin-page .adm-act-account,
+body.dark.admin-page .adm-act-account {
+  background: var(--surface-raised, #26221e);
+}
+
+html[data-theme="dark"] body.admin-page .adm-act-account.is-selected,
+body.dark.admin-page .adm-act-account.is-selected {
+  background: rgba(99, 102, 241, 0.16);
 }

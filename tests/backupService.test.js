@@ -246,6 +246,13 @@ test("P2.11: a downloaded copy carries no sign-in sessions, singer PINs, setup c
   const PushSubscription = require("../models/PushSubscription");
   const BhajanReport = require("../models/BhajanReport");
   await PushSubscription.create({ singer_id: 1, device_id: "dev_backup_probe_1", endpoint: "https://fcm.googleapis.com/fcm/send/probe-endpoint-secret", p256dh: "B".repeat(87), auth: "A".repeat(22), enabled: true });
+  // The same device also has an in-app subscription, and two visitors are being tracked: the copy used to fail
+  // on both (unique columns blanked or rewritten to the same value; audit Phase 5 finding).
+  await PushSubscription.create({ singer_id: 1, device_id: "dev_backup_probe_1", endpoint: "in_app_dev_backup_probe_1", enabled: true });
+  const UserPresence = require("../models/UserPresence");
+  for (const sid of ["sess_presence_a", "sess_presence_b"]) {
+    await UserPresence.upsert({ session_id: sid, user_type: "guest", username: "Guest", ip_address: "203.0.113.7", user_agent: "ProbeBrowser/1.0", last_seen_at: new Date() });
+  }
   await BhajanReport.create({ ticket_code: "REP-BACKUP01", report_type: "general", bhajan_title: "x", categories: "[]", description: "x", reporter_name: "R", reporter_contact: "98765 99999", visitor_id: "dev_backup_visitor_1", status: "open" });
   const agent = await loginAsSuperAdmin(); // its session is in the Sessions table now
   const [[{ live }]] = await sequelize.query("SELECT COUNT(*) AS live FROM Sessions");
@@ -268,6 +275,7 @@ test("P2.11: a downloaded copy carries no sign-in sessions, singer PINs, setup c
   assert.equal(visits[0].n, 0, "no visitor ids, addresses or browsers");
   const pushes = await queryFile(file, "SELECT COUNT(*) AS n FROM push_subscriptions WHERE endpoint NOT LIKE 'in_app_%' OR p256dh <> '' OR auth <> ''");
   assert.equal(pushes[0].n, 0, "no push addresses (they prove a device's ownership)");
+  assert.equal((await queryFile(file, "SELECT COUNT(*) AS n FROM user_presence"))[0].n, 0, "no record of who was online");
   const contacts = await queryFile(file, "SELECT COUNT(*) AS n FROM bhajan_reports WHERE reporter_contact IS NOT NULL OR visitor_id IS NOT NULL");
   assert.equal(contacts[0].n, 0, "no reporters' contact details or device ids");
   assert.ok(!res.body.includes(Buffer.from("probe-endpoint-secret")) && !res.body.includes(Buffer.from("98765 99999")));

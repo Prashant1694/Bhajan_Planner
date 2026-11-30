@@ -188,10 +188,18 @@ const DOWNLOAD_SCRUB = {
     trusted_device_hash: "NULL"
   },
   activity_logs: { ip_address: "NULL", user_agent: "NULL", session_id: "''" },
-  user_presence: { ip_address: "NULL", user_agent: "NULL", session_id: "''" },
+  // Who is online right now is not worth keeping in a copy. Its session ids are unique, so blanking them failed
+  // the whole download as soon as two visitors were being tracked.
+  user_presence: "delete",
   admin_audit_log: { ip_address: "NULL" },
   bhajan_reports: { reporter_contact: "NULL", visitor_id: "NULL" },
-  push_subscriptions: { endpoint: "'in_app_' || device_id", p256dh: "''", auth: "''" }
+  // A push address proves a device's ownership: replaced by an in-app one, unique per row (the column is unique,
+  // and one device can have both a push subscription and an in-app one).
+  push_subscriptions: {
+    endpoint: "CASE WHEN endpoint LIKE 'in_app_%' THEN endpoint ELSE 'in_app_' || device_id || '_' || id END",
+    p256dh: "''",
+    auth: "''"
+  }
 };
 
 function sqliteCall(db, method, sql) {

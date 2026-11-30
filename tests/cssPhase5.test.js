@@ -144,3 +144,33 @@ test("P5.4 and P5.9: the admin error page uses the classes admin.css styles, and
     assert.ok(admin.includes(token), token);
   }
 });
+
+test("P5.3: literal colours in inline styles do not grow (they ignore dark mode; move them to classes with tokens)", () => {
+  // 413 on 2026-11-30, 411 after the Activity Monitor's account cards. Lower it when you move some to classes; a
+  // new inline colour fails here.
+  const CEILING = 411;
+  let count = 0;
+  for (const rel of filesUnder("views", [".ejs"])) {
+    for (const m of read(rel).matchAll(/style="([^"]*)"/g)) {
+      count += (m[1].match(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g) || []).length;
+    }
+  }
+  assert.ok(count <= CEILING, `${count} literal colours in style="" (at most ${CEILING})`);
+});
+
+test("P5.12: the dead rules of old designs are gone and stay gone", () => {
+  const style = read("public/css/style.css");
+  for (const gone of [".launcher-card", ".bank-top-nav", ".zen-devotee-bar", ".app-hero-banner", ".featured-card", ".conduct-header"]) {
+    assert.ok(!style.includes(`${gone} {`) && !style.includes(`${gone},`), `${gone} is not in style.css`);
+  }
+  const admin = read("public/css/admin.css");
+  assert.ok(!admin.includes(".admin-user-cell {"), ".admin-user-cell is not in admin.css");
+  assert.ok(!admin.includes(".adm-missing-match-lbl"), "the Missing Catcher's old match rows are not in admin.css");
+});
+
+test("P5.4: the Activity Monitor's table cells are styled", () => {
+  const admin = read("public/css/admin.css");
+  for (const cls of [".adm-act-avatar", ".adm-act-role-pill", ".adm-act-method", ".adm-act-section-badge", ".adm-act-ip"]) {
+    assert.ok(admin.includes(`body.admin-page ${cls} {`), `${cls} has a rule`);
+  }
+});
