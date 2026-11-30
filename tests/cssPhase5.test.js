@@ -101,8 +101,9 @@ test("P5.8: dialogs that open by display move to <body> when they open, and coun
   assert.match(nativeUi, /function isOpenOverlay\(m\)/);
   assert.match(nativeUi, /!m\._bpHomeMarker\.isConnected && !isOpenOverlay\(m\)/);
   const teleport = /window\.BPModal\.teleport\(/;
-  // (The Mark page's dialogs are <dialog> sheets since redesign R2.3: the top layer, nothing to move.)
-  for (const [rel, count] of [["views/bhajan-details.ejs", 2], ["views/master-bank.ejs", 2]]) {
+  // (The Mark page's dialogs are <dialog> sheets since redesign R2.3, the Songbook's since R2.5: the top layer,
+  // nothing to move.)
+  for (const [rel, count] of [["views/bhajan-details.ejs", 2]]) {
     const n = (read(rel).match(new RegExp(teleport.source, "g")) || []).length;
     assert.ok(n >= count, `${rel} moves its dialogs to <body> (${n})`);
   }

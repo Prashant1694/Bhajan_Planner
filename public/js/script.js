@@ -208,11 +208,12 @@ function initModalEnhancements(root) {
   document.body.classList.toggle("modal-open", hasOpenModal);
 }
 
-// url: the page's own address when the app shell mounts it. The Mark page's own behaviour is public/js/mark.js
-// (redesign R2.3), which that page loads.
+// url: the page's own address when the app shell mounts it. The rebuilt pages' own behaviour is in their own files,
+// which those pages load: the Mark page's public/js/mark.js (redesign R2.3), the Songbook's public/js/songbook.js (R2.5).
 function initPageEnhancements(root, url) {
   initModalEnhancements(root);
   if (window.BPMark && typeof window.BPMark.init === "function") window.BPMark.init(root, url);
+  if (window.BPSongbook && typeof window.BPSongbook.init === "function") window.BPSongbook.init(root);
 }
 window.initPageEnhancements = initPageEnhancements;
 

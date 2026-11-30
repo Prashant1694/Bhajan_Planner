@@ -279,57 +279,35 @@ test("Native Layer: App-shell router idle pre-warm does not mount inactive panes
   );
 });
 
-test("Native Layer: Quick lyrics modal locks background scroll and dismisses on backdrop click", () => {
+// The Songbook (redesign R2.5) has no quick-lyrics modal any more: a bhajan opens its own page in the app's detail
+// sheet, and the admins' editor is a <dialog> sheet (the top layer: the page behind is inert and does not scroll).
+// The old pages' modals still freeze the panes behind them (native.css, native-ui.js).
+test("Native Layer: the Songbook's editor is a dialog sheet; old modals still lock the panes behind them", () => {
   const masterBankEjs = fs.readFileSync(path.join(__dirname, "../views/master-bank.ejs"), "utf8");
+  const songbookJs = fs.readFileSync(path.join(__dirname, "../public/js/songbook.js"), "utf8");
   const nativeCss = fs.readFileSync(path.join(__dirname, "../public/css/native.css"), "utf8");
   const nativeJs = fs.readFileSync(path.join(__dirname, "../public/js/native-ui.js"), "utf8");
 
-  // Backdrop dismiss
-  assert.ok(
-    masterBankEjs.includes('id="quickLyricsModal"') && masterBankEjs.includes("closeQuickLyrics"),
-    "quickLyricsModal must support backdrop close"
-  );
-  assert.ok(
-    masterBankEjs.includes("bp-sheet-lock") && masterBankEjs.includes("modal-open"),
-    "openQuickLyrics and closeQuickLyrics must toggle bp-sheet-lock and modal-open"
-  );
+  assert.ok(!masterBankEjs.includes('id="quickLyricsModal"'), "no quick-lyrics modal in the Songbook");
+  assert.ok(!/class="modal[ "]/.test(masterBankEjs), "no old-style modal in the Songbook");
+  assert.match(masterBankEjs, /<dialog class="sd-sheet sd-chrome sd-bank-edit" id="adminEditBhajanModal"/);
+  assert.match(songbookJs, /window\.BPUI\.openSheet\(dialog, opener\)/);
 
-  // CSS rules freeze underlying scroll containers
   assert.ok(
     nativeCss.includes("html.bp-sheet-lock .shell-pane") || nativeCss.includes("body.modal-open .shell-pane"),
     "native.css must freeze .shell-pane under modal-open / bp-sheet-lock"
   );
-  assert.ok(
-    nativeCss.includes("touch-action: none !important"),
-    "native.css must disable touch-action on frozen containers"
-  );
-
-  // native-ui handles modal scroll lock and backdrop touch prevention
+  assert.ok(nativeCss.includes("touch-action: none !important"), "native.css must disable touch-action on frozen containers");
   assert.ok(
     nativeJs.includes("modalLockObserver") || nativeJs.includes("openModals"),
     "native-ui.js must observe and sync scroll locks for open modals"
   );
 });
 
-test("Native Layer: Quick lyrics modal collapses on navigation to full page or route change", () => {
-  const masterBankEjs = fs.readFileSync(path.join(__dirname, "../views/master-bank.ejs"), "utf8");
+test("Native Layer: the router closes open sheets when it navigates or opens the detail sheet", () => {
   const routerJs = fs.readFileSync(path.join(__dirname, "../public/js/app-shell-router.js"), "utf8");
-
-  // quickFullPageBtn and quickScheduleBtn must trigger modal close
-  assert.ok(
-    masterBankEjs.includes('id="quickFullPageBtn"') && masterBankEjs.includes("closeQuickLyrics"),
-    "quickFullPageBtn must close quick lyrics modal"
-  );
-  assert.ok(
-    masterBankEjs.includes('id="quickScheduleBtn"') && masterBankEjs.includes("closeQuickLyrics"),
-    "quickScheduleBtn must close quick lyrics modal"
-  );
-
-  // Router dismisses active modals on route navigation
-  assert.ok(
-    routerJs.includes("dismissActiveModals") && routerJs.includes("closeQuickLyrics"),
-    "app-shell-router must dismiss quick lyrics modal on route transitions"
-  );
+  const dismiss = routerJs.slice(routerJs.indexOf("function dismissActiveModals()"));
+  assert.match(dismiss.slice(0, 1500), /document\.querySelectorAll\("dialog\.sd-sheet\[open\], dialog\.sd-dialog\[open\]"\)/);
   assert.ok(
     routerJs.includes("openDetailSheetDom") && routerJs.includes("dismissActiveModals"),
     "openDetailSheetDom must dismiss active modals"

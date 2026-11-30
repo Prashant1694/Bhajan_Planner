@@ -1,0 +1,14 @@
+<%
+  // A saved bhajan under "Keep practising" (redesign R2.5): its deity's tile, title and the pitch the singer keeps
+  // for it (or the bhajan's own pitch for their voice). The link opens the bhajan's page. With p null this is the
+  // empty card public/js/songbook.js fills in when a bhajan is saved.
+  const card = p ? p.bhajan : {};
+  const id = Number(card.id) || 0;
+%>
+<li class="sd-bank__card"<% if (p) { %> data-id="<%= id %>" data-custom="<%= p.customScale || '' %>"<% } %>>
+  <a class="sd-bank__card-link" data-slot="link"<% if (p) { %> href="/bhajan/<%= id %>" data-title="<%= card.title %>"<% } %>>
+    <span class="sd-tile-icon sd-tone-<%= p ? deityTone(card.deity) : 'other' %>" data-slot="tile" aria-hidden="true"><%= p ? deityInitial(card.deity) : "" %></span>
+    <span class="sd-bank__card-title" data-slot="title"><%= card.title || "" %></span>
+    <span class="sd-key sd-key--soft" data-slot="key"<%= keyText ? "" : " hidden" %>><%= keyText %></span>
+  </a>
+</li>

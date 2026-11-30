@@ -6,8 +6,7 @@
   const isFragment = Boolean(locals.isShellFragment);
   const me = locals.currentSinger && locals.currentSinger.name ? String(locals.currentSinger.name).trim().toLowerCase() : "";
   const isMe = (name) => Boolean(me) && String(name || "").trim().toLowerCase() === me;
-  const TONES = { ganesha: "ganesha", sai: "sai", shiva: "shiva", krishna: "krishna", narayana: "krishna", vitthala: "krishna", rama: "rama", hanuman: "rama", mata: "devi", devi: "devi" };
-  const toneOf = (deity) => TONES[String(deity || "").split(/[,;&/]/)[0].trim().toLowerCase()] || "other";
+  const toneOf = deityTone; // the deity's colour (services/deityTone.js, shared with the Songbook)
   const status = locals.isToday ? ["sd-status--published", "Today"] : isUpcoming ? ["sd-status--open", "Coming up"] : ["sd-status--locked", "Past session"];
   const hasAudio = Boolean(sessionAudio && sessionAudio.audio_url);
 %>

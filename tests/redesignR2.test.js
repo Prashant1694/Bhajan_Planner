@@ -288,3 +288,100 @@ test("R2.4: the Live Plan: the lineup with its keys large, the singer's own mark
   assert.doesNotMatch(markup, /\sstyle="/, "no inline styles");
   await BhajanSubmission.destroy({ where: { session_date: date } });
 });
+
+test("R2.5: the Songbook for a visitor: the title, search, deity chips, filters, the A-Z list and its index", async () => {
+  const { getMasterCatalog, invalidateMasterCache } = require("../services/catalogCache");
+  invalidateMasterCache();
+  const catalog = await getMasterCatalog();
+  const res = await request(app).get("/master-bank");
+  assert.equal(res.status, 200);
+  const page = pageOf(res.text);
+  assert.match(page, /<div class="sd-chrome sd-page sd-bank" data-bank-root data-admin="0" data-superadmin="0" data-singer="0" data-voice="m" data-saved="" data-initial="24">/);
+  assert.match(page, /<h1 class="sd-large-title">Songbook<\/h1>/);
+  assert.match(page, /<label for="filterBankTitle" class="sd-visually-hidden">Search the Songbook<\/label>/);
+  assert.match(page, /<button type="button" class="sd-chip" data-action="bank-deity" data-deity="" aria-pressed="true">All<\/button>/);
+  assert.match(page, /<button type="button" class="sd-chip" data-action="bank-deity" data-deity="ganesha" aria-pressed="false"><span class="sd-chip__dot sd-dot-ganesha" aria-hidden="true"><\/span>Ganesha<span class="sd-bank__chip-count">\d+<\/span><\/button>/);
+  assert.match(page, /<input type="radio" name="bankVoice" id="bankVoiceM" value="m" checked><label for="bankVoiceM">Gents<\/label>/);
+
+  // The first rows come with the page, A to Z, each a link to the bhajan's page, with Mark filled in and Save.
+  const list = page.slice(page.indexOf('id="masterBankCatalog"'), page.indexOf("</ol>"));
+  const rows = [...list.matchAll(/<li class="sd-row sd-bank__row" id="card-(\d+)" data-id="\1" data-letter="([A-Z#])">/g)];
+  assert.equal(rows.length, Math.min(24, catalog.lightRows.length));
+  assert.deepEqual(rows.map((m) => Number(m[1])), catalog.lightRows.slice(0, rows.length).map((b) => b.id), "the catalog's A-Z order");
+  const letters = catalog.lightRows.map((b) => require("../services/catalogCache").titleLetter(b.title));
+  assert.ok(letters.every((l, i) => i === 0 || letters[i - 1] <= l), "the letters never go back, so the index can jump");
+  const first = catalog.lightRows[0];
+  assert.ok(list.includes(`href="/bhajan/${first.id}" data-title="`), "the row opens the bhajan's page");
+  assert.ok(list.includes(`&amp;master_id=${first.id}"`), "Mark knows the bhajan");
+  assert.match(list, /data-testid="bank-save" data-action="bank-save" data-id="\d+" aria-pressed="false">/);
+  assert.doesNotMatch(list, /bank-edit|bank-delete/, "no admin actions for a visitor");
+  assert.match(page, /<nav class="sd-az sd-bank__az" id="bankAz" data-testid="bank-az" aria-label="Jump to a letter">/);
+  assert.match(page, /<button type="button" data-action="bank-letter" data-letter="[A-Z]" aria-label="Bhajans from [A-Z]">[A-Z]<\/button>/);
+  assert.doesNotMatch(page, /id="adminEditBhajanModal"|id="btnAddMasterBhajan"|id="bankPractise"/);
+  assert.ok(page.includes(`<template id="bankRowTemplate">`), "the empty row songbook.js fills in");
+  assert.match(page, /<script src="\/js\/songbook\.js\?v=\d+"><\/script>/);
+  const markup = markupOf(page);
+  assert.doesNotMatch(markup, /\son[a-z]+=/, "no inline handlers");
+  assert.doesNotMatch(markup, /\sstyle="/, "no inline styles");
+
+  // The catalog the search uses gives each bhajan its deity's colour.
+  const json = await request(app).get("/api/master-bhajans/catalog.json");
+  assert.ok(json.body.bhajans.length > 0 && json.body.bhajans.every((b) => ["sai", "krishna", "shiva", "devi", "rama", "ganesha", "other"].includes(b.tone)));
+});
+
+test("R2.5: a singer's saved bhajans: marked in the list and first under Keep practising, with the pitch they keep", async () => {
+  const SingerBookmark = require("../models/SingerBookmark");
+  const { getMasterCatalog } = require("../services/catalogCache");
+  const first = (await getMasterCatalog()).lightRows[0];
+  await SingerBookmark.destroy({ where: { singer_id: 1 } });
+  await SingerBookmark.create({ singer_id: 1, master_id: first.id, custom_scale: "3P" });
+  const agent = await signedInSinger();
+  const page = pageOf((await agent.get("/master-bank")).text);
+  assert.match(page, new RegExp(`data-singer="1" data-voice="m" data-saved="${first.id}"`));
+  assert.match(page, /<section class="sd-bank__practise" id="bankPractise" aria-labelledby="bankPractiseTitle">/);
+  assert.match(page, /<h2 class="sd-heading" id="bankPractiseTitle">Keep practising<\/h2>/);
+  const cards = page.slice(page.indexOf('id="bankPractiseList"'), page.indexOf("</ul>", page.indexOf('id="bankPractiseList"')));
+  assert.ok(cards.includes(`<li class="sd-bank__card" data-id="${first.id}" data-custom="3P">`));
+  assert.match(cards, /<span class="sd-key sd-key--soft" data-slot="key">3P<\/span>/);
+  assert.ok(page.includes(`<li class="sd-row sd-bank__row is-saved" id="card-${first.id}"`), "the saved row is marked");
+  assert.match(page, /<template id="bankCardTemplate">/);
+  await SingerBookmark.destroy({ where: { singer_id: 1 } });
+});
+
+test("R2.5: one colour per deity, and the catalog A to Z whatever the capitals", async () => {
+  const { deityTone, deityInitial } = require("../services/deityTone");
+  const tones = { Sai: "sai", Guru: "sai", "Shirdi Sai": "sai", Ganesha: "ganesha", Shiva: "shiva", Subrahmanya: "shiva", Krishna: "krishna", "Krishna, Rama": "krishna", Vitthala: "krishna", Narayana: "krishna", Rama: "rama", Hanuman: "rama", Devi: "devi", Mata: "devi", "Sarva Dharma": "other", "": "other" };
+  for (const [deity, tone] of Object.entries(tones)) assert.equal(deityTone(deity), tone, deity);
+  assert.equal(deityInitial("Sai, Krishna"), "S");
+  assert.equal(deityInitial(""), "ॐ");
+
+  const MasterBhajan = require("../models/MasterBhajan");
+  const { getMasterCatalog, invalidateMasterCache } = require("../services/catalogCache");
+  const made = await MasterBhajan.bulkCreate([
+    { title: "Zz R25 Capital", deity: "Sai", tempo: "Slow", is_active: true },
+    { title: "aa R25 small", deity: "Sai", tempo: "Slow", is_active: true }
+  ]);
+  invalidateMasterCache();
+  const titles = (await getMasterCatalog()).lightRows.map((b) => b.title);
+  assert.ok(titles.indexOf("aa R25 small") < titles.indexOf("Zz R25 Capital"));
+  await MasterBhajan.destroy({ where: { id: made.map((b) => b.id) } });
+  invalidateMasterCache();
+});
+
+test("R2.5: songbook.js shows the key for the voice and finds a title's letter", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const sandbox = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "public", "js", "songbook.js"), "utf8"), sandbox);
+  const { keyOf, letterOf } = sandbox.window.BPSongbook;
+  assert.equal(keyOf({ shruti: "5P", wm: "G", shruti_female: "1P", wf: "C" }, "m"), "5P · G");
+  assert.equal(keyOf({ shruti: "5P", wm: "G", shruti_female: "1P", wf: "C" }, "f"), "1P · C");
+  assert.equal(keyOf({ shruti_female: "1.5M" }, "f"), "1.5M · F#", "the note worked out when the catalog has none");
+  assert.equal(keyOf({ shruti: "-" }, "m"), "");
+  assert.equal(letterOf("  aarti"), "A");
+  assert.equal(letterOf("108 Names"), "#", "a number files under #, which comes first");
+  assert.equal(letterOf("ॐ"), "#");
+  const { titleLetter } = require("../services/catalogCache");
+  for (const t of ["  aarti", "108 Names", "ॐ Sai", "'Om' Shiva", "Zz"]) assert.equal(letterOf(t), titleLetter(t), t);
+});

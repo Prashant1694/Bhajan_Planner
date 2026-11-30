@@ -99,12 +99,29 @@ function buildFilterAggregates(lightRows) {
   return { uniqueDeities, uniqueTempos, uniqueRagas };
 }
 
+// The letter the Songbook's A-Z index files a title under: its first letter, or "#" when it starts with a number or
+// another script (public/js/songbook.js has the same rule).
+function titleLetter(title) {
+  const m = String(title || "").toUpperCase().match(/[A-Z0-9]/);
+  return m && m[0] >= "A" ? m[0] : "#";
+}
+
+function compareTitles(a, b) {
+  const la = titleLetter(a.title);
+  const lb = titleLetter(b.title);
+  if (la !== lb) return la < lb ? -1 : 1;
+  return String(a.title || "").localeCompare(String(b.title || ""), "en", { sensitivity: "base" }) || a.id - b.id;
+}
+
 async function loadMasterCache() {
   const rows = await MasterBhajan.findAll({
     where: { is_active: true },
     order: [["title", "ASC"]],
     raw: true
   });
+  // A to Z as people read it (SQLite's order puts every capital before any small letter), by the letter the
+  // Songbook's A-Z index files each title under: the list and its index follow this order (redesign R2.5).
+  rows.sort(compareTitles);
 
   const fullById = new Map();
   const byExactLowerTitle = new Map();
@@ -171,10 +188,12 @@ async function loadMasterCache() {
   // The Songbook's catalog as the browser gets it, built once, with a content version for its URL (it was
   // ~268 KB of JSON inline in every Songbook page; audit P4.6).
   const { getWesternScale } = require("./helpers");
+  const { deityTone } = require("./deityTone");
   const compactRows = lightList.map((b) => ({
     id: b.id,
     title: b.title,
     deity: b.deity || "",
+    tone: deityTone(b.deity), // the deity's colour on the row's tile (redesign R2.5)
     tempo: b.tempo || "",
     raga: b.raga || "",
     shruti: b.shruti || "",
@@ -296,6 +315,8 @@ module.exports = {
   invalidateSingerCache,
   normalizeTitleKey,
   findMasterByTitle,
-  findMasterForSubmission
+  findMasterForSubmission,
+  titleLetter,
+  compareTitles
 };
 

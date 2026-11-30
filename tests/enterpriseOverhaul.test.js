@@ -98,7 +98,7 @@ test("App-Shell Fragment: X-App-Shell: 1 header sets X-Shell-Url and returns chr
   assert.strictEqual(res.headers["x-shell-url"], "/master-bank");
   // Fragment must not contain full outer HTML skeleton with head/app-shell
   assert.ok(!res.text.includes('<div id="appShellRoot">'));
-  assert.ok(res.text.includes("master-catalog-view"));
+  assert.ok(res.text.includes("data-bank-root"));
 });
 
 test("API: GET /api/bhajan/:id/lyrics returns JSON lyrics without full page overhead", async () => {

@@ -140,20 +140,27 @@ test("P2.3: stored pitch, tempo and deity never reach a handler or a class name 
     // (It may appear as escaped text, and in the page's catalog JSON, which escapes "<".)
     assert.ok(!/on[a-z]+="[^"]*alert\(document\.cookie\)/.test(html), `${url}: no planted pitch inside a handler`);
     assert.ok(!/playTanpuraPitch\('/.test(html), `${url}: pitches go through data-pitch`);
-    assert.ok(html.includes("playTanpuraPitch(this.dataset.pitch)"), url);
     assert.ok(!html.includes('onmouseover="alert(1)'), `${url}: the tempo stays inside its class token`);
   }
+  // The Songbook (redesign R2.5) has no inline handler at all, and shows the planted row as text; the bhajan page
+  // plays a pitch from its data-pitch.
+  const bank = (await request(app).get("/master-bank").set("X-App-Shell", "1")).text;
+  assert.ok(!/\son[a-z]+="/.test(bank), "/master-bank: no inline handler");
+  assert.ok(bank.includes("0000 Planted Pitch Test"), "/master-bank: the planted row is in the list, as text");
+  assert.ok((await request(app).get(`/bhajan/${old.id}`)).text.includes("playTanpuraPitch(this.dataset.pitch)"));
 });
 
 test("P2.3: client-side lists build stored text as text (cards, markers, timestamps, DAW, Diwali, greeting)", () => {
   const fs = require("fs");
   const path = require("path");
   const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
-  const bank = read("views/master-bank.ejs");
-  assert.ok(bank.includes("var id = Number(b.id) || 0;"));
-  assert.ok(!bank.includes("window.playTanpuraPitch(\''"), "no pitch inside a handler string in the card builder");
-  assert.ok(bank.includes("var tempoClass = (b.tempo || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');"));
-  assert.ok(bank.includes('onclick="selectDeityChip(this, this.dataset.deity)"'));
+  // The Songbook's rows (redesign R2.5): cloned from the page's template and filled as text; a class token only
+  // from the known deity colours.
+  const songbook = read("public/js/songbook.js");
+  assert.ok(songbook.includes("const id = Number(b.id) || 0;"));
+  assert.ok(songbook.includes('(TONES.indexOf(b.tone) !== -1 ? b.tone : "other")'));
+  assert.ok(!songbook.includes("innerHTML"), "the Songbook builds no HTML from strings");
+  assert.ok(!/\son[a-z]+="/.test(read("views/master-bank.ejs")), "the Songbook has no inline handler");
   const player = read("public/js/session-audio-player.js");
   assert.ok(!player.includes("onMarkerClick(' +"), "markers are not built as handler strings");
   assert.ok(player.includes('el("div", "marker-title", t.bhajan_title || "")'));

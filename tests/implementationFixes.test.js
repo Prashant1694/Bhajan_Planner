@@ -69,7 +69,8 @@ test("P0-01 / QW-01 / QW-03: /admin-login has hidden CSRF field, label fixes on 
   const bankRes = await request(app).get("/master-bank");
   assert.strictEqual(bankRes.status, 200);
   assert.ok(bankRes.text.includes('for="filterBankTitle"'));
-  assert.ok(bankRes.text.includes("if (!isSingerLoggedIn) return;"));
+  // A visitor's Songbook asks nothing about saved bhajans: the page says there is no singer (redesign R2.5).
+  assert.ok(bankRes.text.includes('data-singer="0"') && bankRes.text.includes('data-saved=""'));
 });
 
 test("QW-05: /my-hub with Accept: text/html,application/json redirects HTML browsers and returns 401 only for JSON API", async () => {

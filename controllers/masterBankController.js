@@ -6,11 +6,39 @@ const { invalidateMissingCount } = require("../services/helpers");
 const {
   getMasterCatalog,
   invalidateMasterCache,
-  normalizeTitleKey
+  normalizeTitleKey,
+  titleLetter
 } = require("../services/catalogCache");
 const ExcelJS = require("exceljs");
 const { validateMasterBhajanFields } = require("../services/validators");
 const { serverFailed } = require("../services/errorResponse");
+const SingerBookmark = require("../models/SingerBookmark");
+const { deityTone } = require("../services/deityTone");
+
+// The signed-in singer's saved bhajans (their repertoire), newest first: the Songbook marks them in its rows and
+// shows the latest under "Keep practising" (redesign R2.5), with the pitch they keep for it when they set one.
+const PRACTISE_SHOWN = 12;
+async function savedBhajansOf(singer, catalog) {
+  if (!singer || !singer.id) return { savedIds: [], practise: [] };
+  const rows = await SingerBookmark.findAll({
+    where: { singer_id: singer.id },
+    attributes: ["master_id", "custom_scale"],
+    order: [
+      ["created_at", "DESC"],
+      ["id", "DESC"]
+    ],
+    raw: true
+  });
+  const savedIds = [];
+  const practise = [];
+  for (const row of rows) {
+    const bhajan = catalog.fullById.get(Number(row.master_id));
+    if (!bhajan || savedIds.includes(bhajan.id)) continue;
+    savedIds.push(bhajan.id);
+    if (practise.length < PRACTISE_SHOWN) practise.push({ bhajan, customScale: (row.custom_scale || "").trim() });
+  }
+  return { savedIds, practise };
+}
 
 exports.showMasterBank = async (req, res) => {
   try {
@@ -22,14 +50,23 @@ exports.showMasterBank = async (req, res) => {
           req.session.admin &&
           String(req.session.admin.role || "").toLowerCase() === "super_admin")
     );
+    const singer = (req.session && req.session.singer) || null;
+    const { savedIds, practise } = await savedBhajansOf(singer, catalog);
     res.render("master-bank", {
       bhajans: catalog.lightRows,
       catalogVersion: catalog.catalogVersion,
       aggregates: catalog.aggregates,
-      pageTitle: "Songbook — Prashanti Bhajan Catalog",
+      pageTitle: "Songbook",
       page: "master-bank",
       isAdmin,
-      isSuperAdmin
+      isSuperAdmin,
+      isSinger: Boolean(singer && singer.id),
+      // The pitch the rows show: a signed-in woman sees the bhajans' female pitch; everyone else the male pitch
+      // first, with a switch.
+      voice: singer && /^f/i.test(String(singer.gender || "")) ? "f" : "m",
+      savedIds,
+      practise,
+      titleLetter
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showMasterBank error:`, error);
@@ -121,7 +158,8 @@ exports.addMasterBhajan = async (req, res) => {
     });
     invalidateMasterCache();
     invalidateMissingCount();
-    res.json({ success: true, bhajan: created });
+    // tone: the deity's colour, for the Songbook's new row (services/deityTone.js).
+    res.json({ success: true, bhajan: created, tone: deityTone(cleanDeity) });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] addMasterBhajan error:`, error);
     res.status(500).json({ error: "Failed to add bhajan to catalog." });
@@ -170,7 +208,9 @@ exports.updateMasterBhajan = async (req, res) => {
     invalidateMasterCache();
     invalidateMissingCount();
 
-    res.json({ success: true, message: "Bhajan updated successfully!" });
+    // The deity as saved and its colour, for the Songbook's row (redesign R2.5).
+    const saved = updateFields.deity === undefined ? {} : { deity: updateFields.deity, tone: deityTone(updateFields.deity) };
+    res.json({ success: true, message: "Bhajan updated successfully!", ...saved });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] updateMasterBhajan error:`, error);
     res.status(500).json({ error: "Failed to update bhajan." });

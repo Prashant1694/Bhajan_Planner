@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.43";
+const CACHE_VERSION = "v6.45";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -37,8 +37,8 @@ const PRECACHE_URLS = [
   "/css/sandhya/base.css?v=2",
   "/css/sandhya/components.css?v=2",
   "/css/sandhya/shell.css?v=4",
-  "/css/sandhya/pages/singer.css?v=4",
-  "/css/legacy-bridge.css?v=4",
+  "/css/sandhya/pages/singer.css?v=5",
+  "/css/legacy-bridge.css?v=5",
   "/images/icons.svg?v=2",
   "/js/ui/theme-init.js?v=2",
   "/js/ui/ui.js?v=2",
@@ -56,8 +56,9 @@ const PRECACHE_URLS = [
   "/js/native-ui.js?v=6.10",
   "/js/haptics.js?v=6.6",
   "/js/app-shell-router.js?v=6.20",
-  "/js/script.js?v=6.14",
+  "/js/script.js?v=6.15",
   "/js/mark.js?v=1",
+  "/js/songbook.js?v=1",
   "/js/loading.js?v=6.7",
   "/js/pwa.js?v=6.10",
   "/js/notifications.js?v=6.14",
@@ -250,7 +251,8 @@ self.addEventListener("fetch", (event) => {
                   if (
                     !html.includes("hasAdmin: true") &&
                     !html.includes("hasSinger: true") &&
-                    !html.includes("IS_ADMIN_MASTER_BANK = true")
+                    !html.includes("IS_ADMIN_MASTER_BANK = true") &&
+                    !html.includes('data-bank-root data-admin="1"')
                   ) {
                     return cache.put(request, cacheClone);
                   }

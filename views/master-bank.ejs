@@ -1,2116 +1,374 @@
 <%
-    // Use precomputed catalogCache aggregates when available (0ms), with safe fallback
-    let uniqueDeities, uniqueTempos, uniqueRagas;
-    if (locals.aggregates && locals.aggregates.uniqueDeities) {
-      uniqueDeities = locals.aggregates.uniqueDeities;
-      uniqueTempos = locals.aggregates.uniqueTempos;
-      uniqueRagas = locals.aggregates.uniqueRagas;
-    } else {
-      const deityMap = new Map();
-      bhajans.forEach(b => {
-        if (!b.deity) return;
-        const parts = b.deity.split(',').map(s => s.trim()).filter(Boolean);
-        parts.forEach(d => {
-          let name = d;
-          let key = d.toLowerCase();
-          if (key === 'vittala' || key === 'vithhala' || key === 'vithala' || key === 'vitthala') {
-            name = 'Vitthala';
-            key = 'vitthala';
-          }
-          if (key === 'anjaneya' || key === 'aanjaneya' || key === 'hanuman' || key === 'maruti' || key === 'maruthi') {
-            name = 'Hanuman';
-            key = 'hanuman';
-          }
-          if (!deityMap.has(key)) {
-            deityMap.set(key, { name: name, count: 0 });
-          }
-          deityMap.get(key).count++;
-        });
+  // The Songbook (redesign R2.5). Search, deity chips, tempo and raag, whose pitch the rows show (Gents or Ladies),
+  // "Keep practising" (the signed-in singer's saved bhajans) and every bhajan A to Z in one list with an A-Z index.
+  // A tap on a bhajan opens its page in the app's detail sheet; swipe a row left (or use its "more" button) to Mark it
+  // or Save it, and, for admins, to Edit it (super admins: Archive). The first INITIAL_RENDER rows come with the page;
+  // search, filters and the rest use the catalog from its own versioned URL (audit P4.6). The behaviour is
+  // public/js/songbook.js; no inline handler.
+  const INITIAL_RENDER = 24;
+  const isFragment = Boolean(locals.isShellFragment);
+  const voice = locals.voice === "f" ? "f" : "m";
+  const savedIds = new Set((locals.savedIds || []).map(Number));
+  const practise = locals.practise || [];
+  const total = bhajans.length;
+  const fmt = (n) => Number(n).toLocaleString("en-IN");
+
+  // Filter lists: from the catalog's precomputed aggregates (services/catalogCache.js), else worked out here.
+  let uniqueDeities, uniqueTempos, uniqueRagas;
+  if (locals.aggregates && locals.aggregates.uniqueDeities) {
+    uniqueDeities = locals.aggregates.uniqueDeities;
+    uniqueTempos = locals.aggregates.uniqueTempos;
+    uniqueRagas = locals.aggregates.uniqueRagas;
+  } else {
+    const deityMap = new Map();
+    bhajans.forEach((b) => {
+      String(b.deity || "").split(",").map((s) => s.trim()).filter(Boolean).forEach((d) => {
+        let name = d;
+        let key = d.toLowerCase();
+        if (["vittala", "vithhala", "vithala", "vitthala"].includes(key)) { name = "Vitthala"; key = "vitthala"; }
+        if (["anjaneya", "aanjaneya", "hanuman", "maruti", "maruthi"].includes(key)) { name = "Hanuman"; key = "hanuman"; }
+        if (!deityMap.has(key)) deityMap.set(key, { name, count: 0 });
+        deityMap.get(key).count++;
       });
-      uniqueDeities = Array.from(deityMap.values()).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-      uniqueTempos = [...new Set(bhajans.map(b => (b.tempo || '').trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-      const ragaMap = new Map();
-      bhajans.forEach(b => {
-        if (!b.raga) return;
-        const cleanRaga = b.raga.replace(/~/g, '').trim();
-        const parts = cleanRaga.split(',').map(s => s.trim()).filter(Boolean);
-        parts.forEach(r => {
-          const key = r.toLowerCase();
-          if (!ragaMap.has(key)) {
-            ragaMap.set(key, { name: r, count: 0 });
-          }
-          ragaMap.get(key).count++;
-        });
+    });
+    uniqueDeities = Array.from(deityMap.values()).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    uniqueTempos = [...new Set(bhajans.map((b) => (b.tempo || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const ragaMap = new Map();
+    bhajans.forEach((b) => {
+      String(b.raga || "").replace(/~/g, "").split(",").map((s) => s.trim()).filter(Boolean).forEach((r) => {
+        const key = r.toLowerCase();
+        if (!ragaMap.has(key)) ragaMap.set(key, { name: r, count: 0 });
+        ragaMap.get(key).count++;
       });
-      uniqueRagas = Array.from(ragaMap.values()).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-    }
-
-    // Canonical lists for Admin Edit Modal dropdowns to prevent discrepancies
-    const primaryDeities = ['Ganesha', 'Guru', 'Hanuman', 'Krishna', 'Mata', 'Narasimha', 'Narayana', 'Rama', 'Sai', 'SarvaDharma', 'Shiva', 'Subrahmanya', 'Surya', 'Vitthala', 'Ayyappa'];
-    const dbDeitiesRaw = [...new Set(bhajans.map(b => (b.deity || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-    const singleDeitiesList = primaryDeities.filter(d => dbDeitiesRaw.some(x => x.toLowerCase() === d.toLowerCase()) || true);
-    const comboDeitiesList = dbDeitiesRaw.filter(d => d.includes(',') || !singleDeitiesList.some(s => s.toLowerCase() === d.toLowerCase()));
-
-    const modalRagasMap = new Map();
-    uniqueRagas.forEach(r => {
-      const key = r.name.toLowerCase().trim();
-      if (!modalRagasMap.has(key)) modalRagasMap.set(key, r.name);
     });
-    bhajans.forEach(b => {
-      if (!b.raga) return;
-      const cleaned = b.raga.replace(/^~\s*/, '').trim();
-      if (!cleaned) return;
-      const key = cleaned.toLowerCase();
-      if (!modalRagasMap.has(key)) {
-        const words = cleaned.split(/([\s/,-]+)/).map(w => /^[a-zA-Z]+$/.test(w) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w).join('');
-        modalRagasMap.set(key, words);
-      }
-    });
-    const sortedModalRagas = Array.from(modalRagasMap.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    uniqueRagas = Array.from(ragaMap.values()).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  }
 
-    const standardShrutis = [
-      '1P', '1.5P', '2P', '2.5P', '3P', '4P', '4.5P', '5P', '5.5P', '6P', '6.5P', '7P',
-      '1M', '1.5M', '2M', '2.5M', '3M', '4M', '4.5M', '5M', '5.5M', '6M', '6.5M', '7M'
-    ];
-    const maleShrutisFromDb = [...new Set(bhajans.map(b => (b.shruti || '').trim()).filter(Boolean))];
-    const femaleShrutisFromDb = [...new Set(bhajans.map(b => (b.shruti_female || '').trim()).filter(Boolean))];
-    const allMaleShrutis = [...new Set([...standardShrutis, ...maleShrutisFromDb])].sort((a, b) => {
-      const numA = parseFloat(a) || 0;
-      const numB = parseFloat(b) || 0;
-      return numA === numB ? a.localeCompare(b) : numA - numB;
-    });
-    const allFemaleShrutis = [...new Set([...standardShrutis, ...femaleShrutisFromDb])].sort((a, b) => {
-      const numA = parseFloat(a) || 0;
-      const numB = parseFloat(b) || 0;
-      return numA === numB ? a.localeCompare(b) : numA - numB;
-    });
+  function getWesternScale(indianScale) {
+    if (!indianScale || indianScale === "-" || indianScale === "Not specified") return "-";
+    const match = indianScale.toString().trim().match(/^([\d.]+)\s*([PMpm])?.*$/);
+    if (!match) return "-";
+    const numMap = { 1: 0, 1.5: 1, 2: 2, 2.5: 3, 3: 4, 4: 5, 4.5: 6, 5: 7, 5.5: 8, 6: 9, 6.5: 10, 7: 11 };
+    if (numMap[match[1]] === undefined) return "-";
+    let index = numMap[match[1]];
+    if ((match[2] || "").toUpperCase() === "M") index = (index + 5) % 12;
+    return ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][index];
+  }
+  // The pitch a row shows for the chosen voice: "5P · G".
+  const keyOf = (b, v) => {
+    const pitch = String((v === "f" ? b.shruti_female : b.shruti) || "").trim();
+    if (!pitch || pitch === "-") return "";
+    const note = getWesternScale(pitch);
+    return note !== "-" ? `${pitch} · ${note}` : pitch;
+  };
+  const letterOf = titleLetter; // the letter the A-Z index files a title under (services/catalogCache.js)
+  // Mark, filled in: the Mark page reads these (public/js/mark.js).
+  const markHref = (b, v) =>
+    "/submit-form?prefill_title=" + encodeURIComponent(b.title || "") +
+    "&prefill_deity=" + encodeURIComponent(b.deity || "") +
+    "&prefill_scale=" + encodeURIComponent((v === "f" ? b.shruti_female : b.shruti) || "") +
+    "&prefill_speed=" + encodeURIComponent(b.tempo || "") +
+    "&master_id=" + Number(b.id);
+  const letters = [...new Set(bhajans.map((b) => letterOf(b.title)))].sort();
+  const rowData = (b) => ({ b, keyText: keyOf(b, voice), saved: savedIds.has(Number(b.id)), letter: letterOf(b.title), markHref: markHref(b, voice), isAdmin, isSuperAdmin });
+  const missingHref = "/my-reports?new=1&cat=missing_bhajan&from=/master-bank";
+%>
 
-    const standardLangs = ['Sanskrit / Hindi', 'Hindi', 'Sanskrit', 'Telugu', 'Tamil', 'Kannada', 'Marathi', 'Malayalam', 'Gujarati', 'Bengali', 'English'];
-    const dbLangs = [...new Set(bhajans.map(b => (b.language || '').trim()).filter(Boolean))];
-    const modalLanguagesMap = new Map();
-    standardLangs.forEach(l => modalLanguagesMap.set(l.toLowerCase(), l));
-    dbLangs.forEach(l => {
-      const key = l.toLowerCase();
-      if (!modalLanguagesMap.has(key)) {
-        const titleCased = l.split(/([\s/,-]+)/).map(w => /^[a-zA-Z]+$/.test(w) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w).join('');
-        modalLanguagesMap.set(key, titleCased);
-      }
-    });
-    const sortedModalLanguages = Array.from(modalLanguagesMap.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+<div class="sd-chrome sd-page sd-bank" data-bank-root data-admin="<%= isAdmin ? 1 : 0 %>" data-superadmin="<%= isSuperAdmin ? 1 : 0 %>" data-singer="<%= locals.isSinger ? 1 : 0 %>" data-voice="<%= voice %>" data-saved="<%= Array.from(savedIds).join(',') %>" data-initial="<%= INITIAL_RENDER %>">
+  <header class="sd-bank__head">
+    <h1 class="sd-large-title">Songbook</h1>
+    <p class="sd-meta"><%= fmt(total) %> bhajans, with their words, pitch and sheets</p>
+  </header>
 
-    const sortedModalSheets = [...new Set(bhajans.map(b => (b.sheet_filename || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-
-    function getWesternScale(indianScale) {
-      if (!indianScale || indianScale === '-' || indianScale === 'Not specified') return '-';
-      const match = indianScale.toString().trim().match(/^([\d\.]+)\s*([PMpm])?.*$/);
-      if (!match) return '-';
-      const numMap = {'1':0, '1.5':1, '2':2, '2.5':3, '3':4, '4':5, '4.5':6, '5':7, '5.5':8, '6':9, '6.5':10, '7':11};
-      if (numMap[match[1]] === undefined) return '-';
-      let index = numMap[match[1]];
-      if ((match[2] || '').toUpperCase() === 'M') index = (index + 5) % 12;
-      return ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][index];
-    }
-
-    function getDeityJewel(deityStr) {
-      if (!deityStr) return { initial: 'D', className: 'jewel-default' };
-      const first = deityStr.split(/[,;&\/]+/)[0].trim().toLowerCase();
-      if (first.includes('ganesh') || first.includes('vinayak')) return { initial: 'G', className: 'jewel-ganesha' };
-      if (first.includes('guru')) return { initial: 'G', className: 'jewel-guru' };
-      if (first.includes('hanuman') || first.includes('anjaneya') || first.includes('maruti')) return { initial: 'H', className: 'jewel-hanuman' };
-      if (first.includes('krishna')) return { initial: 'K', className: 'jewel-krishna' };
-      if (first.includes('mata') || first.includes('devi') || first.includes('durga')) return { initial: 'M', className: 'jewel-mata' };
-      if (first.includes('narayan')) return { initial: 'N', className: 'jewel-narayana' };
-      if (first.includes('rama')) return { initial: 'R', className: 'jewel-rama' };
-      if (first.includes('sai')) return { initial: 'S', className: 'jewel-sai' };
-      if (first.includes('sarva')) return { initial: 'S', className: 'jewel-sarvadharma' };
-      if (first.includes('shiva')) return { initial: 'S', className: 'jewel-shiva' };
-      if (first.includes('vitt') || first.includes('vith')) return { initial: 'V', className: 'jewel-vitthala' };
-      return { initial: (deityStr.trim().charAt(0) || 'D').toUpperCase(), className: 'jewel-default' };
-    }
-  %>
-
-  <div class="master-bank-page">
-
-      <!-- Glassmorphic Command & Filter Deck -->
-      <section class="bank-glass-deck" aria-label="Master Bhajan Bank Search & Filters">
-        <!-- Top Row: Compact Title, View Switcher & Minimalist Tools -->
-        <div class="bank-glass-header-row">
-          <div class="bank-glass-title-group">
-            <h1 class="bank-glass-title">Master Bhajan Bank</h1>
-            <span class="bank-glass-badge" id="heroCountBadge">
-              <span class="badge-dot"></span>
-              <%= bhajans.length %> Verified Bhajans
-            </span>
-          </div>
-
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <!-- View Switcher (Cards vs Minimalist List) -->
-            <div class="glass-view-switcher" role="group" aria-label="Catalog view mode">
-              <button type="button" class="view-switch-btn active" id="btnViewGrid" onclick="setCatalogViewMode('grid')" title="Glass Cards View" aria-label="Cards view">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-                <span>Cards</span>
-              </button>
-              <button type="button" class="view-switch-btn" id="btnViewList" onclick="setCatalogViewMode('list')" title="Minimalist List View" aria-label="List view">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                <span>List</span>
-              </button>
-            </div>
-
-            <a href="/my-reports?new=1&amp;cat=missing_bhajan&amp;from=/master-bank" class="glass-btn-sm" title="Request a missing bhajan or report an issue" style="text-decoration:none;">
-              Missing Bhajan?
-            </a>
-
-            <% if (isAdmin) { %>
-              <div class="bank-glass-admin-tools" aria-label="Admin catalog tools">
-                <% if (isSuperAdmin) { %>
-                  <button type="button" class="glass-btn-sm" id="btnAddMasterBhajan" onclick="window.openAdminAddBhajanModal()" title="Add new bhajan to Master Bank">
-                    + Add Bhajan
-                  </button>
-                <% } %>
-                <a href="/admin/archived-master-bhajans" class="glass-btn-sm" title="View deactivated master bhajans">
-                  Archived
-                </a>
-                <a href="/admin/export-master" class="glass-btn-sm" title="Download Master Catalog JSON">
-                  Export JSON
-                </a>
-              </div>
-            <% } %>
-          </div>
-        </div>
-
-        <!-- Integrated Glassmorphic Search Bar -->
-        <div class="bank-glass-search-wrap">
-          <span class="search-glass-icon" aria-hidden="true">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-          </span>
-          <label for="filterBankTitle" class="sr-only">Search Master Bhajan Bank</label>
-          <input
-            type="search"
-            id="filterBankTitle"
-            aria-label="Search Master Bhajan Bank"
-            class="bank-glass-search-input"
-            placeholder="Search <%= bhajans.length %> bhajans by title, raag, deity, tempo, or scale..."
-            autocomplete="off"
-            enterkeyhint="search"
-            oninput="handleBankSearchInput(this)"
-          />
-          <button type="button" id="clearBankSearchBtn" class="clear-search-btn" style="display:none;" onclick="clearBankSearch()" aria-label="Clear search">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-          </button>
-        </div>
-
-        <!-- Minimalist Frosted Deity Filter Chips Scroll -->
-        <div class="bank-deity-chips-scroll" id="bankDeityChipsScroll" role="tablist" aria-label="Filter by Deity">
-          <button type="button" class="deity-chip active-chip" data-deity="" onclick="selectDeityChip(this, '')">
-            <span>All</span> <span class="chip-count"><%= bhajans.length %></span>
-          </button>
-          <% uniqueDeities.forEach(d => { %>
-            <button type="button" class="deity-chip" data-deity="<%= d.name.toLowerCase() %>" onclick="selectDeityChip(this, this.dataset.deity)">
-              <span><%= d.name %></span> <span class="chip-count"><%= d.count %></span>
-            </button>
-          <% }) %>
-        </div>
-
-        <!-- Translucent Filter & Info Strip (Tempo, Raag, Reset & Live Count) -->
-        <div class="bank-filter-controls-row">
-          <div class="bank-dropdowns-strip">
-            <!-- Hidden Deity select for script synchronization -->
-            <select id="filterBankDeity" class="filter-select-control glass-select" style="display:none;" onchange="filterMasterBank()">
-              <option value="">All Deities</option>
-              <% uniqueDeities.forEach(d => { %>
-                <option value="<%= d.name.toLowerCase() %>"><%= d.name %></option>
-              <% }) %>
-            </select>
-
-            <!-- Tempo Dropdown -->
-            <div class="filter-field-group">
-              <select id="filterBankTempo" class="filter-select-control glass-select" onchange="filterMasterBank()" aria-label="Filter by Tempo">
-                <option value="">All Tempos</option>
-                <% uniqueTempos.forEach(t => { %>
-                  <option value="<%= t.toLowerCase() %>"><%= t.charAt(0).toUpperCase() + t.slice(1) %></option>
-                <% }) %>
-              </select>
-            </div>
-
-            <!-- Raga Dropdown -->
-            <div class="filter-field-group">
-              <select id="filterBankRaga" class="filter-select-control glass-select" onchange="filterMasterBank()" aria-label="Filter by Raag">
-                <option value="">All Ragas (<%= uniqueRagas.length %>)</option>
-                <% uniqueRagas.forEach(r => { %>
-                  <option value="<%= r.name.toLowerCase() %>"><%= r.name %> (<%= r.count %>)</option>
-                <% }) %>
-              </select>
-            </div>
-
-            <!-- Reset Button -->
-            <button type="button" class="filter-reset-action-btn glass-reset-btn" onclick="resetAllBankFilters()" title="Reset all search filters">
-              <span class="reset-icon">↺</span> Reset
-            </button>
-          </div>
-
-          <!-- Aligned Result Count Indicator -->
-          <% const INITIAL_RENDER = 24; %>
-          <div class="bank-count-pill glass-pill" id="bankCountPill">
-            Showing <strong id="renderedCountDisplay"><%= Math.min(INITIAL_RENDER, bhajans.length) %></strong> of <strong id="totalMatchingDisplay"><%= bhajans.length %></strong> bhajans
-          </div>
-        </div>
-      </section>
-
-      <!-- Master Bhajan Glassmorphic Songbook Catalog (Replaces Generic Table) -->
-      <div id="masterBankCatalog" class="master-catalog-view mode-grid" aria-label="Master Bhajan Catalog">
-        <% const initialBhajans = bhajans.slice(0, INITIAL_RENDER); %>
-        <% if (initialBhajans.length > 0) { %>
-          <% initialBhajans.forEach(b => { %>
-            <%
-              const jewel = getDeityJewel(b.deity);
-              const wM = getWesternScale(b.shruti);
-              const wF = getWesternScale(b.shruti_female);
-              const deityTokens = (b.deity || '').split(/[,;&\/]+/).map(d => d.trim()).filter(Boolean);
-              const tempoClass = (b.tempo || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'); // a class token, nothing else
-            %>
-            <div class="glass-bhajan-card" id="card-<%= b.id %>" data-id="<%= b.id %>" data-deity="<%= (b.deity || '').toLowerCase() %>" onclick="recordBhajanClick(<%= b.id %>); window.openQuickLyrics(<%= b.id %>)">
-              
-              <!-- GRID VIEW MODE CONTENT -->
-              <div class="card-grid-content">
-                <div class="card-head-bar">
-                  <div class="card-deity-group">
-                    <% deityTokens.forEach(d => { %>
-                      <span class="deity-pill"><%= d %></span>
-                    <% }) %>
-                  </div>
-                  <div class="card-top-actions">
-                    <% if (isAdmin) { %>
-                      <div class="admin-actions-trio" onclick="event.stopPropagation();">
-                        <button type="button" class="admin-action-btn admin-btn-star" data-id="<%= b.id %>" onclick="event.stopPropagation(); window.toggleSongbookBookmark(<%= b.id %>, this)" title="Save in Songbook" aria-label="Bookmark">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                        </button>
-                        <button type="button" class="admin-action-btn admin-btn-edit" onclick="event.stopPropagation(); window.openAdminEditBhajanModal(<%= b.id %>)" title="Edit Master Bhajan" aria-label="Edit">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                        </button>
-                        <% if (isSuperAdmin) { %>
-                          <button type="button" class="admin-action-btn admin-btn-delete" onclick="event.stopPropagation(); window.deleteMasterRow(<%= b.id %>)" title="Delete Bhajan" aria-label="Delete">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-                          </button>
-                        <% } %>
-                      </div>
-                    <% } else { %>
-                      <button type="button" class="btn-card-bookmark" data-id="<%= b.id %>" onclick="event.stopPropagation(); window.toggleSongbookBookmark(<%= b.id %>, this)" title="Add to My Songbook" aria-label="Bookmark">
-                        <span class="bookmark-star">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                        </span>
-                      </button>
-                    <% } %>
-                  </div>
-                </div>
-
-                <h3 class="card-title">
-                  <a href="/bhajan/<%= b.id %>" class="card-title-link" onclick="event.preventDefault(); event.stopPropagation(); recordBhajanClick(<%= b.id %>); window.openQuickLyrics(<%= b.id %>);">
-                    <%= b.title %>
-                  </a>
-                </h3>
-
-                <div class="card-pitch-capsule">
-                  <div class="pitch-capsule-item">
-                    <span class="pitch-capsule-lbl">Male:</span>
-                    <span class="pitch-capsule-val"><%= b.shruti || '-' %></span>
-                    <% if (wM !== '-') { %><span class="pitch-capsule-key"><%= wM %></span><% } %>
-                    <% if (b.shruti && b.shruti !== '-') { %>
-                      <button type="button" class="btn-pitch-drone-play" data-pitch="<%= (wM && wM !== "-") ? wM : b.shruti %>" onclick="event.stopPropagation(); window.playTanpuraPitch(this.dataset.pitch);" title="Play Tanpura in pitch <%= (wM && wM !== "-") ? wM : b.shruti %>" aria-label="Play Tanpura">
-                        <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-                      </button>
-                    <% } %>
-                  </div>
-                  <div class="pitch-capsule-item">
-                    <span class="pitch-capsule-lbl">Female:</span>
-                    <span class="pitch-capsule-val"><%= b.shruti_female || '-' %></span>
-                    <% if (wF !== '-') { %><span class="pitch-capsule-key"><%= wF %></span><% } %>
-                    <% if (b.shruti_female && b.shruti_female !== '-') { %>
-                      <button type="button" class="btn-pitch-drone-play" data-pitch="<%= (wF && wF !== "-") ? wF : b.shruti_female %>" onclick="event.stopPropagation(); window.playTanpuraPitch(this.dataset.pitch);" title="Play Tanpura in pitch <%= (wF && wF !== "-") ? wF : b.shruti_female %>" aria-label="Play Tanpura">
-                        <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-                      </button>
-                    <% } %>
-                  </div>
-                </div>
-
-                <div class="card-subtags-row">
-                  <% if (b.raga) { %><span class="meta-tag raga-tag">Raag <%= b.raga %></span><% } %>
-                  <% if (b.tempo) { %>
-                    <span class="meta-tag tempo-tag tempo-<%= tempoClass %>">
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                      <%= b.tempo %>
-                    </span>
-                  <% } %>
-                  <% if (b.language) { %><span class="meta-tag lang-tag"><%= b.language %></span><% } %>
-                  <% if (b.level) { %><span class="meta-tag level-tag"><%= b.level.charAt(0).toUpperCase() + b.level.slice(1) %></span><% } %>
-                </div>
-
-                <div class="card-bottom-actions-row">
-                  <div class="card-actions-left">
-                    <button type="button" class="card-action-btn-primary" onclick="event.stopPropagation(); recordBhajanClick(<%= b.id %>); window.openQuickLyrics(<%= b.id %>);">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-                      <span>Lyrics</span>
-                    </button>
-                    <% if (b.sheet_filename) { %>
-                      <a href="/sheets/<%= encodeURIComponent(b.sheet_filename) %>" target="_blank" rel="noopener noreferrer" class="card-sheet-btn-sm" title="Open music sheet (PDF)" onclick="event.stopPropagation();">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                        <span>Sheet</span>
-                      </a>
-                    <% } %>
-                  </div>
-                  <a href="/bhajan/<%= b.id %>" class="card-details-arrow-btn" data-testid="bhajan-details-link" onclick="return openBhajanDetails(<%= b.id %>, event);" title="Full devotion details" aria-label="Details">↗</a>
-                </div>
-              </div>
-
-              <!-- LIST VIEW MODE CONTENT -->
-              <div class="card-list-content">
-                <div class="list-main-col">
-                  <div class="list-title-group">
-                    <a href="/bhajan/<%= b.id %>" class="card-title-link" onclick="event.preventDefault(); event.stopPropagation(); recordBhajanClick(<%= b.id %>); window.openQuickLyrics(<%= b.id %>);">
-                      <%= b.title %>
-                    </a>
-                    <div class="list-meta-subtitle">
-                      <% deityTokens.forEach(d => { %><span class="deity-pill"><%= d %></span><% }) %>
-                      <% if (b.raga) { %><span class="meta-tag raga-tag">Raag <%= b.raga %></span><% } %>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="list-pitches-col">
-                  <div class="card-pitch-capsule">
-                    <div class="pitch-capsule-item">
-                      <span class="pitch-capsule-lbl">M:</span>
-                      <span class="pitch-capsule-val"><%= b.shruti || '-' %></span>
-                      <% if (wM !== '-') { %><span class="pitch-capsule-key"><%= wM %></span><% } %>
-                    </div>
-                    <div class="pitch-capsule-item">
-                      <span class="pitch-capsule-lbl">F:</span>
-                      <span class="pitch-capsule-val"><%= b.shruti_female || '-' %></span>
-                      <% if (wF !== '-') { %><span class="pitch-capsule-key"><%= wF %></span><% } %>
-                    </div>
-                  </div>
-                  <% if (b.tempo) { %>
-                    <span class="tempo-cell tempo-<%= tempoClass %>"><%= b.tempo %></span>
-                  <% } %>
-                </div>
-
-                <div class="list-actions-col">
-                  <% if (b.sheet_filename) { %>
-                    <a href="/sheets/<%= encodeURIComponent(b.sheet_filename) %>" target="_blank" rel="noopener noreferrer" class="card-sheet-btn-sm" title="Open music sheet" onclick="event.stopPropagation();">
-                      <span>Sheet</span>
-                    </a>
-                  <% } %>
-                  <button type="button" class="card-action-btn-primary" onclick="event.stopPropagation(); recordBhajanClick(<%= b.id %>); window.openQuickLyrics(<%= b.id %>);">
-                    Lyrics
-                  </button>
-                  <% if (isAdmin) { %>
-                    <div class="admin-actions-trio" onclick="event.stopPropagation();">
-                      <button type="button" class="admin-action-btn admin-btn-star" data-id="<%= b.id %>" onclick="event.stopPropagation(); window.toggleSongbookBookmark(<%= b.id %>, this)" title="Save in Songbook" aria-label="Bookmark">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                      </button>
-                      <button type="button" class="admin-action-btn admin-btn-edit" onclick="event.stopPropagation(); window.openAdminEditBhajanModal(<%= b.id %>)" title="Edit Master Bhajan" aria-label="Edit">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                      </button>
-                      <% if (isSuperAdmin) { %>
-                        <button type="button" class="admin-action-btn admin-btn-delete" onclick="event.stopPropagation(); window.deleteMasterRow(<%= b.id %>)" title="Delete Bhajan" aria-label="Delete">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-                        </button>
-                      <% } %>
-                    </div>
-                  <% } else { %>
-                    <button type="button" class="btn-card-bookmark" data-id="<%= b.id %>" onclick="event.stopPropagation(); window.toggleSongbookBookmark(<%= b.id %>, this)" title="Add to My Songbook" aria-label="Bookmark">
-                      <span class="bookmark-star">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                      </span>
-                    </button>
-                  <% } %>
-                  <a href="/bhajan/<%= b.id %>" class="card-details-arrow-btn" data-testid="bhajan-details-link" onclick="return openBhajanDetails(<%= b.id %>, event);" title="Full devotion details" aria-label="Details">↗</a>
-                </div>
-              </div>
-
-            </div>
-          <% }) %>
-        <% } else { %>
-          <div class="catalog-empty-state">
-            <div class="catalog-empty-icon">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
-            </div>
-            <h3 class="catalog-empty-title">No Bhajans Found</h3>
-            <p class="catalog-empty-desc">No master bhajans matched the current filters.</p>
-            <a href="/my-reports?new=1&amp;cat=missing_bhajan&amp;from=/master-bank" class="glass-btn-sm" style="margin-top: 12px; display: inline-flex; text-decoration: none;">
-              + Request Missing Bhajan
-            </a>
-          </div>
-        <% } %>
-      </div>
-
-      <!-- Load More Button -->
-      <% if (bhajans.length > INITIAL_RENDER) { %>
-        <div id="masterBankLoadMore" class="bank-load-more-wrap">
-          <button type="button" id="bankLoadMoreBtn" class="bank-load-more-btn">
-            Load More Bhajans (<span id="bankRemainingCount"><%= bhajans.length - INITIAL_RENDER %></span> remaining)
-          </button>
-        </div>
-      <% } %>
-
-  </div>
-
-  <!-- App-First Quick Lyrics Bottom Sheet Modal (Zero Emoji) -->
-  <div id="quickLyricsModal" data-testid="quick-lyrics-dialog" class="modal bp-blur" role="dialog" aria-modal="true" aria-labelledby="quickLyricsTitle" onclick="if(event.target === this) closeQuickLyrics();">
-    <div class="modal-content quick-lyrics-sheet bp-blur">
-      <div class="sheet-drag-handle" id="quickLyricsDragHandle" onclick="toggleQuickLyricsExpand()" role="button" tabindex="0" title="Tap to expand or collapse" aria-label="Toggle expand lyrics sheet"></div>
-      
-      <div class="modal-header quick-lyrics-header">
-        <div class="quick-lyrics-title-wrap">
-          <div class="quick-lyrics-badge-strip">
-            <span id="quickDeityBadge" class="hero-pill deity-pill quick-deity-pill">Sai</span>
-            <span id="quickTempoBadge" class="hero-pill tempo-pill">Fast</span>
-            <span id="quickRagaBadge" class="hero-pill raga-pill" style="display:none;">Raag</span>
-          </div>
-          <h2 id="quickLyricsTitle" class="quick-lyrics-title">Bhajan Title</h2>
-        </div>
-        <button type="button" class="close-btn" onclick="closeQuickLyrics()" aria-label="Close">&times;</button>
-      </div>
-
-      <!-- Accompaniment Scales -->
-      <div class="quick-scales-bar">
-        <div class="quick-scale-box">
-          <span class="scale-lbl">Male Pitch:</span>
-          <strong id="quickScaleMale" class="scale-val">-</strong>
-        </div>
-        <div class="quick-scale-box">
-          <span class="scale-lbl">Female Pitch:</span>
-          <strong id="quickScaleFemale" class="scale-val">-</strong>
-        </div>
-      </div>
-
-      <!-- Lyrics Reader Area -->
-      <div class="quick-lyrics-reader-box">
-        <div class="quick-lyrics-toolbar">
-          <span class="quick-reader-heading">Sacred Lyrics</span>
-          <div class="quick-reader-controls font-size-pill" role="group" aria-label="Adjust font size">
-            <button type="button" class="font-btn" onclick="adjustQuickFontSize(-2)" title="Decrease font" aria-label="Decrease font">A−</button>
-            <span id="quickFontSizeVal" class="quick-font-val" title="Current text size">19px</span>
-            <button type="button" class="font-btn" onclick="adjustQuickFontSize(2)" title="Increase font" aria-label="Increase font">A+</button>
-            <button type="button" class="font-btn font-reset-btn" onclick="adjustQuickFontSize(0)" title="Reset font (19px)" aria-label="Reset font size">↺</button>
-          </div>
-        </div>
-        <div id="quickLyricsText" class="quick-lyrics-content">
-          <!-- Populated dynamically -->
-        </div>
-      </div>
-
-      <!-- Modal Bottom Actions Row -->
-      <div class="modal-actions-row quick-modal-actions">
-        <button type="button" id="quickCopyBtn" class="button secondary btn-modal-edit" onclick="copyQuickLyrics()">
-          Copy Lyrics
-        </button>
-        <button type="button" id="quickBookmarkBtn" class="button secondary btn-modal-edit" onclick="toggleQuickBookmark()">
-          Save in Songbook
-        </button>
-        <a id="quickScheduleBtn" href="/submit-form" class="button button-confirm btn-modal-confirm" style="text-decoration:none;" onclick="if(typeof window.closeQuickLyrics==='function')window.closeQuickLyrics();">
-          Schedule
-        </a>
-        <a id="quickFullPageBtn" href="#" class="button secondary btn-modal-edit" style="text-decoration:none;" onclick="if(typeof window.closeQuickLyrics==='function')window.closeQuickLyrics();">
-          Full Page ↗
-        </a>
-      </div>
-    </div>
-  </div>
-
-  <!-- Admin Edit Master Bhajan Modal -->
   <% if (isAdmin) { %>
-  <div id="adminEditBhajanModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="adminEditBhajanTitle" style="display:none;">
-    <div class="modal-content admin-edit-bhajan-sheet">
-      <div class="sheet-drag-handle" onclick="closeAdminEditBhajanModal()" title="Close editor"></div>
-      
-      <div class="modal-header">
-        <div class="admin-edit-title-wrap">
-          <span class="admin-edit-badge" id="adminEditBhajanBadge">Master Catalog Editor</span>
-          <h2 id="adminEditBhajanTitle" class="admin-edit-title">Edit Bhajan</h2>
-        </div>
-        <button type="button" class="close-btn" onclick="closeAdminEditBhajanModal()" aria-label="Close">&times;</button>
-      </div>
-
-      <form id="adminEditBhajanForm" onsubmit="submitAdminEditBhajan(event)" class="admin-edit-form">
-        <input type="hidden" id="editBhajanId" name="id" />
-
-        <div class="admin-form-grid">
-          <div class="admin-form-group full-width">
-            <label for="editBhajanTitle">Bhajan Title <span class="req">*</span></label>
-            <input type="text" id="editBhajanTitle" name="title" required class="admin-input-control" placeholder="e.g. Vinayaka Vinayaka" />
-          </div>
-
-          <div class="admin-form-group">
-            <label for="editBhajanDeity">Deity / Deities <span class="req">*</span></label>
-            <select id="editBhajanDeity" name="deity" required class="admin-input-control">
-              <option value="">Select Deity</option>
-              <optgroup label="Primary Deities">
-                <% singleDeitiesList.forEach(d => { %>
-                  <option value="<%= d %>"><%= d %></option>
-                <% }) %>
-              </optgroup>
-              <optgroup label="Multi-Deity Combinations">
-                <% comboDeitiesList.forEach(d => { %>
-                  <option value="<%= d %>"><%= d %></option>
-                <% }) %>
-              </optgroup>
-            </select>
-          </div>
-
-          <div class="admin-form-group">
-            <label for="editBhajanTempo">Tempo / Speed</label>
-            <select id="editBhajanTempo" name="tempo" class="admin-input-control">
-              <option value="">Select Tempo</option>
-              <option value="Slow">Slow</option>
-              <option value="Medium">Medium</option>
-              <option value="Fast">Fast</option>
-            </select>
-          </div>
-
-          <div class="admin-form-group">
-            <label for="editBhajanRaga">Raag</label>
-            <select id="editBhajanRaga" name="raga" class="admin-input-control">
-              <option value="">Select Raag (or None)</option>
-              <% sortedModalRagas.forEach(r => { %>
-                <option value="<%= r %>"><%= r %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="admin-form-group">
-            <label for="editBhajanLevel">Level</label>
-            <select id="editBhajanLevel" name="level" class="admin-input-control">
-              <option value="">Select Level</option>
-              <option value="simple">Simple / Basic</option>
-              <option value="intermediate">Intermediate</option>
-              <option value="advanced">Advanced</option>
-            </select>
-          </div>
-
-          <div class="admin-form-group">
-            <label for="editBhajanShrutiMale">Male Pitch (Shruti)</label>
-            <select id="editBhajanShrutiMale" name="shruti" class="admin-input-control">
-              <option value="">Select Male Pitch</option>
-              <% allMaleShrutis.forEach(p => { 
-                const note = getWesternScale(p);
-              %>
-                <option value="<%= p %>"><%= p %><%= (note && note !== '-' ? ' (' + note + ')' : '') %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="admin-form-group">
-            <label for="editBhajanShrutiFemale">Female Pitch (Shruti)</label>
-            <select id="editBhajanShrutiFemale" name="shruti_female" class="admin-input-control">
-              <option value="">Select Female Pitch</option>
-              <% allFemaleShrutis.forEach(p => { 
-                const note = getWesternScale(p);
-              %>
-                <option value="<%= p %>"><%= p %><%= (note && note !== '-' ? ' (' + note + ')' : '') %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="admin-form-group">
-            <label for="editBhajanLanguage">Language</label>
-            <select id="editBhajanLanguage" name="language" class="admin-input-control">
-              <option value="">Select Language</option>
-              <% sortedModalLanguages.forEach(l => { %>
-                <option value="<%= l %>"><%= l %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="admin-form-group">
-            <label for="editBhajanSheet">Sheet Filename (PDF)</label>
-            <select id="editBhajanSheet" name="sheet_filename" class="admin-input-control">
-              <option value="">None / No sheet</option>
-              <% sortedModalSheets.forEach(s => { %>
-                <option value="<%= s %>"><%= s %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="admin-form-group full-width">
-            <label for="editBhajanLyrics">Sacred Lyrics</label>
-            <textarea id="editBhajanLyrics" name="lyrics" rows="7" class="admin-textarea-control" placeholder="Enter stanzas separated by blank lines..."></textarea>
-          </div>
-        </div>
-
-        <div class="admin-modal-actions-row">
-          <button type="button" class="button secondary" onclick="closeAdminEditBhajanModal()">Cancel</button>
-          <button type="submit" class="button button-confirm" id="btnSaveAdminEdit">Save Changes</button>
-        </div>
-      </form>
-    </div>
+  <div class="sd-bank__admin" role="group" aria-label="Songbook tools for admins">
+    <% if (isSuperAdmin) { %>
+    <button type="button" class="sd-btn sd-btn--sm sd-btn--primary" id="btnAddMasterBhajan" data-action="bank-add"><%- icon("plus", { size: 18 }) %>Add a bhajan</button>
+    <% } %>
+    <a class="sd-btn sd-btn--sm" href="/admin/archived-master-bhajans"><%- icon("archive", { size: 18 }) %>Archived</a>
+    <a class="sd-btn sd-btn--sm" href="/admin/export-master"><%- icon("download", { size: 18 }) %>Export JSON</a>
   </div>
   <% } %>
 
-  <!-- Toast Notification -->
-  <div id="bankToast" class="bank-toast" style="display:none;" role="status" aria-live="polite"></div>
+  <div class="sd-bank__searchbar">
+    <div class="sd-search sd-bank__search" role="search">
+      <%- icon("search") %>
+      <label for="filterBankTitle" class="sd-visually-hidden">Search the Songbook</label>
+      <input type="search" id="filterBankTitle" data-testid="bank-search" placeholder="Title, deity, raag or tempo" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <button type="button" class="sd-icon-btn sd-bank__clear" id="clearBankSearchBtn" data-testid="bank-clear" data-action="bank-clear" hidden><%- icon("x", { size: 18, label: "Clear the search" }) %></button>
+    </div>
+  </div>
+
+  <div class="sd-bank__chips" role="group" aria-label="Deity and filters">
+    <button type="button" class="sd-chip sd-bank__filters-chip" id="bankFiltersChip" data-testid="bank-filters" data-action="sheet-open" data-target="bankFilterSheet" aria-haspopup="dialog"><%- icon("sliders", { size: 18 }) %>Filters<span class="sd-bank__filters-count" id="bankFilterCount" hidden></span></button>
+    <button type="button" class="sd-chip" data-action="bank-deity" data-deity="" aria-pressed="true">All</button>
+    <% uniqueDeities.forEach((d) => { %>
+    <button type="button" class="sd-chip" data-action="bank-deity" data-deity="<%= d.name.toLowerCase() %>" aria-pressed="false"><span class="sd-chip__dot sd-dot-<%= deityTone(d.name) %>" aria-hidden="true"></span><%= d.name %><span class="sd-bank__chip-count"><%= d.count %></span></button>
+    <% }) %>
+  </div>
+
+  <!-- What the filters found, while one is on; screen readers hear each new count. -->
+  <div class="sd-bank__status" id="bankStatus" hidden>
+    <p class="sd-meta" id="bankCount" data-testid="bank-count"><span id="totalMatchingDisplay"><%= fmt(total) %></span> <span id="bankCountWord">bhajans</span></p>
+    <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" id="bankResetBtn" data-action="bank-reset"><%- icon("refresh", { size: 18 }) %>Clear filters</button>
+  </div>
+  <p class="sd-visually-hidden" id="bankLive" aria-live="polite"></p>
+
+  <% if (locals.isSinger) { %>
+  <section class="sd-bank__practise" id="bankPractise" aria-labelledby="bankPractiseTitle"<%= practise.length ? "" : " hidden" %>>
+    <div class="sd-bank__section-head">
+      <h2 class="sd-heading" id="bankPractiseTitle">Keep practising</h2>
+      <a class="sd-bank__section-link" href="/my-hub">Your repertoire<%- icon("chevron-right", { size: 16 }) %></a>
+    </div>
+    <ul class="sd-bank__cards" id="bankPractiseList">
+      <% practise.forEach((p) => { %><%- include("partials/bank-card", { p, keyText: p.customScale || keyOf(p.bhajan, voice) }) %><% }) %>
+    </ul>
+  </section>
+  <% } %>
+
+  <div class="sd-bank__body">
+    <ol class="sd-card sd-list sd-bank__list" id="masterBankCatalog" aria-label="Bhajans, A to Z"<%= total ? "" : " hidden" %>>
+      <% bhajans.slice(0, INITIAL_RENDER).forEach((b) => { %><%- include("partials/bank-row", rowData(b)) %><% }) %>
+    </ol>
+    <% if (letters.length > 1) { %>
+    <nav class="sd-az sd-bank__az" id="bankAz" data-testid="bank-az" aria-label="Jump to a letter">
+      <% letters.forEach((l) => { %><button type="button" data-action="bank-letter" data-letter="<%= l %>" aria-label="Bhajans from <%= l %>"><%= l %></button><% }) %>
+    </nav>
+    <% } %>
+  </div>
+
+  <div class="sd-card sd-empty sd-bank__empty" id="bankEmpty"<%= total ? " hidden" : "" %>>
+    <span class="sd-empty__icon"><%- icon("search") %></span>
+    <p class="sd-subheading">No bhajans found</p>
+    <p class="sd-meta">Try another word or deity, or clear the filters.</p>
+    <div class="sd-bank__empty-actions">
+      <button type="button" class="sd-btn sd-btn--sm" data-action="bank-reset">Clear filters</button>
+      <a class="sd-btn sd-btn--sm sd-btn--ghost" href="<%= missingHref %>">Ask for a bhajan</a>
+    </div>
+  </div>
+
+  <div class="sd-bank__more" id="masterBankLoadMore"<%= total > INITIAL_RENDER ? "" : " hidden" %>>
+    <button type="button" class="sd-btn sd-btn--sm" id="bankLoadMoreBtn" data-action="bank-more"><span>Show more (<span id="bankRemainingCount"><%= fmt(Math.max(0, total - INITIAL_RENDER)) %></span> left)</span></button>
+  </div>
+
+  <p class="sd-caption sd-bank__ask">A bhajan missing? <a href="<%= missingHref %>">Ask for it</a> and the admins add it.</p>
+
+  <!-- Tempo, raag and whose pitch the rows show: a sheet, so that the list starts near the top. -->
+  <dialog class="sd-sheet sd-chrome sd-bank-sheet" id="bankFilterSheet" aria-labelledby="bankFilterTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <h2 class="sd-title-3" id="bankFilterTitle" tabindex="-1">Filters</h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <div class="sd-bank-sheet__body">
+      <div class="sd-field">
+        <label class="sd-field__label" for="filterBankTempo">Tempo</label>
+        <div class="sd-select-wrap">
+          <select id="filterBankTempo" class="sd-select">
+            <option value="">Any tempo</option>
+            <% uniqueTempos.forEach((t) => { %>
+            <option value="<%= t.toLowerCase() %>"><%= t.charAt(0).toUpperCase() + t.slice(1) %></option>
+            <% }) %>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="filterBankRaga">Raag</label>
+        <div class="sd-select-wrap">
+          <select id="filterBankRaga" class="sd-select">
+            <option value="">Any raag</option>
+            <% uniqueRagas.forEach((r) => { %>
+            <option value="<%= r.name.toLowerCase() %>"><%= r.name %> (<%= r.count %>)</option>
+            <% }) %>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field">
+        <p class="sd-field__label" id="bankVoiceLabel">Show the pitch for</p>
+        <div class="sd-segmented" role="radiogroup" aria-labelledby="bankVoiceLabel">
+          <input type="radio" name="bankVoice" id="bankVoiceM" value="m"<%= voice === "m" ? " checked" : "" %>><label for="bankVoiceM">Gents</label>
+          <input type="radio" name="bankVoice" id="bankVoiceF" value="f"<%= voice === "f" ? " checked" : "" %>><label for="bankVoiceF">Ladies</label>
+        </div>
+      </div>
+      <div class="sd-bank-sheet__actions">
+        <button type="button" class="sd-btn" data-action="bank-reset">Clear all</button>
+        <button type="button" class="sd-btn sd-btn--primary" data-action="sheet-close"><span>Show <span id="bankFilterShow"><%= fmt(total) %></span> bhajans</span></button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- The rows and cards songbook.js adds: the same partials, empty. -->
+  <template id="bankRowTemplate"><%- include("partials/bank-row", { b: null, keyText: "", saved: false, letter: "", markHref: "", isAdmin, isSuperAdmin }) %></template>
+  <% if (locals.isSinger) { %>
+  <template id="bankCardTemplate"><%- include("partials/bank-card", { p: null, keyText: "" }) %></template>
+  <% } %>
+
+  <% if (isAdmin) { %>
+  <%
+    // The editor's lists: the usual deities first, then the combinations in use; every raag, pitch, language and sheet
+    // in use (a value outside the list is added when a bhajan is opened, so nothing is lost).
+    const primaryDeities = ["Ganesha", "Guru", "Hanuman", "Krishna", "Mata", "Narasimha", "Narayana", "Rama", "Sai", "SarvaDharma", "Shiva", "Subrahmanya", "Surya", "Vitthala", "Ayyappa"];
+    const dbDeitiesRaw = [...new Set(bhajans.map((b) => (b.deity || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const comboDeitiesList = dbDeitiesRaw.filter((d) => d.includes(",") || !primaryDeities.some((s) => s.toLowerCase() === d.toLowerCase()));
+    const titleCase = (s) => s.split(/([\s/,-]+)/).map((w) => (/^[a-zA-Z]+$/.test(w) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w)).join("");
+    const ragaOptions = new Map();
+    uniqueRagas.forEach((r) => ragaOptions.set(r.name.toLowerCase().trim(), r.name));
+    bhajans.forEach((b) => {
+      const cleaned = String(b.raga || "").replace(/^~\s*/, "").trim();
+      if (cleaned && !ragaOptions.has(cleaned.toLowerCase())) ragaOptions.set(cleaned.toLowerCase(), titleCase(cleaned));
+    });
+    const sortedRagas = Array.from(ragaOptions.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const standardShrutis = ["1P", "1.5P", "2P", "2.5P", "3P", "4P", "4.5P", "5P", "5.5P", "6P", "6.5P", "7P", "1M", "1.5M", "2M", "2.5M", "3M", "4M", "4.5M", "5M", "5.5M", "6M", "6.5M", "7M"];
+    const byPitch = (a, b) => {
+      const na = parseFloat(a) || 0;
+      const nb = parseFloat(b) || 0;
+      return na === nb ? a.localeCompare(b) : na - nb;
+    };
+    const maleShrutis = [...new Set([...standardShrutis, ...bhajans.map((b) => (b.shruti || "").trim()).filter(Boolean)])].sort(byPitch);
+    const femaleShrutis = [...new Set([...standardShrutis, ...bhajans.map((b) => (b.shruti_female || "").trim()).filter(Boolean)])].sort(byPitch);
+    const languages = new Map();
+    ["Sanskrit / Hindi", "Hindi", "Sanskrit", "Telugu", "Tamil", "Kannada", "Marathi", "Malayalam", "Gujarati", "Bengali", "English"].forEach((l) => languages.set(l.toLowerCase(), l));
+    bhajans.forEach((b) => {
+      const l = (b.language || "").trim();
+      if (l && !languages.has(l.toLowerCase())) languages.set(l.toLowerCase(), titleCase(l));
+    });
+    const sortedLanguages = Array.from(languages.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const sheets = [...new Set(bhajans.map((b) => (b.sheet_filename || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const pitchLabel = (p) => {
+      const note = getWesternScale(p);
+      return note && note !== "-" ? `${p} (${note})` : p;
+    };
+  %>
+  <dialog class="sd-sheet sd-chrome sd-bank-edit" id="adminEditBhajanModal" aria-labelledby="adminEditBhajanTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <p class="sd-label" id="adminEditBhajanBadge">Songbook editor</p>
+        <h2 class="sd-title-3" id="adminEditBhajanTitle" tabindex="-1">Edit the bhajan</h2>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form id="adminEditBhajanForm" class="sd-bank-edit__form">
+      <input type="hidden" id="editBhajanId" name="id">
+      <div class="sd-field sd-bank-edit__wide">
+        <label class="sd-field__label" for="editBhajanTitle">Title</label>
+        <input type="text" class="sd-input" id="editBhajanTitle" name="title" required autocomplete="off" placeholder="Vinayaka Vinayaka">
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editBhajanDeity">Deity</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="editBhajanDeity" name="deity" required>
+            <option value="">Choose the deity</option>
+            <optgroup label="Deities">
+              <% primaryDeities.forEach((d) => { %><option value="<%= d %>"><%= d %></option><% }) %>
+            </optgroup>
+            <% if (comboDeitiesList.length) { %>
+            <optgroup label="Several deities">
+              <% comboDeitiesList.forEach((d) => { %><option value="<%= d %>"><%= d %></option><% }) %>
+            </optgroup>
+            <% } %>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editBhajanTempo">Tempo</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="editBhajanTempo" name="tempo">
+            <option value="">Not given</option>
+            <option value="Slow">Slow</option>
+            <option value="Medium slow">Medium slow</option>
+            <option value="Medium">Medium</option>
+            <option value="Medium fast">Medium fast</option>
+            <option value="Fast">Fast</option>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editBhajanRaga">Raag</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="editBhajanRaga" name="raga">
+            <option value="">None</option>
+            <% sortedRagas.forEach((r) => { %><option value="<%= r %>"><%= r %></option><% }) %>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editBhajanLevel">Level</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="editBhajanLevel" name="level">
+            <option value="">Not given</option>
+            <option value="simple">Simple</option>
+            <option value="intermediate">Intermediate</option>
+            <option value="advanced">Advanced</option>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editBhajanShrutiMale">Gents' pitch</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="editBhajanShrutiMale" name="shruti">
+            <option value="">Not given</option>
+            <% maleShrutis.forEach((p) => { %><option value="<%= p %>"><%= pitchLabel(p) %></option><% }) %>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editBhajanShrutiFemale">Ladies' pitch</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="editBhajanShrutiFemale" name="shruti_female">
+            <option value="">Not given</option>
+            <% femaleShrutis.forEach((p) => { %><option value="<%= p %>"><%= pitchLabel(p) %></option><% }) %>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editBhajanLanguage">Language</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="editBhajanLanguage" name="language">
+            <option value="">Not given</option>
+            <% sortedLanguages.forEach((l) => { %><option value="<%= l %>"><%= l %></option><% }) %>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editBhajanSheet">Sheet (PDF)</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="editBhajanSheet" name="sheet_filename">
+            <option value="">No sheet</option>
+            <% sheets.forEach((s) => { %><option value="<%= s %>"><%= s %></option><% }) %>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+      </div>
+      <div class="sd-field sd-bank-edit__wide">
+        <label class="sd-field__label" for="editBhajanLyrics">Words</label>
+        <textarea class="sd-input sd-bank-edit__lyrics" id="editBhajanLyrics" name="lyrics" rows="8" placeholder="One verse after another, with an empty line between them"></textarea>
+      </div>
+      <div class="sd-bank-edit__actions sd-bank-edit__wide">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="btnSaveAdminEdit">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+  <% } %>
 
   <!-- The catalog for search and filters: its own versioned URL, cached by the browser and the service worker
        (it was ~268 KB of JSON inline in every Songbook page; audit P4.6). -->
   <script id="allMasterBhajansData" type="application/json" data-src="/api/master-bhajans/catalog.json<%= typeof catalogVersion !== 'undefined' && catalogVersion ? '?v=' + catalogVersion : '' %>"></script>
-
-  <script>
-  (function() {
-    var dataElem = document.getElementById('allMasterBhajansData');
-    if (!dataElem) return;
-
-    // The page starts once the catalog is here (from the cache, usually at once). Meanwhile the server-rendered
-    // cards show, and a tap on one waits for it and then runs.
-    var queuedCalls = [];
-    [
-      'openQuickLyrics', 'recordBhajanClick', 'toggleSongbookBookmark', 'filterMasterBank', 'openAdminEditBhajanModal',
-      'openAdminAddBhajanModal', 'deleteMasterRow', 'setCatalogViewMode', 'selectDeityChip', 'openBhajanDetails',
-      'resetAllBankFilters', 'handleBankSearchInput', 'clearBankSearch', 'renderMoreMasterBank'
-    ].forEach(function(name) {
-      window[name] = function() {
-        queuedCalls.push([name, Array.prototype.slice.call(arguments)]);
-      };
-    });
-
-    function fetchCatalog(attempt) {
-      var src = dataElem.getAttribute('data-src') || '/api/master-bhajans/catalog.json';
-      return fetch(src, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-        .then(function(r) {
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.json();
-        })
-        .then(function(data) {
-          if (!data || !Array.isArray(data.bhajans)) throw new Error('Unexpected catalog');
-          return data.bhajans;
-        })
-        .catch(function(err) {
-          if (attempt >= 2) throw err;
-          return new Promise(function(resolve) { setTimeout(resolve, 800 * (attempt + 1)); }).then(function() {
-            return fetchCatalog(attempt + 1);
-          });
-        });
-    }
-
-    fetchCatalog(0).then(function(rows) {
-      if (!dataElem.isConnected) return; // the page was replaced meanwhile
-      startSongbook(rows);
-      var calls = queuedCalls;
-      queuedCalls = [];
-      calls.forEach(function(call) {
-        try {
-          window[call[0]].apply(window, call[1]);
-        } catch (e) {
-          console.error('[Songbook]', call[0], e);
-        }
-      });
-    }, function(err) {
-      console.error('[Songbook] catalog', err);
-      if (!dataElem.isConnected) return;
-      var holder = document.getElementById('masterBankLoadMore') || document.getElementById('masterBankCatalog');
-      if (holder) {
-        var note = document.createElement('div');
-        note.className = 'bank-catalog-error';
-        note.setAttribute('role', 'alert');
-        note.style.cssText = 'text-align:center; padding:16px; color:var(--ink-soft);';
-        note.textContent = 'Search and filters could not load. Check the connection and open the Songbook again.';
-        holder.parentNode.insertBefore(note, holder);
-      }
-    });
-
-    function startSongbook(allData) {
-    window.ALL_MASTER_BHAJANS = allData;
-    window.IS_ADMIN_MASTER_BANK = <%= isAdmin ? 'true' : 'false' %>;
-    window.IS_SUPERADMIN_MASTER_BANK = <%= isSuperAdmin ? 'true' : 'false' %>;
-
-    var catalogContainer = document.getElementById('masterBankCatalog');
-    var loadMoreBtn = document.getElementById('bankLoadMoreBtn');
-    var loadMoreDiv = document.getElementById('masterBankLoadMore');
-    var remCount = document.getElementById('bankRemainingCount');
-    var renderedCountDisplay = document.getElementById('renderedCountDisplay');
-    var totalMatchingDisplay = document.getElementById('totalMatchingDisplay');
-    var clearSearchBtn = document.getElementById('clearBankSearchBtn');
-
-    var currentMatches = allData;
-    var INITIAL_RENDER = 24;
-    var renderedCount = Math.min(INITIAL_RENDER, allData.length);
-    var BATCH_SIZE = 24;
-
-    function escapeHtml(str) {
-      if (!str) return '';
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
-
-    // ── Filter & Scroll State Persistence (Supports both Single-DOM Shell Pane & Standalone Window) ──
-    function getBankScrollEl() {
-      var pane = document.getElementById('pane-bank');
-      if (pane && pane.contains(document.getElementById('filterBankTitle'))) return pane;
-      return null;
-    }
-
-    function getBankScrollTop() {
-      var pane = getBankScrollEl();
-      return pane ? pane.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
-    }
-
-    function setBankScrollTop(y) {
-      var pane = getBankScrollEl();
-      if (pane) pane.scrollTop = y;
-      else window.scrollTo({ top: y, behavior: 'instant' });
-    }
-
-    function saveBankFilterState(lastId) {
-      try {
-        var titleIn = document.getElementById('filterBankTitle');
-        var deityIn = document.getElementById('filterBankDeity');
-        var tempoIn = document.getElementById('filterBankTempo');
-        var ragaIn = document.getElementById('filterBankRaga');
-
-        var scrollY = getBankScrollTop();
-        var existing = {};
-        try {
-          existing = JSON.parse(sessionStorage.getItem('bp_bank_filter_state') || '{}');
-        } catch (_) {}
-
-        var state = {
-          search: titleIn ? titleIn.value : '',
-          deity: deityIn ? deityIn.value : '',
-          tempo: tempoIn ? tempoIn.value : '',
-          raga: ragaIn ? ragaIn.value : '',
-          scrollY: scrollY,
-          lastBhajanId: (lastId !== undefined) ? lastId : (existing.lastBhajanId || null),
-          timestamp: Date.now()
-        };
-        sessionStorage.setItem('bp_bank_filter_state', JSON.stringify(state));
-      } catch (_) {}
-    }
-
-    window.recordBhajanClick = function(id) {
-      saveBankFilterState(id);
-    };
-
-    // The "↗" details link stops propagation so the card underneath (which opens the quick lyrics)
-    // does not react. That also hid the click from the app shell, and the browser reloaded the
-    // whole page; open the details inside the app instead.
-    window.openBhajanDetails = function(id, evt) {
-      if (evt) {
-        evt.preventDefault();
-        evt.stopPropagation();
-      }
-      window.recordBhajanClick(id);
-      var url = '/bhajan/' + id;
-      if (typeof window.handleDeepLink === 'function') {
-        window.handleDeepLink(url, 'bank', evt);
-      } else {
-        window.location.href = url;
-      }
-      return false;
-    };
-
-    function restoreBankFilterState() {
-      try {
-        var raw = sessionStorage.getItem('bp_bank_filter_state');
-        if (!raw) return;
-        var state = JSON.parse(raw);
-        if (!state) return;
-
-        var titleIn = document.getElementById('filterBankTitle');
-        var deityIn = document.getElementById('filterBankDeity');
-        var tempoIn = document.getElementById('filterBankTempo');
-        var ragaIn = document.getElementById('filterBankRaga');
-
-        var applied = false;
-        if (titleIn && state.search) {
-          titleIn.value = state.search;
-          if (clearSearchBtn) clearSearchBtn.style.display = 'block';
-          applied = true;
-        }
-        if (deityIn && state.deity) {
-          deityIn.value = state.deity;
-          applied = true;
-        }
-        if (tempoIn && state.tempo) {
-          tempoIn.value = state.tempo;
-          applied = true;
-        }
-        if (ragaIn && state.raga) {
-          ragaIn.value = state.raga;
-          applied = true;
-        }
-
-        if (applied) {
-          window.filterMasterBank(true);
-        }
-
-        // Only restore initial scroll when not already preserved by cached AppShell pane
-        if (window.AppShell && getBankScrollTop() > 0) return;
-
-        if (state.lastBhajanId && !window.AppShell) {
-          setTimeout(function() {
-            var target = document.getElementById('card-' + state.lastBhajanId) || document.getElementById('row-' + state.lastBhajanId);
-            if (target) {
-              target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              target.classList.add('highlight-pulse');
-              setTimeout(function() {
-                target.classList.remove('highlight-pulse');
-              }, 2500);
-            } else if (state.scrollY) {
-              setBankScrollTop(state.scrollY);
-            }
-          }, 150);
-        } else if (state.scrollY) {
-          setBankScrollTop(state.scrollY);
-        }
-      } catch (_) {}
-    }
-
-    function getDeityJewelClient(deityStr) {
-      var d = (deityStr || '').toLowerCase();
-      if (d.includes('ganesha') || d.includes('vinayaka') || d.includes('vighnesh')) {
-        return { initial: 'G', className: 'jewel-ganesha' };
-      } else if (d.includes('shiva') || d.includes('shankara') || d.includes('nataraja') || d.includes('rudra')) {
-        return { initial: 'S', className: 'jewel-shiva' };
-      } else if (d.includes('krishna') || d.includes('gopala') || d.includes('govinda') || d.includes('madhava')) {
-        return { initial: 'K', className: 'jewel-krishna' };
-      } else if (d.includes('rama') || d.includes('raghu') || d.includes('ram')) {
-        return { initial: 'R', className: 'jewel-rama' };
-      } else if (d.includes('narayana') || d.includes('vishnu') || d.includes('hari')) {
-        return { initial: 'N', className: 'jewel-narayana' };
-      } else if (d.includes('sai') || d.includes('baba')) {
-        return { initial: 'S', className: 'jewel-sai' };
-      } else if (d.includes('mata') || d.includes('devi') || d.includes('durga') || d.includes('amma') || d.includes('sarada') || d.includes('lakshmi')) {
-        return { initial: 'M', className: 'jewel-mata' };
-      } else if (d.includes('hanuman') || d.includes('anjaneya') || d.includes('maruti')) {
-        return { initial: 'H', className: 'jewel-hanuman' };
-      } else if (d.includes('guru')) {
-        return { initial: 'G', className: 'jewel-guru' };
-      } else if (d.includes('sarva') || d.includes('dharma')) {
-        return { initial: 'Ω', className: 'jewel-sarva' };
-      }
-      return { initial: 'ॐ', className: 'jewel-default' };
-    }
-
-    function createGlassBhajanCardHtml(b) {
-      // Stored text never goes into a handler or a class unescaped (audit P2.3): ids are numbers,
-      // pitches go through data-pitch, the tempo class is letters and digits only.
-      var id = Number(b.id) || 0;
-      var isAdmin = window.IS_ADMIN_MASTER_BANK;
-      var isSuperAdmin = window.IS_SUPERADMIN_MASTER_BANK;
-      var jewel = getDeityJewelClient(b.deity);
-      var deityTokens = (b.deity || 'Devotional').split(/[,;&\/]+/).map(function(s) { return s.trim(); }).filter(Boolean);
-      var deityPills = deityTokens.map(function(d) { return '<span class="deity-pill">' + escapeHtml(d) + '</span>'; }).join('');
-      var tempoClass = (b.tempo || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      var tempoPill = b.tempo ? '<span class="meta-tag tempo-tag tempo-' + tempoClass + '"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ' + escapeHtml(b.tempo) + '</span>' : '';
-
-      var wM = (b.wm && b.wm !== '-') ? '<span class="pitch-capsule-key">' + escapeHtml(b.wm) + '</span>' : '';
-      var wF = (b.wf && b.wf !== '-') ? '<span class="pitch-capsule-key">' + escapeHtml(b.wf) + '</span>' : '';
-      var scaleM = escapeHtml(b.shruti || '-');
-      var scaleF = escapeHtml(b.shruti_female || '-');
-
-      var ragaTag = b.raga ? '<span class="meta-tag raga-tag">Raag ' + escapeHtml(b.raga) + '</span>' : '';
-      var langTag = b.language ? '<span class="meta-tag lang-tag">' + escapeHtml(b.language) + '</span>' : '';
-      var levelTag = b.level ? '<span class="meta-tag level-tag">' + escapeHtml(b.level.charAt(0).toUpperCase() + b.level.slice(1)) + '</span>' : '';
-
-      var sheetBtn = b.sheet_filename ? '<a href="/sheets/' + encodeURIComponent(b.sheet_filename) + '" target="_blank" rel="noopener noreferrer" class="card-sheet-btn-sm" title="Open music sheet (PDF)" onclick="event.stopPropagation();"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Sheet</span></a>' : '';
-
-      var isBookmarked = window.BOOKMARKED_BHAJAN_IDS && window.BOOKMARKED_BHAJAN_IDS.has(Number(b.id));
-      var starFill = isBookmarked ? '#f59e0b' : 'none';
-      var starStroke = isBookmarked ? '#f59e0b' : 'currentColor';
-
-      var deleteActionBtn = isSuperAdmin
-        ? '<button type="button" class="admin-action-btn admin-btn-delete" onclick="event.stopPropagation(); window.deleteMasterRow(' + id + ')" title="Delete Bhajan" aria-label="Delete">' +
-            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>' +
-          '</button>'
-        : '';
-
-      var adminActionsTrio = '<div class="admin-actions-trio" onclick="event.stopPropagation();">' +
-        '<button type="button" class="admin-action-btn admin-btn-star' + (isBookmarked ? ' active' : '') + '" data-id="' + id + '" onclick="event.stopPropagation(); window.toggleSongbookBookmark(' + id + ', this)" title="Save in Songbook" aria-label="Bookmark">' +
-          '<svg width="14" height="14" viewBox="0 0 24 24" fill="' + starFill + '" stroke="' + starStroke + '" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
-        '</button>' +
-        '<button type="button" class="admin-action-btn admin-btn-edit" onclick="event.stopPropagation(); window.openAdminEditBhajanModal(' + id + ')" title="Edit Master Bhajan" aria-label="Edit">' +
-          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>' +
-        '</button>' +
-        deleteActionBtn +
-      '</div>';
-
-      var singerBookmarkBtn = '<button type="button" class="btn-card-bookmark' + (isBookmarked ? ' active' : '') + '" data-id="' + id + '" onclick="event.stopPropagation(); window.toggleSongbookBookmark(' + id + ', this)" title="' + (isBookmarked ? 'In Songbook' : 'Add to My Songbook') + '" aria-label="Bookmark">' +
-        '<span class="bookmark-star">' +
-          '<svg width="14" height="14" viewBox="0 0 24 24" fill="' + (isBookmarked ? '#f59e0b' : 'none') + '" stroke="' + (isBookmarked ? '#f59e0b' : '#94a3b8') + '" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
-        '</span>' +
-      '</button>';
-
-      var topActions = isAdmin ? adminActionsTrio : singerBookmarkBtn;
-
-      return '<div class="glass-bhajan-card" id="card-' + id + '" data-id="' + id + '" data-deity="' + escapeHtml((b.deity || '').toLowerCase()) + '" onclick="recordBhajanClick(' + id + '); window.openQuickLyrics(' + id + ');">' +
-        '<!-- GRID VIEW MODE CONTENT -->' +
-        '<div class="card-grid-content">' +
-          '<div class="card-head-bar">' +
-            '<div class="card-deity-group">' +
-              deityPills +
-            '</div>' +
-            '<div class="card-top-actions">' +
-              topActions +
-            '</div>' +
-          '</div>' +
-          '<h3 class="card-title">' +
-            '<a href="/bhajan/' + id + '" class="card-title-link" onclick="event.preventDefault(); event.stopPropagation(); recordBhajanClick(' + id + '); window.openQuickLyrics(' + id + ');">' +
-              escapeHtml(b.title) +
-            '</a>' +
-          '</h3>' +
-          '<div class="card-pitch-capsule">' +
-            '<div class="pitch-capsule-item">' +
-              '<span class="pitch-capsule-lbl">Male:</span>' +
-              '<span class="pitch-capsule-val">' + scaleM + '</span>' +
-              wM +
-              (b.shruti && b.shruti !== '-' ? '<button type="button" class="btn-pitch-drone-play" data-pitch="' + escapeHtml((b.wm && b.wm !== '-') ? b.wm : b.shruti) + '" onclick="event.stopPropagation(); window.playTanpuraPitch(this.dataset.pitch);" title="Play Tanpura in pitch ' + escapeHtml((b.wm && b.wm !== '-') ? b.wm : b.shruti) + '" aria-label="Play Tanpura"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg></button>' : '') +
-            '</div>' +
-            '<div class="pitch-capsule-item">' +
-              '<span class="pitch-capsule-lbl">Female:</span>' +
-              '<span class="pitch-capsule-val">' + scaleF + '</span>' +
-              wF +
-              (b.shruti_female && b.shruti_female !== '-' ? '<button type="button" class="btn-pitch-drone-play" data-pitch="' + escapeHtml((b.wf && b.wf !== '-') ? b.wf : b.shruti_female) + '" onclick="event.stopPropagation(); window.playTanpuraPitch(this.dataset.pitch);" title="Play Tanpura in pitch ' + escapeHtml((b.wf && b.wf !== '-') ? b.wf : b.shruti_female) + '" aria-label="Play Tanpura"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg></button>' : '') +
-            '</div>' +
-          '</div>' +
-          '<div class="card-subtags-row">' +
-            ragaTag +
-            tempoPill +
-            langTag +
-            levelTag +
-          '</div>' +
-          '<div class="card-bottom-actions-row">' +
-            '<div class="card-actions-left">' +
-              '<button type="button" class="card-action-btn-primary" onclick="event.stopPropagation(); recordBhajanClick(' + id + '); window.openQuickLyrics(' + id + ');">' +
-                '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>' +
-                '<span>Lyrics</span>' +
-              '</button>' +
-              sheetBtn +
-            '</div>' +
-            '<a href="/bhajan/' + id + '" class="card-details-arrow-btn" data-testid="bhajan-details-link" onclick="return openBhajanDetails(' + id + ', event);" title="Full devotion details" aria-label="Details">↗</a>' +
-          '</div>' +
-        '</div>' +
-        '<!-- LIST VIEW MODE CONTENT -->' +
-        '<div class="card-list-content">' +
-          '<div class="list-main-col">' +
-            '<div class="list-title-group">' +
-              '<a href="/bhajan/' + id + '" class="card-title-link" onclick="event.preventDefault(); event.stopPropagation(); recordBhajanClick(' + id + '); window.openQuickLyrics(' + id + ');">' +
-                escapeHtml(b.title) +
-              '</a>' +
-              '<div class="list-meta-subtitle">' +
-                deityPills +
-                ragaTag +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="list-pitches-col">' +
-            '<div class="card-pitch-capsule">' +
-              '<div class="pitch-capsule-item">' +
-                '<span class="pitch-capsule-lbl">M:</span>' +
-                '<span class="pitch-capsule-val">' + scaleM + '</span>' +
-                wM +
-              '</div>' +
-              '<div class="pitch-capsule-item">' +
-                '<span class="pitch-capsule-lbl">F:</span>' +
-                '<span class="pitch-capsule-val">' + scaleF + '</span>' +
-                wF +
-              '</div>' +
-            '</div>' +
-            tempoPill +
-          '</div>' +
-          '<div class="list-actions-col">' +
-            sheetBtn +
-            '<button type="button" class="card-action-btn-primary" onclick="event.stopPropagation(); recordBhajanClick(' + id + '); window.openQuickLyrics(' + id + ');">' +
-              'Lyrics' +
-            '</button>' +
-            topActions +
-            '<a href="/bhajan/' + id + '" class="card-details-arrow-btn" data-testid="bhajan-details-link" onclick="return openBhajanDetails(' + id + ', event);" title="Full devotion details" aria-label="Details">↗</a>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
-    }
-
-    window.setCatalogViewMode = function(mode) {
-      var catalog = document.getElementById('masterBankCatalog');
-      var btnGrid = document.getElementById('btnViewGrid');
-      var btnList = document.getElementById('btnViewList');
-      if (!catalog) return;
-      if (mode === 'list') {
-        catalog.classList.remove('mode-grid');
-        catalog.classList.add('mode-list');
-        if (btnGrid) { btnGrid.classList.remove('active'); btnGrid.setAttribute('aria-pressed', 'false'); }
-        if (btnList) { btnList.classList.add('active'); btnList.setAttribute('aria-pressed', 'true'); }
-        try { localStorage.setItem('bp_catalog_view', 'list'); } catch (_) {}
-      } else {
-        catalog.classList.remove('mode-list');
-        catalog.classList.add('mode-grid');
-        if (btnGrid) { btnGrid.classList.add('active'); btnGrid.setAttribute('aria-pressed', 'true'); }
-        if (btnList) { btnList.classList.remove('active'); btnList.setAttribute('aria-pressed', 'false'); }
-        try { localStorage.setItem('bp_catalog_view', 'grid'); } catch (_) {}
-      }
-    };
-
-    function updateLoadMoreUI() {
-      if (renderedCountDisplay) renderedCountDisplay.textContent = Math.min(renderedCount, currentMatches.length);
-      if (totalMatchingDisplay) totalMatchingDisplay.textContent = currentMatches.length;
-
-      if (!loadMoreDiv) return;
-      var remaining = currentMatches.length - renderedCount;
-      if (remaining > 0) {
-        loadMoreDiv.style.display = '';
-        if (remCount) remCount.textContent = remaining;
-      } else {
-        loadMoreDiv.style.display = 'none';
-      }
-    }
-
-    var bankObserver = null;
-    function observeBankInfiniteScroll() {
-      if (!('IntersectionObserver' in window) || !loadMoreDiv) return;
-      if (bankObserver) {
-        bankObserver.disconnect();
-      }
-      var scrollRoot = getBankScrollEl();
-      bankObserver = new IntersectionObserver(function(entries) {
-        entries.forEach(function(entry) {
-          if (entry.isIntersecting && renderedCount < currentMatches.length) {
-            if (bankObserver && loadMoreDiv) bankObserver.unobserve(loadMoreDiv);
-            window.renderMoreMasterBank();
-          }
-        });
-      }, {
-        root: scrollRoot,
-        rootMargin: '700px 0px'
-      });
-
-      if (renderedCount < currentMatches.length) {
-        bankObserver.observe(loadMoreDiv);
-      }
-    }
-
-    window.renderMoreMasterBank = function() {
-      var nextBatch = currentMatches.slice(renderedCount, renderedCount + BATCH_SIZE);
-      if (nextBatch.length === 0) {
-        updateLoadMoreUI();
-        return;
-      }
-      if (catalogContainer) {
-        var cardsHtml = nextBatch.map(createGlassBhajanCardHtml).join('');
-        catalogContainer.insertAdjacentHTML('beforeend', cardsHtml);
-      }
-      renderedCount += nextBatch.length;
-      updateLoadMoreUI();
-      if (bankObserver && loadMoreDiv) {
-        bankObserver.unobserve(loadMoreDiv);
-        if (renderedCount < currentMatches.length) {
-          bankObserver.observe(loadMoreDiv);
-        }
-      }
-    };
-
-    if (loadMoreBtn) {
-      loadMoreBtn.addEventListener('click', window.renderMoreMasterBank);
-    }
-
-    function getWords(str) {
-      return (str || '')
-        .toLowerCase()
-        .replace(/[''`".,;:!?()\[\]{}\/\\~-]/g, ' ')
-        .split(/\s+/)
-        .filter(Boolean);
-    }
-
-    function normalizeSearch(str) {
-      return (str || '')
-        .toLowerCase()
-        .replace(/[''`".,;:!?()\[\]{}\/\\~-]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    }
-
-    // Pre-index catalog for instant sub-millisecond, highly accurate search
-    function buildSearchCatalogEntry(b) {
-      var titleWords = getWords(b.title);
-      var deityWords = getWords(b.deity);
-      var ragaWords = getWords(b.raga);
-      var tempoWords = getWords(b.tempo);
-      var langWords = getWords(b.language);
-      var allWords = titleWords.concat(deityWords, ragaWords, tempoWords, langWords);
-
-      var rawDeityTokens = (b.deity || '')
-        .toLowerCase()
-        .split(/[,;&\/]+/)
-        .map(function(s) { return s.trim(); })
-        .filter(Boolean);
-      var deityList = [];
-      for (var dt = 0; dt < rawDeityTokens.length; dt++) {
-        var dTok = rawDeityTokens[dt];
-        if (deityList.indexOf(dTok) === -1) deityList.push(dTok);
-        if (dTok === 'vittala' || dTok === 'vithhala' || dTok === 'vithala') {
-          if (deityList.indexOf('vitthala') === -1) deityList.push('vitthala');
-        }
-        if (dTok === 'vitthala') {
-          if (deityList.indexOf('vittala') === -1) deityList.push('vittala');
-        }
-        if (dTok === 'devi') {
-          if (deityList.indexOf('mata') === -1) deityList.push('mata');
-        }
-        if (dTok === 'mata') {
-          if (deityList.indexOf('devi') === -1) deityList.push('devi');
-        }
-        if (dTok === 'anjaneya') {
-          if (deityList.indexOf('hanuman') === -1) deityList.push('hanuman');
-        }
-        if (dTok === 'hanuman') {
-          if (deityList.indexOf('anjaneya') === -1) deityList.push('anjaneya');
-        }
-        if (dTok === 'sarva dharma') {
-          if (deityList.indexOf('sarvadharma') === -1) deityList.push('sarvadharma');
-        }
-        if (dTok === 'sarvadharma') {
-          if (deityList.indexOf('sarva dharma') === -1) deityList.push('sarva dharma');
-        }
-      }
-
-      var ragaList = (b.raga || '')
-        .replace(/~/g, '')
-        .toLowerCase()
-        .split(',')
-        .map(function(s) { return s.trim(); })
-        .filter(Boolean);
-
-      return {
-        item: b,
-        titleWords: titleWords,
-        titleNorm: titleWords.join(' '),
-        deityWords: deityWords,
-        ragaWords: ragaWords,
-        tempoWords: tempoWords,
-        allWords: allWords,
-        deityLower: (b.deity || '').toLowerCase().trim(),
-        deityList: deityList,
-        tempoLower: (b.tempo || '').toLowerCase().trim(),
-        ragaList: ragaList
-      };
-    }
-
-    var searchCatalog = allData.map(buildSearchCatalogEntry);
-
-    window.handleBankSearchInput = function(input) {
-      if (clearSearchBtn) {
-        clearSearchBtn.style.display = input.value.trim() ? 'block' : 'none';
-      }
-      window.filterMasterBank();
-    };
-
-    window.clearBankSearch = function() {
-      var input = document.getElementById('filterBankTitle');
-      if (input) {
-        input.value = '';
-        if (clearSearchBtn) clearSearchBtn.style.display = 'none';
-        input.focus();
-      }
-      window.filterMasterBank();
-    };
-
-    window.selectDeityChip = function(btn, deityVal) {
-      document.querySelectorAll('.deity-chip').forEach(function(c) { c.classList.remove('active-chip'); });
-      if (btn) btn.classList.add('active-chip');
-      var deitySelect = document.getElementById('filterBankDeity');
-      if (deitySelect) {
-        deitySelect.value = deityVal;
-      }
-      window.filterMasterBank();
-      if (btn && btn.scrollIntoView) {
-        btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-      }
-    };
-
-    window.resetAllBankFilters = function() {
-      var titleIn = document.getElementById('filterBankTitle');
-      var deityIn = document.getElementById('filterBankDeity');
-      var tempoIn = document.getElementById('filterBankTempo');
-      var ragaIn = document.getElementById('filterBankRaga');
-
-      if (titleIn) titleIn.value = '';
-      if (deityIn) deityIn.value = '';
-      if (tempoIn) tempoIn.value = '';
-      if (ragaIn) ragaIn.value = '';
-      if (clearSearchBtn) clearSearchBtn.style.display = 'none';
-
-      document.querySelectorAll('.deity-chip').forEach(function(c) { c.classList.remove('active-chip'); });
-      var allChip = document.querySelector('.deity-chip[data-deity=""]');
-      if (allChip) allChip.classList.add('active-chip');
-
-      sessionStorage.removeItem('bp_bank_filter_state');
-      window.filterMasterBank();
-    };
-
-    window.filterMasterBank = function(skipSave) {
-      var rawSearch = (document.getElementById('filterBankTitle') ? document.getElementById('filterBankTitle').value : '').trim();
-      var normQuery = normalizeSearch(rawSearch);
-      var queryTokens = normQuery.split(' ').filter(Boolean);
-      var uniqueTokens = [];
-      for (var k = 0; k < queryTokens.length; k++) {
-        if (uniqueTokens.indexOf(queryTokens[k]) === -1) uniqueTokens.push(queryTokens[k]);
-      }
-
-      var deityFilter = (document.getElementById('filterBankDeity') ? document.getElementById('filterBankDeity').value : '').trim().toLowerCase();
-      document.querySelectorAll('.deity-chip').forEach(function(c) {
-        c.classList.toggle('active-chip', (c.getAttribute('data-deity') || '') === deityFilter);
-      });
-      var tempoFilter = (document.getElementById('filterBankTempo') ? document.getElementById('filterBankTempo').value : '').trim().toLowerCase();
-      var ragaFilter  = (document.getElementById('filterBankRaga') ? document.getElementById('filterBankRaga').value : '').trim().toLowerCase();
-
-      if (!skipSave) {
-        saveBankFilterState();
-      }
-
-      var scoredMatches = [];
-
-      for (var i = 0; i < searchCatalog.length; i++) {
-        var entry = searchCatalog[i];
-
-        // 1. Dropdown Filters
-        if (deityFilter && entry.deityList.indexOf(deityFilter) === -1) continue;
-        if (tempoFilter && entry.tempoLower !== tempoFilter) continue;
-        if (ragaFilter && entry.ragaList.indexOf(ragaFilter) === -1) continue;
-
-        // 2. Query Search with Word-Boundary Accuracy & Relevance Scoring
-        var score = 1;
-        if (uniqueTokens.length > 0) {
-          var allTokensMatch = true;
-          for (var t = 0; t < uniqueTokens.length; t++) {
-            var tok = uniqueTokens[t];
-            var matchPrefix = false;
-            for (var w = 0; w < entry.allWords.length; w++) {
-              if (entry.allWords[w].indexOf(tok) === 0) {
-                matchPrefix = true;
-                break;
-              }
-            }
-            var matchInTitle = entry.titleNorm.indexOf(tok) !== -1;
-            if (!matchPrefix && !matchInTitle) {
-              allTokensMatch = false;
-              break;
-            }
-          }
-          if (!allTokensMatch) continue;
-
-          score = 0;
-          if (entry.titleNorm === normQuery) {
-            score += 6000;
-          } else if (entry.titleNorm.indexOf(normQuery) === 0) {
-            score += 4000;
-          } else if (entry.titleNorm.indexOf(normQuery) !== -1) {
-            score += 2500;
-          }
-
-          var titleTokenMatches = 0;
-          for (var ut = 0; ut < uniqueTokens.length; ut++) {
-            var uTok = uniqueTokens[ut];
-            var exactInTitle = false;
-            var prefixInTitle = false;
-            for (var tw = 0; tw < entry.titleWords.length; tw++) {
-              if (entry.titleWords[tw] === uTok) {
-                exactInTitle = true;
-                break;
-              } else if (entry.titleWords[tw].indexOf(uTok) === 0) {
-                prefixInTitle = true;
-              }
-            }
-            if (exactInTitle) {
-              titleTokenMatches += 2;
-              score += 300;
-            } else if (prefixInTitle) {
-              titleTokenMatches += 1;
-              score += 150;
-            } else if (entry.titleNorm.indexOf(uTok) !== -1) {
-              score += 50;
-            }
-          }
-
-          if (titleTokenMatches >= uniqueTokens.length) {
-            score += 1200;
-          }
-
-          for (var m = 0; m < uniqueTokens.length; m++) {
-            var mTok = uniqueTokens[m];
-            for (var dw = 0; dw < entry.deityWords.length; dw++) {
-              if (entry.deityWords[dw].indexOf(mTok) === 0) { score += 40; break; }
-            }
-            for (var rw = 0; rw < entry.ragaWords.length; rw++) {
-              if (entry.ragaWords[rw].indexOf(mTok) === 0) { score += 30; break; }
-            }
-            for (var tmpw = 0; tmpw < entry.tempoWords.length; tmpw++) {
-              if (entry.tempoWords[tmpw].indexOf(mTok) === 0) { score += 20; break; }
-            }
-          }
-        }
-
-        scoredMatches.push({ item: entry.item, score: score, originalIndex: i });
-      }
-
-      if (uniqueTokens.length > 0) {
-        scoredMatches.sort(function(a, b) {
-          if (b.score !== a.score) return b.score - a.score;
-          return a.originalIndex - b.originalIndex;
-        });
-      }
-
-      currentMatches = scoredMatches.map(function(s) { return s.item; });
-      renderedCount = Math.min(INITIAL_RENDER, currentMatches.length);
-
-      if (catalogContainer) {
-        if (currentMatches.length === 0) {
-          catalogContainer.innerHTML = '<div class="catalog-empty-state">' +
-            '<div class="catalog-empty-icon">' +
-              '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>' +
-            '</div>' +
-            '<h3 class="catalog-empty-title">No Bhajans Found</h3>' +
-            '<p class="catalog-empty-desc">No master bhajans matched the current filters.</p>' +
-          '</div>';
-        } else {
-          catalogContainer.innerHTML = currentMatches.slice(0, renderedCount).map(createGlassBhajanCardHtml).join('');
-        }
-      }
-
-      updateLoadMoreUI();
-      observeBankInfiniteScroll();
-    };
-
-    // Quick lyrics bottom sheet & Songbook bookmarks
-    var activeQuickBhajan = null;
-    var currentQuickFontSize = 19;
-
-    window.openQuickLyrics = function(id) {
-      var b = allData.find(function(x) { return x.id === id || String(x.id) === String(id); });
-      if (!b) return;
-      activeQuickBhajan = b;
-
-      var modal = document.getElementById('quickLyricsModal');
-      var titleElem = document.getElementById('quickLyricsTitle');
-      var deityBadge = document.getElementById('quickDeityBadge');
-      var tempoBadge = document.getElementById('quickTempoBadge');
-      var ragaBadge = document.getElementById('quickRagaBadge');
-      var maleElem = document.getElementById('quickScaleMale');
-      var femaleElem = document.getElementById('quickScaleFemale');
-      var textElem = document.getElementById('quickLyricsText');
-      var scheduleBtn = document.getElementById('quickScheduleBtn');
-      var fullPageBtn = document.getElementById('quickFullPageBtn');
-      var bookmarkBtn = document.getElementById('quickBookmarkBtn');
-
-      if (titleElem) titleElem.textContent = b.title;
-      var badgeStrip = document.querySelector('.quick-lyrics-badge-strip');
-      if (badgeStrip) {
-        var existingDeityPills = badgeStrip.querySelectorAll('.quick-deity-pill');
-        existingDeityPills.forEach(function(p) { p.remove(); });
-        var deityTokens = (b.deity || 'Devotional').split(/[,;&\/]+/).map(function(s) { return s.trim(); }).filter(Boolean);
-        var firstEl = badgeStrip.firstChild;
-        deityTokens.forEach(function(dt) {
-          var sp = document.createElement('span');
-          sp.className = 'hero-pill deity-pill quick-deity-pill';
-          sp.textContent = dt;
-          badgeStrip.insertBefore(sp, firstEl);
-        });
-      }
-      if (tempoBadge) {
-        if (b.tempo) {
-          tempoBadge.textContent = b.tempo;
-          tempoBadge.style.display = 'inline-block';
-        } else {
-          tempoBadge.style.display = 'none';
-        }
-      }
-      if (ragaBadge) {
-        if (b.raga) {
-          ragaBadge.textContent = 'Raag ' + b.raga;
-          ragaBadge.style.display = 'inline-block';
-        } else {
-          ragaBadge.style.display = 'none';
-        }
-      }
-
-      var scaleM = (b.shruti || '-') + (b.wm && b.wm !== '-' ? ' (' + b.wm + ')' : '');
-      var scaleF = (b.shruti_female || '-') + (b.wf && b.wf !== '-' ? ' (' + b.wf + ')' : '');
-      if (maleElem) maleElem.textContent = scaleM;
-      if (femaleElem) femaleElem.textContent = scaleF;
-
-      function renderQuickLyricsText(lyricsStr) {
-        if (!textElem) return;
-        if (lyricsStr && lyricsStr.trim().length > 0) {
-          var stanzas = lyricsStr.trim().split(/\r?\n\s*\r?\n/);
-          textElem.innerHTML = stanzas.map(function(st) {
-            return '<div class="quick-lyrics-stanza">' + escapeHtml(st).replace(/\n/g, '<br/>') + '</div>';
-          }).join('');
-        } else {
-          textElem.innerHTML = '<div class="empty-lyrics-prompt">' +
-            '<p>Lyrics are being synchronized into the master catalog.</p>' +
-            '<a href="/bhajan/' + b.id + '" onclick="window.closeQuickLyrics()" class="button secondary" style="display:inline-block; font-size:12px; margin-top:8px;">Open Full Details</a>' +
-            '</div>';
-        }
-      }
-
-      function renderLyricsSkeleton() {
-        if (!textElem) return;
-        textElem.innerHTML = '<div class="bp-skeleton-lyrics" aria-busy="true" aria-label="Loading lyrics">' +
-          '<div class="bp-skeleton-line" style="width:75%;height:16px;margin:8px 0;background:var(--border,#e2e8f0);border-radius:4px;opacity:0.6;"></div>' +
-          '<div class="bp-skeleton-line" style="width:90%;height:16px;margin:8px 0;background:var(--border,#e2e8f0);border-radius:4px;opacity:0.6;"></div>' +
-          '<div class="bp-skeleton-line" style="width:65%;height:16px;margin:8px 0 20px;background:var(--border,#e2e8f0);border-radius:4px;opacity:0.6;"></div>' +
-          '<div class="bp-skeleton-line" style="width:80%;height:16px;margin:8px 0;background:var(--border,#e2e8f0);border-radius:4px;opacity:0.6;"></div>' +
-          '<div class="bp-skeleton-line" style="width:70%;height:16px;margin:8px 0;background:var(--border,#e2e8f0);border-radius:4px;opacity:0.6;"></div>' +
-          '</div>';
-      }
-
-      function renderLyricsError() {
-        if (!textElem) return;
-        textElem.innerHTML = '<div class="empty-lyrics-prompt bp-lyrics-error">' +
-          '<p>Unable to load lyrics at this time.</p>' +
-          '<button type="button" class="button secondary" style="display:inline-block; font-size:12px; margin-top:8px;" onclick="window.retryQuickLyrics(' + b.id + ')">Retry</button>' +
-          '</div>';
-      }
-
-      if (textElem) {
-        if (typeof b.lyrics === 'string') {
-          renderQuickLyricsText(b.lyrics);
-        } else {
-          renderLyricsSkeleton();
-          fetch('/api/bhajan/' + encodeURIComponent(b.id) + '/lyrics')
-            .then(function(r) {
-              if (!r.ok) throw new Error('HTTP ' + r.status);
-              return r.json();
-            })
-            .then(function(data) {
-              b.lyrics = (data && typeof data.lyrics === 'string') ? data.lyrics : '';
-              if (activeQuickBhajan && String(activeQuickBhajan.id) === String(b.id)) {
-                renderQuickLyricsText(b.lyrics);
-              }
-            })
-            .catch(function() {
-              if (activeQuickBhajan && String(activeQuickBhajan.id) === String(b.id)) {
-                renderLyricsError();
-              }
-            });
-        }
-      }
-
-      if (scheduleBtn) {
-        scheduleBtn.href = '/submit-form?prefill_title=' + encodeURIComponent(b.title) +
-          '&prefill_deity=' + encodeURIComponent(b.deity || '') +
-          '&prefill_scale=' + encodeURIComponent(b.shruti || '') +
-          '&prefill_speed=' + encodeURIComponent(b.tempo || '') +
-          '&master_id=' + b.id;
-        if (!scheduleBtn.dataset.boundLyricsClose) {
-          scheduleBtn.dataset.boundLyricsClose = '1';
-          scheduleBtn.addEventListener('click', function() {
-            if (typeof window.closeQuickLyrics === 'function') {
-              window.closeQuickLyrics();
-            }
-          });
-        }
-      }
-      if (fullPageBtn) {
-        fullPageBtn.href = '/bhajan/' + b.id;
-        if (!fullPageBtn.dataset.boundLyricsClose) {
-          fullPageBtn.dataset.boundLyricsClose = '1';
-          fullPageBtn.addEventListener('click', function() {
-            if (typeof window.closeQuickLyrics === 'function') {
-              window.closeQuickLyrics();
-            }
-          });
-        }
-      }
-
-      var isBookmarked = window.BOOKMARKED_BHAJAN_IDS && window.BOOKMARKED_BHAJAN_IDS.has(Number(b.id));
-      if (bookmarkBtn) {
-        bookmarkBtn.textContent = isBookmarked ? 'In Songbook' : 'Save in Songbook';
-        bookmarkBtn.classList.toggle('bookmarked', isBookmarked);
-      }
-
-      if (modal) {
-        if (window.BPModal && typeof window.BPModal.teleport === 'function') {
-          window.BPModal.teleport(modal);
-        } else if (modal.parentElement !== document.body) {
-          document.body.appendChild(modal);
-        }
-        modal.classList.add('show');
-        document.documentElement.classList.add('bp-sheet-lock');
-        document.body.classList.add('modal-open');
-      }
-    };
-
-    window.toggleQuickLyricsExpand = function() {
-      var sheet = document.querySelector('.quick-lyrics-sheet');
-      if (!sheet) return;
-      sheet.classList.toggle('sheet-expanded');
-    };
-
-    window.closeQuickLyrics = function() {
-      var modal = document.getElementById('quickLyricsModal');
-      if (modal) {
-        modal.classList.remove('show');
-        var sheet = modal.querySelector('.quick-lyrics-sheet');
-        if (sheet) {
-          sheet.classList.remove('sheet-expanded');
-          sheet.style.removeProperty('--bp-y');
-        }
-      }
-      var remainingModals = document.querySelectorAll('.modal.show, .bp-sheet-container.show');
-      if (remainingModals.length === 0) {
-        document.documentElement.classList.remove('bp-sheet-lock');
-        document.body.classList.remove('modal-open');
-      }
-    };
-
-    window.retryQuickLyrics = function(id) {
-      var b = allData.find(function(x) { return x.id === id || String(x.id) === String(id); });
-      if (b) {
-        delete b.lyrics;
-        window.openQuickLyrics(id);
-      }
-    };
-
-    window.retryQuickLyrics = function(id) {
-      var b = allData.find(function(x) { return x.id === id || String(x.id) === String(id); });
-      if (b) {
-        delete b.lyrics;
-        window.openQuickLyrics(id);
-      }
-    };
-
-    // Mobile Virtual Keyboard Handling for Search Bar
-    var searchInput = document.getElementById('filterBankTitle');
-    if (searchInput) {
-      // On focus in mobile view: smoothly scroll container to top to reveal results space
-      searchInput.addEventListener('focus', function() {
-        if (window.innerWidth <= 768) {
-          setTimeout(function() {
-            var hero = document.querySelector('.bank-filter-hero');
-            if (hero) {
-              hero.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-          }, 280);
-        }
-      });
-      // On Enter key press: dismiss mobile keyboard automatically
-      searchInput.addEventListener('keydown', function(e) {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          searchInput.blur();
-        }
-      });
-    }
-
-    // Admin Master Bhajan Edit Modal Logic
-    window.openAdminEditBhajanModal = function(id) {
-      if (!window.IS_ADMIN_MASTER_BANK || !document.getElementById('adminEditBhajanModal')) return;
-      var b = allData.find(function(x) { return x.id === id || String(x.id) === String(id); });
-      if (!b) return;
-
-      var idField = document.getElementById('editBhajanId');
-      var titleField = document.getElementById('editBhajanTitle');
-      var deityField = document.getElementById('editBhajanDeity');
-      var tempoField = document.getElementById('editBhajanTempo');
-      var ragaField = document.getElementById('editBhajanRaga');
-      var levelField = document.getElementById('editBhajanLevel');
-      var shrutiMaleField = document.getElementById('editBhajanShrutiMale');
-      var shrutiFemField = document.getElementById('editBhajanShrutiFemale');
-      var langField = document.getElementById('editBhajanLanguage');
-      var sheetField = document.getElementById('editBhajanSheet');
-      var lyricsField = document.getElementById('editBhajanLyrics');
-
-      function setSelectVal(sel, val) {
-        if (!sel) return;
-        if (!val) { sel.value = ''; return; }
-        var v = String(val).trim();
-        if (!v) { sel.value = ''; return; }
-
-        // 1. Exact match
-        for (var i = 0; i < sel.options.length; i++) {
-          if (sel.options[i].value === v) {
-            sel.selectedIndex = i;
-            return;
-          }
-        }
-
-        // 2. Case-insensitive match (e.g. gavati -> Gavati, sanskrit / hindi -> Sanskrit / Hindi)
-        var vLow = v.toLowerCase();
-        for (var j = 0; j < sel.options.length; j++) {
-          if (sel.options[j].value.toLowerCase() === vLow) {
-            sel.selectedIndex = j;
-            return;
-          }
-        }
-
-        // 2b. Level mapping (basic -> simple)
-        if (vLow === 'basic') {
-          for (var k = 0; k < sel.options.length; k++) {
-            if (sel.options[k].value === 'simple') {
-              sel.selectedIndex = k;
-              return;
-            }
-          }
-        }
-
-        // 2c. Strip leading '~ '
-        if (v.startsWith('~')) {
-          var stripTilde = v.replace(/^~\s*/, '').toLowerCase();
-          for (var m = 0; m < sel.options.length; m++) {
-            if (sel.options[m].value.toLowerCase() === stripTilde) {
-              sel.selectedIndex = m;
-              return;
-            }
-          }
-        }
-
-        // 3. Fallback: dynamically add and select option so no data is ever lost
-        var opt = document.createElement('option');
-        opt.value = v;
-        opt.textContent = v;
-        sel.appendChild(opt);
-        sel.value = v;
-      }
-
-      var modalBadge = document.getElementById('adminEditBhajanBadge');
-      var modalTitle = document.getElementById('adminEditBhajanTitle');
-      var saveBtn = document.getElementById('btnSaveAdminEdit');
-      if (modalBadge) modalBadge.textContent = 'Master Catalog Editor';
-      if (modalTitle) modalTitle.textContent = 'Edit Bhajan';
-      if (saveBtn) saveBtn.textContent = 'Save Changes';
-
-      if (idField) idField.value = b.id;
-      if (titleField) titleField.value = b.title || '';
-      if (deityField) setSelectVal(deityField, b.deity);
-      if (tempoField) setSelectVal(tempoField, b.tempo);
-      if (ragaField) setSelectVal(ragaField, b.raga);
-      if (levelField) setSelectVal(levelField, b.level);
-      if (shrutiMaleField) setSelectVal(shrutiMaleField, b.shruti);
-      if (shrutiFemField) setSelectVal(shrutiFemField, b.shruti_female);
-      if (langField) setSelectVal(langField, b.language);
-      if (sheetField) setSelectVal(sheetField, b.sheet_filename);
-      if (lyricsField) {
-        if (typeof b.lyrics === 'string') {
-          lyricsField.value = b.lyrics;
-          lyricsField.disabled = false;
-        } else {
-          lyricsField.value = 'Loading lyrics...';
-          lyricsField.disabled = true;
-          fetch('/api/bhajan/' + encodeURIComponent(b.id) + '/lyrics')
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-              b.lyrics = (data && typeof data.lyrics === 'string') ? data.lyrics : '';
-              if (idField && String(idField.value) === String(b.id)) {
-                lyricsField.value = b.lyrics;
-                lyricsField.disabled = false;
-              }
-            })
-            .catch(function() {
-              lyricsField.value = '';
-              lyricsField.disabled = false;
-            });
-        }
-      }
-
-      var modal = document.getElementById('adminEditBhajanModal');
-      if (modal) {
-        if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(modal);
-        modal.style.display = 'flex';
-        modal.classList.add('show');
-      }
-    };
-
-    window.openAdminAddBhajanModal = function() {
-      if (!window.IS_SUPERADMIN_MASTER_BANK || !document.getElementById('adminEditBhajanModal')) return;
-
-      var modalBadge = document.getElementById('adminEditBhajanBadge');
-      var modalTitle = document.getElementById('adminEditBhajanTitle');
-      var saveBtn = document.getElementById('btnSaveAdminEdit');
-      if (modalBadge) modalBadge.textContent = 'Super Admin — Add to Catalog';
-      if (modalTitle) modalTitle.textContent = 'Add Bhajan';
-      if (saveBtn) saveBtn.textContent = 'Add Bhajan';
-
-      var fieldIds = [
-        'editBhajanId',
-        'editBhajanTitle',
-        'editBhajanDeity',
-        'editBhajanTempo',
-        'editBhajanRaga',
-        'editBhajanLevel',
-        'editBhajanShrutiMale',
-        'editBhajanShrutiFemale',
-        'editBhajanLanguage',
-        'editBhajanSheet',
-        'editBhajanLyrics'
-      ];
-      fieldIds.forEach(function(fid) {
-        var el = document.getElementById(fid);
-        if (el) {
-          el.value = '';
-          el.disabled = false;
-        }
-      });
-
-      var modal = document.getElementById('adminEditBhajanModal');
-      if (modal) {
-        if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(modal);
-        modal.style.display = 'flex';
-        modal.classList.add('show');
-      }
-    };
-
-    window.closeAdminEditBhajanModal = function() {
-      var modal = document.getElementById('adminEditBhajanModal');
-      if (modal) {
-        modal.classList.remove('show');
-        modal.style.display = 'none';
-      }
-    };
-
-    window.submitAdminEditBhajan = async function(e) {
-      e.preventDefault();
-      var id = document.getElementById('editBhajanId').value;
-      var isAddMode = !id;
-      if (isAddMode && !window.IS_SUPERADMIN_MASTER_BANK) {
-        alert('Forbidden: Super Admin access required');
-        return;
-      }
-
-      var saveBtn = document.getElementById('btnSaveAdminEdit');
-      var origText = saveBtn ? saveBtn.textContent : (isAddMode ? 'Add Bhajan' : 'Save Changes');
-      if (saveBtn) {
-        saveBtn.disabled = true;
-        saveBtn.textContent = isAddMode ? 'Adding...' : 'Saving...';
-      }
-
-      var payload = {
-        title: document.getElementById('editBhajanTitle').value.trim(),
-        deity: document.getElementById('editBhajanDeity').value.trim(),
-        tempo: document.getElementById('editBhajanTempo').value.trim(),
-        raga: document.getElementById('editBhajanRaga').value.trim(),
-        level: document.getElementById('editBhajanLevel').value.trim(),
-        shruti: document.getElementById('editBhajanShrutiMale').value.trim(),
-        shruti_female: document.getElementById('editBhajanShrutiFemale').value.trim(),
-        language: document.getElementById('editBhajanLanguage').value.trim(),
-        sheet_filename: document.getElementById('editBhajanSheet').value.trim(),
-        lyrics: document.getElementById('editBhajanLyrics').value.trim()
-      };
-
-      var csrf = window.csrfToken || (document.querySelector('meta[name="csrf-token"]') ? document.querySelector('meta[name="csrf-token"]').getAttribute('content') : '');
-      var endpoint = isAddMode ? '/api/add-master-bhajan' : ('/api/admin/update-master-bhajan/' + id);
-
-      try {
-        var res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': csrf
-          },
-          body: JSON.stringify(payload)
-        });
-        var data = await res.json();
-        if (data.success) {
-          if (isAddMode) {
-            if (data.bhajan && data.bhajan.id) {
-              var created = {
-                id: data.bhajan.id,
-                title: data.bhajan.title || payload.title,
-                deity: data.bhajan.deity || payload.deity,
-                tempo: data.bhajan.tempo || payload.tempo,
-                raga: data.bhajan.raga || payload.raga,
-                level: data.bhajan.level || payload.level,
-                shruti: data.bhajan.shruti || payload.shruti,
-                shruti_female: data.bhajan.shruti_female || payload.shruti_female,
-                language: data.bhajan.language || payload.language,
-                sheet_filename: data.bhajan.sheet_filename || payload.sheet_filename || '',
-                lyrics: payload.lyrics,
-                has_lyrics: Boolean(payload.lyrics),
-                wm: getWesternScale(data.bhajan.shruti || payload.shruti),
-                wf: getWesternScale(data.bhajan.shruti_female || payload.shruti_female)
-              };
-              allData.unshift(created);
-              searchCatalog.unshift(buildSearchCatalogEntry(created));
-              window.filterMasterBank(true);
-            } else {
-              window.location.reload();
-              return;
-            }
-            window.closeAdminEditBhajanModal();
-            window.showToast('Master Bhajan added successfully!');
-          } else {
-            var b = allData.find(function(x) { return String(x.id) === String(id); });
-            if (b) {
-              Object.assign(b, payload);
-              b.wm = getWesternScale(b.shruti);
-              b.wf = getWesternScale(b.shruti_female);
-            }
-            var cIdx = searchCatalog.findIndex(function(x) { return String(x.item.id) === String(id); });
-            if (cIdx !== -1 && b) {
-              searchCatalog[cIdx] = buildSearchCatalogEntry(b);
-            }
-
-            window.filterMasterBank(true);
-            window.closeAdminEditBhajanModal();
-            window.showToast('Master Bhajan updated successfully!');
-          }
-        } else {
-          alert('Failed: ' + (data.error || 'Unknown error'));
-        }
-      } catch (err) {
-        alert('Failed to save changes. Please try again.');
-      } finally {
-        if (saveBtn) {
-          saveBtn.disabled = false;
-          saveBtn.textContent = origText;
-        }
-      }
-    };
-
-    window.deleteMasterRow = async function(id) {
-      if (!window.IS_SUPERADMIN_MASTER_BANK) {
-        alert('Forbidden: Super Admin access required');
-        return;
-      }
-      const ok = window.BPSheet
-        ? await window.BPSheet.confirm("Are you sure you want to permanently delete/archive this bhajan from the Master Database?", { isDestructive: true })
-        : confirm("Are you sure you want to permanently delete/archive this bhajan from the Master Database?");
-      if (!ok) return;
-      var csrf = window.csrfToken || (document.querySelector('meta[name="csrf-token"]') ? document.querySelector('meta[name="csrf-token"]').getAttribute('content') : '');
-
-      try {
-        var res = await fetch('/api/admin/delete-master-bhajan/' + id, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': csrf
-          }
-        });
-        var data = await res.json();
-        if (data.success) {
-          var row = document.getElementById('row-' + id);
-          if (row) row.remove();
-          var card = document.getElementById('card-' + id);
-          if (card) card.remove();
-
-          allData = allData.filter(function(x) { return String(x.id) !== String(id); });
-          searchCatalog = searchCatalog.filter(function(x) { return String(x.item.id) !== String(id); });
-          window.filterMasterBank(true);
-          window.showToast('Bhajan archived successfully.');
-        } else {
-          alert('Error: ' + (data.error || 'Failed to delete'));
-        }
-      } catch (err) {
-        alert('Failed to delete bhajan.');
-      }
-    };
-
-    window.editMasterRow = function(id) {
-      window.openAdminEditBhajanModal(id);
-    };
-
-    window.copyQuickLyrics = function() {
-      if (!activeQuickBhajan) return;
-      var text = activeQuickBhajan.title + '\nDeity: ' + (activeQuickBhajan.deity || 'Devotional') + '\n\n' + (activeQuickBhajan.lyrics || '');
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function() {
-          var btn = document.getElementById('quickCopyBtn');
-          if (btn) {
-            var orig = btn.textContent;
-            btn.textContent = 'Copied!';
-            setTimeout(function() { btn.textContent = orig; }, 1800);
-          }
-          window.showToast('Bhajan lyrics copied to clipboard!');
-        });
-      }
-    };
-
-    window.adjustQuickFontSize = function(delta) {
-      if (delta === 0) {
-        currentQuickFontSize = 19;
-      } else {
-        currentQuickFontSize = Math.min(30, Math.max(14, currentQuickFontSize + delta));
-      }
-      var textElem = document.getElementById('quickLyricsText');
-      var valElem = document.getElementById('quickFontSizeVal');
-      if (textElem) textElem.style.fontSize = currentQuickFontSize + 'px';
-      if (valElem) valElem.textContent = currentQuickFontSize + 'px';
-    };
-
-    window.showToast = function(msg) {
-      // In the app: the one toast place (redesign R1.4).
-      if (window.BPUI && typeof window.BPUI.toast === 'function') {
-        window.BPUI.toast(msg);
-        return;
-      }
-      var toast = document.getElementById('bankToast');
-      if (!toast) return;
-      toast.textContent = msg;
-      toast.style.display = 'block';
-      toast.classList.add('show');
-      setTimeout(function() {
-        toast.classList.remove('show');
-        setTimeout(function() { toast.style.display = 'none'; }, 250);
-      }, 2500);
-    };
-
-    // Singer Bookmarking integration
-    window.BOOKMARKED_BHAJAN_IDS = new Set();
-
-    function saveLocalBookmarks() {
-      try {
-        localStorage.setItem('bj_bookmarks', JSON.stringify(Array.from(window.BOOKMARKED_BHAJAN_IDS)));
-      } catch (e) {}
-    }
-
-    function updateBookmarkStarsOnPage(id, isBookmarked) {
-      var starSvg = isBookmarked
-        ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="#f59e0b" stroke="#f59e0b" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
-        : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
-      document.querySelectorAll('.btn-card-bookmark[data-id="' + id + '"]').forEach(function(b) {
-        b.classList.toggle('active', isBookmarked);
-        var star = b.querySelector('.bookmark-star');
-        if (star) star.innerHTML = starSvg;
-      });
-
-      document.querySelectorAll('.admin-btn-star[data-id="' + id + '"]').forEach(function(b) {
-        b.classList.toggle('active', isBookmarked);
-        var svg = b.querySelector('svg');
-        if (svg) {
-          svg.setAttribute('fill', isBookmarked ? '#f59e0b' : 'none');
-          svg.setAttribute('stroke', isBookmarked ? '#f59e0b' : 'currentColor');
-        }
-      });
-
-      if (activeQuickBhajan && String(activeQuickBhajan.id) === String(id)) {
-        var quickBmBtn = document.getElementById('quickBookmarkBtn');
-        if (quickBmBtn) {
-          quickBmBtn.textContent = isBookmarked ? 'In Songbook' : 'Save in Songbook';
-          quickBmBtn.classList.toggle('bookmarked', isBookmarked);
-        }
-      }
-    }
-
-    window.toggleSongbookBookmark = async function(id, btnElem) {
-      var numId = Number(id);
-      var wasBookmarked = window.BOOKMARKED_BHAJAN_IDS.has(numId);
-      var isNowBookmarked = !wasBookmarked;
-      if (isNowBookmarked) {
-        window.BOOKMARKED_BHAJAN_IDS.add(numId);
-      } else {
-        window.BOOKMARKED_BHAJAN_IDS.delete(numId);
-      }
-      updateBookmarkStarsOnPage(numId, isNowBookmarked);
-
-      var csrf = window.csrfToken || (document.querySelector('meta[name="csrf-token"]') ? document.querySelector('meta[name="csrf-token"]').getAttribute('content') : '');
-
-      try {
-        var res = await fetch('/api/singer/songbook/toggle', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': csrf
-          },
-          body: JSON.stringify({ master_id: numId })
-        });
-        if (res.status === 401) {
-          // Revert optimistic state and prompt Singer PIN verification
-          if (wasBookmarked) window.BOOKMARKED_BHAJAN_IDS.add(numId);
-          else window.BOOKMARKED_BHAJAN_IDS.delete(numId);
-          updateBookmarkStarsOnPage(numId, wasBookmarked);
-          window.showToast('Please verify your Singer PIN to save to your Songbook');
-          setTimeout(function() {
-            var loginUrl = '/singer/login?redirect=' + encodeURIComponent('/master-bank');
-            if (window.AppShell) window.AppShell.navigate(loginUrl);
-            else window.location.href = loginUrl;
-          }, 900);
-          return;
-        }
-        if (!res.ok) throw new Error('Failed');
-        saveLocalBookmarks();
-        window.showToast(isNowBookmarked ? 'Saved to your Personal Songbook!' : 'Removed from Personal Songbook');
-        if (window.AppShell) window.AppShell.markStale(['hub']);
-      } catch (err) {
-        if (wasBookmarked) window.BOOKMARKED_BHAJAN_IDS.add(numId);
-        else window.BOOKMARKED_BHAJAN_IDS.delete(numId);
-        updateBookmarkStarsOnPage(numId, wasBookmarked);
-        window.showToast('Unable to update Songbook right now');
-      }
-    };
-
-    window.toggleQuickBookmark = function() {
-      if (!activeQuickBhajan) return;
-      window.toggleSongbookBookmark(activeQuickBhajan.id);
-    };
-
-    // Load initial bookmarks from localStorage & server
-    (async function loadUserBookmarks() {
-      try {
-        var local = localStorage.getItem('bj_bookmarks');
-        if (local) {
-          var parsed = JSON.parse(local);
-          if (Array.isArray(parsed)) {
-            parsed.forEach(function(bid) { window.BOOKMARKED_BHAJAN_IDS.add(Number(bid)); });
-          }
-        }
-      } catch (e) {}
-
-      var isSingerLoggedIn = Boolean(
-        (window.__SHELL_BOOT__ && window.__SHELL_BOOT__.hasSinger) ||
-        <%= Boolean(typeof currentSinger !== 'undefined' && currentSinger) %>
-      );
-      if (!isSingerLoggedIn) return;
-
-      try {
-        var res = await fetch('/api/singer/songbook');
-        var data = await res.json();
-        if (data && data.bookmarks && Array.isArray(data.bookmarks)) {
-          data.bookmarks.forEach(function(bm) {
-            window.BOOKMARKED_BHAJAN_IDS.add(Number(bm.master_id));
-          });
-          saveLocalBookmarks();
-        }
-      } catch (e) {}
-
-      document.querySelectorAll('.btn-card-bookmark').forEach(function(b) {
-        var bid = Number(b.getAttribute('data-id'));
-        if (window.BOOKMARKED_BHAJAN_IDS.has(bid)) {
-          b.classList.add('active');
-          var star = b.querySelector('.bookmark-star');
-          if (star) star.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="#f59e0b" stroke="#f59e0b" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
-        }
-      });
-
-      document.querySelectorAll('.admin-btn-star').forEach(function(b) {
-        var bid = Number(b.getAttribute('data-id'));
-        if (window.BOOKMARKED_BHAJAN_IDS.has(bid)) {
-          b.classList.add('active');
-          var svg = b.querySelector('svg');
-          if (svg) {
-            svg.setAttribute('fill', '#f59e0b');
-            svg.setAttribute('stroke', '#f59e0b');
-          }
-        }
-      });
-    })();
-
-    // Restore state upon page load / back navigation (Bug 2 Fix)
-    restoreBankFilterState();
-
-    // Initialize saved view mode preference (Cards Grid vs Minimalist Song Feed)
-    try {
-      var savedView = localStorage.getItem('bp_catalog_view') || 'grid';
-      window.setCatalogViewMode(savedView);
-    } catch (_) {}
-
-    observeBankInfiniteScroll();
-    }
-  })();
-  </script>
-
-  <% if (!locals.isShellFragment) { %>
-  <link rel="stylesheet" href="/css/tanpura.css?v=6.6">
-  <%- include('partials/tanpura-widget') %>
-  <script src="/js/tanpura.js?v=6.7"></script>
-  <% } %>
+</div>
+<script src="/js/songbook.js?v=1"></script>
+
+<% if (!isFragment) { %>
+<link rel="stylesheet" href="/css/tanpura.css?v=6.6">
+<%- include('partials/tanpura-widget') %>
+<script src="/js/tanpura.js?v=6.7"></script>
+<% } %>

@@ -1,0 +1,37 @@
+<%
+  // One bhajan in the Songbook's A-Z list (redesign R2.5): its deity's tile, title, deity · raag · tempo, and its
+  // pitch for the chosen voice. The row's link opens the bhajan's page (the app's detail sheet). Swipe the row left,
+  // or use its "more" button: Mark (the Mark page, filled in), Save (your repertoire), Edit (admins), Archive (super
+  // admins). With b null this is the empty row public/js/songbook.js fills in (the page's <template>): one markup.
+  const row = b || {};
+  const id = Number(row.id) || 0;
+  const title = row.title || "";
+  const tone = b ? deityTone(row.deity) : "other";
+  const meta = b
+    ? [String(row.deity || "").split(/[,;&/]+/).map((s) => s.trim()).filter(Boolean).join(", "), row.raga ? "Raag " + row.raga : "", row.tempo ? row.tempo.charAt(0).toUpperCase() + row.tempo.slice(1) : ""].filter(Boolean).join(" · ")
+    : "";
+%>
+<li class="sd-row sd-bank__row<%= saved ? ' is-saved' : '' %>"<% if (b) { %> id="card-<%= id %>" data-id="<%= id %>" data-letter="<%= letter %>"<% } %>>
+  <div class="sd-row__main">
+    <span class="sd-tile-icon sd-tone-<%= tone %>" data-slot="tile" aria-hidden="true"><%= b ? deityInitial(row.deity) : "" %></span>
+    <a class="sd-row__body sd-row__link" data-slot="link" data-testid="bhajan-details-link"<% if (b) { %> href="/bhajan/<%= id %>" data-title="<%= title %>"<% } %>>
+      <span class="sd-row__title" data-slot="title"><%= title %></span>
+      <span class="sd-row__meta" data-slot="meta"><%= meta %></span>
+    </a>
+    <span class="sd-row__trail">
+      <span class="sd-bank__saved" data-slot="saved"<%= saved ? "" : " hidden" %>><%- icon("heart-fill", { size: 16, label: "Saved" }) %></span>
+      <span class="sd-key sd-key--soft" data-slot="key"<%= keyText ? "" : " hidden" %>><%= keyText %></span>
+      <button type="button" class="sd-icon-btn sd-bank__row-more" data-slot="more" data-testid="bank-more" data-action="row-more" aria-expanded="false" aria-label="More for <%= title %>"><%- icon("dots") %></button>
+    </span>
+  </div>
+  <div class="sd-row__actions" hidden>
+    <a class="sd-swipe-act sd-swipe-act--primary" data-slot="mark" data-testid="bank-mark"<% if (b) { %> href="<%= markHref %>"<% } %>><%- icon("mic") %>Mark</a>
+    <button type="button" class="sd-swipe-act sd-bank__save" data-slot="save" data-testid="bank-save" data-action="bank-save" data-id="<%= id || '' %>" aria-pressed="<%= saved ? 'true' : 'false' %>"><span class="sd-bank__save-off"><%- icon("heart") %></span><span class="sd-bank__save-on"><%- icon("heart-fill") %></span><span data-slot="save-text"><%= saved ? "Saved" : "Save" %></span></button>
+    <% if (isAdmin) { %>
+    <button type="button" class="sd-swipe-act" data-slot="edit" data-action="bank-edit" data-id="<%= id || '' %>"><%- icon("edit") %>Edit</button>
+    <% } %>
+    <% if (isSuperAdmin) { %>
+    <button type="button" class="sd-swipe-act sd-swipe-act--danger" data-slot="delete" data-action="bank-delete" data-id="<%= id || '' %>"><%- icon("archive") %>Archive</button>
+    <% } %>
+  </div>
+</li>

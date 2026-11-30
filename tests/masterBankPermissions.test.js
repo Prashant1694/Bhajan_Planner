@@ -254,25 +254,20 @@ test("Master Bank permissions enforce super_admin for add/delete while preservin
   await t.test("Master Bank and Missing Catcher views hide Add/Delete for regular admins and show them for super admins", async () => {
     const regMaster = await invokeApp("GET", "/master-bank", { cookies: regularAuth.cookies });
     assert.equal(regMaster.status, 200);
-    assert.match(regMaster.text, /window\.IS_ADMIN_MASTER_BANK\s*=\s*true/);
-    assert.match(regMaster.text, /window\.IS_SUPERADMIN_MASTER_BANK\s*=\s*false/);
-    assert.match(regMaster.text, /class="admin-action-btn admin-btn-edit"/);
+    // The Songbook (redesign R2.5): the page says who is looking (songbook.js reads it), and each row's swipe
+    // actions offer Edit to admins and Archive (the delete endpoint) to super admins only.
+    assert.match(regMaster.text, /data-bank-root data-admin="1" data-superadmin="0"/);
+    assert.match(regMaster.text, /data-action="bank-edit"/);
     const regMasterHtmlBody = regMaster.text.split('<script id="allMasterBhajansData"')[0];
     assert.ok(!regMaster.text.includes('id="btnAddMasterBhajan"'), "Regular admin must not see Add Bhajan button");
-    assert.ok(
-      !regMasterHtmlBody.includes('class="admin-action-btn admin-btn-delete"'),
-      "Regular admin SSR cards must not include Delete buttons"
-    );
+    assert.ok(!regMasterHtmlBody.includes('data-action="bank-delete"'), "Regular admin rows must not offer Archive");
 
     const supMaster = await invokeApp("GET", "/master-bank", { cookies: superAuth.cookies });
     assert.equal(supMaster.status, 200);
-    assert.match(supMaster.text, /window\.IS_SUPERADMIN_MASTER_BANK\s*=\s*true/);
+    assert.match(supMaster.text, /data-bank-root data-admin="1" data-superadmin="1"/);
     assert.ok(supMaster.text.includes('id="btnAddMasterBhajan"'), "Super admin must see Add Bhajan button");
     const supMasterHtmlBody = supMaster.text.split('<script id="allMasterBhajansData"')[0];
-    assert.ok(
-      supMasterHtmlBody.includes('class="admin-action-btn admin-btn-delete"'),
-      "Super admin SSR cards must include Delete buttons"
-    );
+    assert.ok(supMasterHtmlBody.includes('data-action="bank-delete"'), "Super admin rows must offer Archive");
 
     const regMissing = await invokeApp("GET", "/admin/missing-bhajans", { cookies: regularAuth.cookies });
     assert.equal(regMissing.status, 200);

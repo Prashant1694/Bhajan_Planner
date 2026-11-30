@@ -250,3 +250,10 @@ html.sd-shell body > .sticky-live-bar {
     display: none !important;
   }
 }
+
+/* ---------- Rows ---------- */
+/* A list row whose title is a link draws its focus ring around the whole row (the link's ::after: components.css);
+   native.css's !important ring on every link would draw a second one around the title (redesign R2.5). */
+html body .sd-row .sd-row__link:focus-visible {
+  outline: none !important;
+}

@@ -1278,3 +1278,363 @@ a.sd-plan__title:hover {
     display: none;
   }
 }
+
+/* ---------- Songbook (views/master-bank.ejs, R2.5) ---------- */
+.sd-bank {
+  display: grid;
+  gap: var(--sd-space-4);
+  max-width: 880px;
+}
+
+.sd-bank__head {
+  display: grid;
+  gap: var(--sd-space-1);
+  padding: var(--sd-space-2) var(--sd-space-1) 0;
+}
+
+.sd-bank__admin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+}
+
+/* The search stays in reach while the list scrolls under it: a strip of the page's own colour holds it. */
+.sd-bank__searchbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--sd-z-sticky);
+  margin: calc(-1 * var(--sd-space-2)) calc(-1 * var(--sd-space-4));
+  padding: var(--sd-space-2) var(--sd-space-4);
+  background: var(--sd-bg);
+}
+
+.sd-bank__search {
+  border-color: var(--sd-line);
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-1);
+}
+
+.sd-bank__search > .sd-icon {
+  flex: none;
+}
+
+.sd-bank__clear {
+  flex: none;
+  margin-right: calc(-1 * var(--sd-space-3));
+}
+
+/* Deity chips: one row that scrolls sideways, edge to edge (room above and below for the focus ring). */
+.sd-bank__chips,
+.sd-bank__cards {
+  display: flex;
+  gap: var(--sd-space-2);
+  margin: -6px calc(-1 * var(--sd-space-4));
+  padding: 6px var(--sd-space-4);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: var(--sd-space-4);
+  scrollbar-width: none;
+}
+
+.sd-bank__chips::-webkit-scrollbar,
+.sd-bank__cards::-webkit-scrollbar {
+  display: none;
+}
+
+.sd-bank__chips .sd-chip {
+  flex: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.sd-bank__chip-count {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+}
+
+.sd-bank__chips .sd-chip[aria-pressed="true"] .sd-bank__chip-count {
+  color: inherit;
+}
+
+/* The Filters chip opens the sheet with tempo, raag and the voice; it counts the filters that are on. */
+.sd-bank__filters-chip.is-active {
+  border-color: var(--sd-primary);
+  color: var(--sd-primary);
+}
+
+.sd-bank__filters-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-primary);
+  color: var(--sd-on-primary);
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+}
+
+.sd-bank-sheet {
+  width: min(100%, 520px);
+}
+
+.sd-bank-sheet__body {
+  display: grid;
+  gap: var(--sd-space-4);
+}
+
+.sd-bank-sheet__actions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sd-space-2);
+  padding-top: var(--sd-space-2);
+}
+
+.sd-bank__status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-3);
+  min-height: var(--sd-target);
+  margin: calc(-1 * var(--sd-space-2)) 0;
+  padding: 0 var(--sd-space-1);
+}
+
+.sd-bank__error {
+  margin: 0;
+  padding: var(--sd-space-3) var(--sd-space-4);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-warn-bg);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+}
+
+/* "Keep practising": the singer's saved bhajans, newest first, as cards that scroll sideways. */
+.sd-bank__practise {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-bank__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-3);
+  padding: 0 var(--sd-space-1);
+}
+
+.sd-bank__section-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--sd-target);
+  color: var(--sd-link);
+  font-size: var(--sd-text-sm);
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.sd-bank__cards {
+  gap: var(--sd-space-3);
+  list-style: none;
+  scroll-snap-type: x mandatory;
+}
+
+.sd-bank__card {
+  flex: none;
+  width: 248px;
+  scroll-snap-align: start;
+}
+
+/* A small card: the tile beside the title and the pitch. */
+.sd-bank__card-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: var(--sd-space-1) var(--sd-space-3);
+  height: 100%;
+  padding: var(--sd-space-3);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-1);
+  color: var(--sd-ink);
+  text-decoration: none;
+}
+
+.sd-bank__card-link:focus-visible {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: 2px;
+}
+
+.sd-bank__card-link .sd-tile-icon {
+  grid-row: span 2;
+}
+
+.sd-bank__card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The list, with the A-Z index beside it. */
+.sd-bank__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--sd-space-1);
+}
+
+.sd-bank__list {
+  grid-column: 1;
+}
+
+/* A row the index jumps to lands below the search. */
+.sd-bank__row {
+  scroll-margin-top: calc(var(--sd-space-16) + var(--sd-space-2));
+}
+
+.sd-bank__saved {
+  display: inline-flex;
+  color: var(--sd-primary);
+}
+
+/* Bhajan titles are long: two lines before they end in an ellipsis. */
+.sd-bank__row .sd-row__title {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The "more" button (the swipe's actions for keyboards and screen readers) stays light beside the pitch. */
+.sd-bank__row-more {
+  width: 36px;
+  border-color: transparent;
+  background: none;
+  color: var(--sd-ink-2);
+}
+
+.sd-bank__save-on,
+.sd-bank__save-off {
+  display: inline-flex;
+}
+
+.sd-bank__save[aria-pressed="true"] .sd-bank__save-off,
+.sd-bank__save[aria-pressed="false"] .sd-bank__save-on {
+  display: none;
+}
+
+.sd-bank__save[aria-pressed="true"] {
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+}
+
+.sd-row__actions .sd-swipe-act {
+  font-family: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* The index sits beside the list and stays in view; slide a finger along it to run through the letters. */
+.sd-bank__az {
+  position: sticky;
+  top: calc(var(--sd-space-16) + var(--sd-space-2));
+  margin-right: calc(-1 * var(--sd-space-3));
+  touch-action: none;
+  user-select: none;
+  transition: opacity var(--sd-dur-2) var(--sd-ease);
+}
+
+/* Shown only while all of it is on screen (songbook.js): on a phone, once the list is under the search. */
+.sd-bank__az.is-out {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.sd-bank__az button {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: var(--sd-az-h, 20px);
+  min-height: 0; /* style.css gives every button 44 px */
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sd-link);
+  font-family: inherit;
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sd-bank__az button:focus-visible {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: -2px;
+  border-radius: var(--sd-radius-xs);
+}
+
+.sd-bank__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sd-space-2);
+  margin-top: var(--sd-space-2);
+}
+
+.sd-bank__more {
+  display: grid;
+  justify-items: center;
+}
+
+.sd-bank__ask {
+  text-align: center;
+}
+
+.sd-bank__ask a {
+  color: var(--sd-link);
+  font-weight: 750;
+}
+
+/* The admins' editor (a sheet). */
+.sd-bank-edit {
+  width: min(100%, 720px);
+}
+
+.sd-bank-edit__form {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+@media (min-width: 600px) {
+  .sd-bank-edit__form {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .sd-bank-edit__wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.sd-bank-edit__lyrics {
+  min-height: 180px;
+  padding: var(--sd-space-3);
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.sd-bank-edit__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sd-space-2);
+  padding-top: var(--sd-space-2);
+}

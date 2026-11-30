@@ -428,8 +428,76 @@ async function singerJourney(browser, data) {
   };
   record("links", "a bhajan link opened directly on a phone shows the bhajan", deepLink.sheetOpen && deepLink.reportButtonInSheet && deepLink.copies === 1, deepLink);
 
-  // P4.1: the Songbook's details button opens the bhajan inside the app (no reload, and not the
-  // quick lyrics of the card underneath) ...
+  // Redesign R2.5: the Songbook. A search narrows the list, the A-Z index jumps to a letter, and a row's "more"
+  // button shows its actions: Mark (the Mark page, filled in) and Save.
+  await page.goto(E.BASE + "/master-bank", { waitUntil: "load" });
+  await page.waitForSelector(tid("bhajan-details-link"), { timeout: 15000 }).catch(() => null);
+  await page.waitForNetworkIdle({ idleTime: 300, timeout: 8000, concurrency: 1 }).catch(() => {});
+  const bankCount = () => page.$eval(tid("bank-count"), (el) => el.textContent.replace(/\s+/g, " ").trim()).catch(() => "");
+  const bankSearch = { before: await bankCount() };
+  const searchBox = await page.$(tid("bank-search"));
+  if (searchBox) {
+    await searchBox.tap();
+    await searchBox.type("sai");
+    await page
+      .waitForFunction((b) => {
+        const el = document.querySelector('[data-testid="bank-count"]');
+        return el && el.textContent.replace(/\s+/g, " ").trim() !== b;
+      }, { timeout: 8000 }, bankSearch.before)
+      .catch(() => {});
+    bankSearch.after = await bankCount();
+    bankSearch.first = await page.$eval(tid("bhajan-details-link"), (a) => a.textContent.replace(/\s+/g, " ").trim()).catch(() => "");
+    const clear = await page.$(tid("bank-clear"));
+    if (clear) await clear.tap();
+    await sleep(300);
+    bankSearch.cleared = await bankCount();
+  }
+  record(
+    "songbook",
+    "a search narrows the Songbook and clearing it shows every bhajan again",
+    /found/.test(bankSearch.after || "") && /sai/i.test(bankSearch.first || "") && bankSearch.cleared === bankSearch.before,
+    bankSearch
+  );
+
+  // The index shows once the list is under the search (on a phone all of it fits only then).
+  await page.evaluate(() => document.querySelector('[data-testid="bhajan-details-link"]').closest("li").scrollIntoView({ block: "start", behavior: "instant" }));
+  await sleep(400);
+  const letters = await page.$$eval(`${tid("bank-az")} button`, (bs) => bs.map((b) => b.getAttribute("data-letter"))).catch(() => []);
+  const target = letters[Math.floor(letters.length * 0.75)] || "";
+  let jumped = { target };
+  if (target) {
+    const indexShown = await page.$eval(tid("bank-az"), (az) => getComputedStyle(az).visibility === "visible");
+    await page.tap(`${tid("bank-az")} button[data-letter="${target}"]`);
+    await sleep(600);
+    jumped = await page.evaluate((t) => {
+      // The first row under the search.
+      const bar = document.querySelector('[data-testid="bank-search"]').getBoundingClientRect().bottom + 8;
+      const rows = [...document.querySelectorAll('[data-testid="bhajan-details-link"]')].map((a) => a.closest("li"));
+      const first = rows.find((r) => r.getBoundingClientRect().top >= bar - 8);
+      return { target: t, letter: first ? first.getAttribute("data-letter") : "", gap: first ? Math.round(first.getBoundingClientRect().top - bar) : null, url: location.pathname };
+    }, target);
+    jumped.indexShown = indexShown;
+  }
+  record("songbook", "the A-Z index jumps to the letter's bhajans", jumped.indexShown && jumped.letter === jumped.target && jumped.gap !== null && jumped.gap < 40, jumped);
+
+  const moreBtn = await page.$(tid("bank-more"));
+  let actions = {};
+  if (moreBtn) {
+    await moreBtn.evaluate((b) => b.scrollIntoView({ block: "center" }));
+    await moreBtn.tap();
+    await sleep(400);
+    actions = await page.evaluate(() => {
+      const row = document.querySelector('[data-testid="bank-more"]').closest("li");
+      const mark = row.querySelector('[data-testid="bank-mark"]');
+      const save = row.querySelector('[data-testid="bank-save"]');
+      const shown = (el) => Boolean(el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== "hidden");
+      return { mark: shown(mark), save: shown(save), href: mark ? mark.getAttribute("href") : "" };
+    });
+    await page.keyboard.press("Escape");
+  }
+  record("songbook", "a row's more button shows Mark (filled in) and Save", actions.mark && actions.save && /prefill_title=.+&.*master_id=\d+/.test(actions.href || ""), actions);
+
+  // P4.1: a bhajan in the Songbook opens inside the app (no reload, and no other sheet over it) ...
   await page.goto(E.BASE + "/master-bank", { waitUntil: "load" });
   await page.evaluate(() => {
     window.__sameDocument = true;
@@ -442,9 +510,9 @@ async function singerJourney(browser, data) {
   const reportBtn = await page.waitForSelector(`${tid("detail-body")} ${tid("report-open")}`, { visible: true, timeout: 10000 }).catch(() => null);
   const inApp = {
     sameDocument: await page.evaluate(() => window.__sameDocument === true),
-    quickLyricsOpen: await shown(page, "quick-lyrics-dialog")
+    otherSheet: await page.evaluate(() => Boolean(document.querySelector("dialog[open]")))
   };
-  record("links", "Songbook details on a phone open the bhajan inside the app", Boolean(details) && Boolean(reportBtn) && inApp.sameDocument && !inApp.quickLyricsOpen, inApp);
+  record("links", "a bhajan in the Songbook opens inside the app on a phone", Boolean(details) && Boolean(reportBtn) && inApp.sameDocument && !inApp.otherSheet, inApp);
 
   // ... and its "Report" dialog ends with a ticket code (MOD-1: the dialog reads data.ticket). The sheet slides up
   // (R1.3): a tap is made once it is in place, as a person's would be.

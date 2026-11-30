@@ -134,6 +134,12 @@ app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 // The redesign's icon helper, available in every view: <%- icon("home") %> (services/icons.js).
 app.locals.icon = require("./services/icons").icon;
+// A deity's colour and tile letter (services/deityTone.js): sd-tone-<%= deityTone(b.deity) %>.
+{
+  const { deityTone, deityInitial } = require("./services/deityTone");
+  app.locals.deityTone = deityTone;
+  app.locals.deityInitial = deityInitial;
+}
 // Swami's photo on the evening sky (the welcome screen and Home: views/partials/sd-hero-art.ejs), with its alt text
 // and a srcset per format; its credits are in public/images/swami/credits.json (services/photoCredits.js).
 {
