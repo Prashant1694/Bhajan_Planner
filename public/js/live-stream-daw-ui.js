@@ -7642,6 +7642,8 @@
         return openingSession;
       },
       isOpening: () => Boolean(openingSession),
+      // A render in progress (the studio's leave guard asks first meanwhile).
+      isRendering: () => isRendering,
       // Finish Session pieces for scripts and the coming UI.
       reference: {
         toggle: (on) => toggleReferenceAB(on),

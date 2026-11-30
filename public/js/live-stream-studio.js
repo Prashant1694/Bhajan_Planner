@@ -34,6 +34,8 @@
   let bhajansList = Array.isArray(boot.bhajans) ? boot.bhajans.slice() : [];
   let bhajansListDate = boot.sessionDate || "";
   let unexportedRecordingGuard = false;
+  // The final mix's upload in progress: its Cancel (audit P7.12).
+  let r2UploadAbort = null;
   let refreshGuardOpen = false;
   let bypassUnloadOnce = false;
   let pendingGuardAction = null;
@@ -5138,6 +5140,13 @@
 
         const btn = this;
         btn.disabled = true;
+        // Cancel stops the upload; the parts already sent stay recorded for the next Upload (audit P7.12).
+        r2UploadAbort = new AbortController();
+        const cancelBtn = $("lsCancelR2UploadBtn");
+        if (cancelBtn) {
+          cancelBtn.classList.remove("ls-is-hidden");
+          cancelBtn.disabled = false;
+        }
         const progressWrap = $("lsR2ProgressWrap");
         const progressFill = $("lsR2ProgressFill");
         const statusText = $("lsR2StatusText");
@@ -5198,6 +5207,7 @@
             notifyDevotees: Boolean($("lsR2NotifyDevoteesCheck")?.checked),
             artifactRole: "final_master",
             csrfToken,
+            signal: r2UploadAbort.signal,
             onProgress: (info) => {
               if (progressFill) progressFill.style.width = `${info.pct || 0}%`;
               if (statusText) statusText.textContent = info.message || "";
@@ -5235,11 +5245,21 @@
         } catch (err) {
           if (journalStore) await journalStore.flush().catch(() => { });
           if (statusText) statusText.textContent = err.message;
-          showStudioMessage("Cloudflare R2 Publish failed: " + err.message, true);
+          showStudioMessage(err.cancelled ? err.message : "Cloudflare R2 Publish failed: " + err.message, !err.cancelled);
         } finally {
+          r2UploadAbort = null;
+          if (cancelBtn) cancelBtn.classList.add("ls-is-hidden");
           btn.disabled = false;
           updateResourceStrip();
         }
+      };
+    }
+    if ($("lsCancelR2UploadBtn")) {
+      $("lsCancelR2UploadBtn").onclick = function () {
+        if (!r2UploadAbort) return;
+        this.disabled = true;
+        if ($("lsR2StatusText")) $("lsR2StatusText").textContent = "Cancelling the upload...";
+        r2UploadAbort.abort();
       };
     }
 
@@ -6103,6 +6123,12 @@
       if (recActive) reasons.push("Multitrack recording is actively writing stems");
       if (!recActive && unexportedRecordingGuard) reasons.push("Recorded session stems have not been published or saved");
       if (dawDirty) reasons.push("DAW project has unexported edits");
+      // Work that a reload or a closed tab would cut off half-way (audit P7.12).
+      if (r2UploadAbort) reasons.push("The final mix is being uploaded to Cloudflare R2");
+      if (window.LiveStudioDaw && typeof window.LiveStudioDaw.isRendering === "function" && window.LiveStudioDaw.isRendering()) {
+        reasons.push("The final mix is being rendered");
+      }
+      if (stoppingRecording) reasons.push("The recording is being saved");
 
       const recState = window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getState === "function"
         ? window.LiveStudioRecorder.getState()

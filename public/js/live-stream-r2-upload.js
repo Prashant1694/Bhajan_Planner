@@ -221,15 +221,56 @@
       return data;
     }
 
-    async function putDirectToR2(presignUrl, bodyBytes, contentType, attempts = 3) {
+    // A PUT that has not finished in this time is aborted and sent again: a stalled connection held every part
+    // (and so the whole upload) for good (audit P7.12). Generous: 8 MB at 64 KB/s is 128 s.
+    const PART_TIMEOUT_MIN_MS = 60 * 1000;
+    const PART_MIN_BYTES_PER_SEC = 64 * 1024;
+    function putTimeoutMs(bytes) {
+      return Math.max(PART_TIMEOUT_MIN_MS, Math.round(((Number(bytes) || 0) / PART_MIN_BYTES_PER_SEC) * 1000));
+    }
+
+    // Cancel (audit P7.12): the parts already on R2 stay recorded in the session journal for the next Upload.
+    function cancelledError() {
+      const err = new Error("Upload cancelled.");
+      err.cancelled = true;
+      err.fatal = true;
+      return err;
+    }
+
+    // A wait that a cancel cuts short.
+    function pause(ms, signal) {
+      if (!signal) return sleep(ms);
+      if (signal.aborted) return Promise.resolve();
+      return new Promise((resolve) => {
+        const t = setTimeout(done, ms);
+        function done() {
+          clearTimeout(t);
+          signal.removeEventListener("abort", done);
+          resolve();
+        }
+        signal.addEventListener("abort", done);
+      });
+    }
+
+    // opts: { signal (cancel), timeoutMs (per attempt; by default from the size) }
+    async function putDirectToR2(presignUrl, bodyBytes, contentType, attempts = 3, opts = {}) {
+      const signal = opts.signal || null;
+      const timeoutMs = Number(opts.timeoutMs) || putTimeoutMs(bodyBytes && bodyBytes.byteLength);
       let lastErr;
       for (let attempt = 1; attempt <= attempts; attempt++) {
+        if (signal && signal.aborted) throw cancelledError();
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        let timedOut = false;
+        const timer = ctl ? setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs) : null;
+        const onCancel = () => { if (ctl) ctl.abort(); };
+        if (signal) signal.addEventListener("abort", onCancel);
         try {
           const res = await fetch(presignUrl, {
             method: "PUT",
             mode: "cors",
             headers: contentType ? { "Content-Type": contentType } : {},
-            body: bodyBytes
+            body: bodyBytes,
+            signal: ctl ? ctl.signal : undefined
           });
           if (!res.ok) {
             const err = new Error(`Cloudflare R2 rejected the upload (${res.status}).`);
@@ -243,11 +284,20 @@
           }
           return res.headers.get("ETag") || res.headers.get("etag") || "";
         } catch (err) {
-          lastErr = err;
+          if (signal && signal.aborted) throw cancelledError();
           if (err.noSuchUpload) throw err;
-          if (attempt < attempts) {
-            await sleep(attempt * 800);
+          if (timedOut) {
+            lastErr = new Error(`A part of the upload made no progress for ${Math.round(timeoutMs / 1000)} s.`);
+            lastErr.timedOut = true;
+          } else {
+            lastErr = err;
           }
+          if (attempt < attempts) {
+            await pause(attempt * 800, signal);
+          }
+        } finally {
+          if (timer) clearTimeout(timer);
+          if (signal) signal.removeEventListener("abort", onCancel);
         }
       }
       if (lastErr && lastErr.name === "TypeError") {
@@ -309,6 +359,7 @@
      */
     async function uploadParts(o) {
       const { file, key, uploadId, partSize, totalParts, sessionDate, contentType, csrfToken, emit } = o;
+      const signal = o.signal || null;
       const stallLimitMs = Number(o.stallLimitMs) || STALL_LIMIT_MS;
       const retryBaseMs = o.retryBaseMs == null ? 1000 : Number(o.retryBaseMs);
       const done = new Map((o.done || []).map((p) => [Number(p.n), p.etag]));
@@ -330,6 +381,10 @@
 
       async function worker() {
         while (!failure && queue.length) {
+          if (signal && signal.aborted) {
+            failure = cancelledError();
+            return;
+          }
           const n = queue.shift();
           const start = (n - 1) * partSize;
           const end = Math.min(file.size, start + partSize);
@@ -344,7 +399,7 @@
                 content_length: end - start, // signed into the URL: the part cannot be larger
                 artifact_role: FINAL_ARTIFACT_ROLE
               }, csrfToken);
-              const etag = await putDirectToR2(ps.url, await file.slice(start, end).arrayBuffer(), null);
+              const etag = await putDirectToR2(ps.url, await file.slice(start, end).arrayBuffer(), null, 3, { signal, timeoutMs: o.partTimeoutMs });
               if (!etag) {
                 const err = new Error('Cloudflare R2 did not expose the ETag header. Add "ETag" to ExposeHeaders in the bucket CORS policy.');
                 err.fatal = true;
@@ -363,7 +418,11 @@
                 return;
               }
               await waitForNetwork(stallLimitMs);
-              await sleep(Math.min(15 * retryBaseMs, retryBaseMs * attempt));
+              await pause(Math.min(15 * retryBaseMs, retryBaseMs * attempt), signal);
+              if (signal && signal.aborted) {
+                failure = failure || cancelledError();
+                return;
+              }
             }
           }
         }
@@ -410,7 +469,9 @@
       checksumSha256 = null,
       fileRef = null,
       stallLimitMs = STALL_LIMIT_MS,
-      retryBaseMs = 1000
+      retryBaseMs = 1000,
+      signal = null,
+      partTimeoutMs = 0
     }) {
       if (!file) throw new Error("No audio file selected to upload.");
       assertFinalAudioUpload(file, artifactRole);
@@ -478,7 +539,7 @@
             artifact_role: FINAL_ARTIFACT_ROLE
           }, csrfToken);
           emit({ stage: "uploading", pct: 35, message: "Uploading directly from this laptop to Cloudflare R2..." });
-          await putDirectToR2(ps.url, await file.arrayBuffer(), contentType);
+          await putDirectToR2(ps.url, await file.arrayBuffer(), contentType, 3, { signal, timeoutMs: partTimeoutMs });
           cleanKey = ps.key;
           finalUrl = ps.publicUrl;
           if (typeof j.direct === "function") {
@@ -537,6 +598,8 @@
                 emit,
                 stallLimitMs,
                 retryBaseMs,
+                signal,
+                partTimeoutMs,
                 onPart: typeof j.part === "function" ? (n, etag) => j.part(n, etag) : null
               });
             } catch (err) {
@@ -565,7 +628,8 @@
           // Without a journal nothing could continue this upload later: cancel it on R2.
           postStudioJson("/api/admin/live-stream/r2/upload-abort", { key: cleanKey, uploadId }, csrfToken).catch(() => { });
         }
-        queuePendingUpload({ ...queuePayload, storageKey: cleanKey }, file);
+        // A cancelled upload is not put on the retry queue: it was stopped on purpose (Upload continues it).
+        if (!err.cancelled) queuePendingUpload({ ...queuePayload, storageKey: cleanKey }, file);
         if (uploadId && journal && err.totalParts) {
           err.message += ` The upload is paused with ${err.partsDone} of ${err.totalParts} parts sent; press Upload again to continue.`;
         }
