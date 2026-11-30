@@ -1,3 +1,10 @@
+// A one-off data fix: it changes the database and rewrites master_bhajans.json in place (audit P8.5). It runs only
+// when asked, after a backup: node scripts/clean_and_normalize_ragas.js --write
+if (require.main === module && !process.argv.includes("--write")) {
+  console.log("clean_and_normalize_ragas.js changes the database and rewrites master_bhajans.json. Take a backup first (Download backup in the admin sidebar), then run it with --write.");
+  process.exit(0);
+}
+
 const fs = require("fs");
 const path = require("path");
 const MasterBhajan = require("../models/MasterBhajan");

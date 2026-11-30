@@ -30,6 +30,12 @@ const env = {
 };
 
 const args = ["--test"];
+// `--bench` (npm run bench): the speed floors are checked too, one test file at a time (tests/helpers/bench.js).
+const userArgs = process.argv.slice(2);
+if (userArgs.includes("--bench")) {
+  env.BP_BENCH = "1";
+  args.push("--test-concurrency=1");
+}
 if (process.env.GITHUB_ACTIONS === "true") {
   args.push(
     "--test-reporter=spec",
@@ -38,7 +44,7 @@ if (process.env.GITHUB_ACTIONS === "true") {
     "--test-reporter-destination=stdout"
   );
 }
-args.push(...process.argv.slice(2));
+args.push(...userArgs.filter((a) => a !== "--bench"));
 
 let removed = false;
 function removeRunDir() {

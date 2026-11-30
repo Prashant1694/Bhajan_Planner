@@ -5,7 +5,8 @@ const {
   getThursdaySubmissionStatus,
   isSessionActiveOrUpcoming
 } = require("./helpers");
-const { escapeHtml } = require("../templates");
+const { escapeHtml } = require("./securityHelpers");
+const { VALID_DEITIES } = require("../config/constants");
 
 const normalizeBhajanTitle = (title) =>
   String(title || "")
@@ -64,19 +65,7 @@ function ruleLimits(rule) {
  */
 function buildDeityStatus(rules, submissions) {
   const deityStatus = {};
-  const ALL_DEITIES = [
-    "Ganesha",
-    "Guru",
-    "Mata",
-    "SarvaDharma",
-    "Sai",
-    "Shiva",
-    "Krishna",
-    "Rama",
-    "Narayana",
-    "Vitthala",
-    "Hanuman"
-  ];
+  const ALL_DEITIES = VALID_DEITIES;
 
   ALL_DEITIES.forEach((d) => {
     const { min, max } = ruleLimits(rules.find((r) => r.deity_name === d));

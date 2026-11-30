@@ -674,19 +674,7 @@ exports.showRules = async (req, res) => {
   try {
     const date = req.query.date || "default";
 
-    const defaultDeities = DEITY_ORDER || [
-      "Ganesha",
-      "Guru",
-      "Mata",
-      "SarvaDharma",
-      "Sai",
-      "Shiva",
-      "Krishna",
-      "Rama",
-      "Narayana",
-      "Vitthala",
-      "Hanuman"
-    ];
+    const defaultDeities = DEITY_ORDER;
 
     const existingDefaultRules = await DeityRule.findAll({
       where: { session_date: "default" }

@@ -4,6 +4,7 @@
 // must do what they claim.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { speedFloor } = require("./helpers/bench");
 const Dsp = require("../public/js/live-stream-dsp");
 const Fx = require("../public/js/live-stream-fx-core");
 
@@ -166,7 +167,7 @@ test("reverb: same sound as the offline convolution, far faster, block-size inde
   const t0 = process.hrtime.bigint();
   for (let off = 0; off < bl.length; off += 512) proc.process(bl.subarray(off, off + 512), br.subarray(off, off + 512), Math.min(512, bl.length - off));
   const sec = Number(process.hrtime.bigint() - t0) / 1e9;
-  assert.ok(sec < 5, `10 s of reverb took ${sec.toFixed(2)} s`);
+  speedFloor(sec < 5, `10 s of reverb took ${sec.toFixed(2)} s`);
 });
 
 test("linear-phase EQ: the FIR result, delayed by its reported 256 samples", () => {

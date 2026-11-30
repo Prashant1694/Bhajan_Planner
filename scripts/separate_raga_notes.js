@@ -1,3 +1,10 @@
+// A one-off data fix: it changes the database and rewrites master_bhajans.json in place (audit P8.5). It runs only
+// when asked, after a backup: node scripts/separate_raga_notes.js --write
+if (require.main === module && !process.argv.includes("--write")) {
+  console.log("separate_raga_notes.js changes the database and rewrites master_bhajans.json. Take a backup first (Download backup in the admin sidebar), then run it with --write.");
+  process.exit(0);
+}
+
 const sequelize = require("../config/database");
 const MasterBhajan = require("../models/MasterBhajan");
 const fs = require("fs");

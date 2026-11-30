@@ -10,7 +10,8 @@ const ROLES = {
   GUEST: "guest"
 };
 
-const VALID_DEITIES = [
+// The deities, in the order sessions show them: the one list (audit P8.7; there were six copies).
+const VALID_DEITIES = Object.freeze([
   "Ganesha",
   "Guru",
   "Mata",
@@ -22,21 +23,9 @@ const VALID_DEITIES = [
   "Narayana",
   "Vitthala",
   "Hanuman"
-];
+]);
 
-const DEITY_ORDER = [
-  "Ganesha",
-  "Guru",
-  "Mata",
-  "SarvaDharma",
-  "Sai",
-  "Shiva",
-  "Krishna",
-  "Rama",
-  "Narayana",
-  "Vitthala",
-  "Hanuman"
-];
+const DEITY_ORDER = VALID_DEITIES;
 
 const DEITY_ALIASES = {
   Vitthala: ["Vitthala", "Vittala", "Vithhala", "Vithala"],

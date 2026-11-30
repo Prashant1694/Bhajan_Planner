@@ -563,19 +563,7 @@ async function ensureSingerPinColumn() {
 async function initDeityRules() {
   try {
     const { VALID_DEITIES } = require("../config/constants");
-    const defaultDeities = VALID_DEITIES || [
-      "Ganesha",
-      "Guru",
-      "Mata",
-      "SarvaDharma",
-      "Sai",
-      "Shiva",
-      "Krishna",
-      "Rama",
-      "Narayana",
-      "Vitthala",
-      "Hanuman"
-    ];
+    const defaultDeities = VALID_DEITIES;
 
     const existing = await DeityRule.findAll({
       where: { session_date: "default" },

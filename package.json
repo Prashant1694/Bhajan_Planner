@@ -9,6 +9,7 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write \"**/*.{js,json,css}\"",
     "test": "node scripts/run-tests.js",
+    "bench": "node scripts/run-tests.js --bench tests/studioPerformance.test.js tests/studioMixer.test.js tests/studioFxCore.test.js tests/studioFlac.test.js",
     "e2e": "node tests/e2e/smoke.js",
     "seed:master": "node scripts/seed_master_bhajans.js"
   },
@@ -21,13 +22,11 @@
   "type": "commonjs",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1155.0",
-    "@breezystack/lamejs": "^1.2.7",
     "bcrypt": "^6.0.0",
     "compression": "^1.8.2",
     "connect-session-sequelize": "^8.0.6",
     "cookie-parser": "^1.4.7",
     "csrf-csrf": "^4.0.3",
-    "csv-parser": "^3.2.0",
     "dotenv": "^16.4.7",
     "ejs": "^5.0.2",
     "exceljs": "^4.4.0",
@@ -46,6 +45,7 @@
     "ws": "^8.23.0"
   },
   "devDependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "eslint": "^9.39.5",
     "globals": "^17.14.0",
     "nodemon": "^3.1.14",

@@ -2,6 +2,7 @@
 // routing rules, delay compensation, automation, and that the rendered audio is what the model says.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { speedFloor } = require("./helpers/bench");
 const Dsp = require("../public/js/live-stream-dsp");
 const Fx = require("../public/js/live-stream-fx-core");
 const Engine = require("../public/js/live-stream-daw-engine");
@@ -473,5 +474,5 @@ test("a full two-track mix with a typical chain renders much faster than real ti
   const out = render(p);
   const sec = Number(process.hrtime.bigint() - t0) / 1e9;
   assert.ok(rms(out.left) > 0.01);
-  assert.ok(seconds / sec > 3, `only ${(seconds / sec).toFixed(1)}x realtime`);
+  speedFloor(seconds / sec > 3, `only ${(seconds / sec).toFixed(1)}x realtime`);
 });

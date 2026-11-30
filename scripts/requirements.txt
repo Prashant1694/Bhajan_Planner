@@ -1,0 +1,8 @@
+# The audio bridge (scripts/local_asio_bridge.py) needs Python 3.9 or later. On Windows it runs on the standard
+# library alone: WASAPI and ASIO capture go through ctypes. These extras are used only when installed:
+#   python -m pip install -r scripts/requirements.txt
+numpy>=1.24        # faster stem writing and level maths; the VST3 host needs it
+pedalboard>=0.9    # hosts VST3 effects for the DAW (installed plugins only, never downloaded ones)
+# Not needed on Windows:
+# sounddevice>=0.4 # audio input on other systems (macOS, Linux)
+# websockets>=12   # an alternative WebSocket server (the bridge has its own)

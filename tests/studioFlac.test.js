@@ -5,6 +5,7 @@
 // our encoder never writes; the worker must speak its message protocol.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { speedFloor } = require("./helpers/bench");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -871,5 +872,5 @@ test("speed: a minute of 48 kHz 24-bit stereo encodes and decodes many times fas
       `${x(on.ms)}x (verify on, ${on.ms.toFixed(0)} ms), decode ${x(decodeMs)}x (${decodeMs.toFixed(0)} ms), ` +
       `${((off.file.length / (n * 6)) * 100).toFixed(1)}% of PCM`
   );
-  assert.ok(off.ms < (seconds * 1000) / 10, `verify-off encode took ${off.ms.toFixed(0)} ms for ${seconds} s`);
+  speedFloor(off.ms < (seconds * 1000) / 10, `verify-off encode took ${off.ms.toFixed(0)} ms for ${seconds} s`);
 });

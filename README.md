@@ -1,6 +1,6 @@
 # 🕉️ Bhajan Scheduler & Planner
 
-[![Node.js Version](https://img.shields.io/badge/Node.js-v18%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Node.js Version](https://img.shields.io/badge/Node.js-22.x-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![Express.js](https://img.shields.io/badge/Express.js-v5.x-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
 [![SQLite](https://img.shields.io/badge/Database-SQLite3-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![PWA Ready](https://img.shields.io/badge/PWA-Offline--Enabled-5A0FC8?style=for-the-badge&logo=pwa&logoColor=white)](#-pwa--offline-capabilities)
@@ -82,7 +82,7 @@ Featuring an **App-First Shell Architecture**, the application delivers a seamle
 - **Two-Channel Capture**: CH1 Vocals and CH2 Instruments from the USB interface, through the local audio bridge (`python scripts/local_asio_bridge.py`) or the browser, with a soundcheck that blocks mono-summed inputs. Sessions are saved to `E:\BhajanPlanner` on the studio laptop (raw stems never leave it).
 - **Live Console & Broadcast**: Per-channel EQ and dynamics plus a mastered bus, streamed to listeners as MP3; the exact broadcast audio is also saved on the laptop for review.
 - **Raw, Bit-Exact, Crash-Safe Recording**: With the bridge running, the bridge records CH1/CH2 itself, bit-exact from the interface, into a visible folder on the laptop (`E:\BhajanPlanner` by default, never OneDrive), fingerprinted as they are written so Stop can prove the files hold exactly what was captured, flushed every second and unaffected by a browser crash. Without the bridge, the browser records raw 24-bit stems in committed segments, recovered after a crash. Raw audio never leaves the laptop.
-- **Starting the bridge**: one-time setup on the studio laptop, per Windows user and without administrator rights: double-click `scriptssetup-bridge-launcher.cmd`. After that the studio's **Start bridge** button starts it (Chrome asks once), Start menu > Bhajan Planner has start / stop / restart / status / logs, and it can start at sign-in. It opens the audio interface only while the studio is using it.
+- **Starting the bridge**: one-time setup on the studio laptop, per Windows user and without administrator rights: double-click `scripts\setup-bridge-launcher.cmd`. After that the studio's **Start bridge** button starts it (Chrome asks once), Start menu > Bhajan Planner has start / stop / restart / status / logs, and it can start at sign-in. It opens the audio interface only while the studio is using it.
 - **Bridge options**: `--recordings-dir <folder>`, `--allow-origin <your studio site>` (otherwise the laptop asks once), `--hold-device` (keep the interface open all the time), `--test-source` (exact test signal for testing without hardware).
 - **Post-Session DAW**: Opens a session ready to edit: the saved project or the session's own live mix, bhajan markers suggested from the gaps between bhajans and that date's plan, and the live stream copy lined up for A/B. Edit, master, render to WAV, FLAC, MP3, AAC or Opus, and preview; quality checks run on what listeners will hear. Only the final master is uploaded to Cloudflare R2, on demand (an interrupted upload continues where it stopped), and linked to that date's plan with its timestamps.
 - **Mixer Engine**: Preview and export run through the same renderer, so the published file is the mix that was heard: buses, sends, sidechain, automation clips, plugin delay compensation, a live loudness target on the stream (default -16 LUFS), optional VST3 plugins hosted by the bridge (`pip install pedalboard`; whole sessions stream through them on export), and exports that use several cores (the same file, bit for bit).
@@ -93,7 +93,7 @@ Featuring an **App-First Shell Architecture**, the application delivers a seamle
 ## 🛠️ Tech Stack
 
 ### Backend & Core
-- **Runtime**: [Node.js](https://nodejs.org/) (v18+, CI tested on 18.x, 20.x, 22.x)
+- **Runtime**: [Node.js](https://nodejs.org/) 22.x (what the app runs on; CI also tests 24.x)
 - **Server Framework**: [Express.js](https://expressjs.com/) v5 (`express-ejs-layouts`)
 - **Database & Sessions**: [SQLite3](https://www.sqlite.org/) with [Sequelize ORM](https://sequelize.org/) and `connect-session-sequelize` persistent `Sessions` store
 - **Authentication & Security**: `bcrypt` (12 rounds for Admin passwords, 10 rounds for Singer PINs), Google OAuth 2.0 (`google-auth-library`), `helmet`, `csrf-csrf`, `cookie-parser`
@@ -148,9 +148,9 @@ graph TD
 
 ```
 Bhajan_Schedular/
-├── .github/workflows/ci.yml       # GitHub Actions lint & test workflow (Node 18.x, 20.x, 22.x)
+├── .github/workflows/ci.yml       # GitHub Actions lint & test workflow (Node 22.x and 24.x)
 ├── app.js                         # Express v5 entry point, security middleware, layouts & routing
-├── package.json                   # Dependencies, Node engine >=18.0.0, scripts
+├── package.json                   # Dependencies, Node engine 22.x, scripts
 ├── railway.json                   # Railway Nixpacks build & /healthz deploy config
 ├── eslint.config.js               # ESLint v9 flat configuration
 ├── templates.js                   # HTML escape & shared template helpers
@@ -221,7 +221,7 @@ Bhajan_Schedular/
 ## 🚀 Quick Start
 
 ### Prerequisites
-- **Node.js**: `v18.0.0` or higher
+- **Node.js**: `22.x` (see `.nvmrc`)
 - **npm**: `v9.0.0` or higher
 
 ### Installation & Run
@@ -254,7 +254,7 @@ Bhajan_Schedular/
      ```
 
 5. **Open the app:**
-   Visit [http://localhost:8000](http://localhost:8000).
+   Visit [http://localhost:5000](http://localhost:5000).
 
 ---
 
@@ -262,13 +262,13 @@ Bhajan_Schedular/
 
 | Variable | Required | Default | Description |
 | :--- | :---: | :---: | :--- |
-| `PORT` | ❌ | `8000` | HTTP port for the Express server. |
+| `PORT` | ❌ | `5000` | HTTP port for the Express server. |
 | `NODE_ENV` | ❌ | `development` | Set to `production` in live environments (`test` for test runs). |
 | `TZ` | ❌ | `Asia/Kolkata` | Server timezone used for session dates and `.ics` schedules. |
 | `SESSION_SECRET` | ✅ *(prod)* | *Fallback in dev* | Signing secret for sessions & cookies (`>= 32` chars required in production). |
 | `CSRF_SECRET` | ❌ | `SESSION_SECRET` | Secret for `csrf-csrf` double-submit token generation (`>= 32` chars recommended). |
-| `SUPER_ADMIN_USER` | ❌ | `admin` | Initial Super Admin username seeded on first startup. |
-| `SUPER_ADMIN_PASS` | ❌ | `admin123` | Initial Super Admin password seeded on first startup. |
+| `SUPER_ADMIN_USER` | ✅ *(first start)* | - | The first Super Admin's username. There is no default: while no active super admin exists, the app does not start without it. |
+| `SUPER_ADMIN_PASS` | ✅ *(first start)* | - | The first Super Admin's password (no default; it must meet the password policy). |
 | `SUPER_ADMIN_DISPLAY_NAME` | ❌ | `Super Admin` | Display name for the seeded Super Admin account. |
 | `SUPER_ADMIN_GOOGLE_EMAIL` | ❌ | - | Optional Google email bound to the seeded Super Admin account. |
 | `DB_PATH` | ❌ | `./bhajans.db` | Path to the SQLite database file (set `/data/bhajans.db` on Railway). |
@@ -361,6 +361,8 @@ What `railway.json` sets, and why:
 | `deploy.restartPolicyType` | `ALWAYS` | A crash restarts the app however often it happens (the default gives up after 10). |
 | `deploy.numReplicas` | `1` | SQLite on one volume, the in-memory rate limits and the live-stream relay all need exactly one instance. |
 | `deploy.drainingSeconds` | `15` | Time between SIGTERM and SIGKILL (Railway's default is 0 s), so a deploy lets the app save its buffered activity rows and close the database. |
+
+Deploying, rolling back, restoring and rotating secrets: [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 Logs are one JSON line per entry (Railway shows their levels and fields); `LOG_PRETTY=1` prints coloured lines instead, as on a developer's own terminal. After a crash, the next start writes a `SERVER_CRASH` row with the reason to the audit log (`/admin/audit-log`). An outside uptime check on `/healthz` (any free monitor) tells you when the site is down.
 

@@ -3,6 +3,7 @@
 // measured figures on the studio laptop are several times these floors).
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { BENCH } = require("./helpers/bench");
 const WavUtils = require("../public/js/live-stream-wav-utils");
 const Fx = require("../public/js/live-stream-fx-core");
 
@@ -58,7 +59,8 @@ test("the table-driven resampler gives the former resampler's samples (to roundi
   }
 });
 
-test("speed floors: 44.1 kHz conversion and the stereo reverb convolver", () => {
+// A benchmark only: `npm run bench` (audit P8.2).
+test("speed floors: 44.1 kHz conversion and the stereo reverb convolver", { skip: !BENCH && "a benchmark: npm run bench" }, () => {
   const SR = 48000;
   const sec = 10;
   const x = signal(SR * sec, 9);

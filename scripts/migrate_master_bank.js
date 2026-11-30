@@ -11,19 +11,6 @@ const { normalizeBhajanTitle } = require("../services/fuzzyMatcher");
  */
 
 const EXCEL_FILE = path.join(__dirname, "..", "data", "master_bhajans_fully_enriched.xlsx");
-const DB_FILE = path.join(__dirname, "..", "bhajans.db");
-
-function getTimestamp() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  const YYYY = now.getFullYear();
-  const MM = pad(now.getMonth() + 1);
-  const DD = pad(now.getDate());
-  const hh = pad(now.getHours());
-  const mm = pad(now.getMinutes());
-  const ss = pad(now.getSeconds());
-  return `${YYYY}${MM}${DD}_${hh}${mm}${ss}`;
-}
 
 async function readAndValidateExcel() {
   if (!fs.existsSync(EXCEL_FILE)) {
@@ -240,30 +227,17 @@ async function inspectDbAndReferences() {
   };
 }
 
+// A consistent copy of the database the migration works on (DB_PATH), made with VACUUM INTO into the backups folder
+// like the app's own safety copies (audit P8.5). It copied <app folder>/bhajans.db file by file, which is not the
+// database when DB_PATH points elsewhere (on Railway: /data/bhajans.db).
 async function createBackup() {
-  // Flush WAL first
-  try {
-    await sequelize.query("PRAGMA wal_checkpoint(FULL);");
-  } catch (e) {
-    console.warn("WAL checkpoint warning:", e.message);
-  }
-
-  const timestamp = getTimestamp();
-  const backupFileName = `bhajans_before_master_migration_${timestamp}.db`;
-  const backupPath = path.join(__dirname, "..", backupFileName);
-
-  if (fs.existsSync(backupPath)) {
-    throw new Error(`Backup file already exists: ${backupPath}`);
-  }
-
-  fs.copyFileSync(DB_FILE, backupPath);
-
+  const { createBackup: snapshot } = require("../services/backupService");
+  const backupPath = await snapshot("before_master_migration");
   const stats = fs.statSync(backupPath);
   if (stats.size === 0) {
     throw new Error(`Backup file created is empty: ${backupPath}`);
   }
-
-  console.log(`✅ Database backup created successfully: ${backupFileName} (${stats.size} bytes)`);
+  console.log(`✅ Database backup created successfully: ${backupPath} (${stats.size} bytes)`);
   return backupPath;
 }
 

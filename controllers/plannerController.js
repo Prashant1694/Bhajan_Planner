@@ -19,7 +19,8 @@ const {
   getDeityIcon
 } = require("../services/helpers");
 const { DEITY_ALIASES, DEITY_TITLE_MATCHERS } = require("../config/constants");
-const { escapeHtml } = require("../templates");
+const { escapeHtml } = require("../services/securityHelpers");
+const { VALID_DEITIES } = require("../config/constants");
 const { generateToken } = require("../middleware/csrfProtection");
 const {
   getMasterCatalog,
@@ -306,19 +307,6 @@ exports.submitForm = async (req, res) => {
       });
     }
 
-    const VALID_DEITIES = [
-      "Ganesha",
-      "Guru",
-      "Mata",
-      "SarvaDharma",
-      "Sai",
-      "Shiva",
-      "Krishna",
-      "Rama",
-      "Narayana",
-      "Vitthala",
-      "Hanuman"
-    ];
     if (!VALID_DEITIES.includes(deity)) {
       return renderStatusPage(res, 400, {
         heading: "Invalid Deity Category",
