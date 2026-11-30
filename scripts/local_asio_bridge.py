@@ -1594,6 +1594,27 @@ def _run_asio_capture_worker(drv_name, clsid_str, requested_rate, max_channels):
     os._exit(0)
 
 
+# While the capture is marked disconnected and the device endpoints do not change, the devices are listed again with
+# a growing pause (1.5 s, 3 s, 6 s ... up to 30 s) instead of every 1.5 s for as long as it lasts: each listing
+# starts a probe process per ASIO driver (audit P7.15).
+HOTPLUG_DISCONNECTED_MAX_S = 30.0
+
+
+def hotplug_should_refresh(ids_changed, disconnected, now, backoff):
+    """True when the hot-plug loop lists the devices again now. backoff ({"next", "wait"}) carries the retry
+    schedule while disconnected; a change of the endpoints, or a capture that is fine again, resets it."""
+    if ids_changed or not disconnected:
+        backoff["next"] = 0.0
+        backoff["wait"] = 1.5
+        return bool(ids_changed)
+    if now >= backoff.get("next", 0.0):
+        wait = backoff.get("wait", 1.5)
+        backoff["next"] = now + wait
+        backoff["wait"] = min(HOTPLUG_DISCONNECTED_MAX_S, wait * 2)
+        return True
+    return False
+
+
 def _drain_tail(stream, limit=8192):
     """Reads a child's pipe until it closes, keeping its last `limit` bytes (for an error message): an unread pipe
     fills and blocks the child's next write, which froze the capture (audit P7.14). Returns (thread, bytearray)."""
@@ -2962,13 +2983,14 @@ async def run_bridge(
 
     async def hotplug_loop():
         prev_ids = _get_active_capture_endpoint_ids()
+        backoff = {"next": 0.0, "wait": 1.5}
         while not stop_event.is_set():
             await asyncio.sleep(1.5)
             try:
                 cur_ids = await asyncio.to_thread(_get_active_capture_endpoint_ids)
             except Exception:
                 cur_ids = prev_ids
-            if cur_ids != prev_ids or stats.get("disconnected"):
+            if hotplug_should_refresh(cur_ids != prev_ids, bool(stats.get("disconnected")), time.monotonic(), backoff):
                 prev_ids = cur_ids
                 sel_changed, list_changed = await refresh_device_list()
                 if sel_changed or list_changed:

@@ -169,5 +169,31 @@ class DriverInUseTests(unittest.TestCase):
         self.assertIsNone(seen[2], "disconnected: probed again to find it")
 
 
+class HotplugBackoffTests(unittest.TestCase):
+    """Audit P7.15: a disconnected capture is retried with a growing pause, not every 1.5 s forever."""
+
+    def test_a_lasting_disconnect_is_retried_less_and_less_often(self):
+        backoff = {}
+        times = [t * 1.5 for t in range(0, 60)]  # the loop wakes every 1.5 s for 90 s
+        refreshed = [t for t in times if bridge.hotplug_should_refresh(False, True, t, backoff)]
+        self.assertEqual(refreshed[:5], [0.0, 1.5, 4.5, 10.5, 22.5], "1.5 s, 3 s, 6 s, 12 s apart")
+        gaps = [b - a for a, b in zip(refreshed, refreshed[1:])]
+        self.assertTrue(all(g <= 31.5 for g in gaps), "never more than 30 s apart")
+        self.assertLess(len(refreshed), 10, f"{len(refreshed)} listings in 90 s, not 60")
+
+    def test_a_device_change_refreshes_at_once_and_resets_the_pause(self):
+        backoff = {}
+        for t in (0.0, 1.5, 4.5, 10.5):
+            bridge.hotplug_should_refresh(False, True, t, backoff)
+        self.assertTrue(bridge.hotplug_should_refresh(True, True, 12.0, backoff), "an endpoint change: at once")
+        self.assertTrue(bridge.hotplug_should_refresh(False, True, 12.0, backoff), "and the pause starts again")
+        self.assertFalse(bridge.hotplug_should_refresh(False, True, 12.1, backoff))
+
+    def test_nothing_is_listed_while_connected_and_unchanged(self):
+        backoff = {}
+        self.assertFalse(bridge.hotplug_should_refresh(False, False, 5.0, backoff))
+        self.assertTrue(bridge.hotplug_should_refresh(True, False, 6.5, backoff))
+
+
 if __name__ == "__main__":
     unittest.main()
