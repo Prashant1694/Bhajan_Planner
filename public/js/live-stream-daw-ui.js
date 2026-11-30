@@ -3428,13 +3428,22 @@
       valEl.dataset.fxValFor = ctrl.key;
       valEl.textContent = `${curVal}${ctrl.unit}`;
 
+      // One undo step per gesture (the first move of a drag or a key press); the gesture's end counts as a change.
+      // Fader moves had no undo, and the project did not count as changed, so autosave skipped them (audit P7.10).
+      inp.onchange = function () {
+        delete this.dataset.gesture;
+        markProjectChanged();
+      };
       inp.oninput = function () {
         const nextNum = Number(this.value);
+        const first = !this.dataset.gesture;
+        this.dataset.gesture = "1";
         valEl.textContent = `${nextNum}${ctrl.unit}`;
         if (ctrl.key === "wetDry") {
+          if (first) Engine.pushUndo(state, "Effect Mix");
           slot.wetDry = nextNum;
         } else {
-          Engine.updateTrackFxParams(state, track.id, slot.id, { [ctrl.key]: nextNum });
+          Engine.updateTrackFxParams(state, track.id, slot.id, { [ctrl.key]: nextNum }, { recordUndo: first });
         }
         pushLiveFxUpdate(track.id, slot);
         if (slot.type === "eq") drawTrackEqCurve(slot.params, slot.enabled === false);
@@ -3501,10 +3510,25 @@
           if (d < bestDist) { bestDist = d; best = b; }
         });
         draggingSpec = best;
+        dragUndoPushed = false;
         eqCanvas.style.cursor = "grabbing";
+        // Window listeners for this drag only: every redraw of the editor added two that stayed (audit P7.10).
+        window.addEventListener("mousemove", onEqDrag);
+        window.addEventListener("mouseup", endEqDrag);
       };
-      window.addEventListener("mousemove", (ev) => {
-        if (!draggingSpec || !document.body.contains(eqCanvas)) return;
+      let dragUndoPushed = false;
+      function endEqDrag() {
+        window.removeEventListener("mousemove", onEqDrag);
+        window.removeEventListener("mouseup", endEqDrag);
+        if (draggingSpec && dragUndoPushed) markProjectChanged();
+        draggingSpec = null;
+        if (eqCanvas) eqCanvas.style.cursor = "grab";
+      }
+      function onEqDrag(ev) {
+        if (!draggingSpec || !document.body.contains(eqCanvas)) {
+          endEqDrag();
+          return;
+        }
         const rect = eqCanvas.getBoundingClientRect();
         const xNorm = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
         const yNorm = Math.max(0, Math.min(1, (ev.clientY - rect.top) / Math.max(1, rect.height)));
@@ -3515,7 +3539,8 @@
           [draggingSpec.key]: dbVal,
           [draggingSpec.freqKey]: clampedFreq,
           [draggingSpec.onKey]: 1
-        });
+        }, { recordUndo: !dragUndoPushed });
+        dragUndoPushed = true;
         pushLiveFxUpdate(track.id, slot);
         drawTrackEqCurve(slot.params, slot.enabled === false);
         const rGain = pane.querySelector(`input[data-fx-key="${draggingSpec.key}"]`);
@@ -3526,11 +3551,7 @@
         const lFreq = pane.querySelector(`span[data-fx-val-for="${draggingSpec.freqKey}"]`);
         if (rFreq) rFreq.value = String(clampedFreq);
         if (lFreq) lFreq.textContent = `${clampedFreq >= 1000 ? (clampedFreq / 1000).toFixed(1) + "k" : clampedFreq}`;
-      });
-      window.addEventListener("mouseup", () => {
-        draggingSpec = null;
-        if (eqCanvas) eqCanvas.style.cursor = "grab";
-      });
+      }
       eqCanvas.ondblclick = (ev) => {
         const rect = eqCanvas.getBoundingClientRect();
         const xNorm = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
@@ -3612,10 +3633,16 @@
           v.className = "ls-eq-band-mini-val";
           v.dataset.fxValFor = key;
           v.textContent = fmtFn(cur);
+          inp.onchange = function () {
+            delete this.dataset.gesture;
+            markProjectChanged();
+          };
           inp.oninput = function () {
             const num = Number(this.value);
+            const first = !this.dataset.gesture;
+            this.dataset.gesture = "1";
             v.textContent = fmtFn(num);
-            Engine.updateTrackFxParams(state, track.id, slot.id, { [key]: num });
+            Engine.updateTrackFxParams(state, track.id, slot.id, { [key]: num }, { recordUndo: first });
             pushLiveFxUpdate(track.id, slot);
             drawTrackEqCurve(slot.params, slot.enabled === false);
           };
@@ -5044,6 +5071,12 @@
 
   function projectRevision() {
     return (state && Number(state.revision)) || 0;
+  }
+
+  // An edit made without an undo step of its own (the rest of a gesture) still counts as a change: autosave and
+  // the leave guard go by the revision (audit P7.10).
+  function markProjectChanged() {
+    if (state) state.revision = (Number(state.revision) || 0) + 1;
   }
 
   function openSessionKey() {
