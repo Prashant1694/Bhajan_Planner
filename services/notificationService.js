@@ -1,4 +1,3 @@
-const webpush = require("web-push");
 const Notification = require("../models/Notification");
 const NotificationRead = require("../models/NotificationRead");
 const NotificationTombstone = require("../models/NotificationTombstone");
@@ -16,15 +15,39 @@ const VAPID_SUBJECT =
     : RAW_VAPID_SUBJECT || "mailto:admin@example.com";
 const UNREAD_WINDOW_DAYS = 60;
 
-let vapidConfigured = false;
-if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
-  try {
-    webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
-    vapidConfigured = true;
-  } catch (vapidErr) {
-    console.error("[Push] Invalid VAPID configuration:", vapidErr.message);
+// web-push 4 is an ES module. It is loaded with import(), which works on every Node 22: require() of an ES module
+// needs Node 22.12 or later, and Railway's build does not pin the minor version. The keys are checked once it has
+// loaded, a few milliseconds after start-up; a send waits for that.
+let vapidConfigured = Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
+const webPushReady = import("web-push").then(
+  (webPush) => {
+    if (vapidConfigured) {
+      try {
+        webPush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+      } catch (vapidErr) {
+        vapidConfigured = false;
+        console.error("[Push] Invalid VAPID configuration:", vapidErr.message);
+      }
+    }
+    return webPush;
+  },
+  (loadErr) => {
+    vapidConfigured = false;
+    console.error("[Push] web-push could not be loaded:", loadErr.message);
+    return null;
   }
-}
+);
+
+// The push sender: the app's own object around web-push, so the tests can swap sendNotification (an ES module's
+// exports cannot be replaced).
+const pushSender = {
+  async sendNotification(subscription, payload, options) {
+    const webPush = await webPushReady;
+    // Without valid keys the push service refuses the send (401/403), which would read as a subscription gone.
+    if (!webPush || !vapidConfigured) throw new Error("VAPID keys are not configured.");
+    return webPush.sendNotification(subscription, payload, options);
+  }
+};
 
 function isVapidConfigured() {
   return vapidConfigured;
@@ -257,7 +280,7 @@ async function sendPush(sub, payload, ttlSeconds = DEFAULT_TTL_SECONDS) {
     return { status: "failed", statusCode: null, error: "not a push service" };
   }
   try {
-    await webpush.sendNotification(
+    await pushSender.sendNotification(
       {
         endpoint: sub.endpoint,
         keys: { p256dh: sub.p256dh, auth: sub.auth }
@@ -510,6 +533,7 @@ module.exports = {
   getAllNotifications,
   deleteNotification,
   whenPushesSent,
+  pushSender,
   PUSH_TIMEOUT_MS,
   DEFAULT_TTL_SECONDS,
   VAPID_PUBLIC_KEY

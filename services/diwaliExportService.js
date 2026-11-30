@@ -1,5 +1,5 @@
 const ExcelJS = require("exceljs");
-const PDFDocument = require("pdfkit");
+const { loadPdfKit } = require("./pdfkit");
 const { getFlatBhajanRows, getFullSequences, getSingleSequence } = require("./diwaliService");
 
 // Helper to auto-fit Excel column widths in ExcelJS
@@ -133,6 +133,7 @@ async function generateYearlyPdf(event, options = {}) {
     ladiesBhajans = await getFlatBhajanRows(event.id, { gender: "Ladies" });
   }
 
+  const PDFDocument = await loadPdfKit();
   return new Promise((resolve, reject) => {
     try {
       const doc = new PDFDocument({
@@ -371,6 +372,7 @@ async function generateSequencePdf(event, options = {}) {
     sequences = await getFullSequences(event.id);
   }
 
+  const PDFDocument = await loadPdfKit();
   return new Promise((resolve, reject) => {
     try {
       // Use the same landscape, letterhead-led visual language as the

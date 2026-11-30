@@ -6,12 +6,14 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const request = require("supertest");
-const webpush = require("web-push");
+const { generateVapidKeys } = require("./helpers/vapidKeys");
+// web-push 4 is an ES module (its exports cannot be replaced): the tests swap the app's own push sender.
+const pushSender = () => require("../services/notificationService").pushSender;
 const { setupTestDb } = require("./setup");
 
 // Push is configured for this file (P3.8): keys made for the run, before the app loads.
 if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) {
-  const keys = webpush.generateVAPIDKeys();
+  const keys = generateVapidKeys();
   process.env.VAPID_PUBLIC_KEY = keys.publicKey;
   process.env.VAPID_PRIVATE_KEY = keys.privateKey;
   process.env.VAPID_SUBJECT = process.env.VAPID_SUBJECT || "mailto:test@example.com";
@@ -454,7 +456,7 @@ test("P3.8: a notification answers at once; its pushes go out afterwards, with a
   let release;
   const gate = new Promise((resolve) => (release = resolve));
   const calls = [];
-  t.mock.method(webpush, "sendNotification", async (sub, payload, options) => {
+  t.mock.method(pushSender(), "sendNotification", async (sub, payload, options) => {
     calls.push({ endpoint: sub.endpoint, options });
     await gate;
     if (sub.endpoint.endsWith("ok")) return { statusCode: 201 };
@@ -521,7 +523,7 @@ test("P3.8: a submission reminder's push expires when the submission window clos
   // A special session on Saturday 9 January 2027; the window closes at midnight before it (IST).
   await SessionPermission.create({ date: "2027-01-09", type: "special", description: "P3.8 special" });
   const ttls = [];
-  t.mock.method(webpush, "sendNotification", async (sub, payload, options) => {
+  t.mock.method(pushSender(), "sendNotification", async (sub, payload, options) => {
     if (JSON.parse(payload).tag === "submission_deadline_reminder:2027-01-09") ttls.push(options.TTL);
     return { statusCode: 201 };
   });
@@ -544,7 +546,7 @@ test("P3.8: an expiry is never longer than a day, and a missing one is a day", {
   await PushSubscription.destroy({ where: {} });
   await addDevice(await pushSinger(), "ttl", "https://fcm.googleapis.com/fcm/send/p38-ttl");
   const ttls = [];
-  t.mock.method(webpush, "sendNotification", async (sub, payload, options) => {
+  t.mock.method(pushSender(), "sendNotification", async (sub, payload, options) => {
     ttls.push(options.TTL);
     return { statusCode: 201 };
   });
@@ -665,7 +667,7 @@ test("P3.6: a retried publish notifies nobody again; without the public address 
   const r2 = require("../services/r2UploadService");
   const Notification = require("../models/Notification");
   await require("../models/PushSubscription").destroy({ where: {} });
-  t.mock.method(webpush, "sendNotification", async () => ({ statusCode: 201 }));
+  t.mock.method(pushSender(), "sendNotification", async () => ({ statusCode: 201 }));
   withR2(t);
   const input = {
     session_date: "2026-12-24",

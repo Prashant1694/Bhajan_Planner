@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const PDFDocument = require("pdfkit");
+const { loadPdfKit } = require("./pdfkit");
 
 const LOGO_LEFT_PATH = path.join(__dirname, "../public/images/logo.png");
 const LOGO_RIGHT_PATH = path.join(__dirname, "../public/images/logo_birthday.png");
@@ -106,11 +106,12 @@ function drawPill(doc, text, x, y, maxW, style, fontSize = 7.4) {
  * Generate a clean, elegant, balanced A4 Portrait PDF
  * for a Live Bhajan Plan session.
  */
-function generateSessionPlanPdf({
+async function generateSessionPlanPdf({
   sessionDate,
   sessionDateHuman,
   planItems = []
 }) {
+  const PDFDocument = await loadPdfKit();
   return new Promise((resolve, reject) => {
     try {
       const doc = new PDFDocument({

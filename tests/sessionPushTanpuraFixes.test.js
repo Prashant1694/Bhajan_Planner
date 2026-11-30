@@ -3,12 +3,14 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const request = require("supertest");
-const webpush = require("web-push");
+const { generateVapidKeys } = require("./helpers/vapidKeys");
+// web-push 4 is an ES module (its exports cannot be replaced): the tests swap the app's own push sender.
+const pushSender = () => require("../services/notificationService").pushSender;
 
 const { setupTestDb, sequelize } = require("./setup");
 
 if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) {
-  const keys = webpush.generateVAPIDKeys();
+  const keys = generateVapidKeys();
   process.env.VAPID_PUBLIC_KEY = keys.publicKey;
   process.env.VAPID_PRIVATE_KEY = keys.privateKey;
   process.env.VAPID_SUBJECT = process.env.VAPID_SUBJECT || "mailto:test@example.com";
@@ -272,10 +274,10 @@ test("Push lifecycle: subscribe upgrades cleanly, resists in_app downgrade, send
   assert.strictEqual(row.endpoint, nativeSubPayload.endpoint);
   assert.strictEqual(row.p256dh, nativeSubPayload.keys.p256dh);
 
-  // Intercept webpush.sendNotification cleanly to verify options & delivery
-  const origSend = webpush.sendNotification;
+  // Intercept pushSender().sendNotification cleanly to verify options & delivery
+  const origSend = pushSender().sendNotification;
   const calls = [];
-  webpush.sendNotification = async (sub, payload, options) => {
+  pushSender().sendNotification = async (sub, payload, options) => {
     calls.push({ sub, payload: JSON.parse(payload), options });
     return { statusCode: 201 };
   };
@@ -295,7 +297,7 @@ test("Push lifecycle: subscribe upgrades cleanly, resists in_app downgrade, send
     assert.strictEqual(calls[0].payload.title, "Bhajan Planner");
 
     // Expired subscription (HTTP 410 Gone): the device keeps its record, in the app only (audit P3.8)
-    webpush.sendNotification = async () => {
+    pushSender().sendNotification = async () => {
       const err = new Error("Gone");
       err.statusCode = 410;
       throw err;
@@ -313,7 +315,7 @@ test("Push lifecycle: subscribe upgrades cleanly, resists in_app downgrade, send
     assert.strictEqual(afterGone.endpoint, `in_app_${deviceId}`);
     assert.strictEqual(notificationService.isNativePushSubscription(afterGone), false, "no push to a dead address again");
   } finally {
-    webpush.sendNotification = origSend;
+    pushSender().sendNotification = origSend;
   }
 });
 

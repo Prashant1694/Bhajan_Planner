@@ -7,7 +7,8 @@
 // Tests never read the real .env: it holds the live R2, VAPID and Google credentials.
 // (node --test sets NODE_TEST_CONTEXT in every test process.)
 if (process.env.NODE_ENV !== "test" && !process.env.NODE_TEST_CONTEXT) {
-  require("dotenv").config();
+  // quiet: dotenv 17+ prints a line at every start otherwise (the logs are one JSON entry per line)
+  require("dotenv").config({ quiet: true });
 }
 process.env.TZ = process.env.TZ || "Asia/Kolkata";
 
