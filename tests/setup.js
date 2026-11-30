@@ -117,6 +117,12 @@ sweepStaleTempDbs();
 process.on("exit", cleanupTempDb);
 try {
   require("node:test").after(async () => {
+    // Requests a test made are still in the activity buffer: written now, while the database is open (a flush
+    // after the close failed the file's process with SQLITE_MISUSE). The app does the same when it stops.
+    try {
+      const tracker = require.cache[require.resolve("../middleware/activityTracker")];
+      if (tracker) await tracker.exports.flushActivityBuffer();
+    } catch {}
     try { await sequelize.close(); } catch {}
     cleanupTempDb();
   });

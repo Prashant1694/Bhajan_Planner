@@ -18,8 +18,21 @@ function normalizeHeader(h) {
 }
 
 /**
- * Maps raw sheet headers to standard fields
+ * Maps raw sheet headers to standard fields. Common spellings are understood (audit P6.13: column names had to
+ * match exactly), and a Gender column, when there is one, says each row's gender.
  */
+const HEADER_SYNONYMS = {
+  sr: ["sr", "srno", "sno", "no", "serial", "serialno", "sl", "slno", "number"],
+  partner_name: ["partner", "partnername", "colead", "secondlead", "partnersinger", "cosinger", "singer2", "secondsinger"],
+  lead_name: ["lead", "leadsinger", "leadname", "name", "singer", "singername", "singer1", "mainsinger", "leadsingername", "firstsinger"],
+  bhajan_title: ["bhajan", "bhajantitle", "title", "song", "bhajanname", "songtitle", "songname", "bhajans"],
+  scale: ["scale", "key", "pitch"],
+  tabla: ["tabla", "taal", "tala", "rhythm"],
+  shruti: ["shruti", "sruti", "shruthi", "sruthi"],
+  deity: ["deity", "god", "deities"],
+  gender: ["gender", "sex", "gentsladies", "ladiesgents", "malefemale"]
+};
+
 function detectColumns(headers) {
   const map = {
     sr: -1,
@@ -30,42 +43,47 @@ function detectColumns(headers) {
     tabla: -1,
     shruti: -1,
     deity: -1,
-    remarks: -1
+    remarks: -1,
+    gender: -1
   };
 
   headers.forEach((h, idx) => {
     const nh = normalizeHeader(h);
-    if (nh === "sr" || nh === "srno" || nh === "sno" || nh === "no") {
-      map.sr = idx;
-    } else if (nh === "partner" || nh === "partnername" || nh === "colead" || nh === "secondlead") {
-      map.partner_name = idx;
-    } else if (
-      nh === "lead" ||
-      nh === "leadsinger" ||
-      nh === "leadname" ||
-      nh === "name" ||
-      nh === "singer" ||
-      nh === "singername"
-    ) {
-      if (map.lead_name === -1 || nh.includes("lead")) {
-        map.lead_name = idx;
-      }
-    } else if (nh === "bhajan" || nh === "bhajantitle" || nh === "title" || nh === "song") {
-      map.bhajan_title = idx;
-    } else if (nh === "scale" || nh === "key") {
-      map.scale = idx;
-    } else if (nh === "tabla" || nh === "taal") {
-      map.tabla = idx;
-    } else if (nh === "shruti" || nh === "sruti") {
-      map.shruti = idx;
-    } else if (nh === "deity" || nh === "god") {
-      map.deity = idx;
-    } else if (nh.includes("remark") || nh.includes("comment") || nh.includes("note")) {
-      map.remarks = idx;
+    if (!nh) return;
+    let field = Object.keys(HEADER_SYNONYMS).find((name) => HEADER_SYNONYMS[name].includes(nh));
+    if (!field) {
+      if (nh.includes("partner") || nh.includes("colead")) field = "partner_name";
+      else if (nh.includes("lead")) field = "lead_name";
+      else if (nh.includes("bhajan") || nh.includes("song")) field = "bhajan_title";
+      else if (nh.includes("remark") || nh.includes("comment") || nh.includes("note")) field = "remarks";
+      else if (nh.includes("gender")) field = "gender";
     }
+    if (field && map[field] === -1) map[field] = idx;
   });
 
   return map;
+}
+
+// A row's gender from a Gender column ("Gents", "Male", "Ladies", "F" ...), or null when it says nothing usable.
+function genderFromCell(value) {
+  const v = String(value || "").trim().toLowerCase();
+  if (!v) return null;
+  if (["gents", "gent", "male", "m", "men", "man", "boys"].includes(v)) return "Gents";
+  if (["ladies", "lady", "female", "f", "women", "woman", "girls"].includes(v)) return "Ladies";
+  return null;
+}
+
+// A cell's text. Rich text was read as "[object Object]" (audit P6.13); hyperlinks and formulas give their text.
+function cellText(cell) {
+  if (cell === null || cell === undefined) return "";
+  if (cell instanceof Date) return cell.toISOString().slice(0, 10);
+  if (typeof cell === "object") {
+    if (Array.isArray(cell.richText)) return cell.richText.map((part) => (part && part.text) || "").join("").trim();
+    if (cell.text !== undefined) return cellText(cell.text);
+    if (cell.result !== undefined) return cellText(cell.result);
+    return "";
+  }
+  return String(cell).trim();
 }
 
 /**
@@ -216,15 +234,7 @@ async function parseExcelBuffer(buffer) {
 
     worksheet.eachRow({ includeEmpty: false }, (row) => {
       const rowVals = Array.isArray(row.values) ? row.values.slice(1) : [];
-      const cells = rowVals.map((cell) => {
-        if (cell === null || cell === undefined) return "";
-        if (typeof cell === "object") {
-          if (cell.text) return String(cell.text).trim();
-          if (cell.result) return String(cell.result).trim();
-        }
-        return String(cell).trim();
-      });
-      rawRows.push(cells);
+      rawRows.push(rowVals.map(cellText));
     });
 
     if (rawRows.length === 0) continue;
@@ -239,16 +249,17 @@ async function parseExcelBuffer(buffer) {
       defaultGender = "Ladies";
     }
 
-    // Find header row (first row with any populated cell)
+    // The header row: the first of the first 15 that names a bhajan column and a singer column (a title row
+    // above the table was read as the header; audit P6.13); else the first row with anything in it.
     let headerRowIdx = -1;
-    for (let r = 0; r < Math.min(10, rawRows.length); r++) {
-      const row = rawRows[r];
-      if (row.some((c) => c.length > 0)) {
+    for (let r = 0; r < Math.min(15, rawRows.length); r++) {
+      const cols = detectColumns(rawRows[r]);
+      if (cols.bhajan_title !== -1 && (cols.lead_name !== -1 || cols.partner_name !== -1)) {
         headerRowIdx = r;
         break;
       }
     }
-
+    if (headerRowIdx === -1) headerRowIdx = rawRows.findIndex((row) => row.some((c) => c.length > 0));
     if (headerRowIdx === -1) continue;
 
     const rawHeaders = rawRows[headerRowIdx];
@@ -256,7 +267,10 @@ async function parseExcelBuffer(buffer) {
 
     let currentLeadName = "";
     let currentPartnerName = "";
+    let currentGender = "";
     let currentParticipantGroup = null;
+    // A pair whose rows are not together in the sheet is still one pair (audit P6.14: it became two).
+    const groupsByKey = new Map();
 
     for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
       const row = rawRows[r];
@@ -277,13 +291,18 @@ async function parseExcelBuffer(buffer) {
       const shruti = colMap.shruti !== -1 ? String(row[colMap.shruti] || "").trim() : "";
       const deity = colMap.deity !== -1 ? String(row[colMap.deity] || "").trim() : "";
       const remarks = colMap.remarks !== -1 ? String(row[colMap.remarks] || "").trim() : "";
+      const statedGender = colMap.gender !== -1 ? genderFromCell(row[colMap.gender]) : null;
+      let rowGender = statedGender || defaultGender;
 
       if (rawLead.length > 0) {
         currentLeadName = rawLead;
         currentPartnerName = rawPartner;
+        currentGender = rowGender;
       } else {
+        // A row that continues the pair above takes its gender too, unless it says otherwise.
         rawLead = currentLeadName;
         rawPartner = currentPartnerName;
+        rowGender = statedGender || currentGender || defaultGender;
       }
 
       const isMissingLead = !rawLead;
@@ -297,7 +316,7 @@ async function parseExcelBuffer(buffer) {
       const isInvalid = isMissingLead || isMissingPartner || isMissingBhajan;
       if (isInvalid) invalidRowCount++;
 
-      const bhajanKey = `${defaultGender}|${rawBhajan.toLowerCase()}`;
+      const bhajanKey = `${rowGender}|${rawBhajan.toLowerCase()}`;
       if (rawBhajan && seenBhajanKeys.has(bhajanKey)) {
         duplicateBhajansCount++;
       } else if (rawBhajan) {
@@ -309,19 +328,23 @@ async function parseExcelBuffer(buffer) {
         matchedMaster = masterLookup.get(rawBhajan.toLowerCase()) || null;
       }
 
-      const groupKey = `${rawLead.toLowerCase()}|${rawPartner.toLowerCase()}|${defaultGender}`;
+      const groupKey = `${rawLead.toLowerCase()}|${rawPartner.toLowerCase()}|${rowGender}`;
       if (!currentParticipantGroup || currentParticipantGroup.groupKey !== groupKey) {
+        currentParticipantGroup = groupsByKey.get(groupKey) || null;
+      }
+      if (!currentParticipantGroup) {
         currentParticipantGroup = {
           tempId: `p_${parsedParticipants.length + 1}`,
           groupKey,
           lead_name: rawLead,
           partner_name: rawPartner,
-          gender: defaultGender,
+          gender: rowGender,
           remarks: "",
           isMissingLead,
           isMissingPartner,
           bhajans: []
         };
+        groupsByKey.set(groupKey, currentParticipantGroup);
         parsedParticipants.push(currentParticipantGroup);
       }
 
@@ -332,11 +355,13 @@ async function parseExcelBuffer(buffer) {
       if (rawBhajan) {
         // A pitch missing from the sheet comes from the Master Bank for this pair's gender
         // (ladies sing at the ladies' pitch), as on the entry form.
-        const catalogScale = matchedMaster ? calculateScaleForGender(matchedMaster, defaultGender) : "";
+        const catalogScale = matchedMaster ? calculateScaleForGender(matchedMaster, rowGender) : "";
         currentParticipantGroup.bhajans.push({
           tempId: `b_${totalRows}`,
           bhajan_title: rawBhajan,
           scale: scale || catalogScale || "",
+          // A pitch from the Master Bank follows the pair's gender if it is changed in the preview.
+          pitchFromCatalog: !scale && !shruti && Boolean(catalogScale),
           tabla: tabla,
           shruti: shruti || catalogScale || "",
           deity: deity || matchedMaster?.deity || "",
@@ -367,6 +392,44 @@ async function parseExcelBuffer(buffer) {
   };
 }
 
+function pairKey(lead, partner, gender) {
+  return `${String(lead || "").trim().toLowerCase()}|${String(partner || "").trim().toLowerCase()}|${gender}`;
+}
+
+// The pairs a Diwali year already has, by pair key, with each pair's bhajan titles (lower case).
+async function existingPairs(eventId, transaction) {
+  const rows = await DiwaliParticipant.findAll({
+    where: { event_id: eventId },
+    include: [{ model: DiwaliParticipantBhajan, as: "bhajans", attributes: ["bhajan_title"] }],
+    transaction
+  });
+  const byKey = new Map();
+  const titlesById = new Map();
+  for (const row of rows) {
+    byKey.set(pairKey(row.lead_name, row.partner_name, row.gender), row);
+    titlesById.set(row.id, new Set((row.bhajans || []).map((b) => String(b.bhajan_title || "").trim().toLowerCase())));
+  }
+  return { byKey, titlesById };
+}
+
+// Marks in a preview what the year already has: pairs to which the import only adds, bhajans it will skip.
+async function markExisting(preview, eventId) {
+  if (!eventId) return preview;
+  const { byKey, titlesById } = await existingPairs(eventId);
+  let existingBhajansCount = 0;
+  for (const p of preview.participants) {
+    const found = byKey.get(pairKey(p.lead_name, p.partner_name, p.gender));
+    p.existing = Boolean(found);
+    const titles = found ? titlesById.get(found.id) : null;
+    for (const b of p.bhajans) {
+      b.existing = Boolean(titles && titles.has(String(b.bhajan_title || "").trim().toLowerCase()));
+      if (b.existing) existingBhajansCount++;
+    }
+  }
+  preview.summary.existingBhajansCount = existingBhajansCount;
+  return preview;
+}
+
 /**
  * Commits verified import payload to database
  */
@@ -382,8 +445,13 @@ async function commitImport(eventId, confirmedParticipants) {
   const t = await sequelize.transaction();
   let createdParticipantsCount = 0;
   let createdBhajansCount = 0;
+  let skippedBhajansCount = 0;
 
   try {
+    // A pair this year already has gets only the bhajans it does not have yet: importing the same sheet again
+    // made a second copy of every pair (audit P6.14). Pairs match on lead, partner and gender, ignoring case.
+    const { byKey: existingByKey, titlesById } = await existingPairs(eventId, t);
+
     for (const p of confirmedParticipants) {
       const cleanLead = (p.lead_name || "").trim();
       const cleanPartner = (p.partner_name || "").trim();
@@ -406,22 +474,37 @@ async function commitImport(eventId, confirmedParticipants) {
         continue;
       }
 
-      const participant = await DiwaliParticipant.create(
-        {
-          event_id: eventId,
-          lead_name: cleanLead,
-          partner_name: cleanPartner,
-          gender: cleanGender,
-          remarks: (p.remarks || "").trim()
-        },
-        { transaction: t }
-      );
-      createdParticipantsCount++;
-
+      const key = pairKey(cleanLead, cleanPartner, cleanGender);
+      let participant = existingByKey.get(key);
       let order = 1;
+      if (participant) {
+        order = ((await DiwaliParticipantBhajan.max("original_order", { where: { participant_id: participant.id }, transaction: t })) || 0) + 1;
+      } else {
+        participant = await DiwaliParticipant.create(
+          {
+            event_id: eventId,
+            lead_name: cleanLead,
+            partner_name: cleanPartner,
+            gender: cleanGender,
+            remarks: (p.remarks || "").trim()
+          },
+          { transaction: t }
+        );
+        createdParticipantsCount++;
+        existingByKey.set(key, participant);
+        titlesById.set(participant.id, new Set());
+      }
+      const knownTitles = titlesById.get(participant.id);
+
       for (const b of validBhajans) {
         const title = (b.bhajan_title || "").trim();
+        if (knownTitles.has(title.toLowerCase())) {
+          skippedBhajansCount++;
+          continue;
+        }
+        knownTitles.add(title.toLowerCase());
         let masterId = null;
+        let masterRow = null;
         if (
           b.master_bhajan_id &&
           !isNaN(parseInt(b.master_bhajan_id, 10)) &&
@@ -430,9 +513,12 @@ async function commitImport(eventId, confirmedParticipants) {
           const parsed = parseInt(b.master_bhajan_id, 10);
           const check = await MasterBhajan.findByPk(parsed, {
             transaction: t,
-            attributes: ["id"]
+            attributes: ["id", "shruti", "shruti_female"]
           });
-          if (check) masterId = check.id;
+          if (check) {
+            masterId = check.id;
+            masterRow = check;
+          }
         }
 
         if (!masterId && title) {
@@ -442,9 +528,24 @@ async function commitImport(eventId, confirmedParticipants) {
               title.toLowerCase()
             ),
             transaction: t,
-            attributes: ["id"]
+            attributes: ["id", "shruti", "shruti_female"]
           });
-          if (found) masterId = found.id;
+          if (found) {
+            masterId = found.id;
+            masterRow = found;
+          }
+        }
+
+        // A pitch the preview took from the Master Bank is for the pair's final gender (it may have been changed
+        // in the preview); a pitch from the sheet stays as written.
+        let scale = (b.scale || "").trim();
+        let shruti = (b.shruti || "").trim();
+        if (b.pitchFromCatalog && masterRow) {
+          const pitch = calculateScaleForGender(masterRow, cleanGender);
+          if (pitch) {
+            scale = pitch;
+            shruti = pitch;
+          }
         }
 
         await DiwaliParticipantBhajan.create(
@@ -453,9 +554,9 @@ async function commitImport(eventId, confirmedParticipants) {
             event_id: eventId,
             master_bhajan_id: masterId,
             bhajan_title: title,
-            scale: (b.scale || "").trim(),
+            scale,
             tabla: (b.tabla || "").trim(),
-            shruti: (b.shruti || "").trim(),
+            shruti,
             deity: (b.deity || "").trim(),
             remarks: (b.remarks || "").trim(),
             original_order: order++
@@ -470,7 +571,8 @@ async function commitImport(eventId, confirmedParticipants) {
     return {
       success: true,
       createdParticipantsCount,
-      createdBhajansCount
+      createdBhajansCount,
+      skippedBhajansCount
     };
   } catch (error) {
     await t.rollback();
@@ -480,6 +582,7 @@ async function commitImport(eventId, confirmedParticipants) {
 
 module.exports = {
   parseExcelBuffer,
+  markExisting,
   commitImport,
   validateUploadBuffer
 };

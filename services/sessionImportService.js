@@ -9,7 +9,7 @@ const { Op } = require("sequelize");
 const sequelize = require("../config/database");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const Singer = require("../models/Singer");
-const { normalizeName, getLocalDateStr } = require("./helpers");
+const { normalizeName, getLocalDateStr, canonicalDeityName } = require("./helpers");
 const {
   getMasterCatalog,
   normalizeTitleKey,
@@ -144,20 +144,6 @@ const DEITY_KEYWORDS = [
   }
 ];
 
-const STANDARD_DEITIES = [
-  "Ganesha",
-  "Guru",
-  "Mata",
-  "SarvaDharma",
-  "Sai",
-  "Shiva",
-  "Krishna",
-  "Rama",
-  "Narayana",
-  "Vitthala",
-  "Hanuman"
-];
-
 // Used when a bhajan has no singer line; it is not added to the Singers Directory.
 const PLACEHOLDER_SINGER = "Group / Devotee";
 
@@ -172,22 +158,8 @@ function cleanWhatsAppMarkdown(text) {
 
 function normalizeDeity(deity) {
   if (!deity) return "SarvaDharma";
-  const d = deity.replace(/[*_~[\]]/g, "").trim();
-  const lower = d.toLowerCase();
-  if (["devi", "durga", "mata", "amba", "janani"].includes(lower)) return "Mata";
-  if (["anjaneya", "maruti", "hanuman"].includes(lower)) return "Hanuman";
-  if (["vittala", "vitthala", "vithhala", "vithala", "panduranga", "pandhari"].includes(lower)) {
-    return "Vitthala";
-  }
-  if (["subrahmanya", "guru"].includes(lower)) return "Guru";
-  if (["ganesha", "ganapathi", "vigneshwara"].includes(lower)) return "Ganesha";
-  if (["sai", "baba"].includes(lower)) return "Sai";
-  if (["shiva", "shankara", "mahadeva"].includes(lower)) return "Shiva";
-  if (["krishna", "govinda", "gopala"].includes(lower)) return "Krishna";
-  if (["rama", "ramachandra"].includes(lower)) return "Rama";
-  if (["narayana", "vishnu", "hari"].includes(lower)) return "Narayana";
-  if (["sarvadharma", "sarva dharma"].includes(lower)) return "SarvaDharma";
-  return STANDARD_DEITIES.find((s) => s.toLowerCase() === lower) || "SarvaDharma";
+  // (The names people use for each deity live in services/helpers.js, shared with Analytics.)
+  return canonicalDeityName(deity) || "SarvaDharma";
 }
 
 function inferDeity(title) {

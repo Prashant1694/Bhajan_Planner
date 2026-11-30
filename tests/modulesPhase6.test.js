@@ -323,3 +323,172 @@ test("P6.6: paths with no route of their own are not in the shell's tab maps", (
   const router = read("public/js/app-shell-router.js");
   assert.ok(!router.includes('"/session-select"') && !router.includes('"/submission-status"'));
 });
+
+test("P6.9: the edit-admin form's password is saved, and after an error the form keeps what was typed", async () => {
+  const bcrypt = require("bcrypt");
+  const AdminUser = require("../models/AdminUser");
+  const target = await AdminUser.create({
+    username: "p69admin",
+    display_name: "P69 Admin",
+    password_hash: await bcrypt.hash("Old-Password-2026", 10),
+    role: "admin",
+    is_active: true,
+    singer_id: 1
+  });
+  const { agent, csrf } = await loginAdmin("10.61.7.1");
+  const base = { _csrf: csrf, display_name: "P69 Admin", title: "", username: "p69admin", google_email: "", role: "admin", singer_id: "1" };
+
+  const saved = await agent.post(`/admin/admin-users/${target.id}`).type("form").send({ ...base, password: "Prasanthi-Nilayam-2026" });
+  assert.equal(saved.status, 302, String(saved.text).slice(0, 200));
+  const other = request.agent(app).set("X-Forwarded-For", "10.61.7.2");
+  const page = await other.get("/admin-login");
+  const login = await other.post("/admin-login").type("form").send({ username: "p69admin", password: "Prasanthi-Nilayam-2026", _csrf: extractCsrf(page.text) });
+  assert.equal(login.status, 200, "the new password signs in");
+  assert.match(String(login.text), /\/admin|Dashboard/i);
+
+  const weak = await agent.post(`/admin/admin-users/${target.id}`).type("form").send({ ...base, password: "short" });
+  assert.equal(weak.status, 400);
+  assert.match(weak.text, /at least 10 characters/);
+
+  // A username that is taken: the form comes back with the typed name and the newly chosen singer.
+  const clash = await agent
+    .post(`/admin/admin-users/${target.id}`)
+    .type("form")
+    .send({ ...base, display_name: "Typed Name", username: process.env.SUPER_ADMIN_USER, singer_id: "2" });
+  assert.equal(clash.status, 400);
+  assert.match(clash.text, /value="Typed Name"/);
+  assert.match(clash.text, /<option value="2"\s+selected/);
+});
+
+test("P6.4: Analytics counts each deity a combined value names, under its usual name", async () => {
+  const { deityNamesOf, canonicalDeityName } = require("../services/helpers");
+  assert.deepEqual(deityNamesOf("Ganesha, Mata, Shiva"), ["Ganesha", "Mata", "Shiva"]);
+  assert.deepEqual(deityNamesOf("Anjaneya & Rama"), ["Hanuman", "Rama"]);
+  assert.equal(canonicalDeityName("Devi"), "Mata");
+  assert.equal(canonicalDeityName("Someone Else"), null);
+
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const base = { singer_name: "Deity Count Singer", gender: "Female", speed: "Medium", scale: "5", session_date: "2026-07-02" };
+  await BhajanSubmission.bulkCreate([
+    { ...base, deity: "Hanuman, Rama", title: "P64 Combined One" },
+    { ...base, deity: "Ganesha, Mata, Shiva", title: "P64 Combined Two" }
+  ]);
+  const { agent } = await loginAdmin("10.61.8.1");
+  const page = await agent.get("/admin/analytics?refresh=1");
+  assert.equal(page.status, 200);
+  // The deity card only (other cards use the same style for singers and titles).
+  const html = String(page.text);
+  const start = html.indexOf("Deity Flow Breakdown");
+  const card = html.slice(start, html.indexOf("<h3", start + 30));
+  const names = Array.from(card.matchAll(/<span style="font-weight: 600; color: var\(--text-primary\);">\s*([^<]+?)\s*<\/span>/g)).map((m) => m[1]);
+  assert.ok(names.includes("Hanuman") && names.includes("Rama") && names.includes("Mata"), names.join(" | "));
+  assert.ok(!names.some((n) => n.includes(",")), "no combined value shows as a deity of its own");
+  const count = Number((card.match(/(\d+) Deities<\/span>/) || [])[1]);
+  assert.equal(count, new Set(names).size);
+});
+
+test("P6.0: a heartbeat waits for the next flush, which writes the batch in one transaction; leaving cancels it", async (t) => {
+  const UserPresence = require("../models/UserPresence");
+  const sequelize = require("../config/database");
+  const { flushActivityBuffer } = require("../middleware/activityTracker");
+  await flushActivityBuffer();
+  const visitor = request.agent(app).set("X-Forwarded-For", "10.61.9.1");
+  await visitor.get("/bulletins"); // gets a visitor id (and is itself buffered)
+  await flushActivityBuffer();
+  const page = await visitor.get("/bulletins");
+  const csrf = extractCsrf(page.text);
+  await flushActivityBuffer();
+  await UserPresence.destroy({ where: {} });
+
+  const beat = await visitor.post("/api/activity/heartbeat").set("X-CSRF-Token", csrf).send({ page: "/plan-view" });
+  assert.equal(beat.status, 200);
+  assert.equal(await UserPresence.count(), 0, "not written by the heartbeat itself");
+  const transactions = t.mock.method(sequelize, "transaction");
+  await flushActivityBuffer();
+  assert.equal(transactions.mock.callCount(), 1, "one transaction for the batch");
+  transactions.mock.restore();
+  const row = await UserPresence.findOne();
+  assert.ok(row && row.current_page === "/plan-view", "written by the flush");
+
+  // A heartbeat still waiting when the visitor leaves does not mark them online afterwards.
+  await visitor.post("/api/activity/heartbeat").set("X-CSRF-Token", csrf).send({ page: "/master-bank" });
+  await visitor.post("/api/activity/offline").set("X-CSRF-Token", csrf).send({});
+  await flushActivityBuffer();
+  await row.reload();
+  assert.ok(new Date(row.last_seen_at).getTime() < Date.now() - 60 * 60 * 1000, "still offline after the flush");
+});
+
+test("P6.0: the history page reuses its model until something it shows changes", async (t) => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const sequelize = require("../config/database");
+  const base = { singer_name: "Archive Singer", gender: "Male", deity: "Sai", speed: "Medium", scale: "5", session_date: "2026-06-04" };
+  await BhajanSubmission.create({ ...base, title: "P60 Archive First" });
+  const visit = () => request(app).get("/database").set("X-Forwarded-For", "10.61.10.1");
+  const first = await visit();
+  assert.equal(first.status, 200);
+  assert.match(first.text, /P60 Archive First/);
+
+  const reads = t.mock.method(BhajanSubmission, "findAll");
+  assert.match((await visit()).text, /P60 Archive First/);
+  assert.equal(reads.mock.callCount(), 0, "a second visit reuses the model");
+
+  const second = await BhajanSubmission.create({ ...base, title: "P60 Archive Second" });
+  assert.match((await visit()).text, /P60 Archive Second/, "a new entry shows at once");
+  assert.equal(reads.mock.callCount(), 1);
+
+  await sequelize.transaction(async (transaction) => {
+    await second.update({ title: "P60 Archive Corrected" }, { transaction });
+    await visit(); // a visit while the change is not yet committed
+  });
+  assert.match((await visit()).text, /P60 Archive Corrected/, "a committed edit shows on the next visit");
+});
+
+test("P6.13 and P6.14: the Excel import reads real-world sheets, keeps a pair together, and a re-import adds nothing twice", async () => {
+  const ExcelJS = require("exceljs");
+  const importService = require("../services/diwaliImportService");
+  const models = require("../models/diwaliModels");
+  const MasterBhajan = require("../models/MasterBhajan");
+  await MasterBhajan.create({ title: "P613 Pitch Bhajan", deity: "Sai", shruti: "5", shruti_female: "2", is_active: true });
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Ladies Group");
+  ws.addRow(["Diwali Bhajans 2032"]); // a title above the table
+  ws.addRow([]);
+  ws.addRow(["S. No.", "Singer Name", "Co-Singer", "Song Title", "Pitch", "Gender"]);
+  ws.addRow([1, null, "Partner One", "P613 Song A", "4", "Male"]);
+  ws.getCell("B4").value = { richText: [{ text: "Lead " }, { font: { bold: true }, text: "Rich" }] };
+  ws.addRow([2, "", "", "P613 Song B", "", ""]); // the same pair, continued
+  ws.addRow([3, "Lead Two", "Partner Two", "P613 Pitch Bhajan", "", ""]); // ladies by the sheet's name
+  ws.addRow([4, "Lead Rich", "Partner One", "P613 Song C", "", "M"]); // the first pair again, further down
+  const buffer = Buffer.from(await wb.xlsx.writeBuffer());
+
+  const preview = await importService.parseExcelBuffer(buffer);
+  const pairs = preview.participants.map((p) => `${p.lead_name}/${p.partner_name}/${p.gender}:${p.bhajans.map((b) => b.bhajan_title).join(",")}`);
+  assert.deepEqual(pairs, [
+    "Lead Rich/Partner One/Gents:P613 Song A,P613 Song B,P613 Song C",
+    "Lead Two/Partner Two/Ladies:P613 Pitch Bhajan"
+  ]);
+  const ladiesPitch = preview.participants[1].bhajans[0];
+  assert.equal(ladiesPitch.scale, "2", "the ladies' pitch from the Master Bank");
+  assert.equal(ladiesPitch.pitchFromCatalog, true);
+
+  // The admin changes the second pair to Gents in the preview: the catalog pitch follows.
+  preview.participants[1].gender = "Gents";
+  const event = await models.DiwaliEvent.create({ year: 2032, name: "Diwali 2032", status: "Active" });
+  const first = await importService.commitImport(event.id, preview.participants);
+  assert.equal(first.createdParticipantsCount, 2);
+  assert.equal(first.createdBhajansCount, 4);
+  const pitched = await models.DiwaliParticipantBhajan.findOne({ where: { event_id: event.id, bhajan_title: "P613 Pitch Bhajan" } });
+  assert.equal(pitched.scale, "5", "the gents' pitch after the change");
+
+  // Importing the same sheet again: the preview marks it, and nothing is added twice.
+  const again = await importService.markExisting(await importService.parseExcelBuffer(buffer), event.id);
+  assert.equal(again.participants[0].existing, true);
+  assert.equal(again.summary.existingBhajansCount, 3, "the first pair's three bhajans (the second pair is now Gents)");
+  again.participants[1].gender = "Gents";
+  const second = await importService.commitImport(event.id, again.participants);
+  assert.equal(second.createdParticipantsCount, 0);
+  assert.equal(second.createdBhajansCount, 0);
+  assert.equal(second.skippedBhajansCount, 4);
+  assert.equal(await models.DiwaliParticipant.count({ where: { event_id: event.id } }), 2);
+});

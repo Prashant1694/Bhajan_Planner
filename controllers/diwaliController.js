@@ -356,6 +356,14 @@ exports.previewImport = async (req, res) => {
     }
 
     const previewData = await diwaliImportService.parseExcelBuffer(req.file.buffer);
+    // What this year already has is marked, so the admin sees what the import will add (audit P6.14).
+    let eventId = null;
+    try {
+      eventId = (await resolveEventForWrite(req)).id;
+    } catch {
+      eventId = null;
+    }
+    await diwaliImportService.markExisting(previewData, eventId);
     res.json({ success: true, ...previewData });
   } catch (error) {
     console.error("Error parsing Excel import:", error);
@@ -374,7 +382,8 @@ exports.confirmImport = async (req, res) => {
     await activityService.log(
       req.session.admin,
       "DIWALI_EXCEL_IMPORTED",
-      `Imported ${result.createdParticipantsCount} pairs and ${result.createdBhajansCount} bhajans into ${selectedEvent.name}.`
+      `Imported ${result.createdParticipantsCount} pairs and ${result.createdBhajansCount} bhajans into ${selectedEvent.name}` +
+        (result.skippedBhajansCount ? ` (${result.skippedBhajansCount} already there).` : ".")
     );
 
     res.json({ success: true, ...result });

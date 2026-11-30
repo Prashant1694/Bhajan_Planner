@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { Sequelize } = require("sequelize");
+const sequelize = require("../config/database");
 const ActivityLog = require("../models/ActivityLog");
 const UserPresence = require("../models/UserPresence");
 
@@ -135,14 +136,15 @@ async function writeBufferedActivity() {
   presenceMap.clear();
 
   try {
-    if (logsToInsert.length > 0) {
-      await ActivityLog.bulkCreate(logsToInsert);
-    }
-    if (presencesToUpsert.length > 0) {
-      for (const presence of presencesToUpsert) {
-        await UserPresence.upsert(presence);
+    // One transaction per flush: one write to disk for the batch, not one per visitor (audit P6.0).
+    await sequelize.transaction(async (transaction) => {
+      if (logsToInsert.length > 0) {
+        await ActivityLog.bulkCreate(logsToInsert, { transaction });
       }
-    }
+      for (const presence of presencesToUpsert) {
+        await UserPresence.upsert(presence, { transaction });
+      }
+    });
   } catch (err) {
     console.error("Failed to flush activity buffer:", err.message);
   }
@@ -158,6 +160,17 @@ async function flushActivityBuffer() {
     inFlightFlush = null;
   });
   await inFlightFlush;
+}
+
+// A heartbeat's presence goes out with the next flush (every 5 s) instead of a write of its own every minute for
+// every open page (audit P6.0). The Activity Monitor flushes before it reads, so it stays current.
+function notePresence(presence) {
+  if (presence && presence.session_id) presenceMap.set(presence.session_id, presence);
+}
+
+// The visitor left: a presence still waiting for the flush must not mark them online again afterwards.
+function forgetPresence(sessionId) {
+  if (sessionId) presenceMap.delete(sessionId);
 }
 
 const flushTimer = setInterval(flushActivityBuffer, 5000);
@@ -317,6 +330,8 @@ module.exports = {
   trackActivity,
   getSectionName,
   flushActivityBuffer,
+  notePresence,
+  forgetPresence,
   resolveVisitorId,
   loggedUrl
 };

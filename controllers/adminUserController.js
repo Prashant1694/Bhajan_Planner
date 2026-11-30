@@ -108,9 +108,16 @@ exports.updateAdmin = async (req, res) => {
         adminUserService.findById(req.params.id),
         Singer.findAll({ order: [["name", "ASC"]] }).catch(() => [])
       ]);
+      // The form comes back with what was typed (it showed the saved values, so the next try lost the other
+      // changes, the singer link among them; audit P6.9). A password is never sent back.
+      const shown = admin.get({ plain: true });
+      for (const field of ["display_name", "title", "username", "google_email", "role"]) {
+        if (typeof req.body[field] === "string") shown[field] = req.body[field];
+      }
+      if (typeof req.body.singer_id !== "undefined") shown.singer_id = req.body.singer_id ? Number(req.body.singer_id) : null;
       res.status(400).render("admin-user-form", {
         pageTitle: "Edit Administrator",
-        admin,
+        admin: shown,
         singers,
         error: error.message,
         isAdminPage: true,

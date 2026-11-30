@@ -323,6 +323,40 @@ function safeJson(value) {
     .replace(/\u2029/g, "\\u2029");
 }
 
+// One deity's canonical name (one of DEITY_ORDER) from the names people use for it, or null when unknown.
+const DEITY_ALIAS_TABLE = [
+  ["Mata", ["mata", "devi", "durga", "amba", "janani"]],
+  ["Hanuman", ["hanuman", "anjaneya", "aanjaneya", "maruti", "maruthi"]],
+  ["Vitthala", ["vitthala", "vittala", "vithhala", "vithala", "panduranga", "pandhari"]],
+  ["Guru", ["guru", "subrahmanya"]],
+  ["Ganesha", ["ganesha", "ganapathi", "vigneshwara"]],
+  ["Sai", ["sai", "baba"]],
+  ["Shiva", ["shiva", "shankara", "mahadeva"]],
+  ["Krishna", ["krishna", "govinda", "gopala"]],
+  ["Rama", ["rama", "ramachandra"]],
+  ["Narayana", ["narayana", "vishnu", "hari"]],
+  ["SarvaDharma", ["sarvadharma", "sarva dharma"]]
+];
+function canonicalDeityName(name) {
+  const lower = String(name || "").replace(/[*_~[\]]/g, "").trim().toLowerCase();
+  if (!lower) return null;
+  const hit = DEITY_ALIAS_TABLE.find(([, aliases]) => aliases.includes(lower));
+  return hit ? hit[0] : null;
+}
+
+// The deities a stored value names: "Ganesha, Mata, Shiva" is three deities, not a deity of its own (Analytics
+// counted 19 "deities" that way; audit P6.4). Unknown names are kept as written.
+function deityNamesOf(value) {
+  const names = [];
+  for (const part of String(value || "").split(/[,;&/]+/)) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const name = canonicalDeityName(trimmed) || trimmed;
+    if (!names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
 // A moment as a datetime-local input shows it, in the app's time zone ("2026-12-05T19:00"). The server reads the
 // value back in that zone (app.js sets TZ). The bulletin form used toISOString(), which is UTC: each save moved
 // the expiry 5 h 30 earlier (audit P6.8).
@@ -344,6 +378,8 @@ function toDateTimeInputValue(date) {
 }
 
 module.exports = {
+  canonicalDeityName,
+  deityNamesOf,
   toDateTimeInputValue,
   DEITY_ORDER,
   SPEED_ORDER,

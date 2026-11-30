@@ -100,6 +100,15 @@ class AdminUserService {
       throw new Error("Please fill all required fields.");
     }
 
+    // The edit form's password field: a new password when filled in (it was ignored, so a password typed there
+    // silently changed nothing; audit P6.9). Checked before anything is saved.
+    const newPassword = typeof data.password === "string" ? data.password.trim() : "";
+    if (newPassword) {
+      const passCheck = validatePasswordPolicy(newPassword, username);
+      if (!passCheck.isValid) throw new Error(passCheck.message);
+    }
+    const newHash = newPassword ? await this.hashPassword(newPassword) : null;
+
     const admin = await sequelize.transaction(async (transaction) => {
       const admin = await AdminUser.scope("withSecrets").findByPk(id, { transaction });
       if (!admin) {
@@ -147,11 +156,14 @@ class AdminUserService {
       if (typeof data.singer_id !== "undefined") {
         admin.singer_id = data.singer_id ? Number(data.singer_id) : null;
       }
+      if (newHash) admin.password_hash = newHash;
 
       await admin.save({ transaction });
       return admin;
     });
     invalidateAdminCache(admin.id);
+    // As with a password reset, the account signs in again everywhere with the new password.
+    if (newHash) await destroyAdminSessions(admin.id);
 
     return admin;
   }

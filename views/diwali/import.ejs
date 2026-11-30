@@ -189,7 +189,8 @@ function renderPreview(data) {
     p.bhajans.forEach(b => {
       const matchBadge = b.master_bhajan_id ? `<span class="badge-pill" style="color:var(--success);">✓ MB</span>` : '';
       const scaleStr = b.scale ? ` (${escapeHtml(b.scale)})` : ''; // the sheet's text is never markup (P2.3)
-      bhajansHtml += `<li><strong>${escapeHtml(b.bhajan_title)}</strong>${scaleStr} ${b.deity ? `&bull; ${escapeHtml(b.deity)}` : ''} ${matchBadge}</li>`;
+      const existingBadge = b.existing ? `<span class="badge-pill" style="color:var(--text-light);" title="This year already has it: it is not imported again">Already there</span>` : '';
+      bhajansHtml += `<li><strong>${escapeHtml(b.bhajan_title)}</strong>${scaleStr} ${b.deity ? `&bull; ${escapeHtml(b.deity)}` : ''} ${matchBadge} ${existingBadge}</li>`;
     });
     bhajansHtml += `</ul>`;
 
@@ -204,7 +205,11 @@ function renderPreview(data) {
         <input type="text" class="diwali-input-text preview-partner-input" value="${escapeHtml(p.partner_name || '')}" placeholder="Required Partner Name..." data-idx="${idx}" style="height:36px; font-size:13.5px; ${isPartnerMissing ? 'border-color:var(--danger); background:#fff5f5;' : ''}" oninput="onPartnerChange(${idx}, this.value)">
       </td>
       <td>
-        <span class="badge-gender ${p.gender === 'Ladies' ? 'ladies' : 'gents'}">${p.gender === 'Ladies' ? 'Ladies' : 'Gents'}</span>
+        <select class="diwali-input-text preview-gender-select" data-idx="${idx}" style="height:36px; font-size:13px; min-width:88px;" onchange="onGenderChange(${idx}, this.value)" aria-label="Gender">
+          <option value="Gents" ${p.gender === 'Ladies' ? '' : 'selected'}>Gents</option>
+          <option value="Ladies" ${p.gender === 'Ladies' ? 'selected' : ''}>Ladies</option>
+        </select>
+        ${p.existing ? '<div style="font-size:11px; color:var(--text-light); margin-top:4px;">Pair already in this year</div>' : ''}
       </td>
       <td>${bhajansHtml}</td>
       <td id="status-cell-${idx}">
@@ -223,6 +228,14 @@ function onLeadChange(idx, val) {
   if (globalPreviewData && globalPreviewData.participants[idx]) {
     globalPreviewData.participants[idx].lead_name = val.trim();
     checkRowStatus(idx);
+  }
+}
+
+// The gender can be put right here (it came only from the sheet's name; audit P6.13). A pitch taken from the
+// Master Bank follows it when the import is saved.
+function onGenderChange(idx, val) {
+  if (globalPreviewData && globalPreviewData.participants[idx] && (val === "Gents" || val === "Ladies")) {
+    globalPreviewData.participants[idx].gender = val;
   }
 }
 
@@ -281,7 +294,8 @@ async function commitConfirmedImport() {
       return;
     }
 
-    alert(`Successfully imported ${data.createdParticipantsCount} participant pairs and ${data.createdBhajansCount} bhajans!`);
+    const already = data.skippedBhajansCount ? ` (${data.skippedBhajansCount} bhajans were already there and were not added again)` : "";
+    alert(`Successfully imported ${data.createdParticipantsCount} participant pairs and ${data.createdBhajansCount} bhajans!${already}`);
     window.location.href = "/admin/diwali?year=<%= selectedEvent.year %>&success=Import+completed+successfully";
   } catch (err) {
     alert("Network error: " + err.message);

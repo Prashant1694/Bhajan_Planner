@@ -3,7 +3,7 @@ const { Sequelize } = require("sequelize");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
-const { getLocalDateStr, deityOrderKey, SPEED_ORDER } = require("../services/helpers");
+const { getLocalDateStr, deityOrderKey, SPEED_ORDER, deityNamesOf } = require("../services/helpers");
 const { getMasterCatalog, normalizeTitleKey } = require("../services/catalogCache");
 
 /** Allocate integer percentages summing strictly to 100 using largest remainder. */
@@ -56,9 +56,45 @@ let analyticsCache = null;
 let analyticsCacheAt = 0;
 const ANALYTICS_TTL_MS = 2 * 60 * 1000;
 
+// The history page's model, reused until something it shows changes (audit P6.0: every visit loaded all history
+// and published audio, and the midnight "Schedule Published" push sends everyone there at once). Writes to the
+// tables it reads bump archiveVersion (again after commit: a request in between could cache the old rows); the
+// catalog has its own version, and the day matters (only sessions up to today show). The 30-second limit covers
+// a write that does not go through the models.
+let archiveVersion = 0;
+function bumpArchive(instanceOrOptions, maybeOptions) {
+  archiveVersion += 1;
+  const options = maybeOptions || instanceOrOptions;
+  const transaction = options && options.transaction;
+  if (transaction && typeof transaction.afterCommit === "function") {
+    transaction.afterCommit(() => {
+      archiveVersion += 1;
+    });
+  }
+}
+for (const model of [BhajanSubmission, SessionAudio, SessionAudioTimestamp]) {
+  for (const hook of ["afterCreate", "afterUpdate", "afterDestroy", "afterUpsert", "afterBulkCreate", "afterBulkUpdate", "afterBulkDestroy"]) {
+    model.addHook(hook, bumpArchive);
+  }
+}
+const ARCHIVE_CACHE_MS = 30 * 1000;
+let archiveCache = null;
+
 exports.showDatabase = async (req, res) => {
   try {
     const todayStr = getLocalDateStr();
+    const catalogForKey = await getMasterCatalog();
+    const cacheKey = `${archiveVersion}|${catalogForKey.catalogVersion}|${todayStr}`;
+    if (archiveCache && archiveCache.key === cacheKey && Date.now() - archiveCache.at < ARCHIVE_CACHE_MS) {
+      return res.render("database", {
+        sessions: archiveCache.sessions,
+        initialSearch: (req.query.search || "").trim(),
+        initialDate: (req.query.date || "").trim(),
+        totalBhajans: archiveCache.totalBhajans,
+        page: "database",
+        pageTitle: "Bhajan Archives"
+      });
+    }
 
     const [rawSubmissions, catalog, audioResult] = await Promise.all([
       BhajanSubmission.findAll({
@@ -188,6 +224,7 @@ exports.showDatabase = async (req, res) => {
     const initialSearch = (req.query.search || "").trim();
     const initialDate = (req.query.date || "").trim();
     const totalBhajans = rawSubmissions.length;
+    archiveCache = { key: cacheKey, at: Date.now(), sessions, totalBhajans };
 
     res.render("database", {
       sessions,
@@ -281,11 +318,17 @@ exports.showAnalytics = async (req, res) => {
         distinctTitleRows.map((r) => normalizeTitleKey(r.title)).filter(Boolean)
       ).size;
 
-      const deityCounts = rawDeities.map((d) => parseInt(d.count, 10) || 0);
+      // A combined value ("Hanuman, Rama") counts for each deity it names, under the deity's usual name.
+      const byDeity = new Map();
+      for (const d of rawDeities) {
+        const count = parseInt(d.count, 10) || 0;
+        const names = deityNamesOf(d.deity);
+        for (const name of names.length ? names : ["Unknown"]) byDeity.set(name, (byDeity.get(name) || 0) + count);
+      }
+      const deityEntries = Array.from(byDeity.entries()).sort((a, b) => b[1] - a[1]);
+      const deityCounts = deityEntries.map(([, count]) => count);
       const deityPcts = allocatePercentages(deityCounts);
-      const deityStats = rawDeities.map((d, idx) => {
-        const name = d.deity || "Unknown";
-        const count = deityCounts[idx];
+      const deityStats = deityEntries.map(([name, count], idx) => {
         const icon = DEITY_ICONS[name.toLowerCase().trim()] || "🕉️";
         return { name, count, pct: deityPcts[idx], icon };
       });

@@ -2,7 +2,7 @@ const { Sequelize } = require("sequelize");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const DeityRule = require("../models/DeityRule");
 const UserPresence = require("../models/UserPresence");
-const { getSectionName, resolveVisitorId } = require("../middleware/activityTracker");
+const { getSectionName, resolveVisitorId, notePresence, forgetPresence } = require("../middleware/activityTracker");
 const {
   getMasterCatalog,
   getSingersCatalog,
@@ -287,7 +287,8 @@ exports.recordHeartbeat = async (req, res) => {
     const pageUrl = req.body.page || "/";
     const section = getSectionName(pageUrl.split("?")[0]);
 
-    await UserPresence.upsert({
+    // Kept in memory and written with the next flush (audit P6.0).
+    notePresence({
       session_id: sessionId,
       admin_id: adminId,
       username,
@@ -309,6 +310,7 @@ exports.recordOffline = async (req, res) => {
   try {
     const sessionId = req.cookies?.bp_vid || req.session?.visitorId;
     if (sessionId) {
+      forgetPresence(sessionId);
       await UserPresence.update(
         { last_seen_at: new Date(0) },
         { where: { session_id: sessionId } }
