@@ -50,6 +50,7 @@ function classifyTempoBucket(rawSpeed) {
   return "unspecified";
 }
 const { cleanAndStemBhajanTitle } = require("../services/fuzzyMatcher");
+const { serverFailed } = require("../services/errorResponse");
 
 let analyticsCache = null;
 let analyticsCacheAt = 0;
@@ -202,7 +203,7 @@ exports.showDatabase = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showDatabase error:`, error);
-    res.status(500).send("<h1>Error</h1><p>Failed to load bhajan archives.</p>");
+    serverFailed(req, res, error, "load the history");
   }
 };
 
@@ -354,6 +355,6 @@ exports.showAnalytics = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showAnalytics error:`, error);
-    res.status(500).send("<h1>Analytics Error</h1><p>Failed to load analytics data.</p>");
+    serverFailed(req, res, error, "load the analytics");
   }
 };

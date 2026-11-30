@@ -10,6 +10,7 @@ const {
 } = require("../services/catalogCache");
 const ExcelJS = require("exceljs");
 const { validateMasterBhajanFields } = require("../services/validators");
+const { serverFailed } = require("../services/errorResponse");
 
 exports.showMasterBank = async (req, res) => {
   try {
@@ -31,7 +32,7 @@ exports.showMasterBank = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showMasterBank error:`, error);
-    res.status(500).send("<h1>Error</h1><p>Failed to load master songbook.</p>");
+    serverFailed(req, res, error, "load the Master Bank");
   }
 };
 
@@ -275,7 +276,7 @@ exports.exportMaster = async (req, res) => {
     res.send(jsonString);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] exportMaster error:`, error);
-    res.status(500).send("Export failed.");
+    serverFailed(req, res, error, "export the Master Bank");
   }
 };
 
@@ -346,7 +347,7 @@ exports.showArchivedMasterBank = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error loading archived bhajans:`, error);
-    res.status(500).send("<h1>Error</h1><p>Failed to load archived bhajans catalog.</p>");
+    serverFailed(req, res, error, "load the archived bhajans");
   }
 };
 

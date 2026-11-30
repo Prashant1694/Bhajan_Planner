@@ -20,6 +20,7 @@ const {
 } = require("../services/catalogCache");
 
 const PinRules = require("../services/singerPinService");
+const { serverFailed } = require("../services/errorResponse");
 
 // The fields to save, and the answer to give, after a failed PIN (or setup code) attempt. Called inside
 // PinRules.withSingerLock with a row read inside it, so parallel attempts cannot overwrite the count.
@@ -91,7 +92,7 @@ exports.showLoginPage = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error loading singer login page:`, error);
-    res.status(500).send("Unable to load singer verification page.");
+    serverFailed(req, res, error, "load the sign-in page");
   }
 };
 
@@ -486,7 +487,7 @@ exports.showHubPage = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error loading singer hub:`, error);
-    res.status(500).send("Unable to load Singer Hub at this time.");
+    serverFailed(req, res, error, "load your Singer Hub");
   }
 };
 exports.showHub = exports.showHubPage;

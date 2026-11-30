@@ -1,6 +1,7 @@
 const webpush = require("web-push");
 const Notification = require("../models/Notification");
 const NotificationRead = require("../models/NotificationRead");
+const NotificationTombstone = require("../models/NotificationTombstone");
 const PushSubscription = require("../models/PushSubscription");
 const { Sequelize } = require("sequelize");
 const { getPwaMetadata } = require("./pwaConfig");
@@ -107,6 +108,10 @@ async function createNotification({
   metadata = null
 }) {
   try {
+    // A notification an admin deleted is never created (and pushed) again (audit P3.9).
+    if (await NotificationTombstone.findByPk(eventKey)) {
+      return { notification: null, created: false, suppressed: true };
+    }
     const [notification, created] = await Notification.findOrCreate({
       where: { event_key: eventKey },
       defaults: {
@@ -364,7 +369,7 @@ async function markAllRead(deviceId, singerId = null) {
 }
 
 async function createAndBroadcast({ type, title, body, link, eventKey, metadata = null }) {
-  const { notification, created } = await createNotification({
+  const { notification, created, suppressed = false } = await createNotification({
     type,
     title,
     body,
@@ -374,10 +379,10 @@ async function createAndBroadcast({ type, title, body, link, eventKey, metadata 
     metadata
   });
   let pushSummary = null;
-  if (created) {
+  if (created && notification) {
     pushSummary = await sendPushToAll(notification);
   }
-  return { notification, created, pushSummary };
+  return { notification, created, pushSummary, suppressed };
 }
 
 async function createPersonalized({
@@ -389,7 +394,7 @@ async function createPersonalized({
   singerId,
   metadata = null
 }) {
-  const { notification, created } = await createNotification({
+  const { notification, created, suppressed = false } = await createNotification({
     type,
     title,
     body,
@@ -399,10 +404,10 @@ async function createPersonalized({
     metadata
   });
   let pushSummary = null;
-  if (created) {
+  if (created && notification) {
     pushSummary = await sendPushToSinger(singerId, notification);
   }
-  return { notification, created, pushSummary };
+  return { notification, created, pushSummary, suppressed };
 }
 
 async function getAllNotifications(limit = 100) {
@@ -412,9 +417,19 @@ async function getAllNotifications(limit = 100) {
   });
 }
 
+// Deleting keeps the event key (a tombstone), so the scheduler does not send the same notification again.
 async function deleteNotification(id) {
+  const notification = await Notification.findByPk(id);
+  if (notification && notification.event_key) {
+    await NotificationTombstone.upsert({
+      event_key: notification.event_key,
+      title: String(notification.title || "").slice(0, 250),
+      deleted_at: new Date()
+    });
+  }
   await NotificationRead.destroy({ where: { notification_id: id } });
   await Notification.destroy({ where: { id } });
+  return notification;
 }
 
 module.exports = {

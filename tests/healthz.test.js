@@ -21,8 +21,8 @@ test("GET /healthz returns 200 with healthy status and database status", async (
 test("GET /non-existent-route returns 404 with friendly custom HTML", async () => {
   const res = await request(app).get("/non-existent-route-xyz");
   assert.strictEqual(res.status, 404);
-  assert.ok(res.text.includes("Page Not Found"));
-  assert.ok(res.text.includes("404"));
+  assert.ok(res.text.includes("Page not found"));
+  assert.ok(res.text.includes("Error 404"));
 });
 
 test("GET /api/non-existent-endpoint returns 404 JSON", async () => {
@@ -30,5 +30,6 @@ test("GET /api/non-existent-endpoint returns 404 JSON", async () => {
     .get("/api/non-existent-endpoint-xyz")
     .set("Accept", "application/json");
   assert.strictEqual(res.status, 404);
-  assert.strictEqual(res.body.error, "Resource not found.");
+  assert.strictEqual(res.body.error, "Not found.");
+  assert.strictEqual(res.body.code, "not_found");
 });

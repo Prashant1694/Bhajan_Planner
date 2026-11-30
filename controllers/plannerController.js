@@ -37,6 +37,7 @@ const {
 } = require("../services/plannerService");
 const { isValidCalendarDate } = require("../services/validators");
 const { generateSessionPlanPdf } = require("../services/sessionPdfService");
+const { serverFailed } = require("../services/errorResponse");
 
 function parseValidSessionDate(raw) {
   const s = typeof raw === "string" ? raw.trim() : "";
@@ -192,9 +193,7 @@ exports.showSubmitForm = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showSubmitForm error:`, error);
-    res
-      .status(500)
-      .send("<h1>Error</h1><p>An unexpected error occurred loading the submission form.</p>");
+    serverFailed(req, res, error, "load the submission form");
   }
 };
 
@@ -860,7 +859,7 @@ exports.planView = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] planView error:`, error);
-    res.status(500).send("<h1>Error</h1><p>Failed to load session plan.</p>");
+    serverFailed(req, res, error, "load the session plan");
   }
 };
 
@@ -946,7 +945,7 @@ exports.exportSessionIcs = async (req, res) => {
     res.send(icsContent);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] exportSessionIcs error:`, error);
-    res.status(500).send("Unable to export calendar event.");
+    serverFailed(req, res, error, "export the calendar event");
   }
 };
 
@@ -990,7 +989,7 @@ exports.exportSessionPdf = async (req, res) => {
     return res.send(pdfBuffer);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] exportSessionPdf error:`, error);
-    return res.status(500).send("Unable to generate session PDF.");
+    return serverFailed(req, res, error, "make the session PDF");
   }
 };
 

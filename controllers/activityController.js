@@ -5,15 +5,16 @@ const Singer = require("../models/Singer");
 const { Sequelize, Op } = require("sequelize");
 const { flushActivityBuffer } = require("../middleware/activityTracker");
 const { recordAudit, recentAudit } = require("../services/auditLog");
+const { sendError, serverFailed } = require("../services/errorResponse");
 
 exports.showActivityLogs = async (req, res) => {
   try {
     if (!req.session.admin) {
-      return res
-        .status(403)
-        .send(
-          "<h1>403 Forbidden</h1><p>You must be an administrator to view the Activity Monitor.</p>"
-        );
+      return sendError(req, res, 403, {
+        title: "Admins only",
+        message: "You must be signed in as an admin to view the Activity Monitor.",
+        signIn: true
+      });
     }
 
     await flushActivityBuffer();
@@ -127,7 +128,7 @@ exports.showActivityLogs = async (req, res) => {
       page: "activity"
     });
   } catch (error) {
-    res.status(500).send(`<h1>Error loading Activity Monitor</h1><p>${error.message}</p>`);
+    serverFailed(req, res, error, "load the Activity Monitor");
   }
 };
 
@@ -175,7 +176,7 @@ exports.showAuditLog = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showAuditLog error:`, error);
-    res.status(500).send("Failed to load the audit log.");
+    serverFailed(req, res, error, "load the audit log");
   }
 };
 
@@ -253,6 +254,6 @@ exports.showMyActivity = async (req, res) => {
       page: "my-activity"
     });
   } catch (err) {
-    res.status(500).send(err.message);
+    serverFailed(req, res, err, "load your activity");
   }
 };

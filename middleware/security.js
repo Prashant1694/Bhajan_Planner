@@ -1,4 +1,5 @@
 // (The security headers and Content Security Policy are set by helmet in app.js.)
+const { sendError } = require("../services/errorResponse");
 
 /**
  * Memory-safe rate limiter with periodic cleanup.
@@ -77,17 +78,17 @@ function rateLimit({ windowMs, max, message, keyGenerator, refundIf }) {
     const record = recordFor(key, now);
 
     if (record.count >= max) {
-      res.setHeader("Retry-After", Math.ceil((windowMs - (now - record.startedAt)) / 1000));
-      const isJson =
-        req.xhr ||
-        (req.headers.accept && req.headers.accept.includes("json")) ||
-        req.path.startsWith("/api/");
-
+      const retryAfter = Math.ceil((windowMs - (now - record.startedAt)) / 1000);
+      res.setHeader("Retry-After", retryAfter);
+      const minutes = Math.max(1, Math.ceil(retryAfter / 60));
       const errMsg = message || "Too many requests. Please try again later.";
-      if (isJson) {
-        return res.status(429).json({ error: errMsg });
-      }
-      return res.status(429).send(errMsg);
+      return sendError(req, res, 429, {
+        title: "Too many attempts",
+        message: `${errMsg} You can try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+        code: "rate_limited",
+        retryUrl: null,
+        json: { error: errMsg, retryAfterSeconds: retryAfter }
+      });
     }
     record.count += 1;
     if (refundIf) {
@@ -99,31 +100,32 @@ function rateLimit({ windowMs, max, message, keyGenerator, refundIf }) {
   };
 }
 
+function crossSiteBlocked(req, res, reason) {
+  return sendError(req, res, 403, {
+    title: "Request blocked",
+    message: "This request did not come from a page of this site, so nothing was changed.",
+    code: "cross_site",
+    json: { error: reason }
+  });
+}
+
 /**
  * Cross-Site Write Protection (defense-in-depth on state changes)
  */
 function blockCrossSiteWrites(req, res, next) {
   if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();
   const fetchSite = req.get("sec-fetch-site");
-  if (fetchSite === "cross-site") {
-    const isJson =
-      req.xhr ||
-      (req.headers.accept && req.headers.accept.includes("json")) ||
-      req.path.startsWith("/api/");
-    return isJson
-      ? res.status(403).json({ error: "Cross-site request blocked." })
-      : res.status(403).send("Cross-site request blocked.");
-  }
+  if (fetchSite === "cross-site") return crossSiteBlocked(req, res, "Cross-site request blocked.");
   const origin = req.get("origin");
   if (origin) {
     const host = req.get("host");
     try {
       const originUrl = new URL(origin);
       if (originUrl.host.toLowerCase() !== host.toLowerCase()) {
-        return res.status(403).send("Invalid request origin.");
+        return crossSiteBlocked(req, res, "Invalid request origin.");
       }
     } catch (_) {
-      return res.status(403).send("Malformed request origin.");
+      return crossSiteBlocked(req, res, "Malformed request origin.");
     }
   }
   next();

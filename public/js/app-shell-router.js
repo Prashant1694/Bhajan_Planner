@@ -663,6 +663,9 @@
     }
     const cached = (!fetchOptions && opts.method === "GET") ? fragmentCache.get(reqKey) : null;
     let html;
+    // An error page is shown but never kept in the page cache: the next visit asks the server again
+    // (audit P3.7).
+    let okAnswer = true;
     let resolvedUrl = url;
     let fragmentRoot;
     let pageTitle = "Bhajan Planner";
@@ -682,6 +685,7 @@
       fragmentRoot = doc.querySelector(".shell-fragment-root") || doc.body;
     } else {
       const res = await fetch(reqUrl, opts);
+      okAnswer = res.ok;
 
       if (res.status === 503) {
         let offlineMsg = "You appear to be offline. Please check your connection and try again.";
@@ -747,7 +751,7 @@
       pageJs = fragmentRoot.getAttribute("data-page-js") || "";
       csrfToken = fragmentRoot.getAttribute("data-csrf-token") || "";
 
-      fragmentCache.set(reqKey, {
+      if (okAnswer) fragmentCache.set(reqKey, {
         html: fragmentRoot.innerHTML,
         pageTitle,
         pageCss,
@@ -810,7 +814,7 @@
     applyReportDots();
 
     const cleanResolvedUrl = normalizeInternalUrl(resolvedUrl);
-    fragmentCache.set(stripHash(cleanResolvedUrl), {
+    if (okAnswer) fragmentCache.set(stripHash(cleanResolvedUrl), {
       html: fragmentRoot.innerHTML,
       pageTitle,
       pageCss,

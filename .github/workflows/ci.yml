@@ -24,7 +24,8 @@ jobs:
       # Finish every Node version so one failure does not hide the others.
       fail-fast: false
       matrix:
-        # Node 18 and 20 are end of life; connect-session-sequelize needs >= 22.
+        # The app runs on Node 22 (package.json engines, .nvmrc, Railway); 24 is checked so the
+        # next upgrade is known to work. Node 18 and 20 are end of life.
         node-version: [22.x, 24.x]
 
     steps:
@@ -41,6 +42,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Only what the server installs (railway.json: npm ci --omit=dev); a high or critical finding
+      # fails the run.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Run ESLint
         run: npm run lint

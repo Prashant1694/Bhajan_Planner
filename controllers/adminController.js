@@ -36,8 +36,8 @@ const {
   findMasterByTitle,
   findMasterForSubmission
 } = require("../services/catalogCache");
-const { escapeHtml } = require("../templates");
 const { recordAudit } = require("../services/auditLog");
+const { sendError, serverFailed } = require("../services/errorResponse");
 const {
   previewSessionImport,
   commitSessionImport,
@@ -275,7 +275,7 @@ exports.dashboard = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] admin dashboard error:`, error);
-    res.status(500).send(`<h1>Error</h1><p>${escapeHtml(error.message)}</p>`);
+    serverFailed(req, res, error, "load the admin dashboard");
   }
 };
 
@@ -569,7 +569,7 @@ exports.sessionView = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] sessionView error:`, error);
-    res.status(500).send(`<h1>Error</h1><p>${escapeHtml(error.message)}</p>`);
+    serverFailed(req, res, error, "load this session");
   }
 };
 
@@ -597,7 +597,7 @@ exports.editSubmissionForm = async (req, res) => {
       page: "sessions"
     });
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${escapeHtml(error.message)}</p>`);
+    serverFailed(req, res, error, "open this submission for editing");
   }
 };
 
@@ -650,7 +650,7 @@ exports.updateSubmission = async (req, res) => {
     invalidateMissingCount();
     res.redirect(`/admin/date/${validation.data.session_date}`);
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${escapeHtml(error.message)}</p>`);
+    serverFailed(req, res, error, "save the submission");
   }
 };
 
@@ -666,7 +666,7 @@ exports.deleteSubmission = async (req, res) => {
       res.redirect("/admin");
     }
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${escapeHtml(error.message)}</p>`);
+    serverFailed(req, res, error, "delete the submission");
   }
 };
 
@@ -724,7 +724,7 @@ exports.showRules = async (req, res) => {
       page: "rules"
     });
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${escapeHtml(error.message)}</p>`);
+    serverFailed(req, res, error, "load the deity rules");
   }
 };
 
@@ -861,7 +861,7 @@ exports.copySession = async (req, res) => {
     res.redirect(`/admin/date/${encodeURIComponent(target_date)}`);
   } catch (e) {
     console.error("copySession error:", e);
-    res.status(500).send("Unable to copy session at this time.");
+    serverFailed(req, res, e, "copy the session");
   }
 };
 
@@ -882,12 +882,12 @@ exports.dangerResetHistory = async (req, res) => {
 
     const adminId = req.session?.admin?.id || req.session?.adminUserId;
     if (!adminId) {
-      return res.status(403).send("Unauthorized: Admin session required.");
+      return sendError(req, res, 401, { message: "Your admin session has ended. Sign in again.", signIn: true });
     }
 
     const admin = await AdminUser.scope("withSecrets").findByPk(adminId);
     if (!admin) {
-      return res.status(403).send("Unauthorized: Admin record not found.");
+      return sendError(req, res, 401, { message: "Your admin session has ended. Sign in again.", signIn: true });
     }
 
     const passwordMatches = await bcrypt.compare(admin_password || "", admin.password_hash);
@@ -920,7 +920,7 @@ exports.dangerResetHistory = async (req, res) => {
     });
   } catch (error) {
     console.error("dangerResetHistory error:", error);
-    res.status(500).send("Failed to execute danger reset.");
+    serverFailed(req, res, error, "reset the history");
   }
 };
 
@@ -953,7 +953,7 @@ exports.downloadBackup = async (req, res) => {
     res.download(backupPath, path.basename(backupPath));
   } catch (err) {
     console.error("downloadBackup error:", err);
-    res.status(500).send("Unable to prepare database backup for download.");
+    serverFailed(req, res, err, "prepare the backup");
   }
 };
 
@@ -1086,6 +1086,6 @@ exports.showMissingBhajans = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showMissingBhajans error:`, error);
-    res.status(500).send(`<h1>Error</h1><p>${escapeHtml(error.message)}</p>`);
+    serverFailed(req, res, error, "load the missing bhajans");
   }
 };

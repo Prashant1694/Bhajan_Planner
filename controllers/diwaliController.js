@@ -13,6 +13,7 @@ const Singer = require("../models/Singer");
 
 // Pitch-shift calculation matching Thursday Bhajan form (shared with the Excel import).
 const { femaleFallbackShruti, calculateScaleForGender } = require("../services/diwaliScale");
+const { serverFailed } = require("../services/errorResponse");
 
 // The Diwali year a page shows: the one in the address, else the one last opened in this
 // browser session, else the active year. Only for showing pages: see resolveEventForWrite.
@@ -94,7 +95,7 @@ exports.dashboard = async (req, res) => {
     });
   } catch (error) {
     console.error("Error in diwaliController.dashboard:", error);
-    res.status(500).send("Error loading Diwali dashboard.");
+    serverFailed(req, res, error, "load the Diwali dashboard");
   }
 };
 
@@ -114,7 +115,7 @@ exports.showEntryForm = async (req, res) => {
     });
   } catch (error) {
     console.error("Error in diwaliController.showEntryForm:", error);
-    res.status(500).send("Error loading Diwali entry form.");
+    serverFailed(req, res, error, "load the Diwali entry form");
   }
 };
 
@@ -341,7 +342,7 @@ exports.showImport = async (req, res) => {
       allEvents
     });
   } catch (error) {
-    res.status(500).send("Error loading import page.");
+    serverFailed(req, res, error, "load the import page");
   }
 };
 
@@ -420,7 +421,7 @@ exports.exportYearly = async (req, res) => {
     }
   } catch (error) {
     console.error("Error exporting yearly data:", error);
-    res.status(500).send("Error exporting yearly data.");
+    serverFailed(req, res, error, "export the year's data");
   }
 };
 
@@ -488,7 +489,7 @@ exports.showSequenceEditor = async (req, res) => {
     });
   } catch (error) {
     console.error("Error loading sequence editor:", error);
-    res.status(500).send("Error loading sequence editor.");
+    serverFailed(req, res, error, "load the sequence editor");
   }
 };
 
@@ -701,7 +702,7 @@ exports.exportSequence = async (req, res) => {
     }
   } catch (error) {
     console.error("Error exporting sequence:", error);
-    res.status(500).send("Error exporting sequence.");
+    serverFailed(req, res, error, "export the sequence");
   }
 };
 

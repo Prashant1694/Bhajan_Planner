@@ -307,7 +307,7 @@ Bhajan_Schedular/
 | **Deity Rules & Analytics** | `/admin/rules`, `/admin/analytics`, `/admin/activity-logs` | Deity limits, normalized analytics, and presence/audit monitor. |
 | **Diwali Module** | `/admin/diwali` | Super-Admin Diwali audition import, pair editing, sequence editor, and exports. |
 | **User Access** | `/admin/admin-users` | Super-Admin account and role management. |
-| **Healthcheck** | `/healthz` | Database connectivity and process memory status for Railway monitoring. |
+| **Healthcheck** | `/healthz` | Healthy or not, and whether the database answers (for Railway and uptime monitors). |
 
 ---
 
@@ -335,7 +335,7 @@ Bhajan_Schedular/
   ```bash
   NODE_ENV=test node --test tests/*.test.js
   ```
-- **Continuous Integration**: `.github/workflows/ci.yml` runs `npm ci`, `npm run lint`, and `node --test tests/*.test.js` across Node.js `18.x`, `20.x`, and `22.x` on pushes and PRs to `main` and `develop`.
+- **Continuous Integration**: `.github/workflows/ci.yml` runs `npm ci`, `npm audit --omit=dev --audit-level=high`, `npm run lint`, and `npm test` on Node.js `22.x` (what the app runs on) and `24.x` on pushes and PRs to `main` and `develop`. Dependabot (`.github/dependabot.yml`) opens weekly update pull requests into `develop`.
 
 ---
 
@@ -350,6 +350,19 @@ The repository includes `railway.json` configured for Nixpacks deployment:
    - Set `SUPER_ADMIN_USER` and `SUPER_ADMIN_PASS` (plus optional Google OAuth, VAPID, and Cloudflare R2 variables).
    - `main` automatically resolves to the production PWA manifest/icons; set `PWA_APP_VARIANT=production` or `development` if overriding explicitly.
 4. **Health Check**: Railway monitors `/healthz` for database and container readiness.
+
+What `railway.json` sets, and why:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `build.buildCommand` | `npm ci --omit=dev` | Installs exactly the lockfile, without development tools. |
+| Node version | `22.x` (`package.json` engines, `.nvmrc`) | Nixpacks reads `engines`; without a pin it may build on an old Node. |
+| `deploy.healthcheckTimeout` | `120` s | Start-up runs database checks and the Master Bank sync before the app listens. |
+| `deploy.restartPolicyType` | `ALWAYS` | A crash restarts the app however often it happens (the default gives up after 10). |
+| `deploy.numReplicas` | `1` | SQLite on one volume, the in-memory rate limits and the live-stream relay all need exactly one instance. |
+| `deploy.drainingSeconds` | `15` | Time between SIGTERM and SIGKILL (Railway's default is 0 s), so a deploy lets the app save its buffered activity rows and close the database. |
+
+Logs are one JSON line per entry (Railway shows their levels and fields); `LOG_PRETTY=1` prints coloured lines instead, as on a developer's own terminal. After a crash, the next start writes a `SERVER_CRASH` row with the reason to the audit log (`/admin/audit-log`). An outside uptime check on `/healthz` (any free monitor) tells you when the site is down.
 
 ---
 

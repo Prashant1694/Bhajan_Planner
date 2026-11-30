@@ -29,6 +29,7 @@ const LiveStream = require("../models/LiveStream");
 const LiveStreamPreset = require("../models/LiveStreamPreset");
 const StudioProject = require("../models/StudioProject");
 require("../models/AdminAuditLog"); // so sequelize.sync() creates admin_audit_log (audit P2.8)
+require("../models/NotificationTombstone"); // and notification_tombstones (audit P3.9)
 
 // WAL lets pages keep reading while one request writes. The mode is stored in the database file
 // itself, so switching once at start-up covers every connection opened later.
@@ -896,6 +897,9 @@ async function initializeDatabase() {
 
       const { startNightlyBackupScheduler } = require("./backupService");
       startNightlyBackupScheduler();
+
+      const { startRetentionSchedule } = require("./retentionService");
+      startRetentionSchedule();
     }
 
     console.log("✅ Database initialization complete.");

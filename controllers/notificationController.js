@@ -2,6 +2,7 @@ const Singer = require("../models/Singer");
 const PushSubscription = require("../models/PushSubscription");
 const notificationService = require("../services/notificationService");
 const { recordAudit, isSuperAdmin } = require("../services/auditLog");
+const { serverFailed } = require("../services/errorResponse");
 
 // ── Which device a request may act for (audit P2.12) ─────────────────────────────────────────────────
 // A device id lives in the browser and travels with ordinary requests, so on its own it proves nothing.
@@ -410,7 +411,7 @@ exports.adminNotifications = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Admin notifications error:`, error);
-    res.status(500).send("<h1>Error</h1><p>Failed to load admin notifications.</p>");
+    serverFailed(req, res, error, "load the notifications");
   }
 };
 

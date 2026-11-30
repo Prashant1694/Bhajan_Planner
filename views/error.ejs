@@ -1,0 +1,25 @@
+<%#
+  One error page for the whole app (audit P3.7): what happened, in words a singer understands, and
+  what to do next. Every link loads a full page (data-no-shell), so a page that expired comes back
+  with fresh security tokens. No inline script: the page works with any script policy.
+%>
+<div class="container bp-error-page" style="max-width: 580px; margin: 40px auto; text-align: center; padding: 40px 24px;">
+  <div style="width: 64px; height: 64px; border-radius: 16px; background: rgba(217, 138, 43, 0.14); color: var(--primary, #d98a2b); display: flex; align-items: center; justify-content: center; margin: 0 auto 18px auto;" aria-hidden="true">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+  </div>
+  <h2 style="font-size: 24px; color: var(--text-primary, #221e2a); margin-bottom: 12px; font-weight: 800;" data-role="error-title"><%= errorTitle %></h2>
+  <p style="color: var(--text-secondary, #4a4456); font-size: 14.5px; line-height: 1.6; margin-bottom: 8px;" data-role="error-message"><%= errorMessage %></p>
+  <p style="color: var(--text-muted, #8b8394); font-size: 12.5px; margin-bottom: 28px;">Error <%= statusCode %><% if (typeof errorRef !== 'undefined' && errorRef) { %> · reference <%= errorRef %><% } %></p>
+  <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
+    <% if (typeof signInUrl !== 'undefined' && signInUrl) { %>
+      <a href="<%= signInUrl %>" data-no-shell="1" class="btn btn-primary" data-role="error-sign-in" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; padding: 10px 20px; border-radius: 6px;">Sign in</a>
+    <% } %>
+    <% if (typeof retryUrl !== 'undefined' && retryUrl) { %>
+      <a href="<%= retryUrl %>" data-no-shell="1" class="btn <%= (typeof signInUrl !== 'undefined' && signInUrl) ? 'btn-secondary' : 'btn-primary' %>" data-role="error-retry" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; padding: 10px 20px; border-radius: 6px;"><%= typeof retryLabel !== 'undefined' && retryLabel ? retryLabel : 'Try again' %></a>
+    <% } %>
+    <% if (typeof backUrl !== 'undefined' && backUrl) { %>
+      <a href="<%= backUrl %>" data-no-shell="1" class="btn btn-secondary" data-role="error-back" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; padding: 10px 20px; border-radius: 6px;">Go back</a>
+    <% } %>
+    <a href="<%= homeUrl %>" data-no-shell="1" class="btn btn-secondary" data-role="error-home" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; padding: 10px 20px; border-radius: 6px;"><%= homeUrl === '/admin' ? 'Admin home' : 'Home' %></a>
+  </div>
+</div>

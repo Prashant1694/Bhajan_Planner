@@ -1,4 +1,5 @@
 const AdminUser = require("../models/AdminUser");
+const { wantsJson } = require("../services/errorResponse");
 
 const adminCache = new Map(); // adminId -> { user, cachedAt }
 const ADMIN_CACHE_TTL_MS = 60 * 1000; // 60-second in-memory cache
@@ -113,6 +114,19 @@ function invalidateAdminCache(adminId) {
   }
 }
 
+// Not signed in (or the session ended): a page goes to the sign-in page; a script (fetch, an /api/ path, a
+// JSON body) gets 401 JSON it can act on, not the sign-in page's HTML ("Unexpected token <", audit P3.7).
+function signedOut(req, res) {
+  if (wantsJson(req)) {
+    return res.status(401).json({
+      success: false,
+      error: "Your admin session has ended. Sign in again.",
+      code: "signed_out"
+    });
+  }
+  return res.redirect("/admin-login");
+}
+
 const requireLogin = async (req, res, next) => {
   try {
     const admin = await getValidatedAdmin(req);
@@ -120,10 +134,10 @@ const requireLogin = async (req, res, next) => {
       res.locals.currentAdmin = req.session.admin;
       return next();
     }
-    return res.redirect("/admin-login");
+    return signedOut(req, res);
   } catch (err) {
     console.error("[Auth] requireLogin error:", err.message);
-    return res.redirect("/admin-login");
+    return signedOut(req, res);
   }
 };
 
@@ -151,7 +165,7 @@ const requireSuperAdmin = async (req, res, next) => {
   try {
     const admin = await getValidatedAdmin(req);
     if (!admin) {
-      return res.redirect("/admin-login");
+      return signedOut(req, res);
     }
 
     if (admin.role === "super_admin") {
@@ -159,11 +173,7 @@ const requireSuperAdmin = async (req, res, next) => {
       return next();
     }
 
-    const isJson =
-      req.xhr ||
-      (req.headers.accept && req.headers.accept.includes("json")) ||
-      req.path.includes("/api/");
-    if (isJson) {
+    if (wantsJson(req)) {
       return res.status(403).json({
         success: false,
         error: "Forbidden: Super Admin access required"
@@ -192,7 +202,7 @@ const requireSuperAdmin = async (req, res, next) => {
     );
   } catch (err) {
     console.error("[Auth] requireSuperAdmin error:", err.message);
-    return res.redirect("/admin-login");
+    return signedOut(req, res);
   }
 };
 

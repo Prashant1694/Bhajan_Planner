@@ -41,6 +41,7 @@ function buildPresetList(customRows) {
 
 // Cloudflare publishing (validation, presign, multipart, SessionAudio publish) lives in the service.
 const r2Upload = require("../services/r2UploadService");
+const { serverFailed } = require("../services/errorResponse");
 
 // Maps service results / UploadError to HTTP. Unexpected errors are logged and returned as 500.
 async function respondWithUpload(res, label, fallbackMessage, work) {
@@ -132,9 +133,7 @@ exports.showStudio = async (req, res) => {
     });
   } catch (error) {
     console.error("Failed to render Live Stream Studio:", error);
-    res.status(500).render("500", {
-      pageTitle: "Error | Bhajan Planner"
-    });
+    serverFailed(req, res, error, "load the Live Studio");
   }
 };
 

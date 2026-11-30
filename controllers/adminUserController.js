@@ -4,6 +4,7 @@ const adminUserService = require("../services/adminUserService");
 
 const Singer = require("../models/Singer");
 const { recordAudit } = require("../services/auditLog");
+const { sendError, serverFailed } = require("../services/errorResponse");
 
 const who = (req) => `admin ${String(req.params.id || "").slice(0, 12)}`;
 
@@ -33,7 +34,7 @@ exports.listAdmins = async (req, res) => {
       page: "admin-users"
     });
   } catch (error) {
-    res.status(500).send(error.message);
+    serverFailed(req, res, error, "load the admin accounts");
   }
 };
 exports.showCreateForm = async (req, res) => {
@@ -92,8 +93,8 @@ exports.showEditForm = async (req, res) => {
       pageCSS: "admin.css",
       page: "admin-users"
     });
-  } catch (error) {
-    res.status(404).send(error.message);
+  } catch {
+    sendError(req, res, 404, { title: "Admin account not found", message: "This admin account does not exist." });
   }
 };
 exports.updateAdmin = async (req, res) => {
@@ -116,8 +117,8 @@ exports.updateAdmin = async (req, res) => {
         pageCSS: "admin.css",
         page: "admin-users"
       });
-    } catch (loadError) {
-      res.status(404).send(loadError.message);
+    } catch {
+      sendError(req, res, 404, { title: "Admin account not found", message: "This admin account does not exist." });
     }
   }
 };
@@ -131,7 +132,7 @@ exports.deleteAdmin = async (req, res) => {
     await recordAudit(req, "ADMIN_DELETE", who(req), null);
     res.redirect("/admin/admin-users");
   } catch (error) {
-    res.status(400).send(error.message);
+    sendError(req, res, 400, { title: "Could not delete the admin account", message: error.message, retryUrl: "/admin/admin-users" });
   }
 };
 exports.toggleActive = async (req, res) => {
@@ -140,7 +141,7 @@ exports.toggleActive = async (req, res) => {
     await recordAudit(req, "ADMIN_TOGGLE_ACTIVE", who(req), null);
     res.redirect("/admin/admin-users");
   } catch (error) {
-    res.status(400).send(error.message);
+    sendError(req, res, 400, { title: "Could not change the admin account", message: error.message, retryUrl: "/admin/admin-users" });
   }
 };
 exports.showResetPasswordForm = async (req, res) => {
@@ -155,8 +156,8 @@ exports.showResetPasswordForm = async (req, res) => {
       pageCSS: "admin.css",
       page: "admin-users"
     });
-  } catch (error) {
-    res.status(404).send(error.message);
+  } catch {
+    sendError(req, res, 404, { title: "Admin account not found", message: "This admin account does not exist." });
   }
 };
 exports.resetPassword = async (req, res) => {

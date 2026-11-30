@@ -67,7 +67,7 @@ const {
   generalWriteLimit,
   sanitizeInputs
 } = require("./middleware/security");
-const { doubleCsrfProtection, generateToken } = require("./middleware/csrfProtection");
+const { doubleCsrfProtection } = require("./middleware/csrfProtection");
 const { escapeHtml } = require("./services/securityHelpers");
 const { initializeDatabase } = require("./services/databaseInitializer");
 const { getMasterCatalog, getSingersCatalog } = require("./services/catalogCache");
@@ -336,52 +336,12 @@ app.use(attachAuthLocals);
 
 const BhajanReport = require("./models/BhajanReport");
 
-const ADMIN_PATH_PREFIXES = [
-  "/admin",
-  "/admin-login",
-  "/forgot-password"
-];
-
-const { getCachedMissingCount, safeJson } = require("./services/helpers");
-const { getPwaMetadata } = require("./services/pwaConfig");
+const { getCachedMissingCount } = require("./services/helpers");
+const { applyBaseLocals } = require("./services/viewLocals");
 
 app.use(async (req, res, next) => {
-  res.locals.safeJson = safeJson;
-  try {
-    res.locals.csrfToken =
-      typeof req.csrfToken === "function" ? req.csrfToken() : generateToken(req, res);
-  } catch (_) {
-    res.locals.csrfToken = "";
-  }
-  const pwa = getPwaMetadata(req);
-  res.locals.pwa = pwa;
-  res.locals.isDevelopmentPwa = pwa.isDevelopmentPwa;
-  res.locals.currentAdmin = req.session?.admin || null;
-  res.locals.page = "";
-  res.locals.pageTitle = "Bhajan Planner";
-  res.locals.pageCSS = null;
-  res.locals.pageJS = null;
-  res.locals.showLoader = false;
-
-  const isShellFragment =
-    req.headers["x-app-shell"] === "1" || req.query._fragment === "1";
-  res.locals.isShellFragment = isShellFragment;
-
-  // Backward-compatible embed flag for legacy/test chromeless requests
-  res.locals._embed =
-    isShellFragment ||
-    req.query._embed === "1" ||
-    req.query.embed === "1" ||
-    req.headers["sec-fetch-dest"] === "iframe";
-
-  res.locals.isAdminPage = ADMIN_PATH_PREFIXES.some(
-    (prefix) => req.path === prefix || req.path.startsWith(prefix + "/")
-  );
-
-  if (isShellFragment && !res.locals.isAdminPage) {
-    res.locals.layout = "layouts/fragment";
-    res.setHeader("X-Shell-Url", req.originalUrl);
-  }
+  // csrfToken, pwa, page, pageCSS, the shell-fragment layout ... (services/viewLocals.js)
+  applyBaseLocals(req, res);
 
   if (res.locals.isAdminPage && req.session && req.session.admin) {
     try {
@@ -570,35 +530,24 @@ app.use("/", reportsRoutes);
 app.use("/", singerHubRoutes);
 app.use("/", liveStreamRoutes);
 
+// Errors: JSON for scripts, the app's error page for people (services/errorResponse.js, audit P3.7).
+const { sendError, newRef } = require("./services/errorResponse");
+
 // 404 Not Found Handler
-app.use((req, res, next) => {
-  const isJson =
-    req.xhr ||
-    (req.headers.accept && req.headers.accept.includes("json")) ||
-    req.path.startsWith("/api/");
-  if (isJson) {
-    return res.status(404).json({ error: "Resource not found." });
-  }
-  res.status(404).render("404", {
-    pageTitle: "Page Not Found | Bhajan Planner"
-  });
+app.use((req, res) => {
+  sendError(req, res, 404, { code: "not_found", json: { error: "Not found." } });
 });
 
 // CSRF token error handler
 app.use((error, req, res, next) => {
   if (error && (error.code === "EBADCSRFTOKEN" || error.message === "invalid csrf token")) {
-    const isJson =
-      req.xhr ||
-      (req.headers.accept && req.headers.accept.includes("json")) ||
-      req.path.startsWith("/api/");
-    if (isJson) {
-      return res
-        .status(403)
-        .json({ error: "Invalid or missing CSRF token. Please refresh the page and try again." });
-    }
-    return res
-      .status(403)
-      .send("Security token expired or invalid. Please refresh the page and try again.");
+    return sendError(req, res, 403, {
+      title: "This page has expired",
+      message:
+        "For your safety, a form works only for a while after its page was opened. Open the page again and send it once more. Nothing was saved.",
+      code: "csrf_expired",
+      json: { error: "This page has expired. Reload it and try again. Nothing was saved." }
+    });
   }
   next(error);
 });
@@ -606,27 +555,31 @@ app.use((error, req, res, next) => {
 // Global 500 error handler
 app.use((error, req, res, next) => {
   if (error?.type === "entity.too.large") {
-    return res.status(413).send("Request payload is too large.");
+    return sendError(req, res, 413, {
+      code: "too_large",
+      message: "What you sent is larger than this page accepts. Send less at a time, or a smaller file."
+    });
   }
   if (error?.type === "entity.parse.failed") {
     // A body that is not valid JSON is the client's mistake, not a server error.
-    return res.status(400).json({ error: "The request body is not valid JSON." });
+    return sendError(req, res, 400, { code: "bad_json", message: "The request body is not valid JSON." });
   }
-  logger.error({ reqId: req.id || "NO-REQ-ID", err: error }, "Unhandled request error");
-  const isJson =
-    req.xhr ||
-    (req.headers.accept && req.headers.accept.includes("json")) ||
-    req.path.startsWith("/api/");
-  if (isJson) {
-    return res.status(500).json({ error: "Something went wrong. Please try again later." });
-  }
-  try {
-    res.status(500).render("500", {
-      pageTitle: "Error | Bhajan Planner"
+  if (error?.name === "MulterError") {
+    const tooBig = error.code === "LIMIT_FILE_SIZE";
+    return sendError(req, res, tooBig ? 413 : 400, {
+      code: tooBig ? "file_too_large" : "bad_upload",
+      message: tooBig
+        ? "The file is too large for this upload."
+        : "The upload could not be read. Choose the file again and send it once more."
     });
-  } catch (_) {
-    res.status(500).send("Something went wrong. Please try again later.");
   }
+  const ref = newRef();
+  logger.error({ reqId: req.id || "NO-REQ-ID", ref, err: error }, "Unhandled request error");
+  return sendError(req, res, 500, {
+    ref,
+    message: "The problem has been recorded. Try again in a moment; if it keeps happening, tell an admin the reference below.",
+    json: { ref, error: `Something went wrong. Try again in a moment (reference ${ref}).` }
+  });
 });
 
 // ============================================================
@@ -667,10 +620,12 @@ async function gracefulShutdown(signal) {
     logger.error({ err }, "Error flushing activity buffer during shutdown");
   }
 
+  // Railway sends SIGKILL 15 s after SIGTERM (railway.json drainingSeconds; its default is 0 s, which
+  // cut every shutdown short): finish or give up before that.
   const forceExitTimer = setTimeout(() => {
-    logger.error("Graceful shutdown timed out after 30s. Forcefully terminating.");
+    logger.error("Graceful shutdown timed out after 12s. Forcefully terminating.");
     process.exit(1);
-  }, 30000);
+  }, 12000);
   if (forceExitTimer.unref) forceExitTimer.unref();
 
   if (serverInstance) {
@@ -692,7 +647,7 @@ async function gracefulShutdown(signal) {
         logger.info("Database pool closed. Shutdown complete.");
         process.exit(0);
       } catch (dbErr) {
-        logger.error({ dbErr }, "Error closing database connection pool during shutdown");
+        logger.error({ err: dbErr }, "Error closing database connection pool during shutdown");
         process.exit(1);
       }
     });
@@ -707,14 +662,35 @@ async function gracefulShutdown(signal) {
 process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
 process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 
-process.on("unhandledRejection", (reason, promise) => {
-  logger.fatal({ err: reason, reason, promise }, "Unhandled Promise Rejection detected. Shutting down.");
-  process.exit(1);
+// A promise nobody caught is logged and the app keeps running: it says nothing about the state of the
+// rest of the process, and exiting took the whole site down for a mistake in one request (audit P3.1).
+process.on("unhandledRejection", (reason) => {
+  logger.error({ err: reason }, "Unhandled promise rejection (the app keeps running)");
 });
 
-process.on("uncaughtException", (error) => {
-  logger.fatal({ error }, "Uncaught Exception detected. Shutting down.");
+// An uncaught exception can leave anything half done, so the process still exits (Railway starts it
+// again: restartPolicyType ALWAYS in railway.json). First: the reason with its stack in the log, a crash
+// note the next start reports (services/crashReport.js), and the buffered activity rows saved, for at
+// most 3 seconds.
+let fatalInProgress = false;
+async function fatalExit(kind, err) {
+  process.exitCode = 1;
+  if (fatalInProgress) process.exit(1); // a second fatal error while going down
+  fatalInProgress = true;
+  try {
+    logger.fatal({ err, kind }, kind === "start-up" ? "Server start-up failed" : "Uncaught exception: the app exits and restarts");
+  } catch (_) {}
+  require("./services/crashReport").writeCrashNote(kind, err);
+  setTimeout(() => process.exit(1), 3000);
+  try {
+    const { flushActivityBuffer } = require("./middleware/activityTracker");
+    await flushActivityBuffer();
+  } catch (_) {}
   process.exit(1);
+}
+
+process.on("uncaughtException", (error) => {
+  fatalExit("uncaught exception", error);
 });
 
 // ============================================================
@@ -724,6 +700,8 @@ async function startServer() {
   try {
     await initializeDatabase();
     await sessionStoreReady;
+    // Says once, in the log and the audit log, why the previous run ended (if it crashed).
+    await require("./services/crashReport").reportPreviousCrash(logger);
     // Warm in-memory catalog caches right after DB init so first request is 0ms
     await Promise.allSettled([getMasterCatalog(), getSingersCatalog()]);
 
@@ -738,9 +716,8 @@ async function startServer() {
       serverInstance.on("error", reject);
     });
   } catch (error) {
-    logger.fatal({ error }, "Server startup failed");
     console.error("❌ Server startup failed:", error);
-    process.exit(1);
+    await fatalExit("start-up", error);
   }
 }
 
@@ -748,4 +725,4 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = { app, startServer, gracefulShutdown, sessionStore, verifyIngestUpgrade };
+module.exports = { app, startServer, gracefulShutdown, sessionStore, verifyIngestUpgrade, fatalExit };

@@ -6,6 +6,7 @@
 const Bulletin = require("../models/Bulletin");
 const notificationService = require("../services/notificationService");
 const { Sequelize } = require("sequelize");
+const { sendError, serverFailed } = require("../services/errorResponse");
 
 // ── Sanitize content to prevent XSS ──────────────────────────
 function sanitizeHtml(str) {
@@ -55,7 +56,7 @@ exports.listBulletins = async (req, res) => {
       showLoader: false
     });
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${error.message}</p>`);
+    serverFailed(req, res, error, "load the bulletins");
   }
 };
 
@@ -79,7 +80,7 @@ exports.bulletinDetail = async (req, res) => {
       showLoader: false
     });
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${error.message}</p>`);
+    serverFailed(req, res, error, "load this bulletin");
   }
 };
 
@@ -100,7 +101,7 @@ exports.adminListBulletins = async (req, res) => {
       pageTitle: "Manage Bulletins"
     });
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${error.message}</p>`);
+    serverFailed(req, res, error, "load the bulletins");
   }
 };
 
@@ -147,7 +148,7 @@ exports.adminCreateBulletin = async (req, res) => {
 
     res.redirect("/admin/bulletins");
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${error.message}</p>`);
+    serverFailed(req, res, error, "publish the bulletin");
   }
 };
 
@@ -155,7 +156,7 @@ exports.adminCreateBulletin = async (req, res) => {
 exports.adminEditBulletin = async (req, res) => {
   try {
     const bulletin = await Bulletin.findByPk(req.params.id);
-    if (!bulletin) return res.status(404).send("Bulletin not found");
+    if (!bulletin) return sendError(req, res, 404, { title: "Bulletin not found", message: "This bulletin does not exist or was deleted." });
 
     res.render("admin-bulletin-form", {
       bulletin,
@@ -164,7 +165,7 @@ exports.adminEditBulletin = async (req, res) => {
       pageTitle: "Edit Bulletin"
     });
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${error.message}</p>`);
+    serverFailed(req, res, error, "open the bulletin for editing");
   }
 };
 
@@ -172,7 +173,7 @@ exports.adminEditBulletin = async (req, res) => {
 exports.adminUpdateBulletin = async (req, res) => {
   try {
     const bulletin = await Bulletin.findByPk(req.params.id);
-    if (!bulletin) return res.status(404).send("Bulletin not found");
+    if (!bulletin) return sendError(req, res, 404, { title: "Bulletin not found", message: "This bulletin does not exist or was deleted." });
 
     const { title, content, category, status, is_pinned, expires_at, send_notification } = req.body;
     const cleanTitle = String(title || "").trim();
@@ -204,7 +205,7 @@ exports.adminUpdateBulletin = async (req, res) => {
 
     res.redirect("/admin/bulletins");
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${error.message}</p>`);
+    serverFailed(req, res, error, "save the bulletin");
   }
 };
 
@@ -217,7 +218,7 @@ exports.adminDeleteBulletin = async (req, res) => {
     }
     res.redirect("/admin/bulletins");
   } catch (error) {
-    res.status(500).send(`<h1>Error</h1><p>${error.message}</p>`);
+    serverFailed(req, res, error, "delete the bulletin");
   }
 };
 

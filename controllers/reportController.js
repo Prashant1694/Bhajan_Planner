@@ -4,6 +4,7 @@ const BhajanReport = require("../models/BhajanReport");
 const ActivityLog = require("../models/ActivityLog");
 const { getMasterCatalog } = require("../services/catalogCache");
 const { resolveVisitorId } = require("../middleware/activityTracker");
+const { serverFailed } = require("../services/errorResponse");
 
 function generateTicketCode() {
   const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -328,7 +329,7 @@ exports.showMyReportsPage = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error loading user reports page:`, error);
-    res.status(500).send("<h1>Error</h1><p>Failed to load reports page.</p>");
+    serverFailed(req, res, error, "load your reports");
   }
 };
 
@@ -432,7 +433,7 @@ exports.showAdminReports = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error loading admin reports:`, error);
-    res.status(500).send("<h1>Error</h1><p>Failed to load admin reports dashboard.</p>");
+    serverFailed(req, res, error, "load the reports");
   }
 };
 

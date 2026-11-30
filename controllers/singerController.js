@@ -9,6 +9,7 @@ const { timeSince, formatDateHuman, normalizeName } = require("../services/helpe
 const { invalidateSingerCache } = require("../services/catalogCache");
 const PinRules = require("../services/singerPinService");
 const { recordAudit } = require("../services/auditLog");
+const { serverFailed } = require("../services/errorResponse");
 
 // Rows whose column holds this name, ignoring case and surrounding spaces (how the Singers page
 // already matches history to people).
@@ -135,7 +136,7 @@ exports.showSingers = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showSingers error:`, error);
-    res.status(500).send("<h1>Error</h1><p>Failed to load singers directory.</p>");
+    serverFailed(req, res, error, "load the singers");
   }
 };
 
@@ -158,11 +159,7 @@ exports.addSinger = async (req, res) => {
     res.redirect("/admin/singers");
   } catch (error) {
     console.error(`[Req ${req.id || ""}] addSinger error:`, error);
-    res
-      .status(500)
-      .send(
-        '<h1>Error adding singer</h1><p>Failed to add singer.</p><a href="/admin/singers">Back</a>'
-      );
+    serverFailed(req, res, error, "add the singer");
   }
 };
 
@@ -218,11 +215,7 @@ exports.editSinger = async (req, res) => {
     res.redirect("/admin/singers");
   } catch (error) {
     console.error(`[Req ${req.id || ""}] editSinger error:`, error);
-    res
-      .status(500)
-      .send(
-        '<h1>Error editing singer</h1><p>Failed to edit singer.</p><a href="/admin/singers">Back</a>'
-      );
+    serverFailed(req, res, error, "save the singer");
   }
 };
 
@@ -243,11 +236,7 @@ exports.deleteSinger = async (req, res) => {
     res.redirect("/admin/singers");
   } catch (error) {
     console.error(`[Req ${req.id || ""}] deleteSinger error:`, error);
-    res
-      .status(500)
-      .send(
-        '<h1>Error deleting singer</h1><p>Failed to delete singer.</p><a href="/admin/singers">Back</a>'
-      );
+    serverFailed(req, res, error, "delete the singer");
   }
 };
 
@@ -466,7 +455,7 @@ exports.exportSingersCsv = async (req, res) => {
     res.send(lines.join("\r\n"));
   } catch (error) {
     console.error(`[Req ${req.id || ""}] exportSingersCsv error:`, error);
-    res.status(500).send("Failed to export singers CSV.");
+    serverFailed(req, res, error, "export the singers");
   }
 };
 

@@ -2,13 +2,14 @@
   "$schema": "https://railway.com/railway.schema.json",
   "build": {
     "builder": "NIXPACKS",
-    "buildCommand": "npm install --production"
+    "buildCommand": "npm ci --omit=dev"
   },
   "deploy": {
     "startCommand": "node app.js",
     "healthcheckPath": "/healthz",
-    "healthcheckTimeout": 30,
-    "restartPolicyType": "ON_FAILURE",
-    "restartPolicyMaxRetries": 5
+    "healthcheckTimeout": 120,
+    "restartPolicyType": "ALWAYS",
+    "numReplicas": 1,
+    "drainingSeconds": 15
   }
 }

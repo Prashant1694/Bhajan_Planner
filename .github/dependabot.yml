@@ -1,0 +1,22 @@
+# Weekly dependency updates as pull requests into develop (never main: main is production and only
+# gets what develop has proven). Minor and patch updates come grouped in one pull request; each major
+# update comes on its own. CI runs on every one; nothing merges by itself.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
