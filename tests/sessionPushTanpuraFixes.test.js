@@ -328,8 +328,8 @@ test("Push frontend & SW static guarantees", () => {
   assert.match(swSrc, /addEventListener\(["']notificationclick["']/);
   assert.match(swSrc, /addEventListener\(["']pushsubscriptionchange["']/);
   assert.match(swSrc, /BP_PUSH_RECEIVED/);
-  assert.ok(swSrc.includes("/css/native.css?v=6.8"));
-  assert.ok(swSrc.includes("/js/native-ui.js?v=6.8"));
+  assert.ok(swSrc.includes("/css/native.css?v=6.9"));
+  assert.ok(swSrc.includes("/js/native-ui.js?v=6.9"));
 
   assert.match(notifJs, /window\.BPPush\s*=/);
   assert.match(notifJs, /BP_PUSH_SUBSCRIPTION_CHANGED/);

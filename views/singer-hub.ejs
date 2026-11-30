@@ -810,8 +810,16 @@ function switchHubTab(tabName, btn) {
   }
 })();
 
+// The hub's dialogs open over the header and the bottom nav: out of the pane (audit P5.8).
+function showHubDialog(id) {
+  var dialog = document.getElementById(id);
+  if (!dialog) return;
+  if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(dialog);
+  dialog.style.display = 'flex';
+}
+
 function openChangePinModal() {
-  document.getElementById('changePinModal').style.display = 'flex';
+  showHubDialog('changePinModal');
   document.getElementById('pinChangeAlert').style.display = 'none';
   document.getElementById('currentPin').value = '';
   document.getElementById('newPin').value = '';
@@ -876,7 +884,7 @@ function editSongbookDetails(masterId, title, scale, notes) {
   document.getElementById('modalBhajanTitle').textContent = 'Bhajan: ' + title;
   document.getElementById('modalCustomScale').value = scale;
   document.getElementById('modalNotes').value = notes;
-  document.getElementById('editSongbookModal').style.display = 'flex';
+  showHubDialog('editSongbookModal');
 }
 
 function closeEditSongbookModal() {
@@ -968,7 +976,7 @@ if (!window.__singerHubDelegatedBound) {
 }
 
 function openPreferredScaleModal() {
-  document.getElementById('preferredScaleModal').style.display = 'flex';
+  showHubDialog('preferredScaleModal');
   document.getElementById('preferredScaleAlert').style.display = 'none';
 }
 
@@ -1065,8 +1073,7 @@ async function handlePreferredScaleSubmit(e) {
 
 <script>
 function openAdminSwitchModal() {
-  const modal = document.getElementById('adminSwitchModal');
-  if (modal) modal.style.display = 'flex';
+  showHubDialog('adminSwitchModal');
   const alert = document.getElementById('adminSwitchAlert');
   if (alert) alert.style.display = 'none';
   const pinInput = document.getElementById('adminSwitchSingerPin');
@@ -1127,5 +1134,5 @@ async function handleAdminSwitchSubmit(e) {
 <% } %>
 
 <% if (!locals.isShellFragment) { %>
-<script src="/js/session-audio-player.js?v=6.6"></script>
+<script src="/js/session-audio-player.js?v=6.7"></script>
 <% } %>

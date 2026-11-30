@@ -57,7 +57,7 @@
   <!-- Global CSS (v6.10) -->
   <link rel="stylesheet" href="/css/style.css?v=6.11">
   <link rel="stylesheet" href="/css/pwa.css?v=6.6">
-  <link rel="stylesheet" href="/css/notifications.css?v=6.7">
+  <link rel="stylesheet" href="/css/notifications.css?v=6.8">
   <link rel="stylesheet" href="/css/bulletin.css?v=6.5">
 
   <% if (!isEmbed && typeof showLoader !== "undefined" && showLoader) { %>
@@ -65,7 +65,7 @@
   <% } %>
 
   <% if (typeof isAdminPage !== "undefined" && isAdminPage) { %>
-    <link rel="stylesheet" href="/css/admin.css?v=6.7">
+    <link rel="stylesheet" href="/css/admin.css?v=6.8">
   <% } %>
 
   <% if (pageCSS && (!(typeof isAdminPage !== "undefined" && isAdminPage) || pageCSS !== "admin.css")) { %>
@@ -77,7 +77,7 @@
   <% } %>
 
   <!-- Native Polish Layer (Loaded Last) -->
-  <link rel="stylesheet" href="/css/native.css?v=6.8">
+  <link rel="stylesheet" href="/css/native.css?v=6.9">
 
   <%- include("../partials/theme-init") %>
 
@@ -214,8 +214,8 @@
 
   <!-- Global JS (v6.6) -->
   <script src="/js/haptics.js?v=6.6"></script>
-  <script src="/js/script.js?v=6.9"></script>
-  <script src="/js/native-ui.js?v=6.8"></script>
+  <script src="/js/script.js?v=6.10"></script>
+  <script src="/js/native-ui.js?v=6.9"></script>
   <% if (!isEmbed) { %>
     <script src="/js/pwa.js?v=6.9"></script>
     <script src="/js/notifications.js?v=6.9"></script>

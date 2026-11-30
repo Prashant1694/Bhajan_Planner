@@ -6,6 +6,15 @@
 
 @layer base, components, layout, overrides;
 
+/* The admin error, edit, archived and activity pages use --adm-* names that were defined nowhere, so their light
+   fallbacks showed in dark mode too (the error page's title and message were dark on dark; audit P5.9). */
+:root {
+  --adm-ink: var(--text);
+  --adm-muted: var(--ink-soft);
+  --adm-border: var(--border);
+  --adm-card-bg: var(--surface);
+}
+
 /* Fonts are loaded via <link> in the layout <head> (no render-blocking @import). */
 
 :root {
@@ -5686,6 +5695,12 @@ body.admin-page .adm-error-message {
   margin: 0 0 20px;
   color: var(--adm-muted, #5c5364);
   line-height: 1.55;
+}
+
+body.admin-page .adm-error-code-hint {
+  margin: -10px 0 20px;
+  color: var(--text-light, #8b8394);
+  font-size: 0.8rem;
 }
 
 body.admin-page .adm-error-actions {

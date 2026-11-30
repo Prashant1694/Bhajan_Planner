@@ -6,6 +6,16 @@
 (function (window) {
   "use strict";
 
+  // The pages keep the bar's height free at their end while it shows (app-shell.css, audit P5.6).
+  function reserveBarSpace() {
+    var bar = document.getElementById("stickySessionAudioBar");
+    if (!bar || typeof window.requestAnimationFrame !== "function") return;
+    window.requestAnimationFrame(function () {
+      var h = Math.ceil(bar.getBoundingClientRect().height);
+      if (h > 0) document.documentElement.style.setProperty("--sticky-audio-bar-h", h + "px");
+    });
+  }
+
   var audioElement = null;
   var currentSessionData = null;
   var stagedSessionData = null;
@@ -440,6 +450,7 @@
         bar.classList.add("is-visible");
       }
       document.body.classList.add("has-sticky-audio-bar");
+      reserveBarSpace();
 
       var targetSec = Math.max(0, parseInt(seconds, 10) || 0);
 
@@ -503,6 +514,7 @@
         bar.classList.add("is-visible");
       }
       document.body.classList.add("has-sticky-audio-bar");
+      reserveBarSpace();
 
       if (audio.paused) {
         if (window.LiveStreamPlayer && typeof window.LiveStreamPlayer.stop === "function") {
@@ -636,6 +648,7 @@
         bar.style.setProperty("transform", "translateY(200%)", "important");
       }
       document.body.classList.remove("has-sticky-audio-bar");
+      document.documentElement.style.removeProperty("--sticky-audio-bar-h");
       document.body.classList.remove("has-active-session-audio");
       this.closeMarkersMenu();
       if (audioElement) {

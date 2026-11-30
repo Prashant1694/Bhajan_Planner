@@ -32,6 +32,10 @@
   --shell-sidebar-width: 0px;
   --shell-header-height: 70px;
   --shell-bottom-nav-height: 52px;
+  /* What sits above the floating bottom nav clears the capsule and its 14 px gap from the bottom edge
+     (audit P5.6: the audio bar and the install banner used the height alone and covered the capsule). */
+  --shell-bottom-nav-gap: 14px;
+  --shell-bottom-nav-offset: calc(var(--shell-bottom-nav-height) + var(--shell-bottom-nav-gap));
 }
 
 [data-theme="dark"],
@@ -1695,15 +1699,16 @@ body.shell-body .tanpura-floating-widget:not(.visible):not(.is-playing) {
   }
 }
 
-/* Mobile & Tablet: stack bottom content, Session Audio Bar, and PWA banner cleanly above Bottom Nav */
-@media (max-width: 1023px) {
+/* Mobile & Tablet: stack bottom content, Session Audio Bar, and PWA banner cleanly above Bottom Nav (up to
+   1024 px, like the bottom nav itself: at exactly 1024 px the bar sat on the nav; audit P5.6) */
+@media (max-width: 1024px) {
   .shell-pane,
   .shell-detail-body {
     padding-bottom: calc(var(--shell-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 28px);
   }
 
   body.shell-body .sticky-audio-bar {
-    bottom: calc(var(--shell-bottom-nav-height) + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(var(--shell-bottom-nav-offset) + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   body.shell-body .sticky-audio-bar:not(.is-visible) {
@@ -1715,7 +1720,7 @@ body.shell-body .tanpura-floating-widget:not(.visible):not(.is-playing) {
   }
 
   body.shell-body .pwa-install-banner {
-    bottom: calc(var(--shell-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 10px) !important;
+    bottom: calc(var(--shell-bottom-nav-offset) + env(safe-area-inset-bottom, 0px) + 10px) !important;
   }
 }
 
@@ -1896,4 +1901,18 @@ body.shell-body .tanpura-floating-widget:not(.visible):not(.is-playing) {
 
 [data-theme="dark"] .shell-ptr {
   background: #2a2520;
+}
+
+/* While the session audio bar shows, the end of a page scrolls clear of it: the body state was set, but nothing
+   kept the space free (audit P5.6). --sticky-audio-bar-h is the bar's height, set by the player. */
+body.shell-body.has-sticky-audio-bar .shell-pane,
+body.shell-body.has-sticky-audio-bar .shell-detail-body {
+  padding-bottom: calc(var(--sticky-audio-bar-h, 120px) + 24px) !important;
+}
+
+@media screen and (max-width: 1024px) {
+  body.shell-body.has-sticky-audio-bar .shell-pane,
+  body.shell-body.has-sticky-audio-bar .shell-detail-body {
+    padding-bottom: calc(var(--shell-bottom-nav-offset) + env(safe-area-inset-bottom, 0px) + var(--sticky-audio-bar-h, 120px) + 16px) !important;
+  }
 }

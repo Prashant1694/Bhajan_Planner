@@ -199,6 +199,8 @@ function showDetails(deity, singer, bhajan, scale, speed) {
   if (mSpeed) mSpeed.textContent = formattedSpeed;
   const modal = document.getElementById("detailsModal");
   if (modal) {
+    // Over the header and the bottom nav: out of the pane (audit P5.8).
+    if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(modal);
     modal.classList.add("show");
     modal.style.display = "flex";
   }

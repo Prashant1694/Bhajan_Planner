@@ -95,3 +95,52 @@ test("P5.10: a table cell without a label has no empty label gutter on phones; a
   assert.match(admin, /\.admin-layout \{\s*display: flex;\s*height: 100vh;\s*height: 100dvh;/);
   assert.match(admin, /height: 100vh;\s*height: 100dvh;\s*min-width: 0;/);
 });
+
+test("P5.8: dialogs that open by display move to <body> when they open, and count as open while they show", () => {
+  const nativeUi = read("public/js/native-ui.js");
+  assert.match(nativeUi, /function isOpenOverlay\(m\)/);
+  assert.match(nativeUi, /!m\._bpHomeMarker\.isConnected && !isOpenOverlay\(m\)/);
+  const teleport = /window\.BPModal\.teleport\(/;
+  for (const [rel, count] of [["views/bhajan-details.ejs", 2], ["views/master-bank.ejs", 2], ["public/js/script.js", 1]]) {
+    const n = (read(rel).match(new RegExp(teleport.source, "g")) || []).length;
+    assert.ok(n >= count, `${rel} moves its dialogs to <body> (${n})`);
+  }
+  const hub = read("views/singer-hub.ejs");
+  assert.match(hub, /function showHubDialog\(id\)/);
+  for (const id of ["changePinModal", "editSongbookModal", "preferredScaleModal", "adminSwitchModal"]) {
+    assert.ok(hub.includes(`showHubDialog('${id}')`), `${id} opens through showHubDialog`);
+  }
+  const notifications = read("public/css/notifications.css");
+  assert.match(notifications, /\.notif-panel \{[\s\S]*?z-index: 9996;/);
+  assert.match(notifications, /\.notif-overlay \{[\s\S]*?z-index: 9995;/);
+});
+
+test("P5.6: what sits above the bottom nav clears the capsule and its gap; the audio bar's space is kept free", () => {
+  const shell = read("public/css/app-shell.css");
+  assert.match(shell, /--shell-bottom-nav-offset: calc\(var\(--shell-bottom-nav-height\) \+ var\(--shell-bottom-nav-gap\)\);/);
+  assert.match(shell, /\.sticky-audio-bar \{\s*bottom: calc\(var\(--shell-bottom-nav-offset\)/);
+  assert.match(shell, /\.pwa-install-banner \{\s*bottom: calc\(var\(--shell-bottom-nav-offset\)/);
+  assert.match(shell, /body\.shell-body\.has-sticky-audio-bar \.shell-pane,/);
+  assert.match(read("public/css/native.css"), /--bp-nav-h: 66px;/);
+  const player = read("public/js/session-audio-player.js");
+  assert.match(player, /setProperty\("--sticky-audio-bar-h", h \+ "px"\)/);
+  assert.match(player, /removeProperty\("--sticky-audio-bar-h"\)/);
+});
+
+test("P5.7: on tablets the phone-only rules leave the live-stream studio alone", () => {
+  const native = read("public/css/native.css");
+  assert.match(native, /input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\.ls-studio-wrap \*\)/);
+  assert.match(native, /^\s*button:not\(:disabled\):not\(\.ls-studio-wrap \*\):active,/m);
+  assert.match(native, /html body:has\(\.ls-studio-wrap\) #mobileBottomCapsule\.native-bottom-nav\.mobile-bottom-capsule/);
+});
+
+test("P5.4 and P5.9: the admin error page uses the classes admin.css styles, and its --adm-* names exist", () => {
+  const view = read("views/admin-error.ejs");
+  assert.match(view, /class="admin-card adm-error-card"/);
+  assert.match(view, /class="adm-error-code"/);
+  assert.match(view, /class="adm-error-title"/);
+  const admin = read("public/css/admin.css");
+  for (const token of ["--adm-ink: var(--text);", "--adm-muted: var(--ink-soft);", "--adm-border: var(--border);", "--adm-card-bg: var(--surface);"]) {
+    assert.ok(admin.includes(token), token);
+  }
+});

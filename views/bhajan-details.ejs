@@ -1026,6 +1026,8 @@
     if (!modal) return;
     document.getElementById('reportFormBody').style.display = 'block';
     document.getElementById('reportSuccessBody').style.display = 'none';
+    // Over the header and the bottom nav: out of the details sheet (audit P5.8).
+    if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(modal);
     modal.style.display = 'flex';
   };
 
@@ -1178,7 +1180,10 @@
       if (form) form.style.display = 'block';
     }
 
-    if (modal) modal.style.display = 'flex';
+    if (modal) {
+      if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(modal);
+      modal.style.display = 'flex';
+    }
   };
 
   window.closeSongbookModal = function() {

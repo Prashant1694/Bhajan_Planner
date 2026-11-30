@@ -37,7 +37,7 @@
   --bp-dur-sheet: 320ms;
 
   /* Layout Constants */
-  --bp-nav-h: 62px;
+  --bp-nav-h: 66px; /* the capsule (52 px) and its 14 px gap from the bottom edge (P5.6) */
   --bp-header-h: 56px;
 
   /* Z-Index Hierarchy */
@@ -121,11 +121,12 @@ body {
   min-height: 100dvh;
 }
 
-/* Prevent iOS auto-zoom on input focus by guaranteeing 16px font-size */
+/* Prevent iOS auto-zoom on input focus by guaranteeing 16px font-size (not in the live-stream studio, whose
+   compact controls it blew up; audit P5.7) */
 @media (max-width: 768px) {
-  input:not([type="checkbox"]):not([type="radio"]),
-  select,
-  textarea {
+  input:not([type="checkbox"]):not([type="radio"]):not(.ls-studio-wrap *),
+  select:not(.ls-studio-wrap *),
+  textarea:not(.ls-studio-wrap *) {
     font-size: 16px !important;
   }
 }
@@ -162,17 +163,18 @@ p, .description, .card-desc {
 
 /* ── 4. Press Feedback & Haptics ──────────────────────────────────────────── */
 @media (hover: none) {
-  button:not(:disabled):active,
-  .button:not(:disabled):active,
-  .btn:not(:disabled):active,
+  /* (Not in the live-stream studio: its controls are dragged and held, and shrank under the finger; P5.7) */
+  button:not(:disabled):not(.ls-studio-wrap *):active,
+  .button:not(:disabled):not(.ls-studio-wrap *):active,
+  .btn:not(:disabled):not(.ls-studio-wrap *):active,
   .nav-tab:active,
   .glass-bhajan-card:active,
   .card-action-btn-primary:active,
-  .admin-action-btn:active,
+  .admin-action-btn:not(.ls-studio-wrap *):active,
   .card-action-btn:active,
   .card-title-link:active,
   .capsule-nav-item:active,
-  .tab-btn:active {
+  .tab-btn:not(.ls-studio-wrap *):active {
     transform: scale(0.965) !important;
     opacity: 0.82 !important;
     transition: transform 120ms ease, opacity 120ms ease !important;
@@ -1030,4 +1032,14 @@ html body :is(a, button, summary, select, [role="button"], [tabindex]:not(input)
   input[type="checkbox"], input[type="radio"], input[type="range"], input[type="button"], input[type="submit"]):focus-visible {
   outline: 2px solid var(--primary, #d98a2b) !important;
   outline-offset: 2px !important;
+}
+
+/* The live-stream studio uses the whole screen on tablets: the admin bottom nav floated over its faders and
+   channel strips (audit P5.7). The top bar's menu still navigates. */
+@media (max-width: 1024px) {
+  /* (Outranks body.admin-page #mobileBottomCapsule.native-bottom-nav { display: block !important } above) */
+  html body:has(.ls-studio-wrap) #mobileBottomCapsule.native-bottom-nav.mobile-bottom-capsule,
+  html body:has(.ls-studio-wrap) .mobile-bottom-capsule.native-bottom-nav {
+    display: none !important;
+  }
 }

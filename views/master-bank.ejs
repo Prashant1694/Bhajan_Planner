@@ -1716,6 +1716,7 @@
 
       var modal = document.getElementById('adminEditBhajanModal');
       if (modal) {
+        if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(modal);
         modal.style.display = 'flex';
         modal.classList.add('show');
       }
@@ -1754,6 +1755,7 @@
 
       var modal = document.getElementById('adminEditBhajanModal');
       if (modal) {
+        if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(modal);
         modal.style.display = 'flex';
         modal.classList.add('show');
       }

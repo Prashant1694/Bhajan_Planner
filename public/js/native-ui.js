@@ -314,12 +314,18 @@
     document.body.appendChild(m);
   }
 
+  // Open: shown by a class (.modal.show, a sheet) or, for dialogs that open by display, an inline display.
+  function isOpenOverlay(m) {
+    if (m.classList.contains("show") || m.classList.contains("active") || m.classList.contains("open")) return true;
+    return Boolean(m.style.display) && m.style.display !== "none";
+  }
+
   function sweepTeleported() {
     for (var i = teleported.length - 1; i >= 0; i--) {
       var m = teleported[i];
       if (m.parentElement !== document.body) {
         teleported.splice(i, 1);
-      } else if (m._bpHomeMarker && !m._bpHomeMarker.isConnected && !m.classList.contains("show")) {
+      } else if (m._bpHomeMarker && !m._bpHomeMarker.isConnected && !isOpenOverlay(m)) {
         m.parentNode.removeChild(m);
         teleported.splice(i, 1);
       }
@@ -357,7 +363,7 @@
         for (var i = 0; i < records.length; i++) {
           var r = records[i];
           if (r.type === "attributes") {
-            if (isModalLike(r.target)) {
+            if (isModalLike(r.target) || r.target._bpHomeMarker) {
               check = true;
               sweep = true;
             }

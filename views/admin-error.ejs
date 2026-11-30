@@ -1,7 +1,7 @@
 <div class="adm-error-wrap">
-  <div class="adm-card adm-error-card">
-    <div class="adm-error-badge"><%= typeof statusCode !== 'undefined' ? statusCode : 403 %></div>
-    <h1><%= typeof errorTitle !== 'undefined' ? errorTitle : 'Access Restricted' %></h1>
+  <div class="admin-card adm-error-card">
+    <div class="adm-error-code"><%= typeof statusCode !== 'undefined' ? statusCode : 403 %></div>
+    <h1 class="adm-error-title"><%= typeof errorTitle !== 'undefined' ? errorTitle : 'Access Restricted' %></h1>
     <p class="adm-error-message">
       <%= typeof errorMessage !== 'undefined' ? errorMessage : 'You do not have permission to view this section.' %>
     </p>
