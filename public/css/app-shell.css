@@ -1803,3 +1803,85 @@ body.shell-body .tanpura-floating-widget:not(.visible):not(.is-playing) {
     padding: 0;
   }
 }
+
+/* A short message over the page, with an optional Retry (app-shell-router.js showShellToast; audit P4.2). */
+.shell-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  z-index: 10060;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(92vw, 520px);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(34, 30, 42, 0.94);
+  color: #ffffff;
+  font-size: 13.5px;
+  line-height: 1.4;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 12px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.shell-toast.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+.shell-toast-action {
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--primary, #d98a2b);
+  color: #ffffff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .shell-toast {
+  background: rgba(245, 240, 232, 0.96);
+  color: #221e2a;
+}
+
+/* Pull down at the top of a page to refresh it, in the installed app (app-shell-router.js; audit P4.4). */
+.shell-ptr {
+  position: fixed;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  z-index: 10055;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: var(--primary, #d98a2b);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  font-size: 18px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -12px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.shell-ptr.is-pulling {
+  opacity: 0.85;
+  transform: translate(-50%, 0);
+}
+
+.shell-ptr.is-ready {
+  opacity: 1;
+  transform: translate(-50%, 8px);
+}
+
+[data-theme="dark"] .shell-ptr {
+  background: #2a2520;
+}

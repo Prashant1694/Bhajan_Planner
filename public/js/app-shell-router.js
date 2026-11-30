@@ -628,8 +628,88 @@
     }
   }
 
+  // ── Toast (a short message over the page, with an optional Retry) ──────────
+  let shellToastTimer = null;
+  function showShellToast(message, onRetry) {
+    let toast = document.getElementById("shellToast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "shellToast";
+      toast.className = "shell-toast";
+      toast.setAttribute("role", "status");
+      toast.setAttribute("aria-live", "polite");
+      document.body.appendChild(toast);
+    }
+    const hide = () => toast.classList.remove("is-visible");
+    toast.replaceChildren();
+    const text = document.createElement("span");
+    text.className = "shell-toast-text";
+    text.textContent = message;
+    toast.appendChild(text);
+    if (typeof onRetry === "function") {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "shell-toast-action";
+      btn.textContent = "Retry";
+      btn.addEventListener("click", () => {
+        hide();
+        onRetry();
+      });
+      toast.appendChild(btn);
+    }
+    toast.classList.add("is-visible");
+    clearTimeout(shellToastTimer);
+    shellToastTimer = setTimeout(hide, typeof onRetry === "function" ? 8000 : 4000);
+  }
+
+  // The page cache only speeds up going back to a page: anything that may have changed what pages show
+  // empties it (signing in or out, any form or change sent to the server; audit P4.2).
+  function invalidateFragmentCache() {
+    fragmentCache.clear();
+  }
+
+  // A page load that has not answered after this is given up (audit P4.4: it waited for ever, with the
+  // skeleton showing). Form submissions are not cut short: the server may still be saving them.
+  const FRAGMENT_TIMEOUT_MS = 10000;
+  // Set when a page could not be loaded (offline, too slow): the connection coming back refreshes.
+  let lastLoadFailed = false;
+
+  function fetchWithTimeout(reqUrl, opts, abortSignal) {
+    if (opts.method !== "GET") return fetch(reqUrl, opts);
+    const ctl = new AbortController();
+    const forward = () => ctl.abort();
+    if (abortSignal) {
+      if (abortSignal.aborted) ctl.abort();
+      else abortSignal.addEventListener("abort", forward, { once: true });
+    }
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      ctl.abort();
+    }, FRAGMENT_TIMEOUT_MS);
+    return fetch(reqUrl, Object.assign({}, opts, { signal: ctl.signal }))
+      .catch((err) => {
+        if (timedOut) {
+          const slow = new Error("The page took too long to load.");
+          slow.name = "TimeoutError";
+          throw slow;
+        }
+        throw err;
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (abortSignal) abortSignal.removeEventListener("abort", forward);
+      });
+  }
+
   // ── Fragment Fetch & DOM Mount Engine ────────────────────────────────────
-  async function fetchAndMountFragment(url, container, abortSignal, fetchOptions) {
+  // mountOptions.bypassCache: a refresh (or a pane marked stale) asks the server, never the page cache.
+  async function fetchAndMountFragment(url, container, abortSignal, fetchOptions, mountOptions) {
+    const bypassCache = Boolean(mountOptions && mountOptions.bypassCache);
+    // The pane already shows a page: when no new one comes (offline, too slow, the app restarting), that
+    // page stays and a toast says so, instead of an "Offline" card over it (audit P4.2, P4.4).
+    const showsPage = Boolean(container && container.childElementCount > 0 &&
+      !container.querySelector(".shell-skeleton-wrap") && !container.querySelector(".shell-offline-state"));
     const reqUrl = stripHash(url);
     const opts = Object.assign(
       {
@@ -654,18 +734,23 @@
       );
     }
 
+    if (bypassCache) opts.cache = "no-store";
+
     const reqKey = stripHash(reqUrl);
-    if (!fetchOptions && opts.method === "GET" && inFlightPrefetches.has(reqKey)) {
+    if (!bypassCache && !fetchOptions && opts.method === "GET" && inFlightPrefetches.has(reqKey)) {
       // The touch-start/hover prefetch of this page is still running: use it rather than asking
       // the server twice (at most 4 s, then fetch normally).
       await Promise.race([inFlightPrefetches.get(reqKey), new Promise((r) => setTimeout(r, 4000))]);
       if (abortSignal && abortSignal.aborted) throw new DOMException("Navigation aborted", "AbortError");
     }
-    const cached = (!fetchOptions && opts.method === "GET") ? fragmentCache.get(reqKey) : null;
+    const cached = (!bypassCache && !fetchOptions && opts.method === "GET") ? fragmentCache.get(reqKey) : null;
     let html;
-    // An error page is shown but never kept in the page cache: the next visit asks the server again
-    // (audit P3.7).
+    // Kept in the page cache: a fresh, successful answer to a GET. Never an error page (audit P3.7), the
+    // result of a POST, or what a redirect led to under the address asked for (a sign-in page cached as
+    // "My Hub" kept sending a singer back to it after signing in; audit P4.2).
     let okAnswer = true;
+    let fresh = false;
+    let redirectedAway = false;
     let resolvedUrl = url;
     let fragmentRoot;
     let pageTitle = "Bhajan Planner";
@@ -684,8 +769,36 @@
       const doc = parser.parseFromString(html, "text/html");
       fragmentRoot = doc.querySelector(".shell-fragment-root") || doc.body;
     } else {
-      const res = await fetch(reqUrl, opts);
-      okAnswer = res.ok;
+      let res = null;
+      let failure = null;
+      try {
+        res = await fetchWithTimeout(reqUrl, opts, abortSignal);
+      } catch (err) {
+        if (err && err.name === "AbortError" && abortSignal && abortSignal.aborted) throw err;
+        failure = err;
+      }
+      const noPage = failure || res.status === 503;
+      if (noPage || (!res.ok && showsPage && bypassCache)) {
+        if (noPage) lastLoadFailed = true;
+        const why = failure && failure.name === "TimeoutError"
+          ? "The page is taking too long to load."
+          : noPage ? "You appear to be offline." : "Could not refresh this page.";
+        const retry = bypassCache ? () => refreshCurrent() : () => navigate(url);
+        if (showsPage) {
+          showShellToast(`${why} The page shows what it had.`, retry);
+          return null;
+        }
+        // Nothing to keep: a copy of this page from earlier in this visit, however old, before the Offline card.
+        const earlier = opts.method === "GET" ? fragmentCache.get(reqKey) : null;
+        if (earlier && noPage) {
+          showShellToast(`${why} This is the page as it was earlier.`, retry);
+          return mountEarlierCopy(earlier, container, abortSignal);
+        }
+        if (failure) throw failure;
+      }
+      fresh = true;
+      okAnswer = res.ok && opts.method === "GET";
+      if (okAnswer) lastLoadFailed = false;
 
       if (res.status === 503) {
         let offlineMsg = "You appear to be offline. Please check your connection and try again.";
@@ -728,6 +841,8 @@
         } catch (_) {}
       }
 
+      redirectedAway = Boolean(res.redirected) || extractPathname(resolvedUrl) !== extractPathname(reqUrl);
+
       // Preserve client hash if route didn't redirect elsewhere
       const hashIdx = url.indexOf("#");
       if (hashIdx >= 0 && extractPathname(resolvedUrl) === extractPathname(url) && !resolvedUrl.includes("#")) {
@@ -751,7 +866,7 @@
       pageJs = fragmentRoot.getAttribute("data-page-js") || "";
       csrfToken = fragmentRoot.getAttribute("data-csrf-token") || "";
 
-      if (okAnswer) fragmentCache.set(reqKey, {
+      if (okAnswer && !redirectedAway) fragmentCache.set(reqKey, {
         html: fragmentRoot.innerHTML,
         pageTitle,
         pageCss,
@@ -794,13 +909,14 @@
 
     // Swap container HTML
     container.innerHTML = fragmentRoot.innerHTML;
+    delete container.dataset.userEdited;
 
     await executeContainerScripts(container, pageJs);
 
     // Run idempotent page enhancements
     if (typeof window.initPageEnhancements === "function") {
       try {
-        window.initPageEnhancements(container);
+        window.initPageEnhancements(container, resolvedUrl);
       } catch (err) {
         console.error("[AppShell] initPageEnhancements error:", err);
       }
@@ -814,7 +930,8 @@
     applyReportDots();
 
     const cleanResolvedUrl = normalizeInternalUrl(resolvedUrl);
-    if (okAnswer) fragmentCache.set(stripHash(cleanResolvedUrl), {
+    // (A page shown from the cache keeps its age: rewriting it here kept a page visited often for ever.)
+    if (fresh && okAnswer) fragmentCache.set(stripHash(cleanResolvedUrl), {
       html: fragmentRoot.innerHTML,
       pageTitle,
       pageCss,
@@ -832,6 +949,25 @@
       resolvedUrl: cleanResolvedUrl,
       pageTitle
     };
+  }
+
+  // Shows a page from the in-memory cache (offline, nothing newer to show).
+  async function mountEarlierCopy(entry, container, abortSignal) {
+    const doc = new DOMParser().parseFromString(entry.html, "text/html");
+    const root = doc.body;
+    if (entry.pageCss) await ensureStylesheet(entry.pageCss);
+    if (abortSignal && abortSignal.aborted) return null;
+    container.innerHTML = root.innerHTML;
+    delete container.dataset.userEdited;
+    await executeContainerScripts(container, entry.pageJs);
+    if (typeof window.initPageEnhancements === "function") {
+      try {
+        window.initPageEnhancements(container, entry.resolvedUrl);
+      } catch (err) {
+        console.error("[AppShell] initPageEnhancements error:", err);
+      }
+    }
+    return { resolvedUrl: entry.resolvedUrl, pageTitle: entry.pageTitle || "Bhajan Planner" };
   }
 
   async function executeContainerScripts(container, pageJs) {
@@ -1009,7 +1145,7 @@
       syncContextualWidgets();
 
       if (typeof window.initPageEnhancements === "function") {
-        try { window.initPageEnhancements(body); } catch (_) {}
+        try { window.initPageEnhancements(body, currentDetailUrl); } catch (_) {}
       }
       if (typeof window.BPWirePwaButtons === "function") {
         try { window.BPWirePwaButtons(); } catch (_) {}
@@ -1038,7 +1174,9 @@
       renderDetailSkeleton();
       startProgress();
       try {
-        const result = await fetchAndMountFragment(normUrl, body, detailAbort.signal);
+        const result = await fetchAndMountFragment(normUrl, body, detailAbort.signal, undefined, {
+          bypassCache: Boolean(opts.forceReload)
+        });
         finishProgress();
         if (!result) return;
 
@@ -1054,7 +1192,11 @@
             pane.innerHTML = body.innerHTML;
             body.innerHTML = "";
             if (typeof window.initPageEnhancements === "function") {
-              window.initPageEnhancements(pane);
+              try {
+                window.initPageEnhancements(pane, result.resolvedUrl);
+              } catch (err) {
+                console.error("[AppShell] initPageEnhancements error:", err);
+              }
             }
             pane.scrollTop = 0;
           }
@@ -1192,6 +1334,8 @@
 
     if (paneAbort) paneAbort.abort();
     paneAbort = new AbortController();
+    // A refresh, or a pane marked stale (signed in, a bhajan marked ...), asks the server (audit P4.2).
+    const bypassCache = Boolean(opts.forceReload || paneState[tabKey].stale);
 
     if (!paneState[tabKey].loaded) {
       pane.innerHTML = `
@@ -1210,7 +1354,8 @@
         desiredUrl,
         pane,
         paneAbort.signal,
-        opts.fetchOptions
+        opts.fetchOptions,
+        { bypassCache }
       );
       finishProgress();
       if (!result) return;
@@ -1235,7 +1380,9 @@
       finishProgress();
       if (err && err.name === "AbortError") return;
       console.error("[AppShell] Pane fetch error:", err);
-      if (!paneState[tabKey].loaded) {
+      if (paneState[tabKey].loaded) {
+        showShellToast("Could not reach the server. The page shows what it had.", () => refreshCurrent());
+      } else {
         pane.innerHTML = `
           <div class="shell-offline-state">
             <div class="shell-offline-card">
@@ -1288,7 +1435,7 @@
           await executeContainerScripts(body, pageJs);
           syncContextualWidgets();
           if (typeof window.initPageEnhancements === "function") {
-            try { window.initPageEnhancements(body); } catch (_) {}
+            try { window.initPageEnhancements(body, reqKey); } catch (_) {}
           }
         }
       })
@@ -1480,6 +1627,97 @@
     });
   }
 
+  // Something typed in the showing page (a form half filled): it is not refreshed under the user.
+  function activeViewIsEdited() {
+    const view = detailOpen ? getDetailBodyEl() : getPaneEl(activeTab);
+    return Boolean(view && view.dataset.userEdited === "1");
+  }
+
+  document.addEventListener(
+    "input",
+    (e) => {
+      const view = e.target && e.target.closest && e.target.closest(".shell-pane, #shellDetailBody");
+      if (view) view.dataset.userEdited = "1";
+    },
+    true
+  );
+
+  // Back online after a page could not be loaded: load it now (audit P4.4).
+  window.addEventListener("online", () => {
+    if (lastLoadFailed && !activeViewIsEdited()) refreshCurrent();
+  });
+
+  // Back in the app after more than 3 minutes away (another app, the phone locked): the page may be old.
+  const REVALIDATE_AFTER_HIDDEN_MS = 3 * 60 * 1000;
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      return;
+    }
+    if (hiddenAt && Date.now() - hiddenAt > REVALIDATE_AFTER_HIDDEN_MS && !activeViewIsEdited()) {
+      hiddenAt = 0;
+      refreshCurrent();
+    }
+  });
+
+  // Pull down at the top of a page to refresh it, in the installed app (a browser has its own).
+  function isStandaloneApp() {
+    return Boolean((window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true);
+  }
+
+  function bindPullToRefresh() {
+    const PULL_PX = 70;
+    let startY = null;
+    let indicator = null;
+    const view = () => (detailOpen ? getDetailBodyEl() : getPaneEl(activeTab));
+    const hide = () => {
+      if (indicator) indicator.classList.remove("is-pulling", "is-ready");
+    };
+    document.addEventListener(
+      "touchstart",
+      (e) => {
+        startY = null;
+        if (!isStandaloneApp() || e.touches.length !== 1) return;
+        const v = view();
+        if (!v || v.scrollTop > 0 || !v.contains(e.target)) return;
+        startY = e.touches[0].clientY;
+      },
+      { passive: true }
+    );
+    document.addEventListener(
+      "touchmove",
+      (e) => {
+        if (startY === null) return;
+        const dy = e.touches[0].clientY - startY;
+        if (dy < 12) return;
+        if (!indicator) {
+          indicator = document.createElement("div");
+          indicator.className = "shell-ptr";
+          indicator.setAttribute("aria-hidden", "true");
+          indicator.textContent = "↓";
+          document.body.appendChild(indicator);
+        }
+        indicator.classList.add("is-pulling");
+        indicator.classList.toggle("is-ready", dy >= PULL_PX);
+        indicator.textContent = dy >= PULL_PX ? "↻" : "↓";
+      },
+      { passive: true }
+    );
+    document.addEventListener(
+      "touchend",
+      () => {
+        if (startY === null) return;
+        startY = null;
+        const ready = Boolean(indicator && indicator.classList.contains("is-ready"));
+        hide();
+        if (ready) refreshCurrent();
+      },
+      { passive: true }
+    );
+  }
+  bindPullToRefresh();
+
   function refreshCurrent() {
     if (detailOpen && currentDetailUrl) {
       return loadDetailRoute(currentDetailUrl, {
@@ -1528,6 +1766,7 @@
 
     // Mark personalized panes stale so next switch reflects new identity & bookmarks
     markStale(["home", "bank", "singer", "hub"]);
+    invalidateFragmentCache();
   }
 
   // ── Sidebar Drawer Controls ──────────────────────────────────────────────
@@ -1783,17 +2022,28 @@
       }
 
       markStale(["home", "plan", "hub"]);
+      invalidateFragmentCache();
 
-      switchTabInternal("singer", dest.pathname, {
-        forceReload: true,
-        silentHaptic: true,
-        fetchOptions: {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "X-CSRF-Token": getCsrfToken()
-          },
-          body: bodyParams.toString()
+      Promise.resolve(
+        switchTabInternal("singer", dest.pathname, {
+          forceReload: true,
+          silentHaptic: true,
+          fetchOptions: {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "X-CSRF-Token": getCsrfToken()
+            },
+            body: bodyParams.toString()
+          }
+        })
+      ).then(() => {
+        // Still the same form on the page: nothing came back (no connection). Say so, and let it be sent
+        // again (audit P4.2: the button stayed disabled and nothing happened).
+        if (form.isConnected) {
+          if (submitBtn) submitBtn.disabled = false;
+          delete form.dataset.submitting;
+          showShellToast("Your form could not be sent. Check the connection and send it again.");
         }
       });
     }
@@ -2005,6 +2255,8 @@
     back,
     refreshCurrent,
     markStale,
+    invalidateCache: invalidateFragmentCache,
+    toast: showShellToast,
     onAuthChange,
     syncContextualWidgets,
     prefetchTab,
@@ -2054,7 +2306,7 @@
     scrollHashOrTop(body, url);
     if (typeof window.initPageEnhancements === "function") {
       try {
-        window.initPageEnhancements(body);
+        window.initPageEnhancements(body, url);
       } catch (e) {
         console.warn("[AppShell] initPageEnhancements SSR detail error:", e);
       }

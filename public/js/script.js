@@ -97,8 +97,28 @@ function getGlobalCsrfToken() {
         }
       }
     }
-    return originalFetch.call(this, url, opts);
+    const sent = originalFetch.call(this, url, opts);
+    // A change sent to the server (a bookmark, a report, a form): pages kept by the app shell may now be out
+    // of date, so its page cache is emptied once the answer comes (audit P4.2). Activity pings do not count.
+    if (["POST", "PUT", "PATCH", "DELETE"].indexOf(method) !== -1 && isSameOriginRequest(url) && !isActivityPing(url)) {
+      sent.then(
+        () => {
+          if (window.AppShell && typeof window.AppShell.invalidateCache === "function") window.AppShell.invalidateCache();
+        },
+        () => {}
+      );
+    }
+    return sent;
   };
+
+  function isActivityPing(url) {
+    try {
+      const raw = typeof Request !== "undefined" && url instanceof Request ? url.url : String(url);
+      return new URL(raw, window.location.href).pathname.indexOf("/api/activity/") === 0;
+    } catch {
+      return false;
+    }
+  }
 
   // Bubble-phase submit guard: runs only if validation & shell router did NOT call preventDefault()
   document.addEventListener("submit", function (e) {
@@ -561,7 +581,19 @@ function initSongbookPicker(root) {
   });
 }
 
-function initSubmitFormPage(root) {
+// The query of the page being set up. Inside the app shell that is the page the router just loaded, which is
+// not yet the address bar's (the router commits the address after the page's scripts ran): "Schedule this
+// bhajan" opened an empty Mark form (audit P4.3).
+function pageQuery(url) {
+  if (!url) return window.location.search;
+  try {
+    return new URL(url, window.location.origin).search;
+  } catch {
+    return window.location.search;
+  }
+}
+
+function initSubmitFormPage(root, url) {
   const scope = root || document;
   const form = scope.querySelector("#bhajanForm") || document.getElementById("bhajanForm");
   if (!form) return;
@@ -1053,7 +1085,7 @@ function initSubmitFormPage(root) {
 
   // Handle Songbook / Master Bank URL prefill query params
   try {
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(pageQuery(url));
     const prefillTitle = params.get("prefill_title");
     const prefillDeity = params.get("prefill_deity");
     const prefillScale = params.get("prefill_scale");
@@ -1209,9 +1241,10 @@ function initSubmitFormPage(root) {
   });
 }
 
-function initPageEnhancements(root) {
+// url: the page's own address when the app shell mounts it (see pageQuery).
+function initPageEnhancements(root, url) {
   initModalEnhancements(root);
-  initSubmitFormPage(root);
+  initSubmitFormPage(root, url);
   initSongbookPicker(root);
 }
 window.initPageEnhancements = initPageEnhancements;
