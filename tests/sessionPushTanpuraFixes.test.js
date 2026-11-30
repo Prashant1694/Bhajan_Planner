@@ -370,12 +370,10 @@ test("Tanpura SSR: app-shell routes render strictly one tanpuraFloatingWidget", 
         res.text.includes("window.__SHELL_BOOT__"),
         `${routePath} should render wrapped inside app-shell.ejs`
       );
-      const count = countOccurrences(res.text, 'id="tanpuraFloatingWidget"');
-      assert.strictEqual(
-        count,
-        1,
-        `Expected exactly 1 tanpuraFloatingWidget on ${routePath}, found ${count}`
-      );
+      // One tanpura player, the player sheet's own (redesign R2.6); the old floating widget is not in the app.
+      const count = countOccurrences(res.text, "data-tanpura-root");
+      assert.strictEqual(count, 1, `Expected exactly 1 tanpura player on ${routePath}, found ${count}`);
+      assert.strictEqual(countOccurrences(res.text, 'id="tanpuraFloatingWidget"'), 0, routePath);
     }
 
     const fragRes = await agent.get("/master-bank").set("X-App-Shell", "1");
@@ -404,11 +402,11 @@ test("Tanpura client architecture: singleton, router deduplication, CSS visibili
   // The tanpura tells the app shell's now-playing bar when it changes (redesign R1.1).
   assert.match(tanpuraJs, /new CustomEvent\("bp:media", \{ detail: \{ source: "tanpura" \} \}\)/);
 
-  // In the app shell the floating pill is not shown: the now-playing bar shows the tanpura, and the player sheet
-  // holds its controls (moved there from the widget).
+  // In the app shell the floating pill is not shown (a stray one is hidden): the now-playing bar shows the tanpura,
+  // and the player sheet has its own player (redesign R2.6), not the widget's drawer.
   assert.match(bridgeCss, /html\.sd-shell #tanpuraFloatingWidget,/);
-  assert.match(bridgeCss, /#sdPlayerSheet \.tanpura-drawer-panel/);
-  assert.match(nowPlaying, /\["tanpuraDrawerPanel", "sdPlayerTanpura"\]/);
+  assert.doesNotMatch(bridgeCss, /tanpura-drawer-panel/);
+  assert.doesNotMatch(nowPlaying, /tanpuraDrawerPanel/);
   assert.match(widgetEjs, /tanpuraBound/);
   assert.match(widgetEjs, /clampTanpuraPosition/);
   // The controls have no inline handlers (redesign R1.7): one listener on the document serves them.

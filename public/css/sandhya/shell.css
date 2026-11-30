@@ -841,3 +841,230 @@ body.detail-sheet-open .sd-detail-scrim {
   animation-duration: var(--sd-dur-2);
   animation-timing-function: var(--sd-ease);
 }
+
+/* ---------- The tanpura's player (views/partials/sd-tanpura.ejs, R2.6) ---------- */
+/* On the evening sky: the 12 notes round a dial with Sa in the middle, the four strings, a half step down, play and a
+   half step up; the settings on a card below. */
+.sd-tanpura {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-5);
+  padding: var(--sd-space-5) var(--sd-space-4) var(--sd-space-4);
+  border-radius: var(--sd-radius-2xl);
+  background: var(--sd-sky);
+  color: var(--sd-on-sky);
+}
+
+.sd-tanpura__dial {
+  --sd-dial-size: min(300px, 74vw);
+  position: relative;
+  width: var(--sd-dial-size);
+  height: var(--sd-dial-size);
+  border: 1px solid var(--sd-glass-edge);
+  border-radius: 50%;
+}
+
+.sd-tanpura__notes {
+  position: absolute;
+  inset: 0;
+}
+
+/* Each note on the ring: turned to its place, then turned back so it reads upright. */
+.sd-tanpura__note {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--sd-on-sky);
+  font-family: inherit;
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+  cursor: pointer;
+  transform: rotate(calc(var(--sd-note-i, 0) * 30deg)) translateY(calc(var(--sd-dial-size) / -2 + 26px)) rotate(calc(var(--sd-note-i, 0) * -30deg));
+}
+
+.sd-tanpura__note:nth-child(2) { --sd-note-i: 1; }
+.sd-tanpura__note:nth-child(3) { --sd-note-i: 2; }
+.sd-tanpura__note:nth-child(4) { --sd-note-i: 3; }
+.sd-tanpura__note:nth-child(5) { --sd-note-i: 4; }
+.sd-tanpura__note:nth-child(6) { --sd-note-i: 5; }
+.sd-tanpura__note:nth-child(7) { --sd-note-i: 6; }
+.sd-tanpura__note:nth-child(8) { --sd-note-i: 7; }
+.sd-tanpura__note:nth-child(9) { --sd-note-i: 8; }
+.sd-tanpura__note:nth-child(10) { --sd-note-i: 9; }
+.sd-tanpura__note:nth-child(11) { --sd-note-i: 10; }
+.sd-tanpura__note:nth-child(12) { --sd-note-i: 11; }
+
+.sd-tanpura__note[aria-checked="true"] {
+  background: var(--sd-gold-grad);
+  color: var(--sd-on-gold);
+  box-shadow: var(--sd-gold-shadow);
+}
+
+.sd-tanpura__center {
+  position: absolute;
+  inset: 24%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  border: 1px solid var(--sd-glass-edge);
+  border-radius: 50%;
+  background: var(--sd-glass);
+  color: var(--sd-ink);
+  text-align: center;
+}
+
+.sd-tanpura__sa {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sd-tanpura__key {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-6xl);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sd-tanpura__scale {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+}
+
+/* The four strings: they shimmer while the drone sounds (not with reduced motion). */
+.sd-tanpura__strings {
+  display: grid;
+  gap: 10px;
+  width: min(320px, 100%);
+}
+
+.sd-tanpura__string {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  height: 14px;
+}
+
+.sd-tanpura__string::before {
+  content: "";
+  flex: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--sd-on-sky-accent);
+}
+
+.sd-tanpura__string span {
+  width: 24px;
+  color: var(--sd-on-sky);
+  font-size: var(--sd-text-xs);
+  font-weight: 750;
+  text-align: right;
+}
+
+.sd-tanpura.is-playing .sd-tanpura__string::before {
+  animation: sd-string-shimmer 0.9s var(--sd-ease) infinite alternate;
+}
+
+.sd-tanpura.is-playing .sd-tanpura__string:nth-child(2)::before { animation-delay: 0.22s; }
+.sd-tanpura.is-playing .sd-tanpura__string:nth-child(3)::before { animation-delay: 0.44s; }
+.sd-tanpura.is-playing .sd-tanpura__string:nth-child(4)::before { animation-delay: 0.66s; }
+
+@keyframes sd-string-shimmer {
+  from { transform: scaleY(1); }
+  to { transform: scaleY(2.4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sd-tanpura.is-playing .sd-tanpura__string::before {
+    animation: none;
+  }
+}
+
+.sd-tanpura__transport {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sd-space-3);
+  width: min(340px, 100%);
+}
+
+.sd-tanpura__step {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sd-on-sky);
+  font-family: inherit;
+  font-size: var(--sd-text-xs);
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.sd-tanpura__step .sd-icon {
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  border: 1px solid var(--sd-glass-edge);
+  border-radius: 50%;
+}
+
+.sd-tanpura__play {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sd-gold-grad);
+  color: var(--sd-on-gold);
+  box-shadow: var(--sd-gold-shadow);
+  cursor: pointer;
+}
+
+.sd-tanpura__play-on,
+.sd-tanpura__play-off {
+  display: inline-flex;
+}
+
+.sd-tanpura__play[aria-pressed="true"] .sd-tanpura__play-on,
+.sd-tanpura__play[aria-pressed="false"] .sd-tanpura__play-off {
+  display: none;
+}
+
+.sd-tanpura__settings {
+  display: grid;
+  gap: var(--sd-space-4);
+  width: 100%;
+  padding: var(--sd-space-4);
+  border-radius: var(--sd-radius-xl);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+}
+
+.sd-tanpura__range-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-tanpura__range {
+  width: 100%;
+  min-height: var(--sd-target);
+  accent-color: var(--sd-primary);
+}

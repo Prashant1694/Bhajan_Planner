@@ -718,8 +718,21 @@ async function dockChecks(browser) {
     const sheet = await page.evaluate(() => {
       const d = document.getElementById("sdPlayerSheet");
       const slot = document.getElementById("sdPlayerTanpura");
-      return { open: Boolean(d && d.open), controls: Boolean(slot && !slot.hidden && slot.querySelector("#tanpuraDrawerPanel")) };
+      return { open: Boolean(d && d.open), controls: Boolean(slot && !slot.hidden && slot.querySelector('[data-testid="tanpura-player"]')) };
     });
+    // Redesign R2.6: the player's dial and its half steps set the engine's Sa.
+    const dial = {};
+    const g = await page.$(`${tid("tanpura-player")} .sd-tanpura__note[data-note="G"]`);
+    if (g) {
+      await g.click();
+      await sleep(200);
+      dial.chosen = await page.evaluate(() => window.BhajanTanpura.getState().pitchNote);
+      await page.click(`${tid("tanpura-player")} [data-tp-action="step"][data-step="1"]`);
+      await sleep(200);
+      dial.stepped = await page.evaluate(() => window.BhajanTanpura.getState().pitchNote);
+      dial.checked = await page.$eval(`${tid("tanpura-player")} [aria-checked="true"]`, (el) => el.getAttribute("data-note")).catch(() => "");
+    }
+    record("dock", "the tanpura's dial chooses Sa and its half step moves it", dial.chosen === "G" && dial.stepped === "G#" && dial.checked === "G#", dial);
     await page.keyboard.press("Escape");
     await sleep(300);
     await page.click(tid("nav-home"));
@@ -767,7 +780,7 @@ async function homeChecks(browser) {
     const opened = await page.evaluate(() => {
       const sheet = document.getElementById("sdPlayerSheet");
       const slot = document.getElementById("sdPlayerTanpura");
-      return { open: Boolean(sheet && sheet.open), tanpura: Boolean(slot && !slot.hidden && slot.querySelector("#tanpuraDrawerPanel")) };
+      return { open: Boolean(sheet && sheet.open), tanpura: Boolean(slot && !slot.hidden && slot.querySelector('[data-testid="tanpura-player"]')) };
     });
     await page.keyboard.press("Escape");
     await sleep(500);

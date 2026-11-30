@@ -479,3 +479,65 @@ test("R2.5: a bhajan's page for a singer: their pitch first (kept, else last sun
   await MasterBhajan.destroy({ where: { id: b.id } });
   invalidateMasterCache();
 });
+
+test("R2.6: the tanpura's player in the player sheet: 12 notes on a dial, half steps, play, first string, change-over, volume", async () => {
+  const html = (await request(app).get("/")).text;
+  const at = html.indexOf('id="sdPlayerTanpura"');
+  const slot = html.slice(at, html.indexOf("</dialog>", at));
+  assert.match(slot, /<div class="sd-tanpura" data-tanpura-root data-testid="tanpura-player">/);
+  assert.match(slot, /<div class="sd-tanpura__notes" role="radiogroup" aria-label="Sa, the tanpura's key">/);
+  const notes = [...slot.matchAll(/role="radio" aria-checked="false" tabindex="-1" data-note="([A-G]#?)" aria-label="\1, scale ([0-9.]+)">\1<\/button>/g)];
+  assert.deepEqual(notes.map((m) => m[1]), ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]);
+  assert.match(slot, /data-tp-action="step" data-step="-1"><svg[^>]+>[\s\S]*?<\/svg><span>½ step down<\/span>/);
+  assert.match(slot, /data-tp-action="toggle" data-testid="tanpura-play" aria-pressed="false" aria-label="Play the tanpura">/);
+  assert.match(slot, /<input type="radio" name="tpFirst" id="tpFirstPa" value="Pa" checked><label for="tpFirstPa">Pa<\/label>/);
+  assert.match(slot, /<input type="range" class="sd-tanpura__range" id="tpSpeed" min="1" max="5" step="1" value="3"/);
+  assert.match(slot, /<input type="range" class="sd-tanpura__range" id="tpVolume" min="0" max="1" step="0.05" value="0.7">/);
+  assert.doesNotMatch(slot, /fine tune|Sa only|>Ni</i, "only what the engine has (no fine tune: decided 2026-11-30)");
+  assert.doesNotMatch(slot, /\son[a-z]+=|\sstyle="/, "no inline handlers or styles");
+  assert.match(html, /<script src="\/js\/ui\/tanpura-player\.js\?v=\d+"><\/script>/);
+});
+
+test("R2.6: the engine moves a half step, names its change-over speeds and gives the lock screen its controls", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const handlers = {};
+  const session = {
+    metadata: null,
+    playbackState: "none",
+    setActionHandler: (name, fn) => {
+      handlers[name] = fn;
+    }
+  };
+  const sandbox = {
+    console,
+    navigator: { mediaSession: session },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    document: { readyState: "complete", querySelectorAll: () => [], querySelector: () => null, getElementById: () => null, addEventListener: () => {} },
+    CustomEvent: function (type, init) {
+      this.type = type;
+      this.detail = init && init.detail;
+    },
+    window: { dispatchEvent: () => {}, MediaMetadata: function (meta) { Object.assign(this, meta); } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "public", "js", "tanpura.js"), "utf8"), sandbox);
+  const t = sandbox.window.BhajanTanpura;
+  assert.equal(t.getState().pitchNote, "C#");
+  t.stepPitch(1);
+  assert.equal(t.getState().pitchNote, "D");
+  t.stepPitch(-3);
+  assert.equal(t.getState().pitchNote, "B", "round the octave");
+  assert.equal(t.speedName(1), "Lush & Slow");
+  assert.equal(t.speedName(5), "Fast");
+
+  await t.start(); // no Web Audio here: the drone is silent, the lock screen's part still runs
+  assert.deepEqual(Object.keys(handlers).sort(), ["nexttrack", "pause", "play", "previoustrack", "stop"]);
+  assert.equal(session.metadata.title, "Tanpura · Sa = B");
+  assert.equal(session.playbackState, "playing");
+  handlers.nexttrack();
+  assert.equal(session.metadata.title, "Tanpura · Sa = C", "the track buttons move a half step");
+  handlers.pause();
+  assert.equal(t.getState().isPlaying, false);
+  assert.equal(session.playbackState, "paused");
+});

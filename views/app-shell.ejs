@@ -74,20 +74,19 @@
   <link rel="stylesheet" href="/css/style.css?v=6.13">
   <link rel="stylesheet" href="/css/notifications.css?v=6.8">
   <link rel="stylesheet" href="/css/bulletin.css?v=6.5">
-  <link rel="stylesheet" href="/css/tanpura.css?v=6.6">
   <link rel="stylesheet" href="/css/session-audio.css?v=6.5">
   <link rel="stylesheet" href="/css/live-stream.css?v=1.1">
   <% if (typeof initialPageCss !== 'undefined' && initialPageCss) { %>
     <link rel="stylesheet" href="/css/<%= initialPageCss %>?v=6.13">
   <% } %>
   <link rel="stylesheet" href="/css/native.css?v=6.10">
-  <link rel="stylesheet" href="/css/legacy-bridge.css?v=5">
+  <link rel="stylesheet" href="/css/legacy-bridge.css?v=6">
 
   <!-- The frame (Sandhya) -->
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=3">
   <link rel="stylesheet" href="/css/sandhya/base.css?v=2">
   <link rel="stylesheet" href="/css/sandhya/components.css?v=2">
-  <link rel="stylesheet" href="/css/sandhya/shell.css?v=4">
+  <link rel="stylesheet" href="/css/sandhya/shell.css?v=5">
   <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=6">
   <link rel="stylesheet" href="/css/print.css?v=1" media="print">
 </head>
@@ -221,7 +220,9 @@
     </div>
     <section class="sd-player-sheet__slot" id="sdPlayerLive" data-source="live" aria-label="Live stream" hidden></section>
     <section class="sd-player-sheet__slot" id="sdPlayerSession" data-source="session" aria-label="Session recording" hidden></section>
-    <section class="sd-player-sheet__slot" id="sdPlayerTanpura" data-source="tanpura" aria-label="Tanpura" hidden></section>
+    <section class="sd-player-sheet__slot" id="sdPlayerTanpura" data-source="tanpura" aria-label="Tanpura" hidden>
+      <%- include('partials/sd-tanpura') %>
+    </section>
   </dialog>
 
   <!-- Pull down to refresh (installed app) -->
@@ -229,9 +230,6 @@
 
   <!-- Universal SSSSO Print Footer -->
   <%- include('partials/universal-print-footer') %>
-
-  <!-- The tanpura's engine and controls (shown in the player sheet; its floating pill is not used in the shell) -->
-  <%- include('partials/tanpura-widget', { isShell: true }) %>
 
   <!-- The notifications panel (opened by the app bar's bell); its first-visit prompt is one of the shell's prompts below -->
   <%- include('partials/notification-bell', { inShell: true }) %>
@@ -290,10 +288,11 @@
   <script src="/js/ui/ui.js?v=2"></script>
   <script src="/js/ui/prompts.js?v=1"></script>
   <script src="/js/haptics.js?v=6.6"></script>
-  <script src="/js/tanpura.js?v=6.7"></script>
+  <script src="/js/tanpura.js?v=6.8"></script>
+  <script src="/js/ui/tanpura-player.js?v=1"></script>
   <script src="/js/session-audio-player.js?v=6.8"></script>
   <script src="/js/live-stream-player.js?v=1.4"></script>
-  <script src="/js/ui/now-playing.js?v=2"></script>
+  <script src="/js/ui/now-playing.js?v=3"></script>
   <script src="/js/script.js?v=6.16"></script>
   <script src="/js/native-ui.js?v=6.10"></script>
   <script src="/js/pwa.js?v=6.10"></script>

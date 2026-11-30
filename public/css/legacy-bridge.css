@@ -147,8 +147,7 @@ html.sd-shell body > .sticky-live-bar {
 }
 
 #sdPlayerSheet .sticky-audio-bar,
-#sdPlayerSheet .sticky-live-bar,
-#sdPlayerSheet .tanpura-drawer-panel {
+#sdPlayerSheet .sticky-live-bar {
   position: static !important;
   inset: auto !important;
   display: block !important;
@@ -170,10 +169,6 @@ html.sd-shell body > .sticky-live-bar {
   color: inherit !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-}
-
-#sdPlayerSheet .tanpura-drawer-header {
-  display: none !important;
 }
 
 /* ---------- Paper: only the page ---------- */

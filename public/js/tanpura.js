@@ -432,6 +432,7 @@
 
   async function startTanpura() {
     var ctx = getAudioContext();
+    mediaOn(); // in the tap that started it: a phone allows the silent element to play then
     if (ctx && ctx.state === "suspended") {
       try {
         await ctx.resume();
@@ -451,6 +452,7 @@
     transitionSeq += 1;
     state.isPlaying = false;
     stopActiveSource();
+    mediaOff();
     updateWidgetUiState();
     if (window.AppShell && typeof window.AppShell.syncContextualWidgets === "function") {
       window.AppShell.syncContextualWidgets();
@@ -483,6 +485,13 @@
       var filename = getSampleFilename(state.pitchNote, state.firstString);
       transitionToSample(filename);
     }
+  }
+
+  // A half step down (-1) or up (1): the player's buttons and the lock screen's track buttons.
+  function stepPitch(delta) {
+    var i = WESTERN_NOTES.indexOf(state.pitchNote);
+    if (i < 0) i = 1;
+    setPitch(WESTERN_NOTES[(((i + (Number(delta) || 0)) % 12) + 12) % 12]);
   }
 
   function setFirstString(s) {
@@ -575,8 +584,103 @@
     emitMedia();
   }
 
+  // ---------- The phone's lock screen (Media Session, redesign R2.6) ----------
+  // Phones show media controls for an audio element, not for Web Audio alone: while the drone sounds, a silent looping
+  // element plays beside it, and the Media Session names the tanpura and gives play, pause, and a half step down or up
+  // on the track buttons. Where a browser shows nothing for it, the tanpura plays as before.
+  var keepAlive = null;
+  var mediaOwned = false;
+
+  // Ten seconds of silence (8 kHz, 8-bit WAV), made here: no file to fetch.
+  function silentLoopUrl() {
+    var rate = 8000;
+    var samples = rate * 10;
+    var buf = new ArrayBuffer(44 + samples);
+    var view = new DataView(buf);
+    var text = function (at, str) {
+      for (var i = 0; i < str.length; i++) view.setUint8(at + i, str.charCodeAt(i));
+    };
+    text(0, "RIFF");
+    view.setUint32(4, 36 + samples, true);
+    text(8, "WAVE");
+    text(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate, true);
+    view.setUint16(32, 1, true);
+    view.setUint16(34, 8, true);
+    text(36, "data");
+    view.setUint32(40, samples, true);
+    new Uint8Array(buf, 44).fill(128);
+    return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  }
+
+  function mediaMeta() {
+    if (!mediaOwned || !("mediaSession" in navigator) || typeof window.MediaMetadata !== "function") return;
+    try {
+      navigator.mediaSession.metadata = new window.MediaMetadata({
+        title: "Tanpura · Sa = " + state.pitchNote,
+        artist: "Scale " + state.pitchNum + " · first string " + state.firstString,
+        album: "Bhajan Planner",
+        artwork: [{ src: "/images/icons/icon-192x192.png", sizes: "192x192", type: "image/png" }]
+      });
+      navigator.mediaSession.playbackState = state.isPlaying ? "playing" : "paused";
+    } catch (_) {}
+  }
+
+  function mediaOn() {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      if (!keepAlive && typeof Audio === "function" && typeof Blob === "function" && window.URL && URL.createObjectURL) {
+        keepAlive = new Audio(silentLoopUrl());
+        keepAlive.loop = true;
+      }
+      if (keepAlive) {
+        var played = keepAlive.play();
+        if (played && typeof played.catch === "function") played.catch(function () {});
+      }
+      mediaOwned = true;
+      var session = navigator.mediaSession;
+      var handle = function (action, fn) {
+        try {
+          session.setActionHandler(action, fn);
+        } catch (_) {}
+      };
+      handle("play", function () {
+        startTanpura();
+      });
+      handle("pause", stopTanpura);
+      handle("stop", stopTanpura);
+      handle("previoustrack", function () {
+        stepPitch(-1);
+      });
+      handle("nexttrack", function () {
+        stepPitch(1);
+      });
+      mediaMeta();
+    } catch (_) {}
+  }
+
+  function mediaOff() {
+    if (keepAlive) {
+      try {
+        keepAlive.pause();
+      } catch (_) {}
+    }
+    if (!mediaOwned) return;
+    mediaOwned = false;
+    try {
+      // Only the tanpura's own entry (the live stream may have one of its own by now).
+      var meta = navigator.mediaSession.metadata;
+      if (meta && /^Tanpura/.test(meta.title || "")) navigator.mediaSession.playbackState = "paused";
+    } catch (_) {}
+  }
+
   // The app shell's now-playing bar follows the tanpura (public/js/ui/now-playing.js).
   function emitMedia() {
+    mediaMeta();
     try {
       window.dispatchEvent(new CustomEvent("bp:media", { detail: { source: "tanpura" } }));
     } catch (_) {}
@@ -596,6 +700,11 @@
     setPitch: setPitch,
     setFirstString: setFirstString,
     setTransitionSpeed: setTransitionSpeed,
+    stepPitch: stepPitch,
+    // The five change-over speeds' names (1 to 5): how fast a new Sa takes over.
+    speedName: function (level) {
+      return (TRANSITION_LEVELS[level] || TRANSITION_LEVELS[3]).name;
+    },
     syncUi: syncUi,
     getState: function () {
       return Object.assign({}, state);

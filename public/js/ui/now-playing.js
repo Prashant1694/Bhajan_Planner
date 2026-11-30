@@ -5,7 +5,8 @@
      recording, then the tanpura), else the live stream while it is on, else an open recording, else the tanpura on a
      page about singing (the Songbook, a bhajan, Mark), where it waits to be played.
    - The bar's button plays and pauses that source; the bar itself opens the player sheet, which holds the players' own
-     controls (moved here from where each player builds them) with the source shown first.
+     controls (the live stream's and the recording's moved here from where each player builds them; the tanpura's
+     player is the sheet's own since R2.6) with the source shown first.
    - The router tells which page shows (BPNowPlaying.setContext), for the tanpura's waiting place. */
 (function () {
   "use strict";
@@ -87,8 +88,7 @@
     var moves = [
       ["stickyLiveStreamBar", "sdPlayerLive"],
       ["stickySessionAudioBar", "sdPlayerSession"],
-      ["audioMarkersModal", "sdPlayerSession"],
-      ["tanpuraDrawerPanel", "sdPlayerTanpura"]
+      ["audioMarkersModal", "sdPlayerSession"]
     ];
     for (var i = 0; i < moves.length; i++) {
       var el = $(moves[i][0]);

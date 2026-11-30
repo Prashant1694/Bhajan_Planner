@@ -93,11 +93,13 @@ test("R1: the frame has no inline handlers, sets the theme before the styles and
   assert.doesNotMatch(head, /<style/, "no inline style block (the old critical one is gone)");
   // The whole frame: the shell template, the tanpura's controls, the notifications panel and the prompts.
   assert.doesNotMatch(frame, /\son(click|change|input|submit|keydown|load|error)=/);
-  const order = ["/js/ui/ui.js", "/js/ui/prompts.js", "/js/tanpura.js", "/js/session-audio-player.js", "/js/live-stream-player.js", "/js/ui/now-playing.js", "/js/pwa.js", "/js/notifications.js", "/js/app-shell-router.js"];
+  const order = ["/js/ui/ui.js", "/js/ui/prompts.js", "/js/tanpura.js", "/js/ui/tanpura-player.js", "/js/session-audio-player.js", "/js/live-stream-player.js", "/js/ui/now-playing.js", "/js/pwa.js", "/js/notifications.js", "/js/app-shell-router.js"];
   const at = order.map((src) => html.indexOf(`<script src="${src}?v=`));
   assert.ok(at.every((i) => i > 0), "every script is loaded");
   assert.deepEqual([...at].sort((a, b) => a - b), at, "in this order");
-  assert.equal((html.match(/id="tanpuraFloatingWidget"/g) || []).length, 1);
+  // The tanpura's player is the player sheet's own (R2.6); the old floating widget is not in the app.
+  assert.equal((html.match(/data-tanpura-root/g) || []).length, 1);
+  assert.equal((html.match(/id="tanpuraFloatingWidget"/g) || []).length, 0);
 });
 
 test("R1: a signed-in singer's avatar shows their initial and opens My Hub; an admin also gets the admin portal", async () => {
