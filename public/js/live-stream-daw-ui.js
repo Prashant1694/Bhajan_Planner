@@ -5251,7 +5251,10 @@
       streamCopy = await rec.readFileFromSessionDir("Live_Reference.mp3", { lazy: true }).catch(() => null);
     }
     if (streamCopy && streamCopy.size > 0 && srcId) {
-      alignReference(streamCopy, srcId, store).catch((err) => console.warn("[DAW] Stream copy not aligned:", err));
+      alignReference(streamCopy, srcId, store).catch((err) => {
+        // Said, not only logged: B would otherwise just claim there is no live copy (audit P7.5).
+        setStatusNotice(`The live stream copy could not be lined up with the stems (${err && err.message ? err.message : err}): B cannot compare them.`, true);
+      });
     }
 
     // 5. A render already in the session folder (and maybe an upload to continue).
@@ -5379,7 +5382,12 @@
         : null;
       if (copy && copy.size > 0) {
         setStatusNotice("Lining up the live stream copy with the stems...", false);
-        await alignReference(copy, srcId, await sessionJournalStore()).catch(() => null);
+        try {
+          await alignReference(copy, srcId, await sessionJournalStore());
+        } catch (err) {
+          setStatusNotice(`The live stream copy could not be lined up with the stems (${err && err.message ? err.message : err}).`, true);
+          return false;
+        }
       }
     }
     if (!referenceTrack || !referenceTrack.file) {
@@ -5920,9 +5928,13 @@
         });
       }
       let projectSaved = false;
+      // A render that could not be written into the open session folder is said (it was not; audit P7.5).
+      let renderNotKept = false;
       if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.saveArtifactFile === "function") {
         if (!savedOnDisk) {
-          await window.LiveStudioRecorder.saveArtifactFile(canonicalName, lastRenderedFile).catch(() => { });
+          const kept = await window.LiveStudioRecorder.saveArtifactFile(canonicalName, lastRenderedFile).catch(() => false);
+          const folderOpen = typeof window.LiveStudioRecorder.getOpenSession === "function" && window.LiveStudioRecorder.getOpenSession();
+          if (!kept && folderOpen) renderNotKept = true;
         }
         if (exportManifest) {
           projectSaved = await window.LiveStudioRecorder.saveArtifactFile(DAW_PROJECT_FILENAME, JSON.stringify(exportManifest, null, 2)).catch(() => false);
@@ -5968,8 +5980,9 @@
       setStatusNotice(
         `Rendered "${downloadName}" (${(lastRenderedFile.size / (1024 * 1024)).toFixed(2)} MB)${savedOnDisk ? " into the session folder" : ""}. ` +
         `Quality checks: ${gate.summary} ` +
-        (lastRenderedMp3Url ? "Preview it, then press Upload to Cloudflare." : "It is too large to load into the page player: play it from the session folder, then press Upload to Cloudflare."),
-        !gate.pass
+        (lastRenderedMp3Url ? "Preview it, then press Upload to Cloudflare." : "It is too large to load into the page player: play it from the session folder, then press Upload to Cloudflare.") +
+        (renderNotKept ? " It could NOT be saved in the session folder (the disk refused it): it is only in this page until uploaded." : ""),
+        !gate.pass || renderNotKept
       );
     } catch (err) {
       setStatusNotice("Render failed: " + err.message, true);

@@ -49,6 +49,16 @@ class BpPcmCaptureProcessor extends AudioWorkletProcessor {
     this.k2x1L = 0; this.k2x2L = 0; this.k2y1L = 0; this.k2y2L = 0;
     this.k1x1R = 0; this.k1x2R = 0; this.k1y1R = 0; this.k1y2R = 0;
     this.k2x1R = 0; this.k2x2R = 0; this.k2y1R = 0; this.k2y2R = 0;
+
+    // The mix goes to the page (for the encoder) only while the studio asks for it: { type: "capture", on }
+    // (audit P7.6). The meters' telemetry is sent either way.
+    this.capturing = true;
+    this.port.onmessage = (ev) => {
+      if (ev.data && ev.data.type === "capture") {
+        this.capturing = Boolean(ev.data.on);
+        this.offset = 0;
+      }
+    };
   }
 
   _nextRand() {
@@ -115,49 +125,50 @@ class BpPcmCaptureProcessor extends AudioWorkletProcessor {
       this.kwSumSq += kwL * kwL + kwR * kwR;
       this.mSamples++;
 
-      // TPDF dither before 16-bit quantization
-      const tpdfL = (this._nextRand() - this._nextRand()) * inv15;
-      const tpdfR = (this._nextRand() - this._nextRand()) * inv15;
-      const l = clampUnit(fL + tpdfL);
-      const r = clampUnit(fR + tpdfR);
+      if (this.capturing) {
+        // TPDF dither before 16-bit quantization
+        const tpdfL = (this._nextRand() - this._nextRand()) * inv15;
+        const tpdfR = (this._nextRand() - this._nextRand()) * inv15;
+        const l = clampUnit(fL + tpdfL);
+        const r = clampUnit(fR + tpdfR);
 
-      this.leftBuf[this.offset] = l < 0 ? (l * 32768) | 0 : (l * 32767) | 0;
-      this.rightBuf[this.offset] = r < 0 ? (r * 32768) | 0 : (r * 32767) | 0;
-      this.offset++;
+        this.leftBuf[this.offset] = l < 0 ? (l * 32768) | 0 : (l * 32767) | 0;
+        this.rightBuf[this.offset] = r < 0 ? (r * 32768) | 0 : (r * 32767) | 0;
+        this.offset++;
 
-      if (this.offset >= this.blockSize) {
-        const sendL = this.leftBuf;
-        const sendR = this.rightBuf;
-        this.port.postMessage(
-          { type: "pcm", left: sendL, right: sendR },
-          [sendL.buffer, sendR.buffer]
-        );
-        this.leftBuf = new Int16Array(this.blockSize);
-        this.rightBuf = new Int16Array(this.blockSize);
-        this.offset = 0;
-
-        this.mBlocks++;
-        if (this.mBlocks >= 2 && this.mSamples > 0) {
-          const n = this.mSamples;
-          this.port.postMessage({
-            type: "master-telemetry",
-            peakL: this.peakL,
-            peakR: this.peakR,
-            rmsL: Math.sqrt(this.sumLSq / n),
-            rmsR: Math.sqrt(this.sumRSq / n),
-            truePeak: this.truePeak,
-            kwMeanSq: this.kwSumSq / n,
-            frames: n
-          });
-          this.mBlocks = 0;
-          this.peakL = 0;
-          this.peakR = 0;
-          this.truePeak = 0;
-          this.sumLSq = 0;
-          this.sumRSq = 0;
-          this.kwSumSq = 0;
-          this.mSamples = 0;
+        if (this.offset >= this.blockSize) {
+          const sendL = this.leftBuf;
+          const sendR = this.rightBuf;
+          this.port.postMessage(
+            { type: "pcm", left: sendL, right: sendR },
+            [sendL.buffer, sendR.buffer]
+          );
+          this.leftBuf = new Int16Array(this.blockSize);
+          this.rightBuf = new Int16Array(this.blockSize);
+          this.offset = 0;
         }
+      }
+
+      // Telemetry every two blocks' worth of samples (as before), whether or not the mix is sent.
+      if (this.mSamples >= 2 * this.blockSize) {
+        const n = this.mSamples;
+        this.port.postMessage({
+          type: "master-telemetry",
+          peakL: this.peakL,
+          peakR: this.peakR,
+          rmsL: Math.sqrt(this.sumLSq / n),
+          rmsR: Math.sqrt(this.sumRSq / n),
+          truePeak: this.truePeak,
+          kwMeanSq: this.kwSumSq / n,
+          frames: n
+        });
+        this.peakL = 0;
+        this.peakR = 0;
+        this.truePeak = 0;
+        this.sumLSq = 0;
+        this.sumRSq = 0;
+        this.kwSumSq = 0;
+        this.mSamples = 0;
       }
     }
     return true;
@@ -191,14 +202,23 @@ class BpDryCaptureProcessor extends AudioWorkletProcessor {
     this.clip2 = 0;
     this.telemSamples = 0;
 
+    // The dry inputs go to the page only while the studio records them: { type: "capture", on } (audit P7.6).
+    // The frame clock and the input telemetry go on either way.
+    this.capturing = true;
     this.port.onmessage = (ev) => {
+      if (ev.data && ev.data.type === "capture") {
+        this.capturing = Boolean(ev.data.on);
+        this.offset = 0;
+        this.blockStartFrame = this.totalFrames;
+        return;
+      }
       if (ev.data && ev.data.type === "reset-clock") {
         this.totalFrames = 0;
         this.blockStartFrame = 0;
         this.offset = 0;
         return;
       }
-      if (ev.data && ev.data.type === "flush" && this.offset > 0) {
+      if (ev.data && ev.data.type === "flush" && this.offset > 0 && this.capturing) {
         const send1 = this.ch1Buf.slice(0, this.offset);
         const send2 = this.ch2Buf.slice(0, this.offset);
         const endFrame = this.totalFrames;
@@ -232,8 +252,10 @@ class BpDryCaptureProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < len; i++) {
       const s1 = in1[i];
       const s2 = in2 ? in2[i] : 0;
-      this.ch1Buf[this.offset] = s1;
-      this.ch2Buf[this.offset] = s2;
+      if (this.capturing) {
+        this.ch1Buf[this.offset] = s1;
+        this.ch2Buf[this.offset] = s2;
+      }
       this.offset++;
       this.totalFrames++;
 
@@ -249,22 +271,24 @@ class BpDryCaptureProcessor extends AudioWorkletProcessor {
       this.telemSamples++;
 
       if (this.offset >= this.blockSize) {
-        const send1 = this.ch1Buf;
-        const send2 = this.ch2Buf;
         const endFrame = this.totalFrames;
-        this.port.postMessage(
-          {
-            type: "dry-pcm",
-            ch1: send1,
-            ch2: send2,
-            startFrame: this.blockStartFrame,
-            totalFrames: endFrame,
-            inputChannels: hasCh2 ? 2 : 1
-          },
-          [send1.buffer, send2.buffer]
-        );
-        this.ch1Buf = new Float32Array(this.blockSize);
-        this.ch2Buf = new Float32Array(this.blockSize);
+        if (this.capturing) {
+          const send1 = this.ch1Buf;
+          const send2 = this.ch2Buf;
+          this.port.postMessage(
+            {
+              type: "dry-pcm",
+              ch1: send1,
+              ch2: send2,
+              startFrame: this.blockStartFrame,
+              totalFrames: endFrame,
+              inputChannels: hasCh2 ? 2 : 1
+            },
+            [send1.buffer, send2.buffer]
+          );
+          this.ch1Buf = new Float32Array(this.blockSize);
+          this.ch2Buf = new Float32Array(this.blockSize);
+        }
         this.blockStartFrame = endFrame;
         this.offset = 0;
 

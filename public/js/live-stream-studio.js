@@ -315,15 +315,78 @@
   function showStudioMessage(text, isError) {
     const box = $("lsStudioNotice");
     if (!box) return;
+    // An error the new message replaces stays listed under it until dismissed: the next message (often a
+    // success a moment later) wiped it from the one notice line (audit P7.5).
+    if (box.dataset.kind === "error" && box.textContent && box.textContent !== text) keepStudioError(box.textContent);
     if (!text) {
       box.style.display = "none";
       box.textContent = "";
+      box.dataset.kind = "";
+      box.removeAttribute("role");
       return;
     }
     box.style.display = "block";
     box.textContent = text;
+    box.dataset.kind = isError ? "error" : "info";
+    if (isError) box.setAttribute("role", "alert");
+    else box.removeAttribute("role");
     box.style.borderColor = isError ? "var(--studio-danger)" : "var(--studio-accent-border)";
     box.style.color = isError ? "var(--studio-danger)" : "var(--studio-text)";
+  }
+
+  // The last three errors a newer message replaced, each with its time and a dismiss button.
+  function keepStudioError(text) {
+    const box = $("lsStudioNotice");
+    if (!box || !box.parentElement) return;
+    let list = $("lsStudioErrorList");
+    if (!list) {
+      list = document.createElement("div");
+      list.id = "lsStudioErrorList";
+      list.className = "ls-studio-error-list";
+      box.insertAdjacentElement("afterend", list);
+    }
+    const item = document.createElement("div");
+    item.className = "ls-studio-error-item";
+    item.setAttribute("role", "alert");
+    const when = document.createElement("span");
+    when.className = "ls-studio-error-time";
+    when.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const msg = document.createElement("span");
+    msg.className = "ls-studio-error-text";
+    msg.textContent = text;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "ls-btn-mini ls-studio-error-dismiss";
+    close.setAttribute("aria-label", "Dismiss this error");
+    close.textContent = "×";
+    close.onclick = () => item.remove();
+    item.appendChild(when);
+    item.appendChild(msg);
+    item.appendChild(close);
+    list.insertBefore(item, list.firstChild);
+    while (list.children.length > 3) list.lastChild.remove();
+  }
+
+  // The capture worklets send audio to the page only while it is used: the mix while a broadcast starts or runs
+  // (for the encoder), the dry inputs while a recording runs or is saved. Otherwise about 40 messages a second,
+  // each with new buffers made on the audio thread, were thrown away (audit P7.6). The worklets start on.
+  let workletCapture = { pcm: null, dry: null };
+  function syncWorkletCapture() {
+    if (!nodes) return;
+    const pcmOn = broadcastStatus === "starting" || broadcastStatus === "live" || broadcastStatus === "reconnecting";
+    const dryOn = isRecordingNow() || stoppingRecording;
+    if (workletNode && workletCapture.pcm !== pcmOn) {
+      try {
+        workletNode.port.postMessage({ type: "capture", on: pcmOn });
+        workletCapture.pcm = pcmOn;
+      } catch { }
+    }
+    if (nodes.dryWorkletNode && workletCapture.dry !== dryOn) {
+      try {
+        nodes.dryWorkletNode.port.postMessage({ type: "capture", on: dryOn });
+        workletCapture.dry = dryOn;
+      } catch { }
+    }
   }
 
   // Opens a recording in the DAW; the button that asked waits (disabled) until it is open, and a failure is said
@@ -2643,7 +2706,7 @@
     } catch (err) {
       console.warn("[Studio] FX core did not load in the audio thread; live loudness target unavailable.", err);
     }
-    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.4");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.5");
 
     let source;
     if (mode === "file") {
@@ -2825,6 +2888,8 @@
     };
 
     applyConfigToGraph();
+    workletCapture = { pcm: null, dry: null };
+    syncWorkletCapture();
     studioStore.set({
       engine: { running: true, mode, deviceName: deviceLabel, channels: hwChannels, sampleRate: audioCtx.sampleRate }
     });
@@ -2956,6 +3021,7 @@
       }
     }
     renderStudioControls();
+    syncWorkletCapture();
   }
 
   function isRecordingNow() {
@@ -4518,6 +4584,7 @@
         pill.title = "";
       }
       renderStudioControls();
+      syncWorkletCapture();
       // No deleting a recording while recording or live (the click checks again).
       const delBtn = $("lsVaultDeleteBtn");
       if (delBtn) {
@@ -4569,6 +4636,8 @@
         }
         if (nodes && nodes.dryWorkletNode && nodes.dryWorkletNode.port) {
           try {
+            nodes.dryWorkletNode.port.postMessage({ type: "capture", on: true });
+            workletCapture.dry = true;
             nodes.dryWorkletNode.port.postMessage({ type: "reset-clock" });
           } catch (_) { }
         }
@@ -4663,9 +4732,18 @@
             : recState.storageBackend === "user_folder"
               ? `SSD folder "${recState.folderName}"`
               : (recState.storageBackend === "opfs_vault"
-                ? "Default SSD Vault (BhajanPlanner/Recordings)"
+                ? "the browser's own storage on this laptop's drive C: (BhajanPlanner/Recordings)"
                 : "browser recording buffer");
-          showStudioMessage(`Lossless multitrack capture started -> ${where}.${bridgeStemNote}`, Boolean(bridgeStemNote && bridgeStemNote.startsWith(" (")));
+          // The bridge is selected but its recordings folder is not connected: the stems go to drive C: instead,
+          // which was not said (audit P7.5).
+          const offBridge = activeSourceMode === "asio" && recState.storageBackend !== "bridge_folder";
+          const offBridgeNote = offBridge
+            ? " The audio bridge's recordings folder is not connected, so the stems are NOT in its folder. Stop, reconnect the bridge (Start bridge) and record again to keep them on its drive."
+            : "";
+          showStudioMessage(
+            `Lossless multitrack capture started -> ${where}.${bridgeStemNote}${offBridgeNote}`,
+            offBridge || Boolean(bridgeStemNote && bridgeStemNote.startsWith(" ("))
+          );
         }
       } catch (err) {
         updateRecorderUi();
@@ -4717,7 +4795,7 @@
           activeFxConfig: activeConfig ? JSON.parse(JSON.stringify(activeConfig)) : null,
           publicationStatus: "draft"
         };
-        await fetch("/api/admin/live-stream/projects", {
+        const saved = await fetch("/api/admin/live-stream/projects", {
           method: "POST",
           credentials: "same-origin",
           headers: apiHeaders(),
@@ -4734,7 +4812,22 @@
             manifest
           })
         });
-      } catch (_) { }
+        // The answer was not looked at: a refused request (signed out, say) left the server without the
+        // project, without a word (audit P7.5).
+        if (!saved.ok) {
+          let why = `HTTP ${saved.status}`;
+          try {
+            why = (await saved.json()).error || why;
+          } catch { }
+          throw new Error(why);
+        }
+      } catch (err) {
+        showStudioMessage(
+          `The stems are saved on this laptop, but the server did not record the session's project (${err.message}). ` +
+            "Save the project from the DAW later.",
+          true
+        );
+      }
     }
 
     // SHA-256 of a stem's PCM: the bridge hashes files in its folder itself; others are read in 8 MB slices.
@@ -4804,6 +4897,7 @@
       } finally {
         stoppingRecording = false;
         renderStudioControls();
+        syncWorkletCapture();
       }
     }
     requestRecordingStop = stopRecordingWorkflow;
@@ -5454,6 +5548,8 @@
       getBhajans: () => bhajansList.slice()
     };
 
+    let lastBridgeFreeAt = 0;
+    let bridgeFreeBytes = null;
     async function updateResourceStrip() {
       const recState =
         window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getState === "function"
@@ -5470,13 +5566,30 @@
         const drops = (recState.droppedFrames || 0) + (asioXruns || 0) + ingestDrops + (recState.writeErrorCount || 0);
         $("lsResXruns").textContent = String(drops);
       }
-      if ($("lsResDiskFree")) {
+      // Recording into the bridge's folder: that drive's free space (it showed the browser's quota on C:; audit
+      // P7.5). Asked of the bridge at most every 10 s.
+      const summary = window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getStorageSummary === "function"
+        ? window.LiveStudioRecorder.getStorageSummary()
+        : null;
+      if ($("lsResDiskFree") && summary && summary.mode === "bridge_folder" && bridgeStorage && bridgeStorage.isOpen()) {
+        if (Date.now() - lastBridgeFreeAt > 10000) {
+          lastBridgeFreeAt = Date.now();
+          try {
+            const info = await bridgeStorage.refreshInfo();
+            if (info && info.storage && Number.isFinite(Number(info.storage.freeBytes))) bridgeFreeBytes = Number(info.storage.freeBytes);
+          } catch (_) { }
+        }
+        const free = Number.isFinite(bridgeFreeBytes) ? bridgeFreeBytes : summary.bridgeFreeBytes;
+        $("lsResDiskFree").textContent = Number.isFinite(free)
+          ? `${(free / 1073741824).toFixed(1)} GB free (bridge folder)`
+          : "Bridge folder";
+      } else if ($("lsResDiskFree")) {
         if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getDiskEstimate === "function") {
           try {
             const disk = await window.LiveStudioRecorder.getDiskEstimate();
             if (disk && disk.supported && Number.isFinite(disk.availableBytes)) {
               const gb = (disk.availableBytes / (1024 * 1024 * 1024)).toFixed(1);
-              $("lsResDiskFree").textContent = recState.folderName ? `${gb} GB (${recState.folderName})` : `${gb} GB free`;
+              $("lsResDiskFree").textContent = recState.folderName ? `${gb} GB (${recState.folderName})` : `${gb} GB free (browser, C:)`;
             } else {
               $("lsResDiskFree").textContent = recState.folderName || "Fallback";
             }

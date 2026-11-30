@@ -3554,6 +3554,43 @@ details[open] > summary .ls-io-chevron {
   display: none;
 }
 
+/* Errors a newer message replaced stay listed under the notice line until dismissed (audit P7.5). */
+.ls-studio-error-list {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 16px 0;
+}
+
+.ls-studio-error-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--studio-danger);
+  border-radius: 12px;
+  background: var(--studio-danger-soft);
+  color: var(--studio-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ls-studio-error-item .ls-studio-error-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.ls-studio-error-item .ls-studio-error-text {
+  flex: 1 1 auto;
+}
+
+.ls-studio-error-item .ls-studio-error-dismiss {
+  flex: none;
+}
+
 /* Questions asked inside the page (audit P7.3): a modal <dialog> placed in the studio, so it has the
    studio's theme; it replaces window.prompt / confirm, which stopped the broadcast while open. */
 .ls-ask-dialog {
