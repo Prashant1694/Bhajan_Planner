@@ -208,7 +208,7 @@
             </button>
 
             <!-- Report Issue / Suggest Correction Button -->
-            <button type="button" onclick="openReportModal()" class="tool-btn report-btn no-print" title="Report incorrect lyrics, scale, or details">
+            <button type="button" onclick="openReportModal()" class="tool-btn report-btn no-print" data-testid="report-open" title="Report incorrect lyrics, scale, or details">
               <span class="btn-icon">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>
               </span>
@@ -663,7 +663,7 @@
 <!-- ======================================================== -->
 <!-- MODAL: REPORT BHAJAN ISSUE / SUGGEST CORRECTION           -->
 <!-- ======================================================== -->
-<div id="reportModal" class="report-modal-overlay" style="display:none;" aria-modal="true" role="dialog">
+<div id="reportModal" data-testid="report-dialog" class="report-modal-overlay" style="display:none;" aria-modal="true" role="dialog">
   <div class="report-modal-card zen-glass-panel">
     
     <!-- Modal Header -->
@@ -733,7 +733,7 @@
             Issue Details <span class="form-field-hint">(Optional — not required if option is checked above)</span>
           </label>
           <textarea
-            id="reportDescription"
+            id="reportDescription" data-testid="report-description"
             rows="3"
             class="form-field-textarea"
             placeholder="Optional: No need to write anything if your issue is covered by the checkboxes above. You can add specific details here..."
@@ -779,7 +779,7 @@
         <div class="modal-card-actions">
           <div class="modal-actions-right">
             <button type="button" onclick="closeReportModal()" class="modal-secondary-btn">Cancel</button>
-            <button type="submit" id="submitReportBtn" class="modal-primary-btn report-submit-btn">Submit Report</button>
+            <button type="submit" id="submitReportBtn" data-testid="report-submit" class="modal-primary-btn report-submit-btn">Submit Report</button>
           </div>
         </div>
       </form>
@@ -797,7 +797,7 @@
       
       <div class="ticket-code-card">
         <div class="ticket-code-label">Your Reference Ticket</div>
-        <div id="createdTicketCode" class="ticket-code-value">REP-XXXX</div>
+        <div id="createdTicketCode" data-testid="report-ticket" class="ticket-code-value">REP-XXXX</div>
       </div>
 
       <div class="success-actions-row">

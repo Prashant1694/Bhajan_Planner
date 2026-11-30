@@ -554,6 +554,7 @@ function initSubmitFormPage(root, url) {
       option.className = "bhajan-suggestion";
       option.setAttribute("role", "option");
       option.id = `singer-suggestion-${index}`;
+      option.dataset.testid = "singer-suggestion";
       option.textContent = name;
       option.addEventListener("mousedown", (event) => {
         event.preventDefault();
@@ -674,6 +675,7 @@ function initSubmitFormPage(root, url) {
       option.className = "bhajan-suggestion";
       option.setAttribute("role", "option");
       option.id = `bhajan-suggestion-${index}`;
+      option.dataset.testid = "bhajan-suggestion";
       option.textContent = bhajan.title;
       option.addEventListener("mousedown", (event) => {
         event.preventDefault();

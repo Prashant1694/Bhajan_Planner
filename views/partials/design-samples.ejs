@@ -5,7 +5,7 @@
   const keyRows = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"]];
   const dialStops = [["4", "F"], ["4.5", "F#"], ["5", "G"], ["5.5", "G#"], ["6", "A"]];
 %>
-<section class="sd-guide__group" aria-labelledby="<%= id('type') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('type') %>">Type</h3>
   <p class="sd-display">Sandhya</p>
   <p class="sd-title-1">Thursday bhajans</p>
@@ -21,7 +21,7 @@
   <p class="sd-num">0123456789</p>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('colours') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('colours') %>">Colours</h3>
   <ul class="sd-guide__swatches">
     <% ["bg", "surface", "surface-2", "primary", "primary-grad", "gold-grad", "you-grad", "live", "ok", "warn", "danger", "sky",
@@ -31,7 +31,7 @@
   </ul>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('buttons') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('buttons') %>">Buttons</h3>
   <div class="sd-guide__wrap">
     <button type="button" class="sd-btn sd-btn--primary">Mark this bhajan</button>
@@ -55,7 +55,7 @@
   <button type="button" class="sd-btn sd-btn--primary sd-btn--block">Block button</button>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('chips') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('chips') %>">Chips, keys and statuses</h3>
   <div class="sd-guide__wrap" role="group" aria-label="Filter by deity">
     <button type="button" class="sd-chip" aria-pressed="true" data-action="toggle-pressed">All</button>
@@ -78,7 +78,7 @@
   </div>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('people') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('people') %>">Avatars and tiles</h3>
   <div class="sd-guide__wrap">
     <span class="sd-avatar sd-avatar--lg sd-tone-krishna" role="img" aria-label="Ravi Kumar">RK</span>
@@ -104,7 +104,7 @@
   </div>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('cards') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('cards') %>">Cards</h3>
   <article class="sd-card sd-card--pad sd-guide__stack" aria-labelledby="<%= id('session') %>">
     <div class="sd-guide__row">
@@ -177,7 +177,7 @@
   </div>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('photo') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('photo') %>">Swami's photo on the evening sky</h3>
   <div class="sd-sky sd-guide__hero">
     <div class="sd-guide__hero-text">
@@ -193,7 +193,7 @@
   <p class="sd-caption">Photo: <%= swami.author %>, <%= swami.licence %>. Edited: <%= swami.edited %> <a href="<%= swami.source %>">Source</a></p>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('lists') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('lists') %>">Lists</h3>
   <div class="sd-guide__list-az">
     <ul class="sd-card sd-list" aria-label="Sample songbook rows">
@@ -225,7 +225,7 @@
         </div>
       </li>
     </ul>
-    <nav class="sd-az" aria-label="Jump to a letter">
+    <nav class="sd-az" aria-label="Jump to a letter, <%= modeLabel %>">
       <% ["A", "G", "K", "M", "S", "V"].forEach(function (l) { %>
       <a href="#<%= id('lists') %>"><%= l %></a>
       <% }) %>
@@ -253,7 +253,7 @@
   </ul>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('inputs') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('inputs') %>">Inputs</h3>
   <label class="sd-search"><%- icon("search") %><span class="sd-visually-hidden">Search bhajans</span><input type="search" placeholder="Search bhajans"></label>
   <div class="sd-field">
@@ -298,7 +298,7 @@
   </div>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('nav') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('nav') %>">Navigation</h3>
   <div class="sd-appbar">
     <div class="sd-appbar__brand"><img src="/images/icons/icon-192x192.png" alt="" width="36" height="36">SSSSO Gandhinagar</div>
@@ -323,7 +323,7 @@
   </nav>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('media') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('media') %>">Now playing</h3>
   <div class="sd-nowplaying" role="group" aria-label="Now playing, <%= modeLabel %>">
     <span class="sd-nowplaying__art sd-tone-sai"><%- icon("tanpura") %></span>
@@ -336,7 +336,7 @@
   </div>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('overlays') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('overlays') %>">Sheets, dialogs, toasts</h3>
   <div class="sd-guide__wrap">
     <button type="button" class="sd-btn" data-action="sheet-open" data-target="<%= id('sheet') %>" aria-haspopup="dialog">Open a sheet</button>
@@ -375,7 +375,7 @@
   </dialog>
 </section>
 
-<section class="sd-guide__group" aria-labelledby="<%= id('admin') %>">
+<section class="sd-guide__group">
   <h3 class="sd-label" id="<%= id('admin') %>">Admin</h3>
   <div class="sd-sky sd-banner">
     <p class="sd-label sd-sky__accent">This Thursday</p>

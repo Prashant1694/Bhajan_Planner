@@ -360,7 +360,7 @@
                       </a>
                     <% } %>
                   </div>
-                  <a href="/bhajan/<%= b.id %>" class="card-details-arrow-btn" onclick="return openBhajanDetails(<%= b.id %>, event);" title="Full devotion details" aria-label="Details">↗</a>
+                  <a href="/bhajan/<%= b.id %>" class="card-details-arrow-btn" data-testid="bhajan-details-link" onclick="return openBhajanDetails(<%= b.id %>, event);" title="Full devotion details" aria-label="Details">↗</a>
                 </div>
               </div>
 
@@ -426,7 +426,7 @@
                       </span>
                     </button>
                   <% } %>
-                  <a href="/bhajan/<%= b.id %>" class="card-details-arrow-btn" onclick="return openBhajanDetails(<%= b.id %>, event);" title="Full devotion details" aria-label="Details">↗</a>
+                  <a href="/bhajan/<%= b.id %>" class="card-details-arrow-btn" data-testid="bhajan-details-link" onclick="return openBhajanDetails(<%= b.id %>, event);" title="Full devotion details" aria-label="Details">↗</a>
                 </div>
               </div>
 
@@ -458,7 +458,7 @@
   </div>
 
   <!-- App-First Quick Lyrics Bottom Sheet Modal (Zero Emoji) -->
-  <div id="quickLyricsModal" class="modal bp-blur" role="dialog" aria-modal="true" aria-labelledby="quickLyricsTitle" onclick="if(event.target === this) closeQuickLyrics();">
+  <div id="quickLyricsModal" data-testid="quick-lyrics-dialog" class="modal bp-blur" role="dialog" aria-modal="true" aria-labelledby="quickLyricsTitle" onclick="if(event.target === this) closeQuickLyrics();">
     <div class="modal-content quick-lyrics-sheet bp-blur">
       <div class="sheet-drag-handle" id="quickLyricsDragHandle" onclick="toggleQuickLyricsExpand()" role="button" tabindex="0" title="Tap to expand or collapse" aria-label="Toggle expand lyrics sheet"></div>
       
@@ -990,7 +990,7 @@
               '</button>' +
               sheetBtn +
             '</div>' +
-            '<a href="/bhajan/' + id + '" class="card-details-arrow-btn" onclick="return openBhajanDetails(' + id + ', event);" title="Full devotion details" aria-label="Details">↗</a>' +
+            '<a href="/bhajan/' + id + '" class="card-details-arrow-btn" data-testid="bhajan-details-link" onclick="return openBhajanDetails(' + id + ', event);" title="Full devotion details" aria-label="Details">↗</a>' +
           '</div>' +
         '</div>' +
         '<!-- LIST VIEW MODE CONTENT -->' +
@@ -1027,7 +1027,7 @@
               'Lyrics' +
             '</button>' +
             topActions +
-            '<a href="/bhajan/' + id + '" class="card-details-arrow-btn" onclick="return openBhajanDetails(' + id + ', event);" title="Full devotion details" aria-label="Details">↗</a>' +
+            '<a href="/bhajan/' + id + '" class="card-details-arrow-btn" data-testid="bhajan-details-link" onclick="return openBhajanDetails(' + id + ', event);" title="Full devotion details" aria-label="Details">↗</a>' +
           '</div>' +
         '</div>' +
       '</div>';

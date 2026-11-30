@@ -110,12 +110,12 @@
   --sd-you-grad: linear-gradient(135deg, #c2416a, #8e2f7e);
   --sd-on-you: #ffffff;
   --sd-live: #e5281f;
-  --sd-ok: #167a44;
-  --sd-ok-bg: rgba(22, 122, 68, 0.12);
+  --sd-ok: #0f6b3a;
+  --sd-ok-bg: rgba(15, 107, 58, 0.12);
   --sd-warn: #9a440c;
   --sd-warn-bg: rgba(154, 68, 12, 0.12);
-  --sd-danger: #c62828;
-  --sd-danger-bg: rgba(198, 40, 40, 0.1);
+  --sd-danger: #b42318;
+  --sd-danger-bg: rgba(180, 35, 24, 0.1);
   --sd-on-danger: #ffffff;
   --sd-focus: #6a3fd0;
   --sd-sky: linear-gradient(180deg, #1d113e 0%, #3a1d70 28%, #7440a6 55%, #c46fa6 78%, #f4b3a4 92%, #f7f3fe 100%);

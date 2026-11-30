@@ -11,6 +11,7 @@
     "test": "node scripts/run-tests.js",
     "bench": "node scripts/run-tests.js --bench tests/studioPerformance.test.js tests/studioMixer.test.js tests/studioFxCore.test.js tests/studioFlac.test.js",
     "e2e": "node tests/e2e/smoke.js",
+    "visual": "node tests/e2e/visual.js",
     "bump-asset": "node scripts/bump-asset.js",
     "seed:master": "node scripts/seed_master_bhajans.js"
   },
@@ -47,9 +48,12 @@
   },
   "devDependencies": {
     "@breezystack/lamejs": "^1.2.7",
+    "axe-core": "^4.14.1",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
     "nodemon": "^3.1.14",
+    "pixelmatch": "^8.0.0",
+    "pngjs": "^7.0.0",
     "prettier": "^3.9.9",
     "puppeteer-core": "^25.19.0",
     "supertest": "^7.3.1"

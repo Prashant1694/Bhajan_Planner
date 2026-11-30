@@ -4,13 +4,15 @@
 %>
 <% if (card) { %>
   <% if (card.blocked) { %>
-    <div class="deity-card disabled <%= extraClass %> <%= card.countClass %>" style="opacity:0.4; pointer-events:none;">
+    <div class="deity-card disabled <%= extraClass %> <%= card.countClass %>" data-testid="deity-card" data-state="blocked" style="opacity:0.4; pointer-events:none;">
       <div class="deity-name"><%= card.deity %></div>
       <span class="badge badge-taken" style="background:#e03131;">Blocked</span>
     </div>
   <% } else { %>
     <div
       class="<%= card.cardClass %> <%= extraClass %>"
+      data-testid="deity-card"
+      data-state="<%= card.isFull ? 'taken' : 'available' %>"
       data-deity="<%= card.deity %>"
       <% if (card.isFull) { %>
         data-by="<%= card.by %>"

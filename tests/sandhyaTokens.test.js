@@ -67,9 +67,15 @@ for (const [mode, t] of Object.entries(MODES)) {
     for (const stop of hexes(t["--sd-you-grad"])) check(`text on the "you" card ${stop}`, one("--sd-on-you"), stop, 4.5);
     check("text on the LIVE badge", one("--sd-on-live"), one("--sd-live-fill"), 4.5);
     check("live dot on a card", one("--sd-live"), one("--sd-surface"), 3);
+    // A status pill or a danger button sits on a card or straight on the page: its tint is checked over all three.
     for (const s of ["ok", "warn", "danger"]) {
       check(`${s} text on a card`, one(`--sd-${s}`), one("--sd-surface"), 4.5);
-      check(`${s} text on its tint`, one(`--sd-${s}`), over(t[`--sd-${s}-bg`], one("--sd-surface")), 4.5);
+      for (const bg of ["--sd-bg", "--sd-surface", "--sd-surface-2"]) {
+        check(`${s} text on its tint over ${bg}`, one(`--sd-${s}`), over(t[`--sd-${s}-bg`], one(bg)), 4.5);
+      }
+    }
+    for (const bg of ["--sd-bg", "--sd-surface", "--sd-surface-2"]) {
+      check(`primary text on its soft tint over ${bg}`, one("--sd-primary"), over(t["--sd-primary-soft"], one(bg)), 4.5);
     }
     check("text on a danger fill (swipe Remove)", one("--sd-on-danger"), one("--sd-danger"), 4.5);
     check("done tick on its green", one("--sd-surface"), one("--sd-ok"), 3);

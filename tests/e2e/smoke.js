@@ -27,6 +27,7 @@ const path = require("path");
 const E = require("./env");
 const server = require("./server");
 const KNOWN = require("./known-issues");
+const { routes } = require("./routes");
 
 let puppeteer;
 try {
@@ -53,6 +54,24 @@ function record(check, name, ok, info) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The parts the redesign replaces are found by their data-testid (tests/e2e/testids.js), never by today's ids or
+// classes. tid("deity-card", '[data-state="available"]') is a selector.
+const tid = (id, more = "") => `[data-testid="${id}"]${more}`;
+
+// Whether the element with this hook is on screen: an open <dialog> (the redesign's sheets), or today's panels and
+// modals when they are displayed and not aria-hidden.
+function shown(page, id) {
+  return page.evaluate((testid) => {
+    const el = document.querySelector(`[data-testid="${testid}"]`);
+    if (!el) return false;
+    if (el.tagName === "DIALOG") return el.open;
+    if (el.getAttribute("aria-hidden") === "true") return false;
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    return style.display !== "none" && style.visibility !== "hidden" && box.width > 0 && box.height > 0;
+  }, id);
+}
 
 function portOpen(port) {
   return new Promise((resolve) => {
@@ -179,9 +198,10 @@ async function headerFits(browser) {
   await page.goto(E.BASE + "/", { waitUntil: "load" });
   for (const playing of [false, true]) {
     const layout = await page.evaluate((isPlaying) => {
-      const pill = document.getElementById("shellLivePill");
-      const label = document.getElementById("shellLivePillLabel");
-      const header = document.getElementById("shellTopHeader");
+      const hook = (id) => document.querySelector(`[data-testid="${id}"]`);
+      const pill = hook("live-pill");
+      const label = hook("live-pill-label");
+      const header = hook("app-header");
       if (pill) {
         pill.style.display = "inline-flex";
         pill.classList.toggle("is-playing", isPlaying);
@@ -189,12 +209,12 @@ async function headerFits(browser) {
       if (label) label.innerHTML = isPlaying ? 'LIVE<span class="shell-live-pill-state"> · Playing</span>' : "LIVE";
       if (header) header.classList.add("is-live");
       const rect = (id) => {
-        const el = document.getElementById(id);
+        const el = hook(id);
         if (!el) return null;
         const r = el.getBoundingClientRect();
         return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), visible: r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" };
       };
-      return { vw: innerWidth, docW: document.documentElement.scrollWidth, pill: rect("shellLivePill"), report: rect("shellReportBtn"), theme: rect("shellThemeToggle"), bell: rect("shellNotifBtn") };
+      return { vw: innerWidth, docW: document.documentElement.scrollWidth, pill: rect("live-pill"), report: rect("header-report"), theme: rect("header-theme"), bell: rect("header-notifications") };
     }, playing);
     const parts = [["LIVE pill", layout.pill], ["report button", layout.report], ["theme toggle", layout.theme], ["notification bell", layout.bell]];
     const problems = [];
@@ -232,9 +252,9 @@ async function tabTaps(browser) {
   const taps = [];
   async function tap(id, label, expectHistory) {
     const before = { requests: shellRequests, history: await page.evaluate(() => history.length) };
-    const el = await page.$(`#${id}`);
+    const el = await page.$(tid(id));
     if (!el) {
-      problems.push(`${label}: no #${id}`);
+      problems.push(`${label}: no ${tid(id)}`);
       return;
     }
     await el.tap();
@@ -246,10 +266,10 @@ async function tabTaps(browser) {
     if (requests > 1) problems.push(`${label}: ${requests} fragment requests`);
     if (historyDelta !== expectHistory) problems.push(`${label}: history +${historyDelta} (expected +${expectHistory})`);
   }
-  await tap("tab-btn-bank", "Songbook", 1);
-  await tap("tab-btn-bank", "Songbook again", 0);
-  await tap("tab-btn-plan", "Plan", 0);
-  await tap("tab-btn-home", "Home", 0);
+  await tap("nav-songbook", "Songbook", 1);
+  await tap("nav-songbook", "Songbook again", 0);
+  await tap("nav-plan", "Plan", 0);
+  await tap("nav-home", "Home", 0);
   const depth = await page.evaluate(() => (history.state && typeof history.state.depth === "number" ? history.state.depth : null));
   if (depth !== 0) problems.push(`Home: history depth ${depth} (expected 0, the first entry)`);
   record("tabs", "bottom nav: one request at most per tap; Home to a tab adds one history entry, tab to tab none, Home steps back", problems.length === 0, problems.length ? problems : taps);
@@ -318,7 +338,7 @@ async function singerJourney(browser, data) {
   const sessionDate = await page.$eval('input[name="session_date"]', (i) => i.value).catch(() => "");
   record("singer", "the form offers a session date", /^\d{4}-\d{2}-\d{2}$/.test(sessionDate), sessionDate);
   let marked = null;
-  const card = await page.waitForSelector(".deity-card.available", { timeout: 15000 }).catch(() => null);
+  const card = await page.waitForSelector(tid("deity-card", '[data-state="available"]'), { timeout: 15000 }).catch(() => null);
   record("singer", "the form shows deity tiles", Boolean(card));
   if (card) {
     const deity = await card.evaluate((c) => c.dataset.deity);
@@ -330,18 +350,19 @@ async function singerJourney(browser, data) {
       const list = Array.isArray(j) ? j : (j && (j.bhajans || j.data)) || [];
       return list.length ? String(list[Math.min(3, list.length - 1)].title).split(/\s+/)[0] : "Sai";
     }, deity);
-    await page.type("#bhajanTitleInput", word.slice(0, 4), { delay: 30 });
-    const suggestion = await page.waitForSelector("#bhajanSuggestions .bhajan-suggestion", { timeout: 8000 }).catch(() => null);
+    await page.type(tid("bhajan-title"), word.slice(0, 4), { delay: 30 });
+    const suggestion = await page.waitForSelector(tid("bhajan-suggestion"), { timeout: 8000 }).catch(() => null);
     record("singer", `typing in the title box suggests ${deity} bhajans`, Boolean(suggestion), { typed: word.slice(0, 4) });
     if (suggestion) {
       await suggestion.tap();
       await sleep(500);
-      const title = await page.$eval("#bhajanTitleInput", (i) => i.value);
-      if (!(await page.$eval("#scaleInput", (i) => i.value))) await page.type("#scaleInput", "C#");
-      const pre = await page.$("#preSubmitBtn");
+      const title = await page.$eval(tid("bhajan-title"), (i) => i.value);
+      if (!(await page.$eval(tid("scale"), (i) => i.value))) await page.type(tid("scale"), "C#");
+      const pre = await page.$(tid("mark-review"));
       await pre.evaluate((b) => b.scrollIntoView({ block: "center" }));
       await pre.tap();
-      const confirm = await page.waitForSelector("#confirmSubmitModal.show #confirmBtn", { timeout: 8000 }).catch(() => null);
+      const confirm = await page.waitForSelector(tid("mark-confirm"), { visible: true, timeout: 8000 }).catch(() => null);
+      if (confirm && !(await shown(page, "mark-confirm-dialog"))) record("singer", "the confirm button shows inside its dialog", false);
       record("singer", "Mark opens the confirm dialog", Boolean(confirm));
       if (confirm) {
         await sleep(300);
@@ -374,15 +395,16 @@ async function singerJourney(browser, data) {
   // bhajan in the detail sheet, and the page underneath is not a second copy of it.
   await page.goto(`${E.BASE}/bhajan/${data.bhajanId}`, { waitUntil: "load" });
   await sleep(1500);
-  const deepLink = await page.evaluate(() => {
-    const sheet = document.getElementById("shellDetailSheet");
-    const body = document.getElementById("shellDetailBody");
-    return {
-      sheetOpen: Boolean(sheet && sheet.classList.contains("open")),
-      reportButtonInSheet: Boolean(body && body.querySelector("button.report-btn")),
-      copies: document.querySelectorAll("#reportModal").length
-    };
-  });
+  const deepLink = {
+    sheetOpen: await shown(page, "detail-sheet"),
+    ...(await page.evaluate(() => {
+      const body = document.querySelector('[data-testid="detail-body"]');
+      return {
+        reportButtonInSheet: Boolean(body && body.querySelector('[data-testid="report-open"]')),
+        copies: document.querySelectorAll('[data-testid="report-dialog"]').length
+      };
+    }))
+  };
   record("links", "a bhajan link opened directly on a phone shows the bhajan", deepLink.sheetOpen && deepLink.reportButtonInSheet && deepLink.copies === 1, deepLink);
 
   // P4.1: the Songbook's details button opens the bhajan inside the app (no reload, and not the
@@ -391,16 +413,16 @@ async function singerJourney(browser, data) {
   await page.evaluate(() => {
     window.__sameDocument = true;
   });
-  const details = await page.waitForSelector("a.card-details-arrow-btn", { timeout: 15000 }).catch(() => null);
+  const details = await page.waitForSelector(tid("bhajan-details-link"), { timeout: 15000 }).catch(() => null);
   if (details) {
     await details.evaluate((a) => a.scrollIntoView({ block: "center" }));
     await details.tap();
   }
-  const reportBtn = await page.waitForSelector("#shellDetailBody button.report-btn", { visible: true, timeout: 10000 }).catch(() => null);
-  const inApp = await page.evaluate(() => ({
-    sameDocument: window.__sameDocument === true,
-    quickLyricsOpen: Boolean(document.querySelector("#quickLyricsModal.show"))
-  }));
+  const reportBtn = await page.waitForSelector(`${tid("detail-body")} ${tid("report-open")}`, { visible: true, timeout: 10000 }).catch(() => null);
+  const inApp = {
+    sameDocument: await page.evaluate(() => window.__sameDocument === true),
+    quickLyricsOpen: await shown(page, "quick-lyrics-dialog")
+  };
   record("links", "Songbook details on a phone open the bhajan inside the app", Boolean(details) && Boolean(reportBtn) && inApp.sameDocument && !inApp.quickLyricsOpen, inApp);
 
   // ... and its "Report" dialog ends with a ticket code (MOD-1: the dialog reads data.ticket).
@@ -408,21 +430,21 @@ async function singerJourney(browser, data) {
   if (reportBtn) {
     await reportBtn.evaluate((b) => b.scrollIntoView({ block: "center" }));
     await reportBtn.tap();
-    const textarea = await page.waitForSelector("#reportModal #reportDescription", { visible: true, timeout: 5000 }).catch(() => null);
+    const textarea = await page.waitForSelector(`${tid("report-dialog")} ${tid("report-description")}`, { visible: true, timeout: 5000 }).catch(() => null);
     if (textarea) {
       await textarea.tap();
       await textarea.type("Smoke test: a word in line 2 looks wrong.");
-      const submit = await page.$("#submitReportBtn");
+      const submit = await page.$(tid("report-submit"));
       await submit.evaluate((b) => b.scrollIntoView({ block: "center" }));
       await submit.tap();
       await page
         .waitForFunction(() => {
-          const el = document.getElementById("createdTicketCode");
+          const el = document.querySelector('[data-testid="report-ticket"]');
           const code = el ? el.textContent.trim() : "";
           return /^REP-/.test(code) && code !== "REP-XXXX";
         }, { timeout: 10000 })
         .catch(() => {});
-      ticket = await page.$eval("#createdTicketCode", (el) => el.textContent.trim()).catch(() => "");
+      ticket = await page.$eval(tid("report-ticket"), (el) => el.textContent.trim()).catch(() => "");
     }
   }
   record("singer", "the bhajan Report dialog ends with a ticket code", /^REP-/.test(ticket) && ticket !== "REP-XXXX", { ticket, dialogs: page.__dialogs.slice(-2) });
@@ -460,7 +482,7 @@ async function liveStream(browser, adminPage) {
   await page.goto(E.BASE + "/", { waitUntil: "load" });
   const pillShown = await page
     .waitForFunction(() => {
-      const pill = document.getElementById("shellLivePill");
+      const pill = document.querySelector('[data-testid="live-pill"]');
       return pill && getComputedStyle(pill).display !== "none";
     }, { timeout: 10000 })
     .then(() => true)
@@ -479,8 +501,8 @@ async function liveStream(browser, adminPage) {
   await postJson(adminPage, "/api/admin/live-stream/stop", {});
   const pillGone = await page
     .waitForFunction(() => {
-      const pill = document.getElementById("shellLivePill");
-      return pill && getComputedStyle(pill).display === "none";
+      const pill = document.querySelector('[data-testid="live-pill"]');
+      return !pill || getComputedStyle(pill).display === "none";
     }, { timeout: 10000 })
     .then(() => true)
     .catch(() => false);
@@ -660,12 +682,8 @@ async function designGuide(browser) {
     visitor.on("request", (r) => {
       if (r.url().includes("/api/live-stream/events")) eventStreams++;
     });
-    await crawl(visitor, "public", [
-      "/", "/submit-form", "/plan-view", `/plan-view?date=${dates.previous[0]}`,
-      "/master-bank", `/bhajan/${data.bhajanId}`, "/bulletins", `/bulletins/${data.bulletinId}`, "/singer/login",
-      "/notification-settings", "/my-reports", "/my-activity", "/database", "/admin-login", "/forgot-password",
-      { route: "/this-page-does-not-exist", expect: 404 }
-    ]);
+    const pages = routes(data);
+    await crawl(visitor, "public", pages.public);
     // Q1: an event stream only while a stream is live (none is during the smoke test).
     record("stall", "no live-stream event stream is opened while nothing is live", eventStreams === 0, { requests: eventStreams });
     await visitor.close();
@@ -675,21 +693,15 @@ async function designGuide(browser) {
     await fontsAndWarmLoad(browser);
 
     const { page: singerPage, sessionDate } = await singerJourney(browser, data);
-    await crawl(singerPage, "singer", ["/singer/hub", "/my-hub", "/submit-form", "/plan-view", "/my-activity"]);
+    await crawl(singerPage, "singer", pages.singer);
     await singerPage.goto(E.BASE + "/submit-form", { waitUntil: "load" });
 
     const adminPage = await newPage(browser, DESKTOP);
     record("admin", "login", await adminLogin(adminPage), adminPage.url());
-    const adminRoutes = [
-      "/admin", `/admin/date/${dates.next}`, `/admin/date/${dates.previous[0]}`, "/admin/edit/1", "/admin/missing-bhajans",
-      "/admin/activity-logs", "/admin/rules", "/admin/import-sessions", "/admin/admin-users", "/admin/admin-users/new",
-      "/admin/analytics", "/admin/singers", "/admin/singer-dictionary", "/admin/bulletins", "/admin/bulletins/new",
-      `/admin/bulletins/${data.bulletinId}/edit`, "/admin/notifications", "/admin/reports", "/admin/archived-master-bhajans",
-      "/admin/diwali", "/admin/diwali/entry", "/admin/diwali/import", "/admin/diwali/sequence/editor", "/admin/design"
-    ];
+    const adminRoutes = [...pages.admin];
     // The studio page connects to the local audio bridge; never touch a real one.
-    if (await portOpen(BRIDGE_PORT)) record("crawl", "admin /admin/live-stream skipped: a real audio bridge is running", true);
-    else adminRoutes.push("/admin/live-stream");
+    if (await portOpen(BRIDGE_PORT)) record("crawl", `admin ${pages.studio} skipped: a real audio bridge is running`, true);
+    else adminRoutes.push(pages.studio);
     await crawl(adminPage, "admin", adminRoutes);
     await designGuide(browser);
     await liveStream(browser, adminPage);
