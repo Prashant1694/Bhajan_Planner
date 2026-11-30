@@ -115,16 +115,19 @@ test("P5.8: dialogs that open by display move to <body> when they open, and coun
   assert.match(notifications, /\.notif-overlay \{[\s\S]*?z-index: 9995;/);
 });
 
-test("P5.6: what sits above the bottom nav clears the capsule and its gap; the audio bar's space is kept free", () => {
-  const shell = read("public/css/app-shell.css");
-  assert.match(shell, /--shell-bottom-nav-offset: calc\(var\(--shell-bottom-nav-height\) \+ var\(--shell-bottom-nav-gap\)\);/);
-  assert.match(shell, /\.sticky-audio-bar \{\s*bottom: calc\(var\(--shell-bottom-nav-offset\)/);
-  assert.match(shell, /\.pwa-install-banner \{\s*bottom: calc\(var\(--shell-bottom-nav-offset\)/);
-  assert.match(shell, /body\.shell-body\.has-sticky-audio-bar \.shell-pane,/);
-  assert.match(read("public/css/native.css"), /--bp-nav-h: 66px;/);
-  const player = read("public/js/session-audio-player.js");
-  assert.match(player, /setProperty\("--sticky-audio-bar-h", h \+ "px"\)/);
-  assert.match(player, /removeProperty\("--sticky-audio-bar-h"\)/);
+// P5.6, in the new frame (redesign R1): the panes keep the dock's height free at their end (the tab bar, its gap and,
+// while something plays, the now-playing bar), short messages sit above it, and nothing else is fixed to the bottom.
+test("P5.6: the panes keep the dock's height free, with the now-playing bar's when it shows; toasts sit above it", () => {
+  const shell = read("public/css/sandhya/shell.css");
+  assert.match(shell, /--sd-dock-space: calc\(var\(--sd-tabbar-h\) \+ var\(--sd-np-h\) \+ var\(--sd-dock-gap\) \* 2 \+ env\(safe-area-inset-bottom, 0px\) \+ 12px\);/);
+  assert.match(shell, /html\.sd-shell\.has-now-playing \{\s*--sd-np-h: 70px;/);
+  assert.match(shell, /\.sd-shell \.shell-pane \{[\s\S]*?padding-bottom: var\(--sd-dock-space\);/);
+  assert.match(shell, /\.sd-shell \.sd-toasts \{\s*bottom: calc\(var\(--sd-dock-space\)/);
+  assert.match(read("public/js/ui/now-playing.js"), /root\.classList\.add\("has-now-playing"\)/);
+  // The players' own bars are never fixed to the page's bottom in the app: they live in the player sheet.
+  const bridge = read("public/css/legacy-bridge.css");
+  assert.match(bridge, /html\.sd-shell body > \.sticky-audio-bar,\s*html\.sd-shell body > \.sticky-live-bar \{\s*display: none !important;/);
+  assert.match(bridge, /html\.sd-shell #tanpuraFloatingWidget,/);
 });
 
 test("P5.7: on tablets the phone-only rules leave the live-stream studio alone", () => {
@@ -178,6 +181,11 @@ test("P5.4: the Activity Monitor's table cells are styled", () => {
 test("P5.5: on phones and touch tablets only .bp-blur surfaces are blurred, on every page", () => {
   const native = read("public/css/native.css");
   assert.match(native, /@media \(max-width: 1023px\), \(hover: none\) \{\s*html body \*:not\(\.bp-blur\):not\(#bp-keep-blur\) \{\s*backdrop-filter: none !important;/);
-  const shell = read("public/css/app-shell.css");
-  assert.doesNotMatch(shell, /\*:not\(\.bp-blur\) \{\s*backdrop-filter: none !important;/, "one switch, in native.css (admin pages load it too)");
+  for (const rel of ["public/css/sandhya/shell.css", "public/css/sandhya/components.css", "public/css/legacy-bridge.css"]) {
+    assert.doesNotMatch(read(rel), /\*:not\(\.bp-blur\) \{\s*backdrop-filter: none !important;/, `one switch, in native.css (admin pages load it too): ${rel}`);
+  }
+  // The dock's glass bars are among the surfaces kept blurred (redesign R1).
+  const shellView = read("views/app-shell.ejs");
+  assert.match(shellView, /class="sd-tabbar bp-blur"/);
+  assert.match(shellView, /class="sd-nowplaying sd-shell-np bp-blur"/);
 });

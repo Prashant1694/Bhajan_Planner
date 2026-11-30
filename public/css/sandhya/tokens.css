@@ -46,6 +46,7 @@
   --sd-z-raised: 10;
   --sd-z-sticky: 20;
   --sd-z-dock: 40;
+  --sd-z-scrim: 55;
   --sd-z-sheet: 60;
   --sd-z-dialog: 70;
   --sd-z-toast: 80;
@@ -130,7 +131,7 @@
   --sd-gold-shadow: 0 16px 28px -12px rgba(242, 169, 59, 0.75);
   --sd-you-shadow: 0 14px 28px -14px rgba(142, 47, 126, 0.6);
   --sd-skeleton: linear-gradient(90deg, #ebe4f9 25%, #f6f2fd 45%, #ebe4f9 65%);
-  --sd-theme-color: #3a1d70;
+  --sd-theme-color: #f7f3fe;
 }
 
 /* Night: Midnight Aarti */
@@ -175,5 +176,5 @@
   --sd-gold-shadow: 0 0 34px -4px rgba(245, 185, 66, 0.65);
   --sd-you-shadow: 0 14px 28px -14px rgba(194, 65, 106, 0.55);
   --sd-skeleton: linear-gradient(90deg, #1a1d40 25%, #252a55 45%, #1a1d40 65%);
-  --sd-theme-color: #05061a;
+  --sd-theme-color: #0b0c1d;
 }

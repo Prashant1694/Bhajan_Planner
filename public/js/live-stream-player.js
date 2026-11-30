@@ -54,6 +54,15 @@
   }
 
   // 2 s, 4 s, 8 s ... up to 30 s, each somewhere in its upper half so phones in one hall do not retry together.
+  // The app shell's now-playing bar follows this player (public/js/ui/now-playing.js).
+  function emit() {
+    try {
+      window.dispatchEvent(new CustomEvent("bp:media", { detail: { source: "live" } }));
+    } catch {
+      // ignore
+    }
+  }
+
   function retryDelayMs(attempt) {
     const base = Math.min(30000, 2000 * Math.pow(2, Math.max(0, attempt)));
     return Math.round(base * (0.5 + Math.random() * 0.5));
@@ -143,6 +152,7 @@
     if (pill) {
       pill.classList.toggle("is-playing", isPlaying);
     }
+    emit();
   }
 
   function updateMediaSession() {
@@ -172,11 +182,11 @@
       pill.style.display = currentState.isLive ? "inline-flex" : "none";
       const pillLabel = document.getElementById("shellLivePillLabel");
       if (pillLabel) {
-        // Static markup only; narrow screens hide the state part (app-shell.css).
+        // Static markup only.
         pillLabel.innerHTML = isPlaying ? 'LIVE<span class="shell-live-pill-state"> · Playing</span>' : "LIVE";
       }
     }
-    // Lets the header make room for the pill on narrow screens (app-shell.css).
+    // The app bar may style itself while a stream is live.
     const header = document.getElementById("shellTopHeader");
     if (header) header.classList.toggle("is-live", Boolean(currentState.isLive));
 
@@ -184,6 +194,7 @@
       // The audio stops; a listener who wanted it gets it back by itself if the stream returns soon.
       if (liveAudio && !liveAudio.paused) releaseAudio();
       hideBarDom();
+      emit();
       return;
     }
 
@@ -222,6 +233,7 @@
 
     updatePlayButtonUi();
     if (isPlaying) updateMediaSession();
+    emit();
   }
 
   function goToSignIn() {

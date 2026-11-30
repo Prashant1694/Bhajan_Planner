@@ -1,24 +1,25 @@
 // Stable hooks for the browser checks (redesign R0.7). The smoke test finds elements by data-testid, not by today's
 // ids or classes, so the redesign can replace the markup: a rebuilt page keeps each id on the element that does the
 // same job (the dock's Songbook tab keeps "nav-songbook", the new Mark sheet's confirm button keeps "mark-confirm").
-// When a rebuilt page drops one on purpose (the theme toggle leaves the header), the smoke test changes with it.
-// tests/testIds.test.js checks that each one is still where this list says.
+// When a rebuilt page drops one on purpose (R1: the header's theme toggle and report button left), the smoke test
+// changes with it. tests/testIds.test.js checks that each one is still where this list says.
 // A deity card also carries data-state: "available", "taken" or "blocked".
 module.exports = {
   "app-header": "views/app-shell.ejs",
   "live-pill": "views/app-shell.ejs",
   "live-pill-label": "views/app-shell.ejs",
-  "header-report": "views/app-shell.ejs",
-  "header-theme": "views/app-shell.ejs",
   "header-notifications": "views/app-shell.ejs",
   "detail-sheet": "views/app-shell.ejs",
   "detail-body": "views/app-shell.ejs",
-  "nav-home": "views/partials/mobile-capsule-nav.ejs",
-  "nav-songbook": "views/partials/mobile-capsule-nav.ejs",
-  "nav-mark": "views/partials/mobile-capsule-nav.ejs",
-  "nav-plan": "views/partials/mobile-capsule-nav.ejs",
-  "nav-hub": "views/partials/mobile-capsule-nav.ejs",
-  "nav-admin": "views/partials/mobile-capsule-nav.ejs",
+  "now-playing": "views/app-shell.ejs",
+  "now-playing-toggle": "views/app-shell.ejs",
+  // The dock's tabs are built from one list in the template: their hooks are written as "<%= t.testid %>" there.
+  "nav-home": "views/app-shell.ejs",
+  "nav-songbook": "views/app-shell.ejs",
+  "nav-mark": "views/app-shell.ejs",
+  "nav-plan": "views/app-shell.ejs",
+  "nav-hub": "views/app-shell.ejs",
+  "nav-admin": "views/app-shell.ejs",
   "deity-card": "views/partials/deity-cards-grid.ejs",
   "bhajan-title": "views/submit-form.ejs",
   "bhajan-suggestion": "public/js/script.js",

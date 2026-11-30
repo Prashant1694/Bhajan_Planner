@@ -268,25 +268,29 @@ test("Migration regression: BhajanReport.sync() & initializeDatabase() succeed o
   );
 });
 
-test("Shell UI: sticky deity filter cannot overlap detail sheet and header report button precedes theme toggle", () => {
+test("Shell UI (redesign R1): a page's sticky parts cannot cover the detail sheet; reporting is in My Hub and the rail", () => {
   const rootDir = path.join(__dirname, "..");
-  const shellCss = fs.readFileSync(path.join(rootDir, "public", "css", "app-shell.css"), "utf8");
+  const shellCss = fs.readFileSync(path.join(rootDir, "public", "css", "sandhya", "shell.css"), "utf8");
+  const tokens = fs.readFileSync(path.join(rootDir, "public", "css", "sandhya", "tokens.css"), "utf8");
   const shellEjs = fs.readFileSync(path.join(rootDir, "views", "app-shell.ejs"), "utf8");
   const userReportsEjs = fs.readFileSync(path.join(rootDir, "views", "user-reports.ejs"), "utf8");
+  const hubEjs = fs.readFileSync(path.join(rootDir, "views", "singer-hub.ejs"), "utf8");
 
-  assert.ok(/\.shell-pane\s*\{[\s\S]*?isolation:\s*isolate;/m.test(shellCss));
-  assert.ok(/\.shell-detail-sheet\s*\{[\s\S]*?z-index:\s*120;/m.test(shellCss));
-  assert.ok(shellCss.includes("body.shell-body.detail-sheet-open .shell-pane .bank-deity-chips-scroll"));
+  // Each pane is its own isolated layer; the sheet is fixed above every pane and the dock, outside the panes' box.
+  assert.ok(/\.sd-shell \.shell-pane\s*\{[\s\S]*?z-index:\s*var\(--sd-z-raised\);[\s\S]*?isolation:\s*isolate;/m.test(shellCss));
+  assert.ok(/\.sd-detail\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?z-index:\s*var\(--sd-z-sheet\);/m.test(shellCss));
+  const z = (name) => Number((tokens.match(new RegExp(`--sd-z-${name}:\\s*(\\d+);`)) || [])[1]);
+  assert.ok(z("sheet") > z("dock") && z("dock") > z("raised"));
+  const viewportStart = shellEjs.indexOf('id="shellViewport"');
+  const viewportEnd = shellEjs.indexOf("</main>", viewportStart);
+  const sheetAt = shellEjs.indexOf('id="shellDetailSheet"');
+  assert.ok(viewportStart > 0 && sheetAt > viewportEnd, "the sheet is not inside the panes' box");
   assert.ok(userReportsEjs.includes(".shell-detail-body .ur-standalone-back"));
 
-  const headerStart = shellEjs.indexOf('class="header-right"');
-  const reportBtnIdx = shellEjs.indexOf('id="shellReportBtn"', headerStart);
-  const themeBtnIdx = shellEjs.indexOf('id="shellThemeToggle"', headerStart);
-  assert.ok(headerStart !== -1 && reportBtnIdx !== -1 && themeBtnIdx !== -1);
-  assert.ok(
-    reportBtnIdx < themeBtnIdx,
-    "Header report button must render immediately before dark/light theme toggle"
-  );
+  // The header's report button moved: My Hub offers a new report, and so does the desktop rail.
+  assert.ok(!shellEjs.includes('id="shellReportBtn"'));
+  assert.ok(hubEjs.includes('href="/my-reports?new=1&amp;from=/singer-hub"'));
+  assert.ok(shellEjs.includes('href="/my-reports?new=1" data-nav-route="/my-reports"'));
 });
 
 test("Singer Hub & key routes: /singer/hub renders general reports safely without r.categories.forEach TypeError", async () => {

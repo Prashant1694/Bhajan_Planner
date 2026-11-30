@@ -1,0 +1,224 @@
+/* Today's pages inside the new frame (redesign R1). The rules here come from the old shell (app-shell.css and the
+   inline critical style of app-shell.ejs, both gone) or hold the old players' parts where the new frame shows them.
+   They may use !important, because the old sheets they answer do. Each rule goes when the last page or part that needs
+   it is rebuilt; the file goes in R6. */
+
+/* ---------- The pages' own standalone chrome is not shown inside the app ---------- */
+body.shell-body #notifBellBtn,
+body.shell-body #appBottomNav,
+body.shell-body .app-bottom-nav,
+body.shell-body #standaloneHeaderWrap {
+  display: none !important;
+}
+
+/* ---------- Page width, as the old shell gave it ---------- */
+.shell-pane > .container,
+#shellDetailBody > .container {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 22px 24px 36px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  box-sizing: border-box;
+}
+
+.shell-pane > .container::before,
+#shellDetailBody > .container::before {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  .shell-pane > .container,
+  #shellDetailBody > .container {
+    padding: 16px 14px 28px;
+  }
+}
+
+/* Ambient orbs stay inside their pane. */
+.shell-pane .sacred-orbs-canvas,
+#shellDetailBody .sacred-orbs-canvas {
+  position: absolute !important;
+  bottom: auto !important;
+  height: 100dvh !important;
+  contain: layout paint !important;
+}
+
+@media (max-width: 1023px), (hover: none), (prefers-reduced-motion: reduce) {
+  .sacred-orb {
+    animation: none !important;
+  }
+}
+
+html.bp-tab-hidden .sacred-orb {
+  animation-play-state: paused !important;
+}
+
+/* ---------- Phones, in the app: today's modals rise from the bottom like sheets ---------- */
+@media screen and (max-width: 1024px) {
+  html.sd-shell .modal.show {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    background: rgba(18, 16, 14, 0.72) !important;
+    z-index: 100050 !important;
+  }
+
+  html.sd-shell .modal.show .modal-content {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    border-radius: 28px 28px 0 0 !important;
+    max-height: 85vh !important;
+    max-height: 85dvh !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+    padding: 16px 20px max(24px, calc(env(safe-area-inset-bottom, 0px) + 20px)) 20px !important;
+    animation: appBottomSheetSlideUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+    box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.45) !important;
+    position: relative !important;
+    z-index: 100051 !important;
+    box-sizing: border-box !important;
+  }
+}
+
+@keyframes appBottomSheetSlideUp {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+
+/* ---------- The theme: Auto for everyone; the old toggles only where testers may switch ---------- */
+html[data-theme-switch="off"] #topbarThemeToggle,
+html[data-theme-switch="off"] #themeToggle,
+html[data-theme-switch="off"] #themeToggleBtn,
+html[data-theme-switch="off"] .theme-toggle,
+html[data-theme-switch="off"] .admin-theme-toggle-btn,
+html[data-theme-switch="off"] .floating-theme-toggle {
+  display: none !important;
+}
+
+/* ---------- The players: nothing of theirs is fixed to the page's bottom any more ---------- */
+/* The now-playing bar in the dock shows what plays; the player sheet holds each player's controls
+   (public/js/ui/now-playing.js moves them there). */
+html.sd-shell #tanpuraFloatingWidget,
+html.sd-shell #sessionAudioTab,
+html.sd-shell .session-audio-edge-tab {
+  display: none !important;
+}
+
+html.sd-shell body > .sticky-audio-bar,
+html.sd-shell body > .sticky-live-bar {
+  display: none !important;
+}
+
+#sdPlayerSheet .sticky-audio-bar,
+#sdPlayerSheet .sticky-live-bar,
+#sdPlayerSheet .tanpura-drawer-panel {
+  position: static !important;
+  inset: auto !important;
+  display: block !important;
+  width: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  animation: none !important;
+  z-index: auto !important;
+  color: inherit !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+#sdPlayerSheet .tanpura-drawer-header {
+  display: none !important;
+}
+
+/* ---------- Paper: only the page ---------- */
+@media print {
+  .sd-shell-bar,
+  .sd-shell-rail,
+  .sd-shell-dock,
+  .sd-detail-scrim,
+  .sd-detail__head,
+  .sd-detail__grab,
+  .sd-toasts,
+  #sdPlayerSheet,
+  .shell-load-bar,
+  #tanpuraFloatingWidget,
+  .sticky-audio-bar,
+  .sticky-live-bar,
+  .pwa-install-overlay,
+  .notif-panel,
+  .notif-overlay,
+  .notif-prompt-overlay,
+  #whatsNewOverlay,
+  .sacred-orbs-canvas,
+  .prasanthi-border,
+  .shell-pane:not(.active-pane) {
+    display: none !important;
+  }
+
+  html.sd-shell,
+  html.sd-shell body.shell-body,
+  .sd-shell-layout,
+  .sd-shell-main,
+  .sd-shell-viewport,
+  .shell-pane.active-pane,
+  .shell-pane.active-pane > .container,
+  .plan-page-shell {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    contain: none !important;
+    background: #ffffff !important;
+    color: #1e293b !important;
+    visibility: visible !important;
+    content-visibility: visible !important;
+  }
+
+  /* A detail page open (a bhajan's lyrics): only it is printed. */
+  body.shell-body.detail-sheet-open .shell-pane {
+    display: none !important;
+  }
+
+  body.shell-body.detail-sheet-open .sd-detail,
+  body.shell-body.detail-sheet-open .sd-detail__body {
+    position: static !important;
+    display: block !important;
+    height: auto !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+    transform: none !important;
+    visibility: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.shell-body:not(.detail-sheet-open) .sd-detail {
+    display: none !important;
+  }
+}

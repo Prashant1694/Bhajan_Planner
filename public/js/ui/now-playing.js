@@ -1,0 +1,200 @@
+/* The now-playing bar and the player sheet (redesign R1.1): one place for what plays in the app — the live stream,
+   a session recording or the tanpura — on every tab.
+   - The players keep their engines (live-stream-player.js, session-audio-player.js, tanpura.js); each sends "bp:media"
+     when its state changes, and this file shows the source that matters most: what plays (live first, then a
+     recording, then the tanpura), else the live stream while it is on, else an open recording, else the tanpura on a
+     page about singing (the Songbook, a bhajan, Mark), where it waits to be played.
+   - The bar's button plays and pauses that source; the bar itself opens the player sheet, which holds the players' own
+     controls (moved here from where each player builds them) with the source shown first.
+   - The router tells which page shows (BPNowPlaying.setContext), for the tanpura's waiting place. */
+(function () {
+  "use strict";
+
+  var doc = document;
+  var context = "/";
+  var scheduled = false;
+  var shown = null; // the source the bar shows
+
+  var ICONS = { live: "live", session: "headphones", tanpura: "tanpura" };
+  var TONES = { live: "sd-tone-devi", session: "sd-tone-krishna", tanpura: "sd-tone-sai" };
+
+  function $(id) {
+    return doc.getElementById(id);
+  }
+
+  function safe(fn) {
+    try {
+      return fn();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function musicPage() {
+    return /^\/(master-bank|submit-form|bhajan\/)/.test(context);
+  }
+
+  function sources() {
+    var list = [];
+    var live = safe(function () {
+      return window.LiveStreamPlayer && window.LiveStreamPlayer.getState();
+    });
+    if (live && live.isLive) {
+      var ns = live.nowSinging || null;
+      var sub = live.canListen === false
+        ? "Sign in to listen to this stream"
+        : ns && ns.singerName
+          ? ns.singerName + " · live now"
+          : "Live now · tap play to listen";
+      list.push({ key: "live", playing: Boolean(live.isPlaying), title: (ns && ns.title) || live.title || "Live bhajans", sub: sub });
+    }
+    var session = safe(function () {
+      return window.SessionAudioPlayer && window.SessionAudioPlayer.getState && window.SessionAudioPlayer.getState();
+    });
+    if (session && session.open) {
+      list.push({ key: "session", playing: Boolean(session.playing), title: session.title || "Session recording", sub: session.meta || "Session recording" });
+    }
+    var tanpura = safe(function () {
+      return window.BhajanTanpura && window.BhajanTanpura.getState();
+    });
+    if (tanpura && (tanpura.isPlaying || musicPage())) {
+      list.push({
+        key: "tanpura",
+        playing: Boolean(tanpura.isPlaying),
+        title: "Tanpura · " + (tanpura.firstString || "Pa"),
+        sub: "Scale " + (tanpura.pitchNum || "") + " · " + (tanpura.pitchNote || "") + (tanpura.isPlaying ? "" : " · tap play")
+      });
+    }
+    return list;
+  }
+
+  function pick(list) {
+    for (var i = 0; i < list.length; i++) if (list[i].playing) return list[i];
+    return list[0] || null;
+  }
+
+  function setIcon(svgHost, name) {
+    var use = svgHost && svgHost.querySelector("use");
+    if (!use) return;
+    var href = use.getAttribute("href") || "";
+    use.setAttribute("href", href.replace(/#[a-z0-9-]+$/, "#" + name));
+  }
+
+  // The players build their controls when first needed; they belong in the player sheet.
+  function adoptControls() {
+    var moves = [
+      ["stickyLiveStreamBar", "sdPlayerLive"],
+      ["stickySessionAudioBar", "sdPlayerSession"],
+      ["audioMarkersModal", "sdPlayerSession"],
+      ["tanpuraDrawerPanel", "sdPlayerTanpura"]
+    ];
+    for (var i = 0; i < moves.length; i++) {
+      var el = $(moves[i][0]);
+      var slot = $(moves[i][1]);
+      if (el && slot && el.parentNode !== slot) slot.appendChild(el);
+    }
+  }
+
+  function render() {
+    scheduled = false;
+    adoptControls();
+    var bar = $("sdNowPlaying");
+    if (!bar) return;
+    var list = sources();
+    var src = pick(list);
+    shown = src;
+    var root = doc.documentElement;
+    if (!src) {
+      bar.hidden = true;
+      root.classList.remove("has-now-playing");
+      renderSheet(list, null);
+      return;
+    }
+    bar.hidden = false;
+    root.classList.add("has-now-playing");
+    bar.classList.toggle("is-playing", src.playing);
+    bar.setAttribute("data-source", src.key);
+    var art = $("sdNowPlayingArt");
+    if (art) {
+      art.className = "sd-nowplaying__art " + TONES[src.key];
+      setIcon(art, ICONS[src.key]);
+    }
+    var dot = $("sdNowPlayingDot");
+    if (dot) dot.hidden = src.key !== "live";
+    var title = $("sdNowPlayingTitle");
+    if (title) title.textContent = src.title;
+    var sub = $("sdNowPlayingSub");
+    if (sub) sub.textContent = src.sub;
+    var toggle = $("sdNowPlayingToggle");
+    if (toggle) {
+      var verb = src.playing ? (src.key === "live" ? "Stop" : "Pause") : "Play";
+      toggle.setAttribute("aria-label", verb + " " + src.title);
+      var play = toggle.querySelector(".sd-shell-np__play");
+      var pause = toggle.querySelector(".sd-shell-np__pause");
+      if (play) play.hidden = src.playing;
+      if (pause) pause.hidden = !src.playing;
+    }
+    renderSheet(list, src);
+  }
+
+  // The sheet shows the controls of every source that can show, the one in the bar first.
+  function renderSheet(list, first) {
+    var slots = { live: $("sdPlayerLive"), session: $("sdPlayerSession"), tanpura: $("sdPlayerTanpura") };
+    var keys = list.map(function (s) {
+      return s.key;
+    });
+    Object.keys(slots).forEach(function (key) {
+      if (slots[key]) slots[key].hidden = keys.indexOf(key) < 0;
+    });
+    var sheet = $("sdPlayerSheet");
+    if (!sheet) return;
+    if (first && slots[first.key] && slots[first.key].previousElementSibling !== sheet.querySelector(".sd-sheet__head")) {
+      sheet.insertBefore(slots[first.key], sheet.querySelector(".sd-sheet__head").nextSibling);
+    }
+    var title = $("sdPlayerTitle");
+    if (title) title.textContent = first ? first.title : "Nothing is playing";
+    if (!list.length && sheet.open && window.BPUI) window.BPUI.closeSheet(sheet);
+  }
+
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    (window.requestAnimationFrame || setTimeout)(render);
+  }
+
+  function toggle() {
+    if (!shown) return;
+    if (shown.key === "live" && window.LiveStreamPlayer) window.LiveStreamPlayer.togglePlay();
+    else if (shown.key === "session" && window.SessionAudioPlayer) window.SessionAudioPlayer.togglePlay();
+    else if (shown.key === "tanpura" && window.BhajanTanpura) window.BhajanTanpura.toggle();
+    schedule();
+  }
+
+  function openSheet(opener) {
+    render();
+    var sheet = $("sdPlayerSheet");
+    if (sheet && window.BPUI) window.BPUI.openSheet(sheet, opener);
+  }
+
+  window.addEventListener("bp:media", schedule);
+  if (window.BPUI) {
+    window.BPUI.on("player-toggle", toggle);
+    window.BPUI.on("player-open", openSheet);
+  }
+
+  window.BPNowPlaying = {
+    // The page the shell shows (its path): the tanpura waits on pages about singing.
+    setContext: function (path) {
+      context = String(path || "/").toLowerCase();
+      schedule();
+    },
+    refresh: schedule,
+    open: openSheet,
+    getState: function () {
+      return { shown: shown ? shown.key : null, playing: Boolean(shown && shown.playing), sources: sources().map(function (s) { return s.key; }) };
+    }
+  };
+
+  if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", schedule);
+  else schedule();
+})();

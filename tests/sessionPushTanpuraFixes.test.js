@@ -393,17 +393,27 @@ test("Tanpura SSR: app-shell routes render strictly one tanpuraFloatingWidget", 
 test("Tanpura client architecture: singleton, router deduplication, CSS visibility & sync", () => {
   const tanpuraJs = fs.readFileSync(path.join(ROOT, "public", "js", "tanpura.js"), "utf8");
   const routerJs = fs.readFileSync(path.join(ROOT, "public", "js", "app-shell-router.js"), "utf8");
-  const shellCss = fs.readFileSync(path.join(ROOT, "public", "css", "app-shell.css"), "utf8");
+  const bridgeCss = fs.readFileSync(path.join(ROOT, "public", "css", "legacy-bridge.css"), "utf8");
+  const nowPlaying = fs.readFileSync(path.join(ROOT, "public", "js", "ui", "now-playing.js"), "utf8");
   const widgetEjs = fs.readFileSync(path.join(ROOT, "views", "partials", "tanpura-widget.ejs"), "utf8");
 
   assert.match(tanpuraJs, /__initialized/);
   assert.match(tanpuraJs, /transitionSeq/);
   assert.match(tanpuraJs, /getPrimaryWidget/);
   assert.match(tanpuraJs, /bp_tanpura_prefs/);
+  // The tanpura tells the app shell's now-playing bar when it changes (redesign R1.1).
+  assert.match(tanpuraJs, /new CustomEvent\("bp:media", \{ detail: \{ source: "tanpura" \} \}\)/);
 
-  assert.match(shellCss, /:not\(\.visible\):not\(\.is-playing\)/);
+  // In the app shell the floating pill is not shown: the now-playing bar shows the tanpura, and the player sheet
+  // holds its controls (moved there from the widget).
+  assert.match(bridgeCss, /html\.sd-shell #tanpuraFloatingWidget,/);
+  assert.match(bridgeCss, /#sdPlayerSheet \.tanpura-drawer-panel/);
+  assert.match(nowPlaying, /\["tanpuraDrawerPanel", "sdPlayerTanpura"\]/);
   assert.match(widgetEjs, /tanpuraBound/);
   assert.match(widgetEjs, /clampTanpuraPosition/);
+  // The controls have no inline handlers (redesign R1.7): one listener on the document serves them.
+  assert.doesNotMatch(widgetEjs, /\son(click|input|change)=/);
+  assert.match(widgetEjs, /__tanpuraControlsBound/);
 
   assert.ok(
     countOccurrences(routerJs, 'querySelectorAll("#tanpuraFloatingWidget")') >= 3,

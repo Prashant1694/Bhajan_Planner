@@ -1,4 +1,9 @@
 <%
+  // The app shell (redesign R1): the frame every singer page lives in. The server renders the page asked for into its
+  // tab's pane (app.js); public/js/app-shell-router.js switches tabs, opens detail pages in the sheet and keeps history.
+  // Frame: app bar (top), rail (desktop), dock with the now-playing bar, the tab bar and the Mark button (phones),
+  // the detail sheet and the player sheet. Styles: /css/sandhya/shell.css; today's pages: /css/legacy-bridge.css.
+  // No inline handlers: actions are data attributes (data-nav-tab, data-nav-route, data-action).
   const activeTabKey = (typeof initialTab !== 'undefined' && initialTab) ? initialTab : 'home';
   const initRoute = (typeof initialRoute !== 'undefined' && initialRoute) ? initialRoute : '/';
   const singerObj = (typeof currentSinger !== 'undefined' && currentSinger) ? currentSinger : null;
@@ -15,26 +20,34 @@
     appleTitle: isDevPwa ? 'Bhajan DEV' : 'Bhajan Planner',
     appName: isDevPwa ? 'Bhajan Planner DEV' : 'Bhajan Planner'
   };
+  const tabs = [
+    { key: 'home', href: '/', label: 'Home', icon: 'home', testid: 'nav-home' },
+    { key: 'bank', href: '/master-bank', label: 'Songbook', icon: 'book', testid: 'nav-songbook' },
+    { key: 'plan', href: '/plan-view', label: 'Live Plan', icon: 'plan', testid: 'nav-plan' },
+    { key: 'hub', href: '/singer/hub', label: 'My Hub', icon: 'user', testid: 'nav-hub' }
+  ];
+  const tabLabel = { home: 'Home', bank: 'Songbook', singer: 'Mark a bhajan', plan: 'Live Plan', hub: 'My Hub' };
+  const initPath = String(initRoute).split('?')[0].split('#')[0].toLowerCase();
+  const onRoute = (r) => initPath === r || initPath.startsWith(r + '/');
+  const singerInitial = singerObj && singerObj.name ? String(singerObj.name).trim().charAt(0).toUpperCase() : '';
+  const filledIcon = { home: 'home-fill', book: 'book-fill', user: 'user-fill' };
 %>
 <!DOCTYPE html>
-<html lang="en" class="shell-root">
+<html lang="en" class="shell-root sd-shell" data-theme="light">
 
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
   <title><%= typeof pageTitle !== 'undefined' ? pageTitle : (isDevPwa ? 'Bhajan Planner DEV | Sri Sathya Sai Seva Organisation' : 'Bhajan Planner | Sri Sathya Sai Seva Organisation') %></title>
   <meta name="description" content="Sri Sathya Sai Seva Organisations, Gandhinagar — Devotional Bhajan Management & Satsang Scheduling System">
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF7F2">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12100E">
-  <meta name="theme-color" content="#FAF7F2">
+  <meta name="theme-color" content="#f7f3fe">
+  <% if (isDevPwa) { %>
+  <meta name="bp-theme-switch" content="1">
+  <% } %>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <% if (isDevPwa) { %>
-  <meta name="apple-mobile-web-app-title" content="Bhajan DEV">
-  <% } else { %>
-  <meta name="apple-mobile-web-app-title" content="Bhajan Planner">
-  <% } %>
+  <meta name="apple-mobile-web-app-title" content="<%= isDevPwa ? 'Bhajan DEV' : 'Bhajan Planner' %>">
   <meta name="application-name" content="<%= pwaMeta.appName %>">
   <meta name="bp-pwa-variant" content="<%= pwaMeta.variant %>">
   <meta name="format-detection" content="telephone=no">
@@ -48,12 +61,16 @@
   <meta name="bp-app-version" content="<%= typeof appVersion !== 'undefined' ? appVersion : '' %>">
   <script>window.csrfToken = "<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>";</script>
 
-  <!-- Self-hosted fonts (public/css/fonts.css); the two files most pages need load first -->
-  <link rel="preload" href="/fonts/inter-v20-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/fonts/fraunces-v38-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/fonts.css?v=1">
+  <!-- Day / Night / Auto, set before the first paint (redesign R0.5) -->
+  <script src="/js/ui/theme-init.js?v=2"></script>
 
-  <!-- Core Shell & Component Stylesheets (v6.10) -->
+  <!-- Self-hosted fonts: the frame's (Plus Jakarta Sans, Cormorant Garamond) and today's pages' (Inter, Fraunces) -->
+  <link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/inter-v20-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/fonts.css?v=1">
+  <link rel="stylesheet" href="/css/sandhya/fonts.css?v=1">
+
+  <!-- Today's pages -->
   <link rel="stylesheet" href="/css/style.css?v=6.12">
   <link rel="stylesheet" href="/css/pwa.css?v=6.6">
   <link rel="stylesheet" href="/css/notifications.css?v=6.8">
@@ -61,701 +78,19 @@
   <link rel="stylesheet" href="/css/tanpura.css?v=6.6">
   <link rel="stylesheet" href="/css/session-audio.css?v=6.5">
   <link rel="stylesheet" href="/css/live-stream.css?v=1.1">
-  <link rel="stylesheet" href="/css/app-shell.css?v=6.14">
   <% if (typeof initialPageCss !== 'undefined' && initialPageCss) { %>
     <link rel="stylesheet" href="/css/<%= initialPageCss %>?v=6.13">
   <% } else if (activeTabKey === 'home') { %>
     <link rel="stylesheet" href="/css/dashboard-glass.css?v=6.6">
   <% } %>
-
-  <!-- Native Polish Layer (Loaded Last) -->
   <link rel="stylesheet" href="/css/native.css?v=6.10">
+  <link rel="stylesheet" href="/css/legacy-bridge.css?v=1">
 
-  <style id="nav-core-critical">
-    /* Universal Mobile Bottom Capsule Default: Completely hidden on desktop */
-    .mobile-bottom-capsule,
-    .native-bottom-nav,
-    #mobileBottomCapsule,
-    #nativeBottomNav,
-    .app-bottom-nav {
-      display: none !important;
-      visibility: hidden;
-      pointer-events: none;
-    }
-
-    /* Desktop Navigation (> 1024px) */
-    @media screen and (min-width: 1025px) {
-      .mobile-bottom-capsule,
-      .native-bottom-nav,
-      #mobileBottomCapsule,
-      #nativeBottomNav,
-      .app-bottom-nav,
-      .shell-sidebar,
-      .shell-sidebar-overlay,
-      .shell-menu-btn {
-        display: none !important;
-        visibility: hidden !important;
-        pointer-events: none !important;
-      }
-      body, body.shell-body {
-        padding-bottom: 0 !important;
-      }
-      .shell-top-header {
-        height: 70px !important;
-        min-height: 70px !important;
-        padding: 0 24px !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: space-between !important;
-      }
-      .header-left {
-        flex: 0 0 auto !important;
-        display: flex !important;
-        align-items: center !important;
-        gap: 12px !important;
-      }
-      .header-brand-wrap {
-        display: inline-flex !important;
-        align-items: center !important;
-        gap: 12px !important;
-        text-decoration: none !important;
-        color: inherit !important;
-      }
-      .header-brand-wrap * {
-        text-decoration: none !important;
-      }
-      .brand-symbol-square,
-      .header-logo-box {
-        width: 40px !important;
-        height: 40px !important;
-        min-width: 40px !important;
-        min-height: 40px !important;
-        border-radius: 10px !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-      }
-      .desktop-nav {
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        flex: 1 1 auto !important;
-        min-width: 0 !important;
-        margin: 0 16px !important;
-        gap: 4px !important;
-      }
-      .desktop-nav .nav-link,
-      .desktop-nav a.nav-link,
-      a.nav-link {
-        position: relative !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        padding: 8px 14px !important;
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
-        font-size: 13.5px !important;
-        font-weight: 500 !important;
-        line-height: 1.2 !important;
-        color: var(--shell-ink-soft, #57534e) !important;
-        text-decoration: none !important;
-        border-radius: 8px !important;
-        white-space: nowrap !important;
-        cursor: pointer !important;
-        transition: color 0.2s ease, background-color 0.2s ease !important;
-      }
-      .desktop-nav .nav-link:hover,
-      .desktop-nav a.nav-link:hover {
-        color: var(--shell-ink, #1c1917) !important;
-        background-color: rgba(0, 0, 0, 0.04) !important;
-        text-decoration: none !important;
-      }
-      [data-theme="dark"] .desktop-nav .nav-link,
-      .dark .desktop-nav .nav-link {
-        color: #d6d0c9 !important;
-      }
-      [data-theme="dark"] .desktop-nav .nav-link:hover,
-      .dark .desktop-nav .nav-link:hover {
-        color: #ffffff !important;
-        background-color: rgba(255, 255, 255, 0.06) !important;
-      }
-      .desktop-nav .nav-link.active {
-        color: #c85a17 !important;
-        font-weight: 600 !important;
-        text-decoration: none !important;
-      }
-      [data-theme="dark"] .desktop-nav .nav-link.active,
-      .dark .desktop-nav .nav-link.active {
-        color: #fbbf24 !important;
-      }
-      .desktop-nav .nav-link::after {
-        content: "" !important;
-        position: absolute !important;
-        bottom: 0px !important;
-        left: 50% !important;
-        transform: translateX(-50%) !important;
-        width: 0 !important;
-        height: 2.5px !important;
-        background: linear-gradient(90deg, #c85a17 0%, #d97706 100%) !important;
-        border-radius: 9999px !important;
-        transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease !important;
-        opacity: 0 !important;
-      }
-      [data-theme="dark"] .desktop-nav .nav-link::after,
-      .dark .desktop-nav .nav-link::after {
-        background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%) !important;
-      }
-      .desktop-nav .nav-link:hover::after {
-        width: 36% !important;
-        opacity: 0.5 !important;
-      }
-      .desktop-nav .nav-link.active::after {
-        width: 75% !important;
-        opacity: 1 !important;
-        background: linear-gradient(90deg, #c85a17 0%, #d97706 100%) !important;
-        box-shadow: 0 0 8px rgba(200, 90, 23, 0.45) !important;
-      }
-      [data-theme="dark"] .desktop-nav .nav-link.active::after,
-      .dark .desktop-nav .nav-link.active::after {
-        background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%) !important;
-        box-shadow: 0 0 10px rgba(245, 158, 11, 0.55), 0 0 2px #fbbf24 !important;
-      }
-      .header-right {
-        flex: 0 0 auto !important;
-        display: flex !important;
-        align-items: center !important;
-        gap: 10px !important;
-      }
-      .circular-report-btn,
-      .header-icon-btn.circular-report-btn,
-      #shellReportBtn,
-      .circular-theme-toggle,
-      .header-icon-btn.circular-theme-toggle,
-      #shellThemeToggle {
-        width: 40px !important;
-        height: 40px !important;
-        min-width: 40px !important;
-        min-height: 40px !important;
-        border-radius: 50% !important;
-        display: inline-flex !important;
-        visibility: visible !important;
-        pointer-events: auto !important;
-        align-items: center !important;
-        justify-content: center !important;
-        cursor: pointer !important;
-        border: 1px solid rgba(0, 0, 0, 0.08) !important;
-        background: rgba(0, 0, 0, 0.03) !important;
-        color: var(--shell-ink, #1c1917) !important;
-        transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
-      }
-      [data-theme="dark"] .circular-report-btn,
-      [data-theme="dark"] #shellReportBtn,
-      .dark .circular-report-btn,
-      .dark #shellReportBtn,
-      [data-theme="dark"] .circular-theme-toggle,
-      [data-theme="dark"] #shellThemeToggle,
-      .dark .circular-theme-toggle,
-      .dark #shellThemeToggle {
-        border-color: rgba(255, 255, 255, 0.12) !important;
-        background: rgba(255, 255, 255, 0.06) !important;
-        color: #fbbf24 !important;
-      }
-      .circular-report-btn:hover,
-      #shellReportBtn:hover {
-        transform: scale(1.05);
-        background-color: rgba(200, 90, 23, 0.08) !important;
-        border-color: rgba(200, 90, 23, 0.3) !important;
-        color: #c85a17 !important;
-      }
-      .circular-theme-toggle:hover,
-      #shellThemeToggle:hover {
-        transform: rotate(15deg) scale(1.05);
-        background-color: rgba(200, 90, 23, 0.08) !important;
-        border-color: rgba(200, 90, 23, 0.3) !important;
-        color: #c85a17 !important;
-      }
-      [data-theme="dark"] .circular-report-btn:hover,
-      [data-theme="dark"] #shellReportBtn:hover,
-      .dark .circular-report-btn:hover,
-      .dark #shellReportBtn:hover,
-      [data-theme="dark"] .circular-theme-toggle:hover,
-      [data-theme="dark"] #shellThemeToggle:hover,
-      .dark .circular-theme-toggle:hover,
-      .dark #shellThemeToggle:hover {
-        background-color: rgba(255, 255, 255, 0.12) !important;
-        border-color: rgba(251, 191, 36, 0.4) !important;
-        color: #fbbf24 !important;
-      }
-    }
-
-    /* Mobile Floating Capsule Navbar (<= 1024px) */
-    @media screen and (max-width: 1024px) {
-      body, body.shell-body {
-        padding-bottom: calc(76px + env(safe-area-inset-bottom)) !important;
-      }
-      .shell-pane, .shell-detail-body {
-        padding-bottom: calc(88px + env(safe-area-inset-bottom)) !important;
-      }
-      .shell-top-header {
-        height: 58px !important;
-        min-height: 58px !important;
-        padding: 0 16px !important;
-        position: sticky !important;
-        top: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: space-between !important;
-      }
-      .desktop-nav, #desktopNav, .pill-cta-btn, #headerCtaBtn, .desktop-only-btn,
-      .shell-menu-btn, #shellMenuBtn, .shell-sidebar, .shell-sidebar-overlay {
-        display: none !important;
-        visibility: hidden !important;
-        pointer-events: none !important;
-      }
-      .header-right {
-        display: flex !important;
-        align-items: center !important;
-        gap: 8px !important;
-        flex: 0 0 auto !important;
-        flex-shrink: 0 !important;
-      }
-      .header-icon-btn,
-      #shellReportBtn,
-      #shellNotifBtn,
-      .circular-report-btn,
-      .circular-theme-toggle,
-      #shellThemeToggle {
-        width: 36px !important;
-        height: 36px !important;
-        min-width: 36px !important;
-        min-height: 36px !important;
-        border-radius: 50% !important;
-        display: inline-flex !important;
-        visibility: visible !important;
-        opacity: 1 !important;
-        pointer-events: auto !important;
-        align-items: center !important;
-        justify-content: center !important;
-        border: 1px solid rgba(0, 0, 0, 0.08) !important;
-        background: rgba(0, 0, 0, 0.03) !important;
-        color: var(--shell-ink, #1c1917) !important;
-        position: relative !important;
-        cursor: pointer !important;
-        padding: 0 !important;
-        box-sizing: border-box !important;
-        transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease !important;
-      }
-      .header-icon-btn:active,
-      #shellNotifBtn:active,
-      .circular-theme-toggle:active,
-      #shellThemeToggle:active {
-        transform: scale(0.92) !important;
-      }
-      [data-theme="dark"] .header-icon-btn,
-      [data-theme="dark"] #shellNotifBtn,
-      [data-theme="dark"] .circular-theme-toggle,
-      [data-theme="dark"] #shellThemeToggle,
-      .dark .header-icon-btn,
-      .dark #shellNotifBtn,
-      .dark .circular-theme-toggle,
-      .dark #shellThemeToggle {
-        border-color: rgba(255, 255, 255, 0.14) !important;
-        background: rgba(255, 255, 255, 0.06) !important;
-        color: #d6d0c9 !important;
-      }
-      [data-theme="dark"] .circular-theme-toggle,
-      [data-theme="dark"] #shellThemeToggle,
-      .dark .circular-theme-toggle,
-      .dark #shellThemeToggle {
-        color: #fbbf24 !important;
-      }
-
-      /* Critical Theme Toggle Icon Visibility */
-      #shellThemeToggle .icon-moon,
-      #shellThemeToggle .icon-sun {
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        width: 18px !important;
-        height: 18px !important;
-        line-height: 1 !important;
-      }
-      #shellThemeToggle .icon-sun {
-        display: none !important;
-      }
-      [data-theme="dark"] #shellThemeToggle .icon-moon,
-      .dark #shellThemeToggle .icon-moon,
-      #shellThemeToggle[aria-pressed="true"] .icon-moon {
-        display: none !important;
-      }
-      [data-theme="dark"] #shellThemeToggle .icon-sun,
-      .dark #shellThemeToggle .icon-sun,
-      #shellThemeToggle[aria-pressed="true"] .icon-sun {
-        display: inline-flex !important;
-        color: #fbbf24 !important;
-      }
-
-      /* Universal Floating Bottom Capsule (<= 1024px) */
-      .mobile-bottom-capsule,
-      .native-bottom-nav,
-      #mobileBottomCapsule,
-      #nativeBottomNav {
-        display: block !important;
-        visibility: visible !important;
-        pointer-events: auto !important;
-        position: fixed !important;
-        bottom: calc(14px + env(safe-area-inset-bottom)) !important;
-        left: 50% !important;
-        transform: translateX(-50%) translateZ(0) !important;
-        will-change: transform;
-        backface-visibility: hidden;
-        -webkit-backface-visibility: hidden;
-        contain: layout style;
-        width: calc(100% - 24px) !important;
-        max-width: 520px !important;
-        height: 52px !important;
-        border-radius: 9999px !important;
-        z-index: 1000 !important;
-        box-sizing: border-box !important;
-        background: rgba(255, 255, 255, 0.92) !important;
-        backdrop-filter: blur(24px) saturate(180%) !important;
-        -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
-        border: 1px solid rgba(0, 0, 0, 0.08) !important;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05) !important;
-        padding: 0 !important;
-        margin: 0 !important;
-        overflow: hidden !important;
-      }
-
-      /* Dark Mode Capsule (High specificity matching IDs so it NEVER falls back to white) */
-      [data-theme="dark"] .mobile-bottom-capsule,
-      [data-theme="dark"] #mobileBottomCapsule,
-      [data-theme="dark"] .native-bottom-nav,
-      [data-theme="dark"] #nativeBottomNav,
-      .dark .mobile-bottom-capsule,
-      .dark #mobileBottomCapsule,
-      .dark .native-bottom-nav,
-      .dark #nativeBottomNav {
-        background: rgba(24, 22, 20, 0.94) !important;
-        border: 1px solid rgba(255, 255, 255, 0.14) !important;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 1px rgba(255, 255, 255, 0.12) !important;
-      }
-
-      .capsule-track,
-      .native-nav-inner {
-        display: flex !important;
-        align-items: center !important;
-        height: 100% !important;
-        width: 100% !important;
-        gap: 4px !important;
-        padding: 0 8px !important;
-        box-sizing: border-box !important;
-        overflow-x: auto !important;
-        overflow-y: hidden !important;
-        scrollbar-width: none !important;
-        -webkit-overflow-scrolling: touch !important;
-      }
-      .capsule-track::-webkit-scrollbar,
-      .native-nav-inner::-webkit-scrollbar {
-        display: none !important;
-        width: 0 !important;
-        height: 0 !important;
-      }
-
-      /* Inactive Pills in Light Mode */
-      .capsule-pill,
-      .native-bottom-nav .nav-tab,
-      #capsuleTrack .capsule-pill,
-      #capsuleTrack .nav-tab {
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        gap: 6px !important;
-        height: 38px !important;
-        min-height: 38px !important;
-        padding: 0 14px !important;
-        white-space: nowrap !important;
-        flex-shrink: 0 !important;
-        text-decoration: none !important;
-        border-radius: 9999px !important;
-        font-size: 13px !important;
-        font-weight: 500 !important;
-        color: #57534e !important;
-        background: transparent !important;
-        border: 1px solid transparent !important;
-        cursor: pointer !important;
-        transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
-      }
-      .capsule-pill svg,
-      .native-bottom-nav .nav-tab svg,
-      #capsuleTrack .capsule-pill svg,
-      #capsuleTrack .nav-tab svg {
-        width: 15px !important;
-        height: 15px !important;
-        stroke: #57534e !important;
-        stroke-width: 2 !important;
-        flex-shrink: 0 !important;
-      }
-
-      /* Inactive Pills in Dark Mode (High Specificity matching capsule track) */
-      [data-theme="dark"] .capsule-pill,
-      [data-theme="dark"] #capsuleTrack .capsule-pill,
-      [data-theme="dark"] .native-bottom-nav .nav-tab,
-      [data-theme="dark"] #capsuleTrack .nav-tab,
-      .dark .capsule-pill,
-      .dark #capsuleTrack .capsule-pill,
-      .dark .native-bottom-nav .nav-tab,
-      .dark #capsuleTrack .nav-tab {
-        color: #d6d0c9 !important;
-        background: transparent !important;
-        border: 1px solid transparent !important;
-      }
-      [data-theme="dark"] .capsule-pill svg,
-      [data-theme="dark"] #capsuleTrack .capsule-pill svg,
-      [data-theme="dark"] .native-bottom-nav .nav-tab svg,
-      [data-theme="dark"] #capsuleTrack .nav-tab svg,
-      .dark .capsule-pill svg,
-      .dark #capsuleTrack .capsule-pill svg,
-      .dark .native-bottom-nav .nav-tab svg,
-      .dark #capsuleTrack .nav-tab svg {
-        stroke: #d6d0c9 !important;
-      }
-
-      /* Active Highlight in Light Mode: Warm Mandir Saffron */
-      .capsule-pill.active,
-      .native-bottom-nav .nav-tab.active,
-      #capsuleTrack .capsule-pill.active,
-      #capsuleTrack .nav-tab.active {
-        background: rgba(200, 90, 23, 0.12) !important;
-        border: 1px solid rgba(200, 90, 23, 0.4) !important;
-        color: #c85a17 !important;
-        border-radius: 9999px !important;
-        font-weight: 600 !important;
-      }
-      .capsule-pill.active .capsule-icon,
-      .capsule-pill.active svg,
-      .native-bottom-nav .nav-tab.active svg,
-      #capsuleTrack .capsule-pill.active svg {
-        stroke: #c85a17 !important;
-      }
-
-      /* Active Highlight in Dark Mode: Prasanthi Gold */
-      [data-theme="dark"] .capsule-pill.active,
-      [data-theme="dark"] #capsuleTrack .capsule-pill.active,
-      [data-theme="dark"] .native-bottom-nav .nav-tab.active,
-      [data-theme="dark"] #capsuleTrack .nav-tab.active,
-      .dark .capsule-pill.active,
-      .dark #capsuleTrack .capsule-pill.active,
-      .dark .native-bottom-nav .nav-tab.active,
-      .dark #capsuleTrack .nav-tab.active {
-        background: rgba(245, 158, 11, 0.18) !important;
-        border: 1px solid rgba(245, 158, 11, 0.5) !important;
-        color: #fbbf24 !important;
-        box-shadow: 0 0 12px rgba(245, 158, 11, 0.25) !important;
-      }
-      [data-theme="dark"] .capsule-pill.active .capsule-icon,
-      [data-theme="dark"] .capsule-pill.active svg,
-      .dark .capsule-pill.active .capsule-icon,
-      .dark .capsule-pill.active svg,
-      [data-theme="dark"] .native-bottom-nav .nav-tab.active svg,
-      .dark .native-bottom-nav .nav-tab.active svg,
-      [data-theme="dark"] #capsuleTrack .capsule-pill.active svg,
-      .dark #capsuleTrack .capsule-pill.active svg {
-        stroke: #fbbf24 !important;
-      }
-      .capsule-icon,
-      .capsule-pill svg,
-      .native-bottom-nav .nav-tab svg {
-        width: 15px !important;
-        height: 15px !important;
-        stroke: currentColor !important;
-        stroke-width: 2 !important;
-        flex-shrink: 0 !important;
-      }
-
-      /* Critical Mobile Modal & Bottom Sheet Guard (Guarantees modals are pinned to bottom of viewport) */
-      .modal.show {
-        position: fixed !important;
-        inset: 0 !important;
-        top: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        bottom: 0 !important;
-        width: 100vw !important;
-        height: 100vh !important;
-        height: 100dvh !important;
-        display: flex !important;
-        align-items: flex-end !important;
-        justify-content: center !important;
-        padding: 0 !important;
-        background: rgba(18, 16, 14, 0.72) !important;
-        backdrop-filter: blur(8px) !important;
-        -webkit-backdrop-filter: blur(8px) !important;
-        z-index: 100050 !important;
-      }
-      .modal.show .modal-content {
-        max-width: 100% !important;
-        width: 100% !important;
-        margin: 0 !important;
-        border-radius: 28px 28px 0 0 !important;
-        max-height: 85vh !important;
-        max-height: 85dvh !important;
-        overflow-y: auto !important;
-        overscroll-behavior: contain !important;
-        padding: 16px 20px max(24px, calc(env(safe-area-inset-bottom, 0px) + 20px)) 20px !important;
-        animation: appBottomSheetSlideUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
-        box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.45) !important;
-        border-top: 1.5px solid rgba(217, 138, 43, 0.3) !important;
-        position: relative !important;
-        z-index: 100051 !important;
-        box-sizing: border-box !important;
-      }
-    }
-
-    @media print {
-      .shell-pane:not(.active-pane),
-      body.shell-body:not(.detail-sheet-open) .shell-detail-sheet,
-      .sacred-orbs-canvas,
-      .prasanthi-border,
-      #shellTopHeader,
-      .shell-top-header,
-      .header-right,
-      #shellReportBtn,
-      #shellThemeToggle,
-      #shellNotifBtn,
-      #desktopNav,
-      .desktop-nav,
-      #shellSidebar,
-      .shell-sidebar,
-      #shellSidebarOverlay,
-      .shell-sidebar-overlay,
-      #mobileBottomCapsule,
-      .mobile-bottom-capsule,
-      #nativeBottomNav,
-      .native-bottom-nav,
-      #appBottomNav,
-      .app-bottom-nav,
-      .shell-bottom-nav,
-      .shell-load-bar,
-      .shell-detail-header,
-      #tanpuraFloatingWidget,
-      #stickyAudioBar,
-      .sticky-audio-bar,
-      #sessionAudioTab,
-      .session-audio-edge-tab,
-      .session-audio-banner,
-      .pwa-install-overlay,
-      .notif-panel,
-      .notif-overlay,
-      .notif-prompt-overlay,
-      #whatsNewOverlay,
-      .floating-theme-toggle {
-        display: none !important;
-        visibility: hidden !important;
-        height: 0 !important;
-        min-height: 0 !important;
-        max-height: 0 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        overflow: hidden !important;
-        opacity: 0 !important;
-        position: static !important;
-        pointer-events: none !important;
-      }
-
-      html.shell-root,
-      body.shell-body,
-      .shell-app-layout,
-      .shell-main-column,
-      .shell-workspace-container,
-      .shell-pane.active-pane {
-        display: block !important;
-        position: static !important;
-        height: auto !important;
-        min-height: 0 !important;
-        max-height: none !important;
-        overflow: visible !important;
-        contain: none !important;
-        padding-bottom: 0 !important;
-        margin: 0 !important;
-        background: #ffffff !important;
-      }
-    }
-  </style>
-
-  <%- include("partials/theme-init") %>
-
-  <!-- Resilient Navigation Handlers -->
-  <script>
-    window.toggleShellSidebar = function () {
-      var s = document.getElementById('shellSidebar');
-      var o = document.getElementById('shellSidebarOverlay');
-      if (s) s.classList.toggle('open');
-      if (o) o.classList.toggle('open');
-    };
-    window.closeShellSidebar = function () {
-      var s = document.getElementById('shellSidebar');
-      var o = document.getElementById('shellSidebarOverlay');
-      if (s) s.classList.remove('open');
-      if (o) o.classList.remove('open');
-    };
-    window.handleNavClick = function (tab, url, evt) {
-      if (evt && evt.preventDefault) evt.preventDefault();
-      window.closeShellSidebar();
-      var links = document.querySelectorAll(".desktop-nav .nav-link, #desktopNav .nav-link");
-      links.forEach(function (el) {
-        var isMatch = el.getAttribute("data-tab") === tab && !el.getAttribute("data-route");
-        el.classList.toggle("active", isMatch);
-        el.setAttribute("aria-current", isMatch ? "page" : "false");
-      });
-      if (window.AppShell && typeof window.AppShell.switchTab === "function") {
-        window.AppShell.switchTab(tab, url);
-        return false;
-      }
-      window.__pendingNavTab = tab;
-      setTimeout(function () {
-        if (!window.AppShell || typeof window.AppShell.switchTab !== "function") {
-          window.location.href = url || '/';
-        }
-      }, 250);
-      return false;
-    };
-    window.handleDeepLink = function (route, parentTab, evt) {
-      if (evt && evt.preventDefault) evt.preventDefault();
-      window.closeShellSidebar();
-      var links = document.querySelectorAll(".desktop-nav .nav-link, #desktopNav .nav-link");
-      links.forEach(function (el) {
-        var r = el.getAttribute("data-route");
-        var isMatch = Boolean(r && (route === r || route.startsWith(r + "/")));
-        el.classList.toggle("active", isMatch);
-        el.setAttribute("aria-current", isMatch ? "page" : "false");
-      });
-      if (window.AppShell && typeof window.AppShell.navigate === "function") {
-        window.AppShell.navigate(route);
-        return false;
-      }
-      window.__pendingNavRoute = { route: route, tab: parentTab };
-      setTimeout(function () {
-        if (!window.AppShell || typeof window.AppShell.navigate !== "function") {
-          window.location.href = route;
-        }
-      }, 250);
-      return false;
-    };
-    window.openShellReportForm = function (evt) {
-      if (evt && evt.preventDefault) evt.preventDefault();
-      if (window.location.pathname === '/my-reports' && typeof window.toggleGeneralReportComposer === 'function') {
-        window.toggleGeneralReportComposer(true);
-        return false;
-      }
-      var fromPath = window.location.pathname || '/';
-      var activePane = document.querySelector('.shell-pane.active-pane');
-      var parentTab = activePane ? activePane.id.replace('pane-', '') : 'home';
-      var route = '/my-reports?new=1&from=' + encodeURIComponent(fromPath);
-      return window.handleDeepLink(route, parentTab, evt);
-    };
-  </script>
+  <!-- The frame (Sandhya) -->
+  <link rel="stylesheet" href="/css/sandhya/tokens.css?v=2">
+  <link rel="stylesheet" href="/css/sandhya/base.css?v=2">
+  <link rel="stylesheet" href="/css/sandhya/components.css?v=2">
+  <link rel="stylesheet" href="/css/sandhya/shell.css?v=1">
 </head>
 
 <body class="shell-body">
@@ -763,261 +98,135 @@
   <!-- Universal SSSSO Print Letterhead -->
   <%- include('partials/universal-print-header') %>
 
-  <div class="shell-app-layout" id="shellAppLayout">
+  <div class="sd-shell-layout shell-app-layout" id="shellAppLayout">
 
-    <!-- ═════════════════════════════════════════════════════════════ -->
-    <!-- 1. DESKTOP PERSISTENT SIDEBAR & MOBILE NAVIGATION DRAWER      -->
-    <!-- ═════════════════════════════════════════════════════════════ -->
-    <aside class="shell-sidebar" id="shellSidebar" aria-label="Primary Navigation" style="display: none !important;">
-      <div class="shell-sidebar-brand">
-        <a href="/" class="shell-sidebar-logo-link">
-          <img src="/images/logo.png" alt="Sri Sathya Sai Emblem" width="38" height="38" class="shell-sidebar-emblem">
-          <div class="shell-sidebar-brand-text">
-            <span class="shell-sidebar-title">Bhajan Planner</span>
-            <span class="shell-sidebar-sub">SSSSO · GANDHINAGAR</span>
-          </div>
-        </a>
-        <button type="button" class="shell-sidebar-close" aria-label="Close navigation menu" onclick="closeShellSidebar()">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-
-      <nav class="shell-sidebar-nav">
-        <div class="shell-nav-section-label">Primary Workspace</div>
-
-        <a href="/" class="sidebar-nav-item <%= activeTabKey === 'home' ? 'active' : '' %>" id="side-tab-home" data-tab="home" onclick="return handleNavClick('home', '/', event)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-          <span>Home Dashboard</span>
-        </a>
-
-        <a href="/master-bank" class="sidebar-nav-item <%= activeTabKey === 'bank' ? 'active' : '' %>" id="side-tab-bank" data-tab="bank" onclick="return handleNavClick('bank', '/master-bank', event)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-          <span>Master Songbook</span>
-        </a>
-
-        <a href="/submit-form" class="sidebar-nav-item <%= activeTabKey === 'singer' ? 'active' : '' %>" id="side-tab-singer" data-tab="singer" onclick="return handleNavClick('singer', '/submit-form', event)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-          <span>Mark Bhajan</span>
-        </a>
-
-        <a href="/plan-view" class="sidebar-nav-item <%= activeTabKey === 'plan' ? 'active' : '' %>" id="side-tab-plan" data-tab="plan" onclick="return handleNavClick('plan', '/plan-view', event)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-          <span>Live Session Plan</span>
-        </a>
-
-        <a href="/singer/hub" class="sidebar-nav-item <%= activeTabKey === 'hub' ? 'active' : '' %>" id="side-tab-hub" data-tab="hub" onclick="return handleNavClick('hub', '/singer/hub', event)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          <span>Singer Hub</span>
-        </a>
-
-        <div class="shell-nav-section-label">Samiti Resources</div>
-
-        <a href="/database" class="sidebar-nav-item" data-route="/database" data-tab-parent="plan" onclick="return handleDeepLink('/database', 'plan', event)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-          <span>Session Archives</span>
-        </a>
-
-        <a href="/bulletins" class="sidebar-nav-item" data-route="/bulletins" data-tab-parent="home" onclick="return handleDeepLink('/bulletins', 'home', event)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          <span>Samiti Bulletins</span>
-        </a>
-
+    <!-- Rail (1024 px and wider) -->
+    <nav class="sd-rail sd-shell-rail sd-chrome" id="sdRail" aria-label="Main">
+      <a class="sd-shell-rail__brand" href="/" data-nav-tab="home" data-nav-url="/">
+        <img src="/images/logo.png" alt="" width="40" height="40">
+        <span>SSSSO Gandhinagar</span>
+      </a>
+      <% tabs.forEach(function (t) { %>
+      <a class="sd-rail__item" href="<%= t.href %>" data-nav-tab="<%= t.key %>"<% if (activeTabKey === t.key && !onRoute('/database') && !onRoute('/bulletins')) { %> aria-current="page"<% } %>><%- icon(t.icon) %><%= t.label %></a>
+      <% }) %>
+      <a class="sd-btn sd-btn--gold" href="/submit-form" data-nav-tab="singer"<% if (activeTabKey === 'singer') { %> aria-current="page"<% } %>><%- icon("plus") %>Mark a bhajan</a>
+      <p class="sd-label sd-shell-rail__group">More</p>
+      <a class="sd-rail__item" href="/database" data-nav-route="/database"<% if (onRoute('/database')) { %> aria-current="page"<% } %>><%- icon("archive") %>Archives</a>
+      <a class="sd-rail__item" href="/bulletins" data-nav-route="/bulletins"<% if (onRoute('/bulletins')) { %> aria-current="page"<% } %>><%- icon("megaphone") %>Bulletins</a>
+      <a class="sd-rail__item" href="/my-reports?new=1" data-nav-route="/my-reports"><%- icon("flag") %>Report an issue</a>
+      <div class="sd-shell-rail__foot">
         <% if (adminObj) { %>
-          <a href="/admin/singers" class="sidebar-nav-item" data-no-shell="1">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>Singers Directory</span>
-          </a>
+        <a class="sd-rail__item" href="/admin" data-no-shell="1"><%- icon("shield") %>Admin portal</a>
         <% } else { %>
-          <a href="/singers" class="sidebar-nav-item" data-route="/singers" data-tab-parent="hub" onclick="return handleDeepLink('/singers', 'hub', event)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>Singers Directory</span>
-          </a>
-        <% } %>
-
-        <a href="/my-reports" class="sidebar-nav-item" data-route="/my-reports" data-tab-parent="home" onclick="return handleDeepLink('/my-reports', 'home', event)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
-          <span>Reports &amp; Feedback</span>
-        </a>
-
-        <a href="/notification-settings" class="sidebar-nav-item" data-route="/notification-settings" data-tab-parent="home" onclick="return handleDeepLink('/notification-settings', 'home', event)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          <span>Notification Settings</span>
-        </a>
-      </nav>
-
-      <div class="shell-sidebar-footer">
-        <% if (adminObj) { %>
-          <a href="/admin" class="shell-sidebar-admin-link" data-no-shell="1">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="7" x="3" y="3"/><rect width="7" height="7" x="14" y="3"/><rect width="7" height="7" x="14" y="14"/><rect width="7" height="7" x="3" y="14"/></svg>
-            <span>Open Admin Portal</span>
-          </a>
-        <% } else { %>
-          <a href="/admin-login" class="shell-sidebar-coord-link" data-no-shell="1">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <span>Coordinator Login</span>
-          </a>
+        <a class="sd-rail__item" href="/admin-login" data-no-shell="1"><%- icon("lock") %>Coordinator sign-in</a>
         <% } %>
       </div>
-    </aside>
+    </nav>
 
-    <div class="shell-sidebar-overlay" id="shellSidebarOverlay" onclick="closeShellSidebar()" style="display: none !important;"></div>
+    <div class="sd-shell-main shell-main-column">
 
-    <!-- ═════════════════════════════════════════════════════════════ -->
-    <!-- 2. MAIN COLUMN (HEADER + SINGLE-DOM VIEWPORT + BOTTOM NAV)    -->
-    <!-- ═════════════════════════════════════════════════════════════ -->
-    <div class="shell-main-column">
-
-      <!-- Top Header Bar -->
-      <header class="shell-top-header" id="shellTopHeader" data-testid="app-header" role="banner">
-        <!-- Left: Brand symbol square + logo text -->
-        <div class="header-left">
-          <a href="/" class="header-brand-wrap" onclick="return handleNavClick('home', '/', event)" title="Bhajan Planner - SSSSO Gandhinagar">
-            <div class="brand-symbol-square header-logo-box">
-              <img src="/images/logo.png" alt="Sri Sathya Sai Emblem" width="34" height="34" class="brand-symbol-img">
-            </div>
-            <div class="header-titles-box">
-              <span class="header-page-title" id="headerPageTitle">Bhajan Planner</span>
-              <span class="header-breadcrumb" id="headerBreadcrumb">SSSSO · GANDHINAGAR</span>
-            </div>
+      <!-- App bar: the organisation, then the page's title once the page scrolls under it -->
+      <header class="sd-shell-bar sd-chrome shell-top-header" id="shellTopHeader" data-testid="app-header">
+        <a class="sd-shell-bar__brand" href="/" data-nav-tab="home" data-nav-url="/" aria-label="SSSSO Gandhinagar, Home">
+          <img src="/images/logo.png" alt="" width="36" height="36">
+          <span class="sd-shell-bar__titles">
+            <span class="sd-shell-bar__org">SSSSO Gandhinagar</span>
+            <span class="sd-shell-bar__page" id="headerPageTitle"><%= tabLabel[activeTabKey] || 'Home' %></span>
+          </span>
+        </a>
+        <div class="sd-shell-bar__actions">
+          <button type="button" class="sd-live-badge sd-shell-live" id="shellLivePill" data-testid="live-pill" hidden aria-label="Live now: listen">
+            <span class="sd-live-dot"></span><span id="shellLivePillLabel" data-testid="live-pill-label">LIVE</span>
+          </button>
+          <button type="button" class="sd-icon-btn" id="shellNotifBtn" data-testid="header-notifications" aria-label="Notifications">
+            <%- icon("bell") %>
+            <span class="notif-badge" id="shellNotifBadge" hidden></span>
+          </button>
+          <% if (adminObj) { %>
+          <a class="sd-icon-btn" href="/admin" data-no-shell="1" data-testid="nav-admin"><%- icon("shield", { label: "Admin portal" }) %></a>
+          <% } %>
+          <a class="sd-shell-avatar" id="shellSingerPill" href="<%= singerObj ? '/singer/hub' : '/singer/login' %>"<% if (singerObj) { %> data-nav-tab="hub"<% } %> aria-label="<%= singerObj ? 'My Hub, ' + singerObj.name : 'Sign in' %>">
+            <% if (singerObj) { %>
+            <span class="sd-avatar sd-tone-other" id="shellSingerPillInitial" aria-hidden="true"><%= singerInitial %></span>
+            <% } else { %>
+            <span class="sd-icon-btn" id="shellSingerPillInitial" aria-hidden="true"><%- icon("user") %></span>
+            <% } %>
           </a>
-        </div>
-
-        <!-- Center: Horizontal navigation links with hover states and animated Mandir Saffron underline -->
-        <%
-          const initPathClean = (typeof initRoute !== 'undefined' && initRoute) ? initRoute.split('?')[0].split('#')[0].toLowerCase() : '/';
-          const isArchivesSsr = (initPathClean === '/database' || initPathClean.startsWith('/database/'));
-          const isBulletinsSsr = (initPathClean === '/bulletins' || initPathClean.startsWith('/bulletins/'));
-          const isAdminSsr = (initPathClean === '/admin' || initPathClean.startsWith('/admin/'));
-          const isDeepRouteSsr = isArchivesSsr || isBulletinsSsr || isAdminSsr;
-        %>
-        <nav class="desktop-nav" id="desktopNav" aria-label="Desktop Primary Navigation">
-          <a href="/" class="nav-link <%= (!isDeepRouteSsr && activeTabKey === 'home') ? 'active' : '' %>" id="desktop-tab-home" data-tab="home" onclick="return handleNavClick('home', '/', event)">Home</a>
-          <a href="/master-bank" class="nav-link <%= (!isDeepRouteSsr && activeTabKey === 'bank') ? 'active' : '' %>" id="desktop-tab-bank" data-tab="bank" onclick="return handleNavClick('bank', '/master-bank', event)">Songbook</a>
-          <a href="/submit-form" class="nav-link <%= (!isDeepRouteSsr && activeTabKey === 'singer') ? 'active' : '' %>" id="desktop-tab-singer" data-tab="singer" onclick="return handleNavClick('singer', '/submit-form', event)">Mark Bhajan</a>
-          <a href="/plan-view" class="nav-link <%= (!isDeepRouteSsr && activeTabKey === 'plan') ? 'active' : '' %>" id="desktop-tab-plan" data-tab="plan" onclick="return handleNavClick('plan', '/plan-view', event)">Live Plan</a>
-          <a href="/singer/hub" class="nav-link <%= (!isDeepRouteSsr && activeTabKey === 'hub') ? 'active' : '' %>" id="desktop-tab-hub" data-tab="hub" onclick="return handleNavClick('hub', '/singer/hub', event)">Singer Hub</a>
-          <a href="/database" class="nav-link <%= isArchivesSsr ? 'active' : '' %>" id="desktop-tab-database" data-route="/database" data-tab-parent="plan" onclick="return handleDeepLink('/database', 'plan', event)">Archives</a>
-          <a href="/bulletins" class="nav-link <%= isBulletinsSsr ? 'active' : '' %>" id="desktop-tab-bulletins" data-route="/bulletins" data-tab-parent="home" onclick="return handleDeepLink('/bulletins', 'home', event)">Bulletins</a>
-          <% if (adminObj) { %>
-            <a href="/admin" class="nav-link <%= isAdminSsr ? 'active' : '' %>" id="desktop-tab-admin" data-route="/admin" data-no-shell="1">Admin</a>
-          <% } %>
-        </nav>
-
-        <!-- Right: Universal report action, circular theme toggle button and identity pills -->
-        <div class="header-right">
-          <button type="button" class="shell-live-pill" id="shellLivePill" data-testid="live-pill" style="display:none;" aria-label="Listen to Live Bhajan Stream" title="Listen Live">
-            <span class="shell-live-dot"></span>
-            <span id="shellLivePillLabel" data-testid="live-pill-label">LIVE</span>
-          </button>
-
-          <!-- Universal Report / Feedback Button -->
-          <button
-            type="button"
-            class="header-icon-btn circular-report-btn"
-            id="shellReportBtn" data-testid="header-report"
-            aria-label="Report an issue or share feedback"
-            title="Report an issue, missing bhajan, or suggestion"
-            onclick="return openShellReportForm(event);"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
-              <line x1="4" y1="22" x2="4" y2="15"></line>
-            </svg>
-          </button>
-
-          <!-- Circular Dark / Light Theme Toggle -->
-          <button type="button" class="header-icon-btn circular-theme-toggle" id="shellThemeToggle" data-testid="header-theme" aria-label="Toggle dark mode" title="Toggle theme" onclick="if(typeof window.toggleTheme==='function'){window.toggleTheme(event);}">
-            <span class="icon-moon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-            </span>
-            <span class="icon-sun" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
-            </span>
-          </button>
-
-          <!-- Notification Bell -->
-          <button type="button" class="header-icon-btn" id="shellNotifBtn" data-testid="header-notifications" aria-label="Notifications" title="Notifications">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
-              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
-            </svg>
-            <span class="notif-badge" id="shellNotifBadge" style="display:none"></span>
-          </button>
-
-          <!-- Singer Identity Pill (Desktop) -->
-          <button type="button"
-            class="singer-profile-pill desktop-only-btn"
-            id="shellSingerPill"
-            title="Open My Singer Hub"
-            style="<%= singerObj ? 'display:inline-flex;' : 'display:none;' %>"
-            onclick="return handleNavClick('hub', '/singer/hub', event)">
-            <span class="singer-avatar-dot" id="shellSingerPillInitial"><%= singerObj && singerObj.name ? singerObj.name.charAt(0).toUpperCase() : 'S' %></span>
-            <span class="singer-pill-name" id="shellSingerPillName"><%= singerObj && singerObj.name ? singerObj.name.split(' ')[0] : 'Singer' %></span>
-          </button>
-
-          <% if (adminObj) { %>
-            <a href="/admin" class="admin-profile-pill desktop-only-btn" data-no-shell="1" title="Logged in as <%= adminObj.displayName || adminObj.username %> — Open Admin Portal">
-              <span class="admin-avatar-dot"><%= (adminObj.displayName || adminObj.username || "A").charAt(0).toUpperCase() %></span>
-              <span class="admin-pill-name"><%= adminObj.displayName || adminObj.username %></span>
-            </a>
-          <% } %>
         </div>
       </header>
 
-      <!-- GPU-Composited Top Loading Progress Bar -->
-      <div class="shell-load-bar" id="shellLoadBar" aria-hidden="true"></div>
-
-      <!-- ═════════════════════════════════════════════════════════════ -->
-      <!-- 3. SINGLE-DOM WORKSPACE (5 CACHED PANES + SLIDE-OVER SHEET)   -->
-      <!-- ═════════════════════════════════════════════════════════════ -->
-      <main class="shell-workspace-container" id="shellViewport">
-        <section id="pane-home" class="shell-pane <%= activeTabKey === 'home' ? 'active-pane' : '' %>" aria-label="Home Dashboard" aria-hidden="<%= activeTabKey === 'home' ? 'false' : 'true' %>">
-          <% if (activeTabKey === 'home' && typeof initialFragmentHtml !== 'undefined' && initialFragmentHtml) { %>
+      <!-- The tabs' pages (each keeps its place while another shows) -->
+      <main class="sd-shell-viewport shell-workspace-container" id="shellViewport">
+        <div class="shell-load-bar" id="shellLoadBar" aria-hidden="true"></div>
+        <% ['home', 'bank', 'singer', 'plan', 'hub'].forEach(function (key) { %>
+        <section id="pane-<%= key %>" class="shell-pane<%= activeTabKey === key ? ' active-pane' : '' %>" aria-label="<%= tabLabel[key] %>" aria-hidden="<%= activeTabKey === key ? 'false' : 'true' %>">
+          <% if (activeTabKey === key && typeof initialFragmentHtml !== 'undefined' && initialFragmentHtml) { %>
             <%- initialFragmentHtml %>
           <% } %>
         </section>
-        <section id="pane-bank" class="shell-pane <%= activeTabKey === 'bank' ? 'active-pane' : '' %>" aria-label="Master Songbook" aria-hidden="<%= activeTabKey === 'bank' ? 'false' : 'true' %>">
-          <% if (activeTabKey === 'bank' && typeof initialFragmentHtml !== 'undefined' && initialFragmentHtml) { %>
-            <%- initialFragmentHtml %>
-          <% } %>
-        </section>
-        <section id="pane-singer" class="shell-pane <%= activeTabKey === 'singer' ? 'active-pane' : '' %>" aria-label="Mark Bhajan" aria-hidden="<%= activeTabKey === 'singer' ? 'false' : 'true' %>">
-          <% if (activeTabKey === 'singer' && typeof initialFragmentHtml !== 'undefined' && initialFragmentHtml) { %>
-            <%- initialFragmentHtml %>
-          <% } %>
-        </section>
-        <section id="pane-plan" class="shell-pane <%= activeTabKey === 'plan' ? 'active-pane' : '' %>" aria-label="Live Session Plan" aria-hidden="<%= activeTabKey === 'plan' ? 'false' : 'true' %>">
-          <% if (activeTabKey === 'plan' && typeof initialFragmentHtml !== 'undefined' && initialFragmentHtml) { %>
-            <%- initialFragmentHtml %>
-          <% } %>
-        </section>
-        <section id="pane-hub" class="shell-pane <%= activeTabKey === 'hub' ? 'active-pane' : '' %>" aria-label="Singer Hub" aria-hidden="<%= activeTabKey === 'hub' ? 'false' : 'true' %>">
-          <% if (activeTabKey === 'hub' && typeof initialFragmentHtml !== 'undefined' && initialFragmentHtml) { %>
-            <%- initialFragmentHtml %>
-          <% } %>
-        </section>
-
-        <!-- Native Slide-Over Detail Sheet (Preserves underlying tab DOM & exact scrollTop!) -->
-        <aside id="shellDetailSheet" data-testid="detail-sheet" class="shell-detail-sheet" aria-hidden="true" aria-label="Detail View">
-          <header class="shell-detail-header" id="shellDetailHeader">
-            <button type="button" class="shell-detail-back-btn" id="shellDetailBackBtn" aria-label="Go back">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-              <span>Back</span>
-            </button>
-            <h2 class="shell-detail-title" id="shellDetailTitle">Details</h2>
-            <div class="shell-detail-spacer"></div>
-          </header>
-          <div class="shell-detail-body" id="shellDetailBody" data-testid="detail-body"></div>
-        </aside>
+        <% }) %>
       </main>
-
-      <!-- ═════════════════════════════════════════════════════════════ -->
-      <!-- 4. TELEGRAM-STYLE MOBILE FLOATING CAPSULE NAVBAR (<= 1024px) -->
-      <!-- ═════════════════════════════════════════════════════════════ -->
-      <%- include('partials/mobile-capsule-nav') %>
-
     </div>
   </div>
+
+  <!-- Detail sheet: a bhajan, a bulletin, the archives ... over the tab they belong to -->
+  <div class="sd-detail-scrim" data-action="detail-close" aria-hidden="true"></div>
+  <aside id="shellDetailSheet" data-testid="detail-sheet" class="sd-detail shell-detail-sheet" role="dialog" aria-modal="true" aria-labelledby="shellDetailTitle" aria-hidden="true" data-close-action="detail-close">
+    <div class="sd-sheet__grab sd-detail__grab sd-chrome" aria-hidden="true"></div>
+    <header class="sd-detail__head sd-chrome" id="shellDetailHeader">
+      <button type="button" class="sd-icon-btn shell-detail-back-btn" id="shellDetailBackBtn"><%- icon("chevron-left", { label: "Back" }) %></button>
+      <h2 class="sd-detail__title" id="shellDetailTitle" tabindex="-1">Details</h2>
+      <button type="button" class="sd-icon-btn" data-action="detail-close"><%- icon("x", { label: "Close" }) %></button>
+    </header>
+    <div class="sd-detail__body shell-detail-body" id="shellDetailBody" data-testid="detail-body"></div>
+  </aside>
+
+  <!-- Dock (phones and tablets): what plays, the four tabs and the Mark button; on desktop only what plays -->
+  <div class="sd-dock sd-shell-dock sd-chrome" id="sdDock">
+    <div class="sd-nowplaying sd-shell-np bp-blur" id="sdNowPlaying" data-testid="now-playing" hidden>
+      <button type="button" class="sd-shell-np__open" data-action="player-open" aria-haspopup="dialog">
+        <span class="sd-nowplaying__art sd-tone-sai" id="sdNowPlayingArt"><%- icon("tanpura") %></span>
+        <span class="sd-nowplaying__text">
+          <span class="sd-nowplaying__title"><span class="sd-live-dot" id="sdNowPlayingDot" hidden></span><span id="sdNowPlayingTitle">Tanpura</span></span>
+          <span class="sd-nowplaying__sub" id="sdNowPlayingSub"></span>
+        </span>
+        <span class="sd-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      </button>
+      <button type="button" class="sd-play" id="sdNowPlayingToggle" data-action="player-toggle" data-testid="now-playing-toggle" aria-label="Play">
+        <span class="sd-shell-np__play"><%- icon("play") %></span>
+        <span class="sd-shell-np__pause" hidden><%- icon("pause") %></span>
+      </button>
+    </div>
+    <div class="sd-shell-dock__row">
+      <nav class="sd-tabbar bp-blur" id="sdTabbar" aria-label="Tabs">
+        <% tabs.forEach(function (t) { %>
+        <a class="sd-tab" href="<%= t.href %>" id="tab-btn-<%= t.key %>" data-nav-tab="<%= t.key %>" data-testid="<%= t.testid %>"<% if (activeTabKey === t.key) { %> aria-current="page"<% } %>>
+          <%- icon(t.icon, { className: filledIcon[t.icon] ? 'sd-icon--outline' : '' }) %><% if (filledIcon[t.icon]) { %><%- icon(filledIcon[t.icon], { className: 'sd-icon--filled' }) %><% } %>
+          <span><%= t.label %></span>
+        </a>
+        <% }) %>
+      </nav>
+      <a class="sd-fab" href="/submit-form" id="tab-btn-singer" data-nav-tab="singer" data-testid="nav-mark"<% if (activeTabKey === 'singer') { %> aria-current="page"<% } %>><%- icon("plus", { size: 30, label: "Mark a bhajan" }) %></a>
+    </div>
+  </div>
+
+  <!-- Player sheet: the controls of what plays (public/js/ui/now-playing.js moves each player's controls here) -->
+  <dialog class="sd-sheet sd-chrome sd-player-sheet" id="sdPlayerSheet" aria-labelledby="sdPlayerTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <p class="sd-label">Now playing</p>
+        <h2 class="sd-heading" id="sdPlayerTitle">Now playing</h2>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <section class="sd-player-sheet__slot" id="sdPlayerLive" data-source="live" aria-label="Live stream" hidden></section>
+    <section class="sd-player-sheet__slot" id="sdPlayerSession" data-source="session" aria-label="Session recording" hidden></section>
+    <section class="sd-player-sheet__slot" id="sdPlayerTanpura" data-source="tanpura" aria-label="Tanpura" hidden></section>
+  </dialog>
+
+  <!-- Pull down to refresh (installed app) -->
+  <div class="sd-shell-ptr sd-chrome" id="sdPtr" aria-hidden="true"><%- icon("refresh") %></div>
 
   <!-- Universal SSSSO Print Footer -->
   <%- include('partials/universal-print-footer') %>
@@ -1052,7 +261,7 @@
     </div>
   </div>
 
-  <!-- Global Persistent Tanpura Shruti Drone (Never interrupted across tab switches) -->
+  <!-- The tanpura's engine and controls (shown in the player sheet; its floating pill is not used in the shell) -->
   <%- include('partials/tanpura-widget', { isShell: true }) %>
 
   <!-- Unified Notification Panel & One-Time First-Visit Prompt -->
@@ -1060,6 +269,9 @@
 
   <!-- What's New Modal -->
   <%- include('partials/whats-new-modal') %>
+
+  <!-- One place for short messages (BPUI.toast) -->
+  <div class="sd-toasts sd-chrome" role="status" aria-live="polite"></div>
 
   <!-- Initial Shell Boot Configuration & Session Sync -->
   <%
@@ -1105,16 +317,18 @@
     } catch (_) {}
   </script>
 
-  <!-- Global Persistent Engines (v6.6) -->
+  <!-- The frame's behaviour, then the persistent engines, then the router (last: it boots the first page) -->
+  <script src="/js/ui/ui.js?v=2"></script>
   <script src="/js/haptics.js?v=6.6"></script>
-  <script src="/js/tanpura.js?v=6.6"></script>
-  <script src="/js/session-audio-player.js?v=6.7"></script>
-  <script src="/js/live-stream-player.js?v=1.3"></script>
+  <script src="/js/tanpura.js?v=6.7"></script>
+  <script src="/js/session-audio-player.js?v=6.8"></script>
+  <script src="/js/live-stream-player.js?v=1.4"></script>
+  <script src="/js/ui/now-playing.js?v=1"></script>
   <script src="/js/script.js?v=6.13"></script>
-  <script src="/js/native-ui.js?v=6.9"></script>
+  <script src="/js/native-ui.js?v=6.10"></script>
   <script src="/js/pwa.js?v=6.9"></script>
   <script src="/js/notifications.js?v=6.11"></script>
-  <script src="/js/app-shell-router.js?v=6.18"></script>
+  <script src="/js/app-shell-router.js?v=6.19"></script>
 </body>
 
 </html>

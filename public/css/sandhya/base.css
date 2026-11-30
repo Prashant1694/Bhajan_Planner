@@ -1,6 +1,20 @@
-/* Sandhya base (redesign R0.1): everything inside .sd-root (the body of a page built on the new system).
+/* Sandhya base (redesign R0.1): everything inside .sd-root (the body of a page built on the new system), and inside
+   .sd-chrome (the app shell's own parts: the app bar, the dock, the rail, the sheets) while today's pages still fill the
+   panes around them (R1): .sd-chrome sets the type and the resets for its subtree, but paints no background.
    Longhand font properties only: the font shorthand would reset the lining numbers set here (a style rule the
    token test enforces). */
+
+.sd-chrome {
+  color: var(--sd-ink);
+  font-family: var(--sd-font-ui);
+  font-size: var(--sd-text-md);
+  line-height: 1.5;
+  font-weight: 500;
+  font-variant-numeric: lining-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
 
 .sd-root {
   margin: 0;
@@ -21,48 +35,71 @@
 
 .sd-root *,
 .sd-root *::before,
-.sd-root *::after {
+.sd-root *::after,
+.sd-chrome,
+.sd-chrome *,
+.sd-chrome *::before,
+.sd-chrome *::after {
   box-sizing: border-box;
 }
 
-.sd-root :where(h1, h2, h3, h4, p, ul, ol, figure, blockquote, dl, dd) {
+.sd-root :where(h1, h2, h3, h4, p, ul, ol, figure, blockquote, dl, dd),
+.sd-chrome :where(h1, h2, h3, h4, p, ul, ol, figure, blockquote, dl, dd) {
   margin: 0;
 }
 
+/* Today's global sheet gives every heading its own font and colour: inside the new parts a heading looks like what
+   its class says. */
+.sd-root :where(h1, h2, h3, h4, h5, h6),
+.sd-chrome :where(h1, h2, h3, h4, h5, h6) {
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+
 .sd-root :where(ul, ol)[role="list"],
-.sd-root .sd-plain-list {
+.sd-root .sd-plain-list,
+.sd-chrome :where(ul, ol)[role="list"],
+.sd-chrome .sd-plain-list {
   list-style: none;
   padding: 0;
 }
 
-.sd-root :where(img, svg, video) {
+.sd-root :where(img, svg, video),
+.sd-chrome :where(img, svg, video) {
   display: block;
   max-width: 100%;
 }
 
-.sd-root :where(button, input, select, textarea) {
+.sd-root :where(button, input, select, textarea),
+.sd-chrome :where(button, input, select, textarea) {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
 }
 
-.sd-root :where(button) {
+.sd-root :where(button),
+.sd-chrome :where(button) {
   cursor: pointer;
 }
 
 /* No weight of its own (:where), so a component that is a link keeps its colours (a tile, a tab, a gold button). */
-:where(.sd-root) a {
+:where(.sd-root, .sd-chrome) a {
   color: var(--sd-link);
   text-underline-offset: 3px;
 }
 
 /* One visible focus ring for every control (audit P5.13: some removed it). */
-.sd-root :focus-visible {
+.sd-root :focus-visible,
+.sd-chrome :focus-visible {
   outline: 3px solid var(--sd-focus);
   outline-offset: 2px;
 }
 
-.sd-root :focus:not(:focus-visible) {
+.sd-root :focus:not(:focus-visible),
+.sd-chrome :focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -159,7 +196,9 @@
 }
 
 /* The hidden attribute always hides, even on a component that sets its own display (two classes beat one). */
-.sd-root [hidden] {
+.sd-root [hidden],
+.sd-chrome[hidden],
+.sd-chrome [hidden] {
   display: none;
 }
 

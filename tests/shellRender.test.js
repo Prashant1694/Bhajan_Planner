@@ -20,7 +20,7 @@ test("R0.7: a shell route is rendered inside the shell, with its page in the act
   assert.equal(home.status, 200);
   assert.match(home.text, /id="shellViewport"/, "the shell is there");
   assert.match(home.text, /<section id="pane-home" class="shell-pane active-pane"/, "Home is the active pane");
-  assert.match(home.text, /<section id="pane-bank" class="shell-pane "/, "the Songbook pane is there, not active");
+  assert.match(home.text, /<section id="pane-bank" class="shell-pane" aria-label="Songbook" aria-hidden="true"/, "the Songbook pane is there, not active");
 
   const songbook = await request(app).get("/master-bank");
   assert.equal(songbook.status, 200);

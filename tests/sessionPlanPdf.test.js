@@ -160,21 +160,17 @@ test("View Plan tab exposes PDF export button and isolates inactive app-shell pa
   );
   assert.ok(routerSrc.includes('"/plan-view/pdf"'));
 
-  const appShellCss = fs.readFileSync(
-    path.join(__dirname, "../public/css/app-shell.css"),
+  // On paper the app shell prints only the page showing (redesign R1: the rules are in the bridge sheet).
+  const bridgeCss = fs.readFileSync(
+    path.join(__dirname, "../public/css/legacy-bridge.css"),
     "utf8"
   );
-  const printIdx = appShellCss.indexOf("@media print");
+  const printIdx = bridgeCss.indexOf("@media print");
   assert.ok(printIdx >= 0);
-  const printBlock = appShellCss.slice(printIdx);
+  const printBlock = bridgeCss.slice(printIdx);
   assert.ok(printBlock.includes(".shell-pane:not(.active-pane)"));
   assert.ok(!/^\s*\.shell-pane,\s*$/m.test(printBlock));
-
-  const appShellEjs = fs.readFileSync(
-    path.join(__dirname, "../views/app-shell.ejs"),
-    "utf8"
-  );
-  assert.ok(appShellEjs.includes(".shell-pane:not(.active-pane)"));
+  assert.ok(printBlock.includes("body.shell-body.detail-sheet-open .shell-pane"), "a detail page open: only it is printed");
 
   const styleCss = fs.readFileSync(
     path.join(__dirname, "../public/css/style.css"),

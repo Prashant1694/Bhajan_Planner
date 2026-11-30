@@ -51,8 +51,8 @@ test("P4.6: prefetch waits for a press or a 100 ms hover, loads no stylesheet, a
   const prefetch = router.slice(router.indexOf("function prefetchRoute("), router.indexOf("function prefetchTab("));
   assert.match(prefetch, /"X-Purpose": "prefetch"/);
   assert.ok(!/ensureStylesheet\(/.test(prefetch), "no stylesheet on a prefetch");
-  const css = fs.readFileSync(path.join(ROOT, "public/css/app-shell.css"), "utf8");
-  const pane = css.match(/\n\.shell-pane \{([\s\S]*?)\n\}/)[1];
+  const css = fs.readFileSync(path.join(ROOT, "public/css/sandhya/shell.css"), "utf8").replace(/\r\n/g, "\n");
+  const pane = css.match(/\n\.sd-shell \.shell-pane \{([\s\S]*?)\n\}/)[1];
   assert.match(pane, /content-visibility: hidden;/);
   assert.match(pane, /visibility: hidden;/);
   assert.ok(!/display: none;/.test(pane), "the layout of an inactive pane is kept");

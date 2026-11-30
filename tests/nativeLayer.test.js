@@ -12,23 +12,27 @@ test.before(async () => {
 const { app } = require("../app");
 const MasterBhajan = require("../models/MasterBhajan");
 
-test("Native Layer: native.css is loaded last in both app-shell and main layouts", () => {
+// native.css polishes today's pages, so it comes after their sheets; after it come only the bridge that lets those
+// pages live in the new frame (/css/legacy-bridge.css) and, in the app shell, the frame's own sheets (redesign R1).
+test("Native Layer: native.css comes after today's sheets in both layouts; only the bridge and the frame follow", () => {
   const mainLayout = fs.readFileSync(path.join(__dirname, "../views/layouts/main.ejs"), "utf8");
   const appShell = fs.readFileSync(path.join(__dirname, "../views/app-shell.ejs"), "utf8");
 
-  function assertNativeIsLastCss(content, layoutName) {
-    const cssLinks = Array.from(content.matchAll(/<link[^>]+rel=["']stylesheet["'][^>]*>/gi))
-      .map((m) => m[0]);
-    assert.ok(cssLinks.length > 0, `${layoutName} should have stylesheet links`);
-    const lastCss = cssLinks[cssLinks.length - 1];
-    assert.ok(
-      lastCss.includes("/css/native.css"),
-      `In ${layoutName}, native.css should be the last loaded stylesheet, got: ${lastCss}`
-    );
+  function sheetsAfterNative(content, layoutName) {
+    const cssLinks = Array.from(content.matchAll(/<link[^>]+rel=["']stylesheet["'][^>]*>/gi)).map((m) => m[0]);
+    const nativeAt = cssLinks.findIndex((l) => l.includes("/css/native.css"));
+    assert.ok(nativeAt >= 0, `${layoutName} loads native.css`);
+    return cssLinks.slice(nativeAt + 1).map((l) => (l.match(/href="([^"?]+)/) || [])[1]);
   }
 
-  assertNativeIsLastCss(mainLayout, "views/layouts/main.ejs");
-  assertNativeIsLastCss(appShell, "views/app-shell.ejs");
+  assert.deepStrictEqual(sheetsAfterNative(mainLayout, "views/layouts/main.ejs"), ["/css/legacy-bridge.css"]);
+  assert.deepStrictEqual(sheetsAfterNative(appShell, "views/app-shell.ejs"), [
+    "/css/legacy-bridge.css",
+    "/css/sandhya/tokens.css",
+    "/css/sandhya/base.css",
+    "/css/sandhya/components.css",
+    "/css/sandhya/shell.css"
+  ]);
 });
 
 // Q2: Google Fonts failed for every returning visitor (the service worker fetched them under a CSP
@@ -39,9 +43,12 @@ test("Native Layer: fonts are self-hosted; no page, stylesheet, script or CSP us
   const appShell = fs.readFileSync(path.join(root, "views/app-shell.ejs"), "utf8");
   for (const content of [mainLayout, appShell]) {
     assert.ok(content.includes('<link rel="preload" href="/fonts/inter-v20-latin.woff2" as="font" type="font/woff2" crossorigin>'));
-    assert.ok(content.includes('<link rel="preload" href="/fonts/fraunces-v38-latin.woff2" as="font" type="font/woff2" crossorigin>'));
     assert.ok(content.includes('<link rel="stylesheet" href="/css/fonts.css?v='));
   }
+  // Admin pages use Fraunces for their titles; the app shell's frame uses Plus Jakarta Sans (redesign R1).
+  assert.ok(mainLayout.includes('<link rel="preload" href="/fonts/fraunces-v38-latin.woff2" as="font" type="font/woff2" crossorigin>'));
+  assert.ok(appShell.includes('<link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>'));
+  assert.ok(appShell.includes('<link rel="stylesheet" href="/css/sandhya/fonts.css?v='));
 
   const walk = (dir) =>
     fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
@@ -87,24 +94,32 @@ test("Native Layer: Service Worker precache list includes native.css and native-
   );
 });
 
-test("Native Layer: Manifest and meta theme-color match primary color", () => {
+// The browser bar takes the page's own background (Day; Night once the theme script runs), so on a phone the status
+// bar runs into the app bar (redesign R1): the manifest (installed app, splash) and every layout start with Day's.
+test("Native Layer: Manifest and meta theme-color are the Day page colour", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(__dirname, "../public/manifest.json"), "utf8")
   );
+  const devManifest = JSON.parse(fs.readFileSync(path.join(__dirname, "../public/manifest.dev.json"), "utf8"));
   const mainLayout = fs.readFileSync(path.join(__dirname, "../views/layouts/main.ejs"), "utf8");
+  const tokens = fs.readFileSync(path.join(__dirname, "../public/css/sandhya/tokens.css"), "utf8");
+  const day = (tokens.match(/--sd-theme-color:\s*(#[0-9a-f]{6})/) || [])[1];
+  assert.strictEqual(day, (tokens.match(/--sd-bg:\s*(#[0-9a-f]{6})/) || [])[1], "the bar colour is the page colour");
 
-  assert.strictEqual(manifest.theme_color, "#FAF7F2");
-  assert.strictEqual(manifest.background_color, "#FAF7F2");
+  for (const m of [manifest, devManifest]) {
+    assert.strictEqual(m.theme_color, day);
+    assert.strictEqual(m.background_color, day);
+  }
+  for (const rel of ["views/layouts/main.ejs", "views/app-shell.ejs", "views/layouts/sandhya.ejs"]) {
+    const layout = fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+    assert.ok(layout.includes(`<meta name="theme-color" content="${day}">`), rel);
+  }
   assert.strictEqual(manifest.lang, "en");
   assert.strictEqual(manifest.dir, "ltr");
   assert.deepStrictEqual(manifest.display_override, ["standalone", "minimal-ui"]);
   assert.strictEqual(manifest.prefer_related_applications, false);
   assert.ok(Array.isArray(manifest.shortcuts) && manifest.shortcuts.length === 3);
 
-  assert.ok(
-    mainLayout.includes('name="theme-color" content="#FAF7F2"'),
-    "Main layout primary meta theme-color should match manifest"
-  );
   assert.ok(
     mainLayout.includes('name="apple-mobile-web-app-title" content="Bhajan Planner"'),
     "Main layout should declare apple-mobile-web-app-title"

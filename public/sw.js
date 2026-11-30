@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.34";
+const CACHE_VERSION = "v6.36";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -29,10 +29,22 @@ const PRECACHE_URLS = [
   "/css/fonts.css?v=1",
   "/fonts/inter-v20-latin.woff2",
   "/fonts/fraunces-v38-latin.woff2",
+  // The app shell's frame (redesign R1): its fonts, styles, icons and behaviour.
+  "/fonts/plus-jakarta-sans-v12-latin.woff2",
+  "/fonts/cormorant-garamond-v21-latin.woff2",
+  "/css/sandhya/fonts.css?v=1",
+  "/css/sandhya/tokens.css?v=2",
+  "/css/sandhya/base.css?v=2",
+  "/css/sandhya/components.css?v=2",
+  "/css/sandhya/shell.css?v=1",
+  "/css/legacy-bridge.css?v=1",
+  "/images/icons.svg?v=1",
+  "/js/ui/theme-init.js?v=2",
+  "/js/ui/ui.js?v=2",
+  "/js/ui/now-playing.js?v=1",
   "/css/native.css?v=6.10",
   "/css/diwali.css?v=7.2",
   "/css/style.css?v=6.12",
-  "/css/app-shell.css?v=6.14",
   "/css/dashboard-glass.css?v=6.6",
   "/css/loading.css?v=6.5",
   "/css/pwa.css?v=6.6",
@@ -40,16 +52,16 @@ const PRECACHE_URLS = [
   "/css/bulletin.css?v=6.5",
   "/css/tanpura.css?v=6.6",
   "/css/session-audio.css?v=6.5",
-  "/js/native-ui.js?v=6.9",
+  "/js/native-ui.js?v=6.10",
   "/js/haptics.js?v=6.6",
-  "/js/app-shell-router.js?v=6.18",
+  "/js/app-shell-router.js?v=6.19",
   "/js/script.js?v=6.13",
   "/js/loading.js?v=6.7",
   "/js/pwa.js?v=6.9",
   "/js/notifications.js?v=6.11",
   "/js/diwali.js?v=7.4",
-  "/js/tanpura.js?v=6.6",
-  "/js/session-audio-player.js?v=6.7",
+  "/js/tanpura.js?v=6.7",
+  "/js/session-audio-player.js?v=6.8",
   "/images/logo_birthday.png",
   "/images/logo.png",
   APP_ICON,

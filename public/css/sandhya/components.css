@@ -1336,6 +1336,25 @@
   background: var(--sd-dim);
 }
 
+.sd-dialog .sd-heading {
+  margin-bottom: var(--sd-space-2);
+}
+
+.sd-sheet-text {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-md);
+  line-height: 1.55;
+}
+
+/* A dialog's answers, the safe one first. */
+.sd-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sd-space-2);
+  margin-top: var(--sd-space-5);
+}
+
 .sd-toasts {
   position: fixed;
   right: var(--sd-space-3);
@@ -1349,6 +1368,9 @@
 }
 
 .sd-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
   max-width: 480px;
   padding: var(--sd-space-3) var(--sd-space-5);
   border-radius: var(--sd-radius-pill);
@@ -1364,6 +1386,21 @@
 @keyframes sd-toast-in {
   from { transform: translateY(16px); opacity: 0; }
   to { transform: none; opacity: 1; }
+}
+
+/* A toast's one action ("Retry"): the toast's own colours, underlined. */
+.sd-toast__action {
+  flex: none;
+  min-height: 32px;
+  padding: 0 var(--sd-space-1);
+  border: 0;
+  border-radius: var(--sd-radius-xs);
+  background: none;
+  color: inherit;
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .sd-skeleton {

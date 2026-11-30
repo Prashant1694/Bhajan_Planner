@@ -6,7 +6,7 @@
 (function (window) {
   "use strict";
 
-  // The pages keep the bar's height free at their end while it shows (app-shell.css, audit P5.6).
+  // The bar's height, for pages shown outside the app shell (in the shell the bar lives in the player sheet: R1.1).
   function reserveBarSpace() {
     var bar = document.getElementById("stickySessionAudioBar");
     if (!bar || typeof window.requestAnimationFrame !== "function") return;
@@ -24,6 +24,28 @@
   var speedIndex = 0;
   var isDraggingScrubber = false;
   var escBound = false;
+
+  // The app shell's now-playing bar follows this player (public/js/ui/now-playing.js).
+  function emit() {
+    try {
+      window.dispatchEvent(new CustomEvent("bp:media", { detail: { source: "session" } }));
+    } catch (_) {}
+  }
+
+  // The controls' buttons carry data-sap (no inline handlers: redesign R1.7).
+  function bindActions(root) {
+    root.addEventListener("click", function (e) {
+      var t = e.target && e.target.closest ? e.target.closest("[data-sap]") : null;
+      if (!t || !root.contains(t)) return;
+      var action = t.getAttribute("data-sap");
+      if (action === "back") PlayerController.skip(-10);
+      else if (action === "forward") PlayerController.skip(10);
+      else if (action === "toggle") PlayerController.togglePlay();
+      else if (action === "markers") PlayerController.openMarkersMenu();
+      else if (action === "speed") PlayerController.cycleSpeed();
+      else if (action === "markers-close") PlayerController.closeMarkersMenu();
+    });
+  }
 
   function formatTime(sec) {
     if (sec == null || isNaN(sec)) return "00:00";
@@ -58,12 +80,15 @@
       audioElement.addEventListener("play", function () {
         updatePlayPauseIcon(true);
         document.body.classList.add("has-active-session-audio");
+        emit();
       });
       audioElement.addEventListener("pause", function () {
         updatePlayPauseIcon(false);
+        emit();
       });
       audioElement.addEventListener("ended", function () {
         updatePlayPauseIcon(false);
+        emit();
       });
       audioElement.addEventListener("loadedmetadata", function () {
         var durEl = document.getElementById("stickyAudioDuration");
@@ -101,10 +126,10 @@
       "    </div>",
       "  </div>",
       '  <div class="audio-center-buttons">',
-      '    <button type="button" class="audio-ctrl-btn" onclick="window.SessionAudioPlayer.skip(-10)" title="Rewind 10 seconds" aria-label="Rewind 10 seconds">',
+      '    <button type="button" class="audio-ctrl-btn" data-sap="back" title="Rewind 10 seconds" aria-label="Rewind 10 seconds">',
       '      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
       "    </button>",
-      '    <button type="button" class="audio-play-pause-btn" id="stickyAudioPlayBtn" onclick="window.SessionAudioPlayer.togglePlay()" title="Play / Pause" aria-label="Play or pause recording">',
+      '    <button type="button" class="audio-play-pause-btn" id="stickyAudioPlayBtn" data-sap="toggle" title="Play / Pause" aria-label="Play or pause recording">',
       '      <span id="stickyPlayIcon">',
       '        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>',
       "      </span>",
@@ -112,26 +137,33 @@
       '        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>',
       "      </span>",
       "    </button>",
-      '    <button type="button" class="audio-ctrl-btn" onclick="window.SessionAudioPlayer.skip(10)" title="Forward 10 seconds" aria-label="Forward 10 seconds">',
+      '    <button type="button" class="audio-ctrl-btn" data-sap="forward" title="Forward 10 seconds" aria-label="Forward 10 seconds">',
       '      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
       "    </button>",
       "  </div>",
       '  <div class="audio-secondary-actions">',
-      '    <button type="button" class="audio-markers-btn" id="stickyMarkersBtn" onclick="window.SessionAudioPlayer.openMarkersMenu()" title="Jump to bhajan" aria-label="Jump to bhajan" aria-haspopup="dialog">',
+      '    <button type="button" class="audio-markers-btn" id="stickyMarkersBtn" data-sap="markers" title="Jump to bhajan" aria-label="Jump to bhajan" aria-haspopup="dialog">',
       '      <svg class="marker-btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h7"/></svg>',
       '      <span id="stickyMarkersBtnText" class="marker-btn-text">Jump to Bhajan...</span>',
       '      <svg class="marker-btn-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>',
       "    </button>",
-      '    <select class="audio-markers-select" id="stickyMarkersSelect" onchange="window.SessionAudioPlayer.onMarkerSelect(this.value)" style="display:none;" aria-hidden="true">',
+      '    <select class="audio-markers-select" id="stickyMarkersSelect" style="display:none;" aria-hidden="true">',
       '      <option value="0">Jump to Bhajan...</option>',
       "    </select>",
-      '    <button type="button" class="audio-speed-btn" id="stickySpeedBtn" onclick="window.SessionAudioPlayer.cycleSpeed()" title="Playback speed">1x</button>',
-      '    <button type="button" class="audio-close-bar-btn" onclick="window.SessionAudioPlayer.close()" title="Dismiss player" aria-label="Close player">&times;</button>',
+      '    <button type="button" class="audio-speed-btn" id="stickySpeedBtn" data-sap="speed" title="Playback speed">1x</button>',
+      '    <button type="button" class="audio-close-bar-btn" title="Dismiss player" aria-label="Close player">&times;</button>',
       "  </div>",
       "</div>"
     ].join("\n");
 
     document.body.appendChild(bar);
+    bindActions(bar);
+    var markerSelect = document.getElementById("stickyMarkersSelect");
+    if (markerSelect) {
+      markerSelect.addEventListener("change", function () {
+        PlayerController.onMarkerSelect(markerSelect.value);
+      });
+    }
     ensureMarkersModalDom();
 
     var closeBtn = bar.querySelector(".audio-close-bar-btn");
@@ -196,6 +228,7 @@
         var metaEl = document.getElementById("stickyAudioMeta");
         if (titleEl && titleEl.textContent !== activeMarker.bhajan_title) {
           titleEl.textContent = activeMarker.bhajan_title;
+          emit();
         }
         var metaText =
           activeMarker.singer_name + (activeMarker.deity ? " (" + activeMarker.deity + ")" : "");
@@ -236,9 +269,9 @@
     modal.setAttribute("aria-labelledby", "audioMarkersTitle");
 
     modal.innerHTML = [
-      '<div class="audio-markers-backdrop" onclick="window.SessionAudioPlayer.closeMarkersMenu()"></div>',
+      '<div class="audio-markers-backdrop" data-sap="markers-close"></div>',
       '<div class="audio-markers-sheet">',
-      '  <div class="audio-markers-drag-handle" onclick="window.SessionAudioPlayer.closeMarkersMenu()" aria-label="Close sheet"></div>',
+      '  <div class="audio-markers-drag-handle" data-sap="markers-close" aria-label="Close sheet"></div>',
       '  <div class="audio-markers-header">',
       '    <div class="audio-markers-title-wrap">',
       '      <div class="audio-markers-icon-pill">',
@@ -249,11 +282,11 @@
       '        <p class="audio-markers-subheading">Tap any recorded bhajan in the sequence</p>',
       "      </div>",
       "    </div>",
-      '    <button type="button" class="audio-markers-close-btn" onclick="window.SessionAudioPlayer.closeMarkersMenu()" aria-label="Close menu">&times;</button>',
+      '    <button type="button" class="audio-markers-close-btn" data-sap="markers-close" aria-label="Close menu">&times;</button>',
       "  </div>",
       '  <div class="audio-markers-search-wrap">',
       '    <svg class="markers-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
-      '    <input type="text" id="audioMarkersSearchInput" class="audio-markers-search-input" placeholder="Search bhajan or singer..." oninput="window.SessionAudioPlayer.filterMarkers(this.value)" autocomplete="off">',
+      '    <input type="text" id="audioMarkersSearchInput" class="audio-markers-search-input" placeholder="Search bhajan or singer..." autocomplete="off">',
       "  </div>",
       '  <div class="audio-markers-list" id="audioMarkersList">',
       '    <div class="markers-empty-state">No recorded timestamps available.</div>',
@@ -262,6 +295,13 @@
     ].join("\n");
 
     document.body.appendChild(modal);
+    bindActions(modal);
+    var search = document.getElementById("audioMarkersSearchInput");
+    if (search) {
+      search.addEventListener("input", function () {
+        PlayerController.filterMarkers(search.value);
+      });
+    }
 
     if (!escBound) {
       escBound = true;
@@ -384,6 +424,7 @@
     }
 
     populateMarkersDropdown(currentTimestamps);
+    emit();
   }
 
   var PlayerController = {
@@ -451,6 +492,7 @@
       }
       document.body.classList.add("has-sticky-audio-bar");
       reserveBarSpace();
+      emit();
 
       var targetSec = Math.max(0, parseInt(seconds, 10) || 0);
 
@@ -515,6 +557,7 @@
       }
       document.body.classList.add("has-sticky-audio-bar");
       reserveBarSpace();
+      emit();
 
       if (audio.paused) {
         if (window.LiveStreamPlayer && typeof window.LiveStreamPlayer.stop === "function") {
@@ -662,6 +705,20 @@
       if (window.haptics && typeof window.haptics.light === "function") {
         try { window.haptics.light(); } catch (_) {}
       }
+      emit();
+    },
+
+    // What the app shell's now-playing bar shows: open (the controls are shown), playing, the title and the line under it.
+    getState: function () {
+      var bar = document.getElementById("stickySessionAudioBar");
+      var titleEl = document.getElementById("stickyAudioTitle");
+      var metaEl = document.getElementById("stickyAudioMeta");
+      return {
+        open: Boolean(bar && bar.classList.contains("is-visible")),
+        playing: Boolean(audioElement && !audioElement.paused && !audioElement.ended),
+        title: titleEl ? titleEl.textContent : "",
+        meta: metaEl ? metaEl.textContent : ""
+      };
     }
   };
 

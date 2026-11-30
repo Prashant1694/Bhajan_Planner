@@ -167,7 +167,7 @@ function getGlobalCsrfToken() {
   });
 })();
 
-// The theme (applyTheme, toggleTheme, following the system): views/partials/theme-init.ejs, in <head> of both
+// The theme (applyTheme, toggleTheme; Auto by the sun, redesign R0.5): public/js/ui/theme-init.js, in <head> of both
 // layouts (audit P4.11).
 
 // Legacy Admin Tab Switcher (only defined when not inside Single-DOM AppShell)

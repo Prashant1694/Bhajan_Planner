@@ -143,26 +143,23 @@ test("Route Audit: /singers and /singer-dictionary safely redirect without 404/5
     assert.ok(!jsCode.includes('setTimeout(function () { if (bar && !bar.classList.contains("is-visible"))'));
   });
 
-  test("Desktop Sidebar & Navigation: router syntax valid and nav click handlers bound", async () => {
+  test("App shell navigation (redesign R1): the router's globals, and the frame navigates by data attributes", async () => {
     const fs = require("fs");
     const path = require("path");
-    const routerCode = fs.readFileSync(
-      path.join(__dirname, "../public/js/app-shell-router.js"),
-      "utf8"
-    );
-    // Verify clean syntax and exposed globals
+    const routerCode = fs.readFileSync(path.join(__dirname, "../public/js/app-shell-router.js"), "utf8");
+    // Today's pages still call these.
     assert.ok(routerCode.includes("window.handleNavClick ="));
     assert.ok(routerCode.includes("window.handleDeepLink ="));
     assert.ok(routerCode.includes("window.AppShell ="));
 
-    // Verify app-shell template binds onclick to both desktop sidebar and mobile nav with resilient fallback
-    const shellTemplate = fs.readFileSync(
-      path.join(__dirname, "../views/app-shell.ejs"),
-      "utf8"
-    );
-    assert.ok(shellTemplate.includes("handleNavClick('home'"));
-    assert.ok(shellTemplate.includes("handleNavClick('bank'"));
-    assert.ok(shellTemplate.includes("handleDeepLink('/database'"));
+    // The tabs, the Mark button, the rail and the brand carry data-nav-tab / data-nav-route (no inline handlers).
+    const shellTemplate = fs.readFileSync(path.join(__dirname, "../views/app-shell.ejs"), "utf8");
+    assert.ok(shellTemplate.includes("data-nav-tab=\"<%= t.key %>\""));
+    assert.ok(shellTemplate.includes("data-nav-tab=\"singer\""));
+    assert.ok(shellTemplate.includes("data-nav-route=\"/database\""));
+    assert.doesNotMatch(shellTemplate, /\son(click|change|input|submit)=/);
+    assert.ok(routerCode.includes("closest(\"[data-nav-tab]\")"));
+    assert.ok(routerCode.includes("closest(\"[data-nav-route]\")"));
   });
 
   test("Home View: Renders complete dashboard and sacred stage", async () => {
@@ -172,24 +169,27 @@ test("Route Audit: /singers and /singer-dictionary safely redirect without 404/5
     assert.ok(res.text.includes("Bhajan"));
   });
 
-  test("Theme Architecture: one theme module manages both data-theme and .dark class (audit P4.11)", async () => {
+  test("Theme Architecture: one theme module manages data-theme and the .dark class (audit P4.11, redesign R0.5)", async () => {
     const fs = require("fs");
     const path = require("path");
     const read = (rel) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
 
-    // 1. One copy, in <head> of both layouts
-    const theme = read("views/partials/theme-init.ejs");
-    assert.ok(theme.includes("window.applyTheme = function"));
-    assert.ok(theme.includes("window.toggleTheme = function"));
-    assert.ok(theme.includes("el.setAttribute('data-theme', 'dark')"));
-    assert.ok(theme.includes("el.classList.add('dark')"));
-    assert.ok(theme.includes("el.removeAttribute('data-theme')"));
-    assert.ok(theme.includes("el.classList.remove('dark')"));
-    assert.ok(theme.includes("(prefers-color-scheme: dark)"));
-    assert.ok(read("views/layouts/main.ejs").includes('include("../partials/theme-init")'));
-    assert.ok(read("views/app-shell.ejs").includes('include("partials/theme-init")'));
+    // 1. One copy, loaded in <head> of every layout before the style sheets.
+    const theme = read("public/js/ui/theme-init.js");
+    assert.ok(theme.includes("win.applyTheme = function"));
+    assert.ok(theme.includes("win.toggleTheme = function"));
+    assert.ok(theme.includes("el.setAttribute(\"data-theme\", theme)"));
+    assert.ok(theme.includes("el.classList.add(\"dark\")"));
+    assert.ok(theme.includes("el.classList.remove(\"dark\")"));
+    for (const rel of ["views/layouts/main.ejs", "views/app-shell.ejs", "views/layouts/sandhya.ejs"]) {
+      const layout = read(rel);
+      assert.match(layout, /<script src="\/js\/ui\/theme-init\.js\?v=\d+"><\/script>/, rel);
+      assert.ok(layout.indexOf("/js/ui/theme-init.js") < layout.indexOf("rel=\"stylesheet\""), `${rel}: before the style sheets`);
+      assert.ok(!layout.includes("partials/theme-init"), rel);
+    }
+    assert.ok(!fs.existsSync(path.join(__dirname, "..", "views/partials/theme-init.ejs")), "the old inline copy is gone");
 
-    // 2. No competing copies, and nothing else writes the stored theme
+    // 2. No competing copies, and nothing else stores a theme (Auto for everyone; only testers pick, on dev).
     for (const rel of [
       "public/js/app-shell-router.js",
       "public/js/script.js",
@@ -200,17 +200,18 @@ test("Route Audit: /singers and /singer-dictionary safely redirect without 404/5
       const code = read(rel);
       assert.doesNotMatch(code, /window\.applyTheme\s*=(?!=)/, rel);
       assert.doesNotMatch(code, /window\.toggleTheme\s*=(?!=)/, rel);
-      assert.ok(!code.includes("bp-theme"), rel);
+      assert.doesNotMatch(code, /["']bp-theme["']/, rel);
     }
 
-    // 3. The shell's header toggle calls the module
+    // 3. The app shell has no theme toggle: the switch is the testing one (development site only).
     const appShell = read("views/app-shell.ejs");
-    assert.ok(appShell.includes('id="shellThemeToggle"'));
-    assert.ok(appShell.includes("window.toggleTheme(event)"));
+    assert.ok(!appShell.includes("shellThemeToggle"));
+    assert.ok(appShell.includes("<meta name=\"bp-theme-switch\" content=\"1\">"));
 
-    // 4. Admin topbar toggle button has resilient onclick
+    // 4. The admin top bar's toggle still calls the module (shown only where testers may switch).
     const topbar = fs.readFileSync(path.join(__dirname, "../views/partials/topbar.ejs"), "utf8");
-    assert.ok(topbar.includes('id="topbarThemeToggle"'));
+    assert.ok(topbar.includes("id=\"topbarThemeToggle\""));
     assert.ok(topbar.includes("toggleTheme(event)"));
+    assert.ok(read("public/css/legacy-bridge.css").includes("html[data-theme-switch=\"off\"] #topbarThemeToggle"));
   });
 

@@ -119,21 +119,91 @@
     return host;
   }
 
+  // options.action: { label, onClick } adds a button (the router's "Retry"); options.timeout in ms.
   function toast(message, options) {
+    var opts = options || {};
     var el = doc.createElement("div");
     el.className = "sd-toast";
-    el.textContent = String(message);
-    toastHost().appendChild(el);
-    var ms = (options && options.timeout) || 3500;
-    setTimeout(function () {
+    var text = doc.createElement("span");
+    text.textContent = String(message);
+    el.appendChild(text);
+    var remove = function () {
       if (el.parentNode) el.parentNode.removeChild(el);
-    }, ms);
+    };
+    if (opts.action && typeof opts.action.onClick === "function") {
+      var btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "sd-toast__action";
+      btn.textContent = opts.action.label || "Retry";
+      btn.addEventListener("click", function () {
+        remove();
+        opts.action.onClick();
+      });
+      el.appendChild(btn);
+    }
+    toastHost().appendChild(el);
+    setTimeout(remove, opts.timeout || (opts.action ? 8000 : 3500));
     return el;
   }
 
   on("toast", function (el) {
     toast(el.getAttribute("data-message") || "");
   });
+
+  /* ---------- Confirm (a dialog that answers yes or no) ---------- */
+  // BPUI.confirm("Remove this?", { isDestructive: true }) or BPUI.confirm({ title, message, confirmText, cancelText,
+  // isDestructive }): a Promise of true (confirmed) or false (cancelled, Escape, a tap outside). A destructive question
+  // starts with the safe answer focused. Today's BPSheet.confirm (native-ui.js) hands its questions here.
+  function confirmDialog(messageOrOptions, maybeOptions) {
+    var opts = typeof messageOrOptions === "string" ? Object.assign({ message: messageOrOptions }, maybeOptions || {}) : messageOrOptions || {};
+    var destructive = Boolean(opts.isDestructive);
+    return new Promise(function (resolve) {
+      var dialog = doc.createElement("dialog");
+      dialog.className = "sd-dialog sd-chrome";
+      dialog.setAttribute("role", "alertdialog");
+      var id = "sdConfirm" + Date.now();
+      dialog.setAttribute("aria-labelledby", id + "T");
+      dialog.setAttribute("aria-describedby", id + "M");
+      var title = doc.createElement("h2");
+      title.className = "sd-heading";
+      title.id = id + "T";
+      title.textContent = opts.title || (destructive ? "Are you sure?" : "Please confirm");
+      var message = doc.createElement("p");
+      message.className = "sd-sheet-text";
+      message.id = id + "M";
+      message.textContent = opts.message || "Are you sure you want to go ahead?";
+      var row = doc.createElement("div");
+      row.className = "sd-dialog__actions";
+      var cancel = doc.createElement("button");
+      cancel.type = "button";
+      cancel.className = "sd-btn";
+      cancel.textContent = opts.cancelText || "Cancel";
+      var ok = doc.createElement("button");
+      ok.type = "button";
+      ok.className = "sd-btn " + (destructive ? "sd-btn--danger" : "sd-btn--primary");
+      ok.textContent = opts.confirmText || (destructive ? "Yes, go ahead" : "Confirm");
+      row.appendChild(cancel);
+      row.appendChild(ok);
+      dialog.appendChild(title);
+      dialog.appendChild(message);
+      dialog.appendChild(row);
+      var answer = false;
+      cancel.addEventListener("click", function () {
+        closeSheet(dialog);
+      });
+      ok.addEventListener("click", function () {
+        answer = true;
+        closeSheet(dialog);
+      });
+      dialog.addEventListener("close", function () {
+        if (dialog.parentNode) dialog.parentNode.removeChild(dialog);
+        resolve(answer);
+      });
+      doc.body.appendChild(dialog);
+      openSheet(dialog);
+      (destructive ? cancel : ok).focus();
+    });
+  }
 
   /* ---------- Pressed chips ---------- */
   on("toggle-pressed", function (el) {
@@ -218,7 +288,7 @@
     if (openRow && !openRow.contains(e.target)) setRow(openRow, false);
 
     var grab = closest(e.target, ".sd-sheet__grab");
-    var sheet = grab && closest(grab, ".sd-sheet");
+    var sheet = grab && closest(grab, ".sd-sheet, .sd-detail");
     if (sheet) {
       drag = { kind: "sheet", el: sheet, y: e.clientY, t: e.timeStamp, dy: 0 };
       sheet.classList.add("is-dragging");
@@ -271,7 +341,20 @@
         d.el.style.transition = "transform var(--sd-dur-2) var(--sd-ease)";
         d.el.style.transform = "translateY(100%)";
         setTimeout(function () {
-          closeSheet(d.el);
+          // A sheet that is not a <dialog> (the app shell's detail sheet) closes through its owner, which keeps the
+          // browser history right: data-close-action names the handler.
+          var action = d.el.getAttribute("data-close-action");
+          if (action && handlers[action]) handlers[action](d.el);
+          else closeSheet(d.el);
+          // The owner may close it a moment later (after a history step): it stays down until then.
+          var frames = 0;
+          var release = function () {
+            var open = d.el.tagName === "DIALOG" ? d.el.open : d.el.classList.contains("open");
+            if (open && ++frames < 60) return requestAnimationFrame(release);
+            d.el.style.transition = "";
+            d.el.style.transform = "";
+          };
+          release();
         }, 200);
       } else {
         d.el.style.transform = "";
@@ -368,6 +451,7 @@
     on: on,
     init: init,
     toast: toast,
+    confirm: confirmDialog,
     openSheet: openSheet,
     closeSheet: closeSheet,
     setRow: setRow

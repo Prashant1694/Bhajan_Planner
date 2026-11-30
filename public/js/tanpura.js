@@ -545,6 +545,7 @@
 
     var card0 = document.getElementById("stringCard0");
     if (card0) card0.classList.toggle("is-resonating", state.isPlaying);
+    emitMedia();
   }
 
   function updateWidgetUiState() {
@@ -571,6 +572,14 @@
 
     var statusBadge = document.getElementById("singleStringStatus");
     if (statusBadge) statusBadge.textContent = state.isPlaying ? "Resonating" : "Tuned";
+    emitMedia();
+  }
+
+  // The app shell's now-playing bar follows the tanpura (public/js/ui/now-playing.js).
+  function emitMedia() {
+    try {
+      window.dispatchEvent(new CustomEvent("bp:media", { detail: { source: "tanpura" } }));
+    } catch (_) {}
   }
 
   function syncUi() {

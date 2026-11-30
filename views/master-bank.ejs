@@ -1939,6 +1939,11 @@
     };
 
     window.showToast = function(msg) {
+      // In the app: the one toast place (redesign R1.4).
+      if (window.BPUI && typeof window.BPUI.toast === 'function') {
+        window.BPUI.toast(msg);
+        return;
+      }
       var toast = document.getElementById('bankToast');
       if (!toast) return;
       toast.textContent = msg;
@@ -2107,5 +2112,5 @@
   <% if (!locals.isShellFragment) { %>
   <link rel="stylesheet" href="/css/tanpura.css?v=6.6">
   <%- include('partials/tanpura-widget') %>
-  <script src="/js/tanpura.js?v=6.6"></script>
+  <script src="/js/tanpura.js?v=6.7"></script>
   <% } %>

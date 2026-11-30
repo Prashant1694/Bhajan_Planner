@@ -22,15 +22,19 @@
     hub: "/singer/hub"
   };
 
+  // The app bar's title for each tab (redesign R1.2: it takes the organisation's place once a page scrolls).
   const TAB_LABELS = {
-    home: "Bhajan Planner",
-    bank: "Master Songbook",
-    singer: "Mark Bhajan",
-    plan: "Live Session Plan",
-    hub: "Singer Hub"
+    home: "Home",
+    bank: "Songbook",
+    singer: "Mark a bhajan",
+    plan: "Live Plan",
+    hub: "My Hub"
   };
 
   const GLOBAL_SHELL_SCRIPTS = new Set([
+    "ui.js",
+    "now-playing.js",
+    "theme-init.js",
     "haptics.js",
     "script.js",
     "pwa.js",
@@ -326,110 +330,30 @@
     }
   }
 
-  let autoCenterRaf = null;
-  function smoothCenterPill(pill) {
-    if (!pill || typeof pill.scrollIntoView !== "function") return;
-    if (autoCenterRaf) cancelAnimationFrame(autoCenterRaf);
-    autoCenterRaf = requestAnimationFrame(() => {
-      try {
-        pill.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-      } catch (_) {}
-    });
-  }
+  // The tab bar, the Mark button and the rail say where the reader is (aria-current, which their style reads): the tab
+  // stays marked under a detail page opened from it, as in a native tab bar; a rail entry with its own route (the
+  // archives, the bulletins) is marked while that route shows, and then the tab is not.
+  const NAV_INDICATORS = ".sd-tab[data-nav-tab], .sd-fab[data-nav-tab], .sd-rail__item[data-nav-tab], " +
+    ".sd-rail__item[data-nav-route], .sd-shell-rail .sd-btn[data-nav-tab]";
 
   function syncNavIndicators(tabKey) {
     const currentPath = extractPathname(
       detailOpen && currentDetailUrl ? currentDetailUrl : paneState[tabKey]?.url || "/"
     );
-    const currentHash = window.location.hash || "";
-
-    // 1. Synchronize Desktop Navigation Links (.desktop-nav .nav-link) — Strictly mutually exclusive
-    const desktopLinks = Array.from(document.querySelectorAll(".desktop-nav .nav-link, #desktopNav .nav-link"));
-    let activeDesktopLink = null;
-
-    // A. Priority 1: Match deep routes explicitly (e.g. /bulletins, /database, /admin)
-    activeDesktopLink = desktopLinks.find((link) => {
-      const linkRoute = link.getAttribute("data-route");
-      return Boolean(linkRoute && (currentPath === linkRoute || currentPath.startsWith(linkRoute + "/")));
-    }) || null;
-
-    // B. Priority 2: Match by hash if present and no deep route matched
-    if (!activeDesktopLink && currentHash) {
-      activeDesktopLink = desktopLinks.find((link) => {
-        const linkHref = link.getAttribute("href") || "";
-        return Boolean(linkHref.endsWith(currentHash) || linkHref.includes(currentHash));
-      }) || null;
-    }
-
-    // C. Priority 3: Match primary tab key (strictly only when detail view is not open)
-    if (!activeDesktopLink && !detailOpen) {
-      activeDesktopLink = desktopLinks.find((link) => {
-        const linkTab = link.getAttribute("data-tab");
-        const linkRoute = link.getAttribute("data-route");
-        return Boolean(linkTab && linkTab === tabKey && !linkRoute);
-      }) || null;
-    }
-
-    // Apply strictly to the single winner: exactly ONE desktop link is active, all others deactivated
-    desktopLinks.forEach((link) => {
-      const isMatch = Boolean(activeDesktopLink && link === activeDesktopLink);
-      link.classList.toggle("active", isMatch);
-      link.setAttribute("aria-current", isMatch ? "page" : "false");
+    const items = Array.from(document.querySelectorAll(NAV_INDICATORS));
+    const routeMatch = (el) => {
+      const route = el.getAttribute("data-nav-route");
+      return Boolean(route && (currentPath === route || currentPath.startsWith(route + "/")));
+    };
+    const onRoute = items.some((el) => routeMatch(el));
+    items.forEach((el) => {
+      const tab = el.getAttribute("data-nav-tab");
+      const isMatch = el.hasAttribute("data-nav-route")
+        ? routeMatch(el)
+        : Boolean(tab && tab === tabKey && !(onRoute && el.classList.contains("sd-rail__item")));
+      if (isMatch) el.setAttribute("aria-current", "page");
+      else el.removeAttribute("aria-current");
     });
-
-    // 2. Synchronize Mobile Bottom Capsule Navigation — Strictly mutually exclusive
-    const mobilePills = Array.from(
-      document.querySelectorAll(".capsule-pill, .mobile-bottom-capsule .nav-tab, .native-bottom-nav .nav-tab")
-    );
-    let activePill = null;
-
-    // A. Priority 1: Match deep routes explicitly
-    activePill = mobilePills.find((pill) => {
-      const pillRoute = pill.getAttribute("data-route");
-      return Boolean(pillRoute && (currentPath === pillRoute || currentPath.startsWith(pillRoute + "/")));
-    }) || null;
-
-    // B. Priority 2: Match by hash
-    if (!activePill && currentHash) {
-      activePill = mobilePills.find((pill) => {
-        const pillHref = pill.getAttribute("href") || "";
-        return Boolean(pillHref.endsWith(currentHash) || pillHref.includes(currentHash));
-      }) || null;
-    }
-
-    // C. Priority 3: Match primary tab key (strictly only when detail view is not open)
-    if (!activePill && !detailOpen) {
-      activePill = mobilePills.find((pill) => {
-        const pillTab = pill.getAttribute("data-tab");
-        const pillRoute = pill.getAttribute("data-route");
-        return Boolean(pillTab && pillTab === tabKey && !pillRoute);
-      }) || null;
-    }
-
-    // Apply strictly to the single winner: exactly ONE mobile capsule pill is active
-    mobilePills.forEach((pill) => {
-      const isMatch = Boolean(activePill && pill === activePill);
-      pill.classList.toggle("active", isMatch);
-      pill.setAttribute("aria-current", isMatch ? "page" : "false");
-    });
-
-    // 3. Fallback compatibility for sidebar items if present
-    document.querySelectorAll(".sidebar-nav-item[data-tab]").forEach((btn) => {
-      const isMatch = !activeDesktopLink && btn.getAttribute("data-tab") === tabKey && !detailOpen;
-      btn.classList.toggle("active", isMatch);
-    });
-    document.querySelectorAll(".sidebar-nav-item[data-route]").forEach((btn) => {
-      const route = btn.getAttribute("data-route");
-      const isMatch = Boolean(route && (currentPath === route || currentPath.startsWith(route + "/")));
-      btn.classList.toggle("active", isMatch);
-    });
-
-    // 4. Auto-center the active pill horizontally within the mobile capsule
-    if (activePill) {
-      smoothCenterPill(activePill);
-    }
-
-    // 5. Synchronize header elevation shadow based on current scroll position
     updateHeaderElevation();
   }
 
@@ -443,34 +367,6 @@
   window.addEventListener("hashchange", function () {
     syncNavIndicators(activeTab);
   });
-
-  // Zero-lag mutual exclusivity on direct clicks (Capture Phase)
-  document.addEventListener(
-    "click",
-    function (e) {
-      // Direct click on Desktop Navigation Link: immediately switch visual indicator
-      const desktopLink = e.target && e.target.closest ? e.target.closest(".desktop-nav .nav-link, #desktopNav .nav-link") : null;
-      if (desktopLink) {
-        document.querySelectorAll(".desktop-nav .nav-link, #desktopNav .nav-link").forEach((link) => {
-          const isMatch = (link === desktopLink);
-          link.classList.toggle("active", isMatch);
-          link.setAttribute("aria-current", isMatch ? "page" : "false");
-        });
-      }
-
-      // Direct click on Mobile Capsule Pill: immediately switch visual indicator & center
-      const pill = e.target && e.target.closest ? e.target.closest(".capsule-pill, .mobile-bottom-capsule .nav-tab, .native-bottom-nav .nav-tab") : null;
-      if (pill) {
-        document.querySelectorAll(".capsule-pill, .mobile-bottom-capsule .nav-tab, .native-bottom-nav .nav-tab").forEach((p) => {
-          const isMatch = (p === pill);
-          p.classList.toggle("active", isMatch);
-          p.setAttribute("aria-current", isMatch ? "page" : "false");
-        });
-        smoothCenterPill(pill);
-      }
-    },
-    { capture: true }
-  );
 
   function syncContextualWidgets() {
     const effectiveUrl = detailOpen && currentDetailUrl
@@ -488,34 +384,14 @@
       });
     }
 
-    const tanpuraWidget =
-      document.querySelector("body > #tanpuraFloatingWidget") ||
-      document.getElementById("tanpuraFloatingWidget");
-    if (tanpuraWidget) {
-      const isPlaying = Boolean(
-        window.BhajanTanpura &&
-          typeof window.BhajanTanpura.getState === "function" &&
-          window.BhajanTanpura.getState().isPlaying
-      );
-      const isMusicContext =
-        pathname.startsWith("/master-bank") ||
-        pathname.startsWith("/submit-form") ||
-        pathname.startsWith("/bhajan/");
-
-      if (isMusicContext || isPlaying) {
-        tanpuraWidget.classList.add("visible");
-      } else {
-        tanpuraWidget.classList.remove("visible");
-        tanpuraWidget.classList.remove("expanded");
-      }
-      if (window.BhajanTanpura && typeof window.BhajanTanpura.syncUi === "function") {
-        window.BhajanTanpura.syncUi();
-      }
+    // The now-playing bar: the tanpura waits there on pages about singing (public/js/ui/now-playing.js).
+    if (window.BPNowPlaying && typeof window.BPNowPlaying.setContext === "function") {
+      window.BPNowPlaying.setContext(pathname);
     }
 
     const headerTitle = document.getElementById("headerPageTitle");
     if (headerTitle) {
-      headerTitle.textContent = TAB_LABELS[activeTab] || "Bhajan Planner";
+      headerTitle.textContent = TAB_LABELS[activeTab] || "Home";
     }
   }
 
@@ -707,37 +583,34 @@
   }
 
   // ── Toast (a short message over the page, with an optional Retry) ──────────
-  let shellToastTimer = null;
+  // One toast place for the whole app (public/js/ui/ui.js, redesign R1.4).
   function showShellToast(message, onRetry) {
-    let toast = document.getElementById("shellToast");
-    if (!toast) {
-      toast = document.createElement("div");
-      toast.id = "shellToast";
-      toast.className = "shell-toast";
-      toast.setAttribute("role", "status");
-      toast.setAttribute("aria-live", "polite");
-      document.body.appendChild(toast);
-    }
-    const hide = () => toast.classList.remove("is-visible");
-    toast.replaceChildren();
-    const text = document.createElement("span");
-    text.className = "shell-toast-text";
-    text.textContent = message;
-    toast.appendChild(text);
-    if (typeof onRetry === "function") {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "shell-toast-action";
-      btn.textContent = "Retry";
-      btn.addEventListener("click", () => {
-        hide();
-        onRetry();
-      });
-      toast.appendChild(btn);
-    }
-    toast.classList.add("is-visible");
-    clearTimeout(shellToastTimer);
-    shellToastTimer = setTimeout(hide, typeof onRetry === "function" ? 8000 : 4000);
+    if (!window.BPUI || typeof window.BPUI.toast !== "function") return;
+    window.BPUI.toast(message, typeof onRetry === "function" ? { action: { label: "Retry", onClick: onRetry } } : { timeout: 4000 });
+  }
+
+  // ── Placeholders and the could-not-load card (redesign R1.4) ─────────────
+  // A page-shaped placeholder while a tab's page loads, so the layout does not jump when it comes.
+  function placeholderHtml(kind) {
+    const sk = (cls) => `<div class="sd-skeleton ${cls}"></div>`;
+    const rows = (n, cls) => Array.from({ length: n }, () => sk(cls)).join("");
+    const chips = `<div class="sd-placeholder__chips">${rows(4, "sd-placeholder__chip")}</div>`;
+    const parts = {
+      home: sk("sd-placeholder__hero") + sk("sd-placeholder__card") + sk("sd-placeholder__line") + rows(2, "sd-placeholder__row"),
+      bank: sk("sd-placeholder__title") + chips + rows(6, "sd-placeholder__row"),
+      plan: sk("sd-placeholder__card") + rows(5, "sd-placeholder__row"),
+      hub: sk("sd-placeholder__card") + sk("sd-placeholder__line") + rows(4, "sd-placeholder__row"),
+      detail: sk("sd-placeholder__title") + sk("sd-placeholder__line") + sk("sd-placeholder__line sd-placeholder__line--short") + sk("sd-placeholder__card")
+    };
+    return `<div class="shell-skeleton-wrap sd-placeholder sd-chrome" aria-busy="true" aria-label="Loading">${parts[kind] || parts.detail}</div>`;
+  }
+
+  // In place of a page that could not be loaded, with Retry (data-action: no inline handler, R1.7).
+  function offlineCardHtml(title, text) {
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    return `<div class="shell-offline-state sd-shell-offline sd-chrome"><div class="sd-card sd-empty">` +
+      `<p class="sd-subheading">${esc(title)}</p><p class="sd-meta">${esc(text)}</p>` +
+      `<button type="button" class="sd-btn sd-btn--primary sd-btn--sm" data-action="shell-refresh">Retry</button></div></div>`;
   }
 
   // The page cache only speeds up going back to a page: anything that may have changed what pages show
@@ -884,24 +757,7 @@
           const data = await res.json();
           if (data && data.message) offlineMsg = data.message;
         } catch (_) {}
-        container.innerHTML = `
-          <div class="shell-offline-state">
-            <div class="shell-offline-card">
-              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                <line x1="1" y1="1" x2="23" y2="23"></line>
-                <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
-                <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
-                <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
-                <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
-                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-                <line x1="12" y1="20" x2="12.01" y2="20"></line>
-              </svg>
-              <h3>Offline</h3>
-              <p>${offlineMsg}</p>
-              <button type="button" class="btn btn-primary" onclick="window.AppShell.refreshCurrent()">Retry</button>
-            </div>
-          </div>
-        `;
+        container.innerHTML = offlineCardHtml("You are offline", offlineMsg);
         return {
           resolvedUrl: url,
           pageTitle: "Offline | Bhajan Planner"
@@ -1113,6 +969,10 @@
     if (window.BPSheet && typeof window.BPSheet.closeAll === "function") {
       try { window.BPSheet.closeAll(); } catch (_) {}
     }
+    // The player sheet (and any other new sheet or dialog) closes too.
+    document.querySelectorAll("dialog.sd-sheet[open], dialog.sd-dialog[open]").forEach((d) => {
+      if (window.BPUI) window.BPUI.closeSheet(d);
+    });
     const hasRemaining = document.querySelectorAll(".modal.show, .bp-sheet-container.show").length > 0;
     if (!hasRemaining) {
       document.documentElement.classList.remove("bp-sheet-lock");
@@ -1120,17 +980,40 @@
     }
   }
 
-  function openDetailSheetDom(initialTitle) {
+  // ── The detail sheet (redesign R1.3) ─────────────────────────────────────
+  // Over the tab it belongs to: the page behind is inert while it shows, focus moves to its title and goes back to
+  // what opened it. Swipe its grabber down, tap outside it, its close button or Escape: it closes (closeDetail).
+  const SHEET_BEHIND = ["shellAppLayout", "sdDock"];
+  let detailOpener = null;
+  // The history depth of the tab page the sheet was opened over (null: opened directly, by a link from outside).
+  let detailStartDepth = null;
+
+  function setDetailTitle(text, loading) {
+    const titleEl = document.getElementById("shellDetailTitle");
+    if (!titleEl) return;
+    titleEl.textContent = cleanDetailHeaderTitle(text || "Details");
+    titleEl.classList.toggle("is-loading", Boolean(loading));
+  }
+
+  function openDetailSheetDom(initialTitle, loading) {
     dismissActiveModals();
     const sheet = getDetailSheetEl();
     if (!sheet) return;
+    const wasOpen = detailOpen;
     detailOpen = true;
     sheet.classList.add("open");
     sheet.setAttribute("aria-hidden", "false");
     document.body.classList.add("detail-sheet-open");
-    const titleEl = document.getElementById("shellDetailTitle");
-    if (titleEl) {
-      titleEl.textContent = cleanDetailHeaderTitle(initialTitle || "Details");
+    setDetailTitle(initialTitle, loading);
+    if (!wasOpen) {
+      const active = document.activeElement;
+      detailOpener = active && active !== document.body && !sheet.contains(active) ? active : null;
+      SHEET_BEHIND.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.inert = true;
+      });
+      const titleEl = document.getElementById("shellDetailTitle");
+      if (titleEl) requestAnimationFrame(() => titleEl.focus({ preventScroll: true }));
     }
   }
 
@@ -1145,6 +1028,16 @@
       sheet.setAttribute("aria-hidden", "true");
     }
     document.body.classList.remove("detail-sheet-open");
+    SHEET_BEHIND.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.inert = false;
+    });
+    const back = detailOpener;
+    detailOpener = null;
+    detailStartDepth = null;
+    if (back && back.isConnected && typeof back.focus === "function") {
+      try { back.focus({ preventScroll: true }); } catch (_) {}
+    }
     detailOpen = false;
     currentDetailUrl = null;
     currentDetailTitle = "";
@@ -1152,17 +1045,25 @@
     syncContextualWidgets();
   }
 
+  // Close: back to the tab page under the sheet, however many detail pages were opened in it (Back goes one step).
+  function closeDetail() {
+    if (!detailOpen) return;
+    const steps = detailStartDepth === null ? 0 : historyDepth() - detailStartDepth;
+    if (steps > 0) {
+      window.history.go(-steps);
+      return;
+    }
+    // Opened directly (a shared link, a notification): the tab's page takes this entry.
+    closeDetailSheetDom();
+    const url = paneState[activeTab].url || TAB_DEFAULTS[activeTab];
+    if (paneState[activeTab].loaded) commitNavigationHistory(url, true);
+    else switchTabInternal(activeTab, url, { replace: true, silentHaptic: true });
+  }
+
   function renderDetailSkeleton() {
     const body = getDetailBodyEl();
     if (!body) return;
-    body.innerHTML = `
-      <div class="shell-skeleton-wrap" aria-busy="true">
-        <div class="shell-skeleton-bar shell-sk-lg"></div>
-        <div class="shell-skeleton-bar shell-sk-sm"></div>
-        <div class="shell-skeleton-card"></div>
-        <div class="shell-skeleton-card"></div>
-      </div>
-    `;
+    body.innerHTML = placeholderHtml("detail");
   }
 
   function scrollHashOrTop(container, url, explicitScrollTop) {
@@ -1213,6 +1114,9 @@
       stripHash(currentDetailUrl) === reqKey &&
       !opts.forceReload;
 
+    // Opened over a tab page (not by Back or Forward, not in place of it): closing goes back down to that page.
+    if (!detailOpen) detailStartDepth = opts.fromPopState || opts.replace ? null : historyDepth();
+
     // Fast Path: Instant 0ms memory render if cached
     if (cached && !opts.forceReload && !alreadyShowingSame) {
       openDetailSheetDom(cached.pageTitle || "Details");
@@ -1226,8 +1130,7 @@
       currentDetailUrl = cached.resolvedUrl || normUrl;
       currentDetailTitle = cached.pageTitle || "Details";
 
-      const titleEl = document.getElementById("shellDetailTitle");
-      if (titleEl) titleEl.textContent = cleanDetailHeaderTitle(currentDetailTitle);
+      setDetailTitle(currentDetailTitle, false);
       updateDocumentTitle(currentDetailTitle);
 
       scrollHashOrTop(body, currentDetailUrl, opts.restoreScroll);
@@ -1255,9 +1158,10 @@
 
     currentDetailUrl = normUrl;
     if (!alreadyShowingSame) {
-      currentDetailTitle = opts.title || "Loading...";
+      currentDetailTitle = opts.title || "Loading…";
     }
-    openDetailSheetDom(opts.title || (alreadyShowingSame ? currentDetailTitle : "Loading..."));
+    // The title says what is coming (the link's own words) while it loads.
+    openDetailSheetDom(alreadyShowingSame ? currentDetailTitle : opts.title || "Loading…", !alreadyShowingSame);
     syncNavIndicators(activeTab);
 
     if (!alreadyShowingSame) {
@@ -1307,22 +1211,14 @@
 
         currentDetailUrl = result.resolvedUrl;
         currentDetailTitle = result.pageTitle;
-        const titleEl = document.getElementById("shellDetailTitle");
-        if (titleEl) titleEl.textContent = cleanDetailHeaderTitle(result.pageTitle);
+        setDetailTitle(result.pageTitle, false);
         updateDocumentTitle(result.pageTitle);
       } catch (err) {
         finishProgress();
         if (err && err.name === "AbortError") return;
         console.error("[AppShell] Detail fetch error:", err);
-        body.innerHTML = `
-          <div class="shell-offline-state">
-            <div class="shell-offline-card">
-              <h3>Unable to load page</h3>
-              <p>Please check your connection and try again.</p>
-              <button type="button" class="btn btn-primary" onclick="window.AppShell.refreshCurrent()">Retry</button>
-            </div>
-          </div>
-        `;
+        setDetailTitle("Could not load", false);
+        body.innerHTML = offlineCardHtml("This page could not be loaded", "Check the connection and try again.");
       }
     }
 
@@ -1399,16 +1295,29 @@
       window.haptics.light();
     }
 
-    closeShellSidebar();
     dismissActiveModals();
     if (detailOpen) {
       closeDetailSheetDom();
     }
 
-    activeTab = tabKey;
-    setActivePaneDom(tabKey);
-    syncNavIndicators(tabKey);
-    syncContextualWidgets();
+    const showTab = () => {
+      activeTab = tabKey;
+      setActivePaneDom(tabKey);
+      syncNavIndicators(tabKey);
+      syncContextualWidgets();
+    };
+    // Another tab cross-fades in (View Transitions, redesign R1.4), unless motion is reduced or the browser cannot.
+    const reduceMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (previousTab !== tabKey && !reduceMotion && typeof document.startViewTransition === "function" &&
+      document.visibilityState === "visible") {
+      try {
+        await document.startViewTransition(showTab).updateCallbackDone;
+      } catch (_) {
+        if (activeTab !== tabKey) showTab();
+      }
+    } else {
+      showTab();
+    }
 
     const desiredUrl = normalizeInternalUrl(
       targetUrl || paneState[tabKey].url || TAB_DEFAULTS[tabKey]
@@ -1454,14 +1363,7 @@
     const bypassCache = Boolean(opts.forceReload || paneState[tabKey].stale);
 
     if (!paneState[tabKey].loaded) {
-      pane.innerHTML = `
-        <div class="shell-skeleton-wrap" aria-busy="true">
-          <div class="shell-skeleton-bar shell-sk-lg"></div>
-          <div class="shell-skeleton-bar shell-sk-sm"></div>
-          <div class="shell-skeleton-card"></div>
-          <div class="shell-skeleton-card"></div>
-        </div>
-      `;
+      pane.innerHTML = placeholderHtml(tabKey);
     }
 
     startProgress();
@@ -1502,15 +1404,7 @@
       if (paneState[tabKey].loaded) {
         showShellToast("Could not reach the server. The page shows what it had.", () => refreshCurrent());
       } else {
-        pane.innerHTML = `
-          <div class="shell-offline-state">
-            <div class="shell-offline-card">
-              <h3>Unable to load view</h3>
-              <p>Please check your connection and try again.</p>
-              <button type="button" class="btn btn-primary" onclick="window.AppShell.refreshCurrent()">Retry</button>
-            </div>
-          </div>
-        `;
+        pane.innerHTML = offlineCardHtml("This page could not be loaded", "Check the connection and try again.");
       }
     }
   }
@@ -1692,7 +1586,7 @@
       const target = e.target && e.target.closest ? e.target.closest("a, button[data-tab], button[data-route]") : null;
       if (!target) return;
 
-      const tab = target.getAttribute("data-tab");
+      const tab = target.getAttribute("data-nav-tab") || target.getAttribute("data-tab");
       if (tab && TAB_KEYS.includes(tab) && !paneState[tab].loaded) {
         prefetchTab(tab);
         return;
@@ -1831,7 +1725,8 @@
   function bindPullToRefresh() {
     const PULL_PX = 70;
     let startY = null;
-    let indicator = null;
+    // The frame's indicator (views/app-shell.ejs #sdPtr: a refresh icon in a circle).
+    const indicator = document.getElementById("sdPtr");
     const view = () => (detailOpen ? getDetailBodyEl() : getPaneEl(activeTab));
     const hide = () => {
       if (indicator) indicator.classList.remove("is-pulling", "is-ready");
@@ -1852,17 +1747,9 @@
       (e) => {
         if (startY === null) return;
         const dy = e.touches[0].clientY - startY;
-        if (dy < 12) return;
-        if (!indicator) {
-          indicator = document.createElement("div");
-          indicator.className = "shell-ptr";
-          indicator.setAttribute("aria-hidden", "true");
-          indicator.textContent = "↓";
-          document.body.appendChild(indicator);
-        }
+        if (dy < 12 || !indicator) return;
         indicator.classList.add("is-pulling");
         indicator.classList.toggle("is-ready", dy >= PULL_PX);
-        indicator.textContent = dy >= PULL_PX ? "↻" : "↓";
       },
       { passive: true }
     );
@@ -1914,16 +1801,26 @@
       }
     } catch (_) {}
 
-    // Update top header singer pill if present
-    const singerPill = document.getElementById("shellSingerPill");
-    const singerPillName = document.getElementById("shellSingerPillName");
-    const singerPillInitial = document.getElementById("shellSingerPillInitial");
-    if (singerPill && singer && singer.name) {
-      if (singerPillName) singerPillName.textContent = singer.name.split(" ")[0];
-      if (singerPillInitial) singerPillInitial.textContent = singer.name.charAt(0).toUpperCase();
-      singerPill.style.display = "inline-flex";
-    } else if (singerPill && !singer) {
-      singerPill.style.display = "none";
+    // The app bar's avatar: the singer's initial and My Hub, or the sign-in icon.
+    const avatar = document.getElementById("shellSingerPill");
+    if (avatar) {
+      const signedIn = Boolean(singer && singer.name);
+      avatar.setAttribute("href", signedIn ? "/singer/hub" : "/singer/login");
+      avatar.setAttribute("aria-label", signedIn ? `My Hub, ${singer.name}` : "Sign in");
+      if (signedIn) avatar.setAttribute("data-nav-tab", "hub");
+      else avatar.removeAttribute("data-nav-tab");
+      const mark = document.getElementById("shellSingerPillInitial");
+      if (mark && signedIn) {
+        const initial = document.createElement("span");
+        initial.className = "sd-avatar sd-tone-other";
+        initial.id = "shellSingerPillInitial";
+        initial.setAttribute("aria-hidden", "true");
+        initial.textContent = singer.name.trim().charAt(0).toUpperCase();
+        mark.replaceWith(initial);
+      } else if (mark && !signedIn && mark.classList.contains("sd-avatar")) {
+        // (The icon's markup comes from the server's sprite helper; until the next page load, a neutral mark.)
+        mark.textContent = "?";
+      }
     }
 
     // Mark personalized panes stale so next switch reflects new identity & bookmarks
@@ -1931,27 +1828,10 @@
     invalidateFragmentCache();
   }
 
-  // ── Sidebar Drawer Controls ──────────────────────────────────────────────
-  function toggleShellSidebar() {
-    const sidebar = document.getElementById("shellSidebar");
-    const overlay = document.getElementById("shellSidebarOverlay");
-    if (!sidebar || !overlay) return;
-    const isOpen = sidebar.classList.contains("open");
-    if (isOpen) {
-      closeShellSidebar();
-    } else {
-      sidebar.classList.add("open");
-      overlay.classList.add("open");
-      if (window.haptics && typeof window.haptics.light === "function") window.haptics.light();
-    }
-  }
-
-  function closeShellSidebar() {
-    const sidebar = document.getElementById("shellSidebar");
-    const overlay = document.getElementById("shellSidebarOverlay");
-    if (sidebar) sidebar.classList.remove("open");
-    if (overlay) overlay.classList.remove("open");
-  }
+  // The old sidebar drawer is gone (redesign R1: the rail on desktop, the dock on phones). Pages that still call
+  // these get nothing done and no error.
+  function toggleShellSidebar() {}
+  function closeShellSidebar() {}
 
   // ── Global Link & Shell UI Event Delegation ──────────────────────────────
   document.addEventListener("touchend", (e) => {
@@ -1997,99 +1877,29 @@
       return;
     }
 
-    // 1. Sidebar hamburger toggle button
-    const menuBtn = e.target && e.target.closest ? e.target.closest("#shellMenuBtn, .shell-menu-btn") : null;
-    if (menuBtn) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      toggleShellSidebar();
-      return;
-    }
-
-    // 2. Sidebar close button or backdrop overlay
-    const closeBtn = e.target && e.target.closest ? e.target.closest(".shell-sidebar-close, #shellSidebarOverlay") : null;
-    if (closeBtn) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      closeShellSidebar();
-      return;
-    }
-
-    // Elements with their own onclick (bottom nav, sidebar, brand, singer pill) navigate through
-    // handleNavClick/handleDeepLink, which call preventDefault: dispatching them again here
-    // started a second fragment request and a second history entry for every tap.
     if (e.defaultPrevented) return;
 
-    // 3. Sidebar primary workspace item
-    const sideTabItem = e.target && e.target.closest ? e.target.closest(".sidebar-nav-item[data-tab]") : null;
-    if (sideTabItem) {
+    // 1. A tab (the tab bar, the Mark button, the rail, the brand, the avatar): the tab keeps its own page stack,
+    //    as in a native tab bar (a second tap on the active tab goes to its root: switchTabInternal); data-nav-url
+    //    names a page instead (the brand: always the home page itself).
+    const navTab = e.target && e.target.closest ? e.target.closest("[data-nav-tab]") : null;
+    if (navTab) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      const tab = sideTabItem.getAttribute("data-tab");
-      closeShellSidebar();
-      switchTabInternal(tab, null, {});
+      switchTabInternal(navTab.getAttribute("data-nav-tab"), navTab.getAttribute("data-nav-url") || null, {});
       return;
     }
 
-    // 4. Sidebar resource item
-    const sideRouteItem = e.target && e.target.closest ? e.target.closest(".sidebar-nav-item[data-route]") : null;
-    if (sideRouteItem) {
+    // 2. A rail entry with its own page (the archives, the bulletins, a report).
+    const navRoute = e.target && e.target.closest ? e.target.closest("[data-nav-route]") : null;
+    if (navRoute) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      const route = sideRouteItem.getAttribute("data-route");
-      const parentTab = sideRouteItem.getAttribute("data-tab-parent") || mapPathToTab(route);
-      closeShellSidebar();
-      if (route && isDetailRoute(extractPathname(route))) {
-        loadDetailRoute(route, {});
-      } else {
-        switchTabInternal(parentTab, route, {});
-      }
+      navigate(navRoute.getAttribute("href") || navRoute.getAttribute("data-nav-route"), { title: linkTitle(navRoute) });
       return;
     }
 
-    // 5. Mobile bottom navigation bar tab
-    const navTabBtn = e.target && e.target.closest ? e.target.closest(".nav-tab[data-tab]") : null;
-    if (navTabBtn) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      const tab = navTabBtn.getAttribute("data-tab");
-      if (tab === "admin") {
-        window.location.href = "/admin";
-      } else {
-        switchTabInternal(tab, null, {});
-      }
-      return;
-    }
-
-    // 6. Header brand / logo click -> Home
-    const brandWrap = e.target && e.target.closest ? e.target.closest(".header-brand-wrap") : null;
-    if (brandWrap) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      switchTabInternal("home", "/", {});
-      return;
-    }
-
-    // 7. Sidebar brand logo -> Home
-    const sidebarLogo = e.target && e.target.closest ? e.target.closest(".shell-sidebar-logo-link") : null;
-    if (sidebarLogo) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      closeShellSidebar();
-      switchTabInternal("home", "/", {});
-      return;
-    }
-
-    // 8. Singer Profile Pill -> Hub
-    const singerPill = e.target && e.target.closest ? e.target.closest("#shellSingerPill") : null;
-    if (singerPill) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      switchTabInternal("hub", "/singer/hub", {});
-      return;
-    }
-
-    // 9. Slide-over detail back button
+    // 3. The detail sheet's back button: one step back.
     const detailBack = e.target && e.target.closest ? e.target.closest("#shellDetailBackBtn, .shell-detail-back-btn") : null;
     if (detailBack) {
       e.preventDefault();
@@ -2097,9 +1907,6 @@
       back();
       return;
     }
-
-
-    if (e.defaultPrevented) return;
 
     const anchor = e.target && e.target.closest ? e.target.closest("a") : null;
     if (!anchor) return;
@@ -2133,9 +1940,17 @@
 
     dismissActiveModals();
     e.preventDefault();
-    closeShellSidebar();
-    navigate(dest.pathname + dest.search + dest.hash);
+    navigate(dest.pathname + dest.search + dest.hash, { title: linkTitle(anchor) });
   });
+
+  // What a link says, for the detail sheet's title while its page loads: its label or short text, else nothing
+  // (the sheet then says "Loading…").
+  function linkTitle(el) {
+    const label = (el.getAttribute("data-title") || el.getAttribute("aria-label") || el.textContent || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return label.length > 1 && label.length <= 60 ? label : "";
+  }
 
   document.addEventListener("submit", (e) => {
     if (e.defaultPrevented) return;
@@ -2216,7 +2031,7 @@
   // the page). The entry Back took away is put back.
   const OVERLAY_SELECTOR =
     ".modal.show, .bp-sheet-container.show, .lyrics-modal-backdrop.active, .notif-panel.open, " +
-    ".tanpura-popover.open, #shellSidebar.open, #audioMarkersModal.is-open";
+    ".tanpura-popover.open, #audioMarkersModal.is-open, dialog.sd-sheet[open], dialog.sd-dialog[open]";
   let lastEntry = { state: window.history.state, url: window.location.href };
   function rememberEntry() {
     lastEntry = { state: window.history.state, url: window.location.href };
@@ -2224,7 +2039,6 @@
 
   function closeOverlays() {
     dismissActiveModals();
-    closeShellSidebar();
     try {
       if (typeof window.closeNotifPanel === "function") window.closeNotifPanel();
     } catch (_) {}
@@ -2291,17 +2105,24 @@
     }
   });
 
-  // Escape key closes Detail Sheet when no modal/panel is open on top
+  // Escape closes the detail sheet when no modal, panel or dialog is open on top of it (a dialog closes itself).
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (!detailOpen) return;
     const openModal = document.querySelector(
-      ".modal.show, .lyrics-modal-backdrop.active, .notif-panel.open, .tanpura-popover.open"
+      ".modal.show, .lyrics-modal-backdrop.active, .notif-panel.open, .tanpura-popover.open, dialog[open], " +
+        "#audioMarkersModal.is-open"
     );
     if (openModal) return;
     e.preventDefault();
-    back();
+    closeDetail();
   });
+
+  // The frame's actions (public/js/ui/ui.js data-action: no inline handlers, redesign R1.7).
+  if (window.BPUI && typeof window.BPUI.on === "function") {
+    window.BPUI.on("detail-close", () => closeDetail());
+    window.BPUI.on("shell-refresh", () => refreshCurrent());
+  }
 
   // Keep pane scroll snapshots fresh during passive scrolling
   let scrollSaveTimer = null;
@@ -2331,7 +2152,7 @@
     });
   }
 
-  // (The theme: views/partials/theme-init.ejs, in <head>; audit P4.11.)
+  // (The theme: public/js/ui/theme-init.js, in <head>; redesign R0.5.)
 
   // ── Public Global API (including backward-compatible helpers) ────────────
   window.switchTab = function (tabKey, targetUrl, skipHistory) {
@@ -2341,20 +2162,15 @@
     return switchTabInternal(tabKey, targetUrl, { replace: Boolean(skipHistory) });
   };
 
-  // Tab buttons (bottom nav, sidebar, desktop nav) pass their tab's root URL; the tab keeps its own
-  // page stack instead, like a native tab bar (a second tap on the active tab goes to its root, see
-  // switchTabInternal). The logo always goes to the home page itself.
+  // For today's pages that still call them. A tab keeps its own page stack, like a native tab bar (a second tap on
+  // the active tab goes to its root: switchTabInternal).
   window.handleNavClick = function (tabKey, targetUrl, evt) {
     if (evt && evt.preventDefault) evt.preventDefault();
-    closeShellSidebar();
-    const target = evt && evt.target && evt.target.closest ? evt.target : null;
-    const fromLogo = Boolean(target && target.closest(".header-brand-wrap, .shell-sidebar-logo-link"));
-    return switchTabInternal(tabKey, fromLogo ? targetUrl || "/" : null, {});
+    return switchTabInternal(tabKey, null, {});
   };
 
   window.handleDeepLink = function (routePath, tabKey, evt) {
     if (evt && evt.preventDefault) evt.preventDefault();
-    closeShellSidebar();
     if (routePath && isDetailRoute(extractPathname(routePath))) {
       return loadDetailRoute(routePath, {});
     }
@@ -2368,6 +2184,7 @@
     navigate,
     switchTab: window.switchTab,
     back,
+    closeDetail,
     refreshCurrent,
     markStale,
     invalidateCache: invalidateFragmentCache,
@@ -2416,8 +2233,8 @@
 
     currentDetailUrl = url;
     currentDetailTitle = pageTitle;
-    const titleEl = document.getElementById("shellDetailTitle");
-    if (titleEl) titleEl.textContent = cleanDetailHeaderTitle(pageTitle);
+    detailStartDepth = null; // a page opened from outside: closing it shows its tab in its place
+    setDetailTitle(pageTitle, false);
     updateDocumentTitle(pageTitle);
     scrollHashOrTop(body, url);
     if (typeof window.initPageEnhancements === "function") {

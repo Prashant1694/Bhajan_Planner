@@ -24,9 +24,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF7F2">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12100E">
-  <meta name="theme-color" content="#FAF7F2">
+  <meta name="theme-color" content="#f7f3fe">
+  <% if (isDevelopmentPwa) { %>
+  <meta name="bp-theme-switch" content="1">
+  <% } %>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -48,6 +49,9 @@
   <script>window.csrfToken = "<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>";</script>
 
   <title><%= typeof pageTitle !== "undefined" ? pageTitle : "Bhajan Planner" %></title>
+
+  <!-- Day / Night / Auto, set before the first paint (redesign R0.5; Auto for everyone) -->
+  <script src="/js/ui/theme-init.js?v=2"></script>
 
   <!-- Self-hosted fonts (public/css/fonts.css); the two files most pages need load first -->
   <link rel="preload" href="/fonts/inter-v20-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -78,8 +82,7 @@
 
   <!-- Native Polish Layer (Loaded Last) -->
   <link rel="stylesheet" href="/css/native.css?v=6.10">
-
-  <%- include("../partials/theme-init") %>
+  <link rel="stylesheet" href="/css/legacy-bridge.css?v=1">
 
   <script>
     window.toggleAdminSidebar = function (e) {
@@ -116,7 +119,7 @@
 
     // Single delegated click handler on document for theme toggle & sidebar toggles
     document.addEventListener('click', function (e) {
-      // (Theme toggles are handled in views/partials/theme-init.ejs.)
+      // (Theme toggles are handled in public/js/ui/theme-init.js.)
       if (e.target && e.target.closest && e.target.closest('#topbarThemeToggle, #shellThemeToggle, #themeToggle, #themeToggleBtn, .theme-toggle, .admin-theme-toggle-btn')) {
         return;
       }
@@ -215,12 +218,12 @@
   <!-- Global JS (v6.6) -->
   <script src="/js/haptics.js?v=6.6"></script>
   <script src="/js/script.js?v=6.13"></script>
-  <script src="/js/native-ui.js?v=6.9"></script>
+  <script src="/js/native-ui.js?v=6.10"></script>
   <% if (!isEmbed) { %>
     <script src="/js/pwa.js?v=6.9"></script>
     <script src="/js/notifications.js?v=6.11"></script>
     <% if (!isAuthAdmin) { %>
-      <script src="/js/live-stream-player.js?v=1.3"></script>
+      <script src="/js/live-stream-player.js?v=1.4"></script>
     <% } %>
   <% } %>
   <script>

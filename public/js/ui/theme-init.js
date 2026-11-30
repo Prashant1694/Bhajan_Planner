@@ -23,8 +23,11 @@
   var CHOICE_KEY = "bp-theme-choice"; // a tester's pick, development site only
   var SESSION_KEY = "bp-theme-session"; // ?theme= for this tab
   var MODES = { day: true, night: true, auto: true };
-  // The browser bar colour per mode; the same values as --sd-theme-color in public/css/sandhya/tokens.css.
-  var THEME_COLOR = { light: "#3a1d70", dark: "#05061a" };
+  // The browser bar colour per mode: the page's own background, so the phone's status bar runs into the app bar;
+  // the same values as --sd-theme-color in public/css/sandhya/tokens.css.
+  var THEME_COLOR = { light: "#f7f3fe", dark: "#0b0c1d" };
+  // Today's pages' theme toggles (hidden where switching is not allowed: public/css/legacy-bridge.css).
+  var OLD_TOGGLES = "#topbarThemeToggle, #themeToggle, #themeToggleBtn, .theme-toggle, .admin-theme-toggle-btn, .floating-theme-toggle";
 
   // Sunrise and sunset, as UTC milliseconds, for Gandhinagar on the UTC calendar day of `date`.
   function sunTimes(date) {
@@ -113,13 +116,26 @@
       });
     }
 
+    var last = null;
+
+    // <html> and <body> (today's style sheets read body.dark too), the old class, and the colour of the browser's
+    // own controls (scroll bars, date pickers).
+    function paint(theme) {
+      var els = [html, doc.body];
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (!el) continue;
+        el.setAttribute("data-theme", theme);
+        if (theme === "dark") el.classList.add("dark");
+        else el.classList.remove("dark");
+      }
+      if (html.style) html.style.colorScheme = theme;
+    }
+
     function apply() {
       var r = current();
-      html.setAttribute("data-theme", r.theme);
+      paint(r.theme);
       html.setAttribute("data-theme-mode", r.mode);
-      // The old style sheets also read the class "dark".
-      if (r.theme === "dark") html.classList.add("dark");
-      else html.classList.remove("dark");
       var bar = doc.querySelector('meta[name="theme-color"]');
       if (bar) bar.setAttribute("content", THEME_COLOR[r.theme]);
       win.clearTimeout(timer);
@@ -129,7 +145,10 @@
       }
       if (typeof win.CustomEvent === "function" && win.dispatchEvent) {
         win.dispatchEvent(new win.CustomEvent("bp:themechange", { detail: r }));
+        // The studio's canvases listen for the old name.
+        if (r.theme !== last) win.dispatchEvent(new win.CustomEvent("themechange", { detail: { isDark: r.theme === "dark" } }));
       }
+      last = r.theme;
       return r;
     }
 
@@ -146,10 +165,39 @@
       }
     };
 
+    // Today's pages call these (the admin top bar's toggle, Home). Where switching is not allowed they change
+    // nothing, and the old toggles are hidden (public/css/legacy-bridge.css reads data-theme-switch).
+    win.applyTheme = function (isDark, opts) {
+      if (switchOn && opts && opts.remember) return win.BPTheme.set(isDark ? "night" : "day");
+      return apply();
+    };
+    var lastToggle = 0;
+    win.toggleTheme = function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      // One click can reach two handlers (an onclick attribute and a listener): it toggles once.
+      var now = Date.now();
+      if (now - lastToggle < 250) return current();
+      lastToggle = now;
+      if (!switchOn) return apply();
+      return win.BPTheme.set(current().theme === "dark" ? "day" : "night");
+    };
+    html.setAttribute("data-theme-switch", switchOn ? "on" : "off");
+    // Today's toggle buttons, also those in pages mounted later (shown only where switching is allowed).
+    if (doc.addEventListener) {
+      doc.addEventListener("click", function (e) {
+        var t = e.target && e.target.closest ? e.target.closest(OLD_TOGGLES) : null;
+        if (t && !t.hasAttribute("onclick")) win.toggleTheme(e);
+      });
+    }
+
     apply();
     if (doc.addEventListener) {
       doc.addEventListener("visibilitychange", function () {
         if (doc.visibilityState === "visible") apply();
+      });
+      // <body> did not exist yet when this ran in <head>.
+      doc.addEventListener("DOMContentLoaded", function () {
+        paint(current().theme);
       });
     }
   }

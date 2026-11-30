@@ -14,6 +14,8 @@
 //           the bhajan;
 //   admin   login, a locked session refuses submissions, a published bulletin is escaped, the report
 //           reaches the admin list, Back after logout shows no admin page;
+//   dock    on every singer tab nothing but the dock is fixed to the bottom; the now-playing bar plays,
+//           pauses and opens the tanpura and the live stream from any tab;
 //   design  the Sandhya style guide on a phone: it fits the screen, a sheet works by keyboard, the
 //           pitch dial by arrow keys, the PIN pad by taps and keys, a swipe row by its More button and
 //           by a swipe, and the testing-only theme switch (this is a development server).
@@ -58,6 +60,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The parts the redesign replaces are found by their data-testid (tests/e2e/testids.js), never by today's ids or
 // classes. tid("deity-card", '[data-state="available"]') is a selector.
 const tid = (id, more = "") => `[data-testid="${id}"]${more}`;
+
+// The detail sheet has finished sliding in (redesign R1.3): nothing inside it moves under a tap any more.
+function sheetSettled(page) {
+  return page
+    .waitForFunction(() => {
+      const sheet = document.querySelector('[data-testid="detail-sheet"]');
+      if (!sheet) return true;
+      return sheet.getAnimations({ subtree: false }).every((a) => a.playState !== "running") &&
+        ["none", "matrix(1, 0, 0, 1, 0, 0)"].includes(getComputedStyle(sheet).transform);
+    }, { timeout: 4000 })
+    .catch(() => {});
+}
 
 // Whether the element with this hook is on screen: an open <dialog> (the redesign's sheets), or today's panels and
 // modals when they are displayed and not aria-hidden.
@@ -208,15 +222,17 @@ async function headerFits(browser) {
       }
       if (label) label.innerHTML = isPlaying ? 'LIVE<span class="shell-live-pill-state"> · Playing</span>' : "LIVE";
       if (header) header.classList.add("is-live");
-      const rect = (id) => {
-        const el = hook(id);
+      const box = (el) => {
         if (!el) return null;
         const r = el.getBoundingClientRect();
         return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), visible: r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" };
       };
-      return { vw: innerWidth, docW: document.documentElement.scrollWidth, pill: rect("live-pill"), report: rect("header-report"), theme: rect("header-theme"), bell: rect("header-notifications") };
+      const rect = (id) => box(hook(id));
+      // The avatar: the singer's initial or the sign-in icon (redesign R1: the theme toggle and the report button left
+      // the header; reporting is in My Hub and the rail).
+      return { vw: innerWidth, docW: document.documentElement.scrollWidth, pill: rect("live-pill"), bell: rect("header-notifications"), avatar: box(document.getElementById("shellSingerPill")) };
     }, playing);
-    const parts = [["LIVE pill", layout.pill], ["report button", layout.report], ["theme toggle", layout.theme], ["notification bell", layout.bell]];
+    const parts = [["LIVE badge", layout.pill], ["notification bell", layout.bell], ["avatar", layout.avatar]];
     const problems = [];
     for (const [label, r] of parts) {
       if (!r) problems.push(`${label} missing`);
@@ -230,7 +246,7 @@ async function headerFits(browser) {
       }
     }
     if (layout.docW > layout.vw) problems.push(`page is ${layout.docW} px wide on a ${layout.vw} px screen`);
-    record("header", `at 360 px a live${playing ? ", playing" : ""} stream keeps the pill, report, theme and bell buttons on screen`, problems.length === 0, problems);
+    record("header", `at 360 px a live${playing ? ", playing" : ""} stream keeps the LIVE badge, the bell and the avatar on screen`, problems.length === 0, problems);
   }
   await page.close();
 }
@@ -425,8 +441,10 @@ async function singerJourney(browser, data) {
   };
   record("links", "Songbook details on a phone open the bhajan inside the app", Boolean(details) && Boolean(reportBtn) && inApp.sameDocument && !inApp.quickLyricsOpen, inApp);
 
-  // ... and its "Report" dialog ends with a ticket code (MOD-1: the dialog reads data.ticket).
+  // ... and its "Report" dialog ends with a ticket code (MOD-1: the dialog reads data.ticket). The sheet slides up
+  // (R1.3): a tap is made once it is in place, as a person's would be.
   let ticket = "";
+  await sheetSettled(page);
   if (reportBtn) {
     await reportBtn.evaluate((b) => b.scrollIntoView({ block: "center" }));
     await reportBtn.tap();
@@ -498,6 +516,26 @@ async function liveStream(browser, adminPage) {
   });
   record("live", "listener audio answers 200 with a Gujarati title", audio.status === 200, audio);
 
+  // R1.1: the now-playing bar shows the stream, plays it, keeps it playing on another tab and stops it.
+  const npLive = await page.evaluate(() => window.BPNowPlaying && window.BPNowPlaying.getState()).catch(() => null);
+  await page.click(tid("now-playing-toggle")).catch(() => {});
+  await sleep(800);
+  const livePlaying = await page.evaluate(() => window.LiveStreamPlayer.getState().isPlaying).catch(() => false);
+  await page.click(tid("nav-songbook")).catch(() => {});
+  await sleep(1500);
+  const onSongbook = await page
+    .evaluate(() => ({ shown: window.BPNowPlaying.getState().shown, playing: window.LiveStreamPlayer.getState().isPlaying }))
+    .catch(() => null);
+  await page.click(tid("now-playing-toggle")).catch(() => {});
+  await sleep(500);
+  const liveStopped = await page.evaluate(() => !window.LiveStreamPlayer.getState().isPlaying).catch(() => false);
+  record(
+    "dock",
+    "the now-playing bar shows the live stream, plays it, keeps it on another tab and stops it",
+    Boolean(npLive && npLive.shown === "live" && livePlaying && onSongbook && onSongbook.shown === "live" && onSongbook.playing && liveStopped),
+    { npLive, livePlaying, onSongbook, liveStopped }
+  );
+
   await postJson(adminPage, "/api/admin/live-stream/stop", {});
   const pillGone = await page
     .waitForFunction(() => {
@@ -552,6 +590,70 @@ async function adminJourney(adminPage, singerPage, sessionDate) {
   await adminPage.goBack({ waitUntil: "load" }).catch(() => {});
   const back = await adminPage.evaluate(() => document.body.innerText);
   record("admin", "Back after logout shows no admin page", !/E2E Super Admin/.test(back), adminPage.url().replace(E.BASE, ""));
+}
+
+// ---------------------------------------------------------------- dock
+// Redesign R1.1: on every singer tab nothing but the dock is fixed to the bottom of the screen, and the now-playing
+// bar plays and pauses what plays from any tab (the tanpura here; the live stream in liveStream()).
+async function dockChecks(browser) {
+  const page = await newPage(browser, MOBILE);
+  try {
+    for (const route of ["/", "/master-bank", "/plan-view", "/singer/hub", "/submit-form"]) {
+      await page.goto(E.BASE + route, { waitUntil: "load", timeout: 60000 });
+      await page.waitForNetworkIdle({ idleTime: 300, timeout: 8000, concurrency: 1 }).catch(() => {});
+      const fixed = await page.evaluate(() => {
+        const dock = document.getElementById("sdDock");
+        const vh = innerHeight;
+        return [...document.querySelectorAll("body *")]
+          .filter((el) => {
+            if (dock && dock.contains(el)) return false;
+            const s = getComputedStyle(el);
+            if (s.position !== "fixed" || s.display === "none" || s.visibility === "hidden" || Number(s.opacity) === 0) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.bottom > vh - 140 && r.top < vh;
+          })
+          .map((el) => el.id || String(el.className).slice(0, 60));
+      });
+      record("dock", `${route}: nothing but the dock is fixed to the bottom of the screen`, fixed.length === 0, fixed);
+    }
+
+    const np = () => page.evaluate(() => (window.BPNowPlaying ? window.BPNowPlaying.getState() : null));
+    await page.goto(E.BASE + "/master-bank", { waitUntil: "load", timeout: 60000 });
+    await page.waitForSelector(tid("now-playing"), { visible: true, timeout: 10000 }).catch(() => null);
+    const idle = await np();
+    await page.click(tid("now-playing-toggle"));
+    await sleep(600);
+    const playing = await np();
+    await page.click('[data-action="player-open"]');
+    await sleep(500);
+    const sheet = await page.evaluate(() => {
+      const d = document.getElementById("sdPlayerSheet");
+      const slot = document.getElementById("sdPlayerTanpura");
+      return { open: Boolean(d && d.open), controls: Boolean(slot && !slot.hidden && slot.querySelector("#tanpuraDrawerPanel")) };
+    });
+    await page.keyboard.press("Escape");
+    await sleep(300);
+    await page.click(tid("nav-home"));
+    await sleep(1500);
+    const elsewhere = await np();
+    const barShown = await shown(page, "now-playing");
+    await page.click(tid("now-playing-toggle"));
+    await sleep(600);
+    const stopped = await page.evaluate(() => !window.BhajanTanpura.getState().isPlaying);
+    await sleep(300);
+    const hiddenAfter = !(await shown(page, "now-playing"));
+    record(
+      "dock",
+      "the now-playing bar plays the tanpura on the Songbook, opens its controls, keeps playing on Home and stops it there",
+      Boolean(idle && idle.shown === "tanpura" && !idle.playing && playing && playing.playing && sheet.open && sheet.controls &&
+        elsewhere && elsewhere.shown === "tanpura" && elsewhere.playing && barShown && stopped && hiddenAfter),
+      { idle, playing, sheet, elsewhere, barShown, stopped, hiddenAfter }
+    );
+  } catch (err) {
+    record("dock", "the dock checks ran", false, String((err && err.message) || err).slice(0, 300));
+  } finally {
+    await page.close().catch(() => {});
+  }
 }
 
 // ---------------------------------------------------------------- design
@@ -704,6 +806,7 @@ async function designGuide(browser) {
     else adminRoutes.push(pages.studio);
     await crawl(adminPage, "admin", adminRoutes);
     await designGuide(browser);
+    await dockChecks(browser);
     await liveStream(browser, adminPage);
     await adminJourney(adminPage, singerPage, sessionDate || dates.next);
   } catch (err) {

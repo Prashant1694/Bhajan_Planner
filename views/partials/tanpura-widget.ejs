@@ -20,7 +20,7 @@
           <span class="tanpura-drawer-sub">Natural Acoustic Shruti</span>
         </div>
       </div>
-      <button type="button" class="tanpura-drawer-close" onclick="toggleTanpuraDrawer(false)" aria-label="Close Drawer">&times;</button>
+      <button type="button" class="tanpura-drawer-close" data-tanpura-close aria-label="Close Drawer">&times;</button>
     </div>
 
     <!-- Single Resonating String Deck -->
@@ -37,8 +37,8 @@
       <div class="single-string-tuning-row">
         <span class="single-string-tuning-label">Swara:</span>
         <div class="single-string-swara-chips">
-          <button type="button" class="swara-chip tanpura-first-str-btn active" data-string="Pa" onclick="setTanpuraFirstStr('Pa')" title="Pancham (Fifth)">Pa</button>
-          <button type="button" class="swara-chip tanpura-first-str-btn" data-string="Ma" onclick="setTanpuraFirstStr('Ma')" title="Madhyam (Fourth)">Ma</button>
+          <button type="button" class="swara-chip tanpura-first-str-btn active" data-string="Pa" title="Pancham (Fifth)">Pa</button>
+          <button type="button" class="swara-chip tanpura-first-str-btn" data-string="Ma" title="Madhyam (Fourth)">Ma</button>
         </div>
       </div>
     </div>
@@ -46,32 +46,32 @@
     <!-- Western Base Scale (Pitch) Selection Grid -->
     <span class="tanpura-control-label">Base Scale (Pitch)</span>
     <div class="tanpura-pitch-grid">
-      <button type="button" class="tanpura-pitch-btn" data-pitch="C" onclick="selectTanpuraPitch('C')">C <span class="btn-pitch-note">1</span></button>
-      <button type="button" class="tanpura-pitch-btn active" data-pitch="C#" onclick="selectTanpuraPitch('C#')">C# <span class="btn-pitch-note">1.5</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="D" onclick="selectTanpuraPitch('D')">D <span class="btn-pitch-note">2</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="D#" onclick="selectTanpuraPitch('D#')">D# <span class="btn-pitch-note">2.5</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="E" onclick="selectTanpuraPitch('E')">E <span class="btn-pitch-note">3</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="F" onclick="selectTanpuraPitch('F')">F <span class="btn-pitch-note">4</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="F#" onclick="selectTanpuraPitch('F#')">F# <span class="btn-pitch-note">4.5</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="G" onclick="selectTanpuraPitch('G')">G <span class="btn-pitch-note">5</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="G#" onclick="selectTanpuraPitch('G#')">G# <span class="btn-pitch-note">5.5</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="A" onclick="selectTanpuraPitch('A')">A <span class="btn-pitch-note">6</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="A#" onclick="selectTanpuraPitch('A#')">A# <span class="btn-pitch-note">6.5</span></button>
-      <button type="button" class="tanpura-pitch-btn" data-pitch="B" onclick="selectTanpuraPitch('B')">B <span class="btn-pitch-note">7</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="C">C <span class="btn-pitch-note">1</span></button>
+      <button type="button" class="tanpura-pitch-btn active" data-pitch="C#">C# <span class="btn-pitch-note">1.5</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="D">D <span class="btn-pitch-note">2</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="D#">D# <span class="btn-pitch-note">2.5</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="E">E <span class="btn-pitch-note">3</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="F">F <span class="btn-pitch-note">4</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="F#">F# <span class="btn-pitch-note">4.5</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="G">G <span class="btn-pitch-note">5</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="G#">G# <span class="btn-pitch-note">5.5</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="A">A <span class="btn-pitch-note">6</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="A#">A# <span class="btn-pitch-note">6.5</span></button>
+      <button type="button" class="tanpura-pitch-btn" data-pitch="B">B <span class="btn-pitch-note">7</span></button>
     </div>
 
     <!-- Sliders: Volume & String Change Speed -->
     <div class="tanpura-sliders-grid">
       <div class="tanpura-slider-wrap">
         <label for="tanpuraVolumeRange">Volume</label>
-        <input type="range" id="tanpuraVolumeRange" min="0" max="1" step="0.05" value="0.70" oninput="window.BhajanTanpura.setVolume(parseFloat(this.value))">
+        <input type="range" id="tanpuraVolumeRange" min="0" max="1" step="0.05" value="0.70">
       </div>
       <div class="tanpura-slider-wrap">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
           <label for="tanpuraTransitionRange" style="margin-bottom:0;">String Change Speed</label>
           <span id="tanpuraTransitionSpeedLabel" style="font-size:10px; font-weight:700; color:var(--ink-soft, #64748b);">Medium</span>
         </div>
-        <input type="range" id="tanpuraTransitionRange" min="1" max="5" step="1" value="3" oninput="window.BhajanTanpura.setTransitionSpeed(parseInt(this.value, 10))">
+        <input type="range" id="tanpuraTransitionRange" min="1" max="5" step="1" value="3">
       </div>
     </div>
   </div>
@@ -136,6 +136,29 @@
       window.BhajanTanpura.setFirstString(s);
     }
   }
+
+  // --- The controls: pitch, first string, volume, string-change speed (no inline handlers: redesign R1.7) ---
+  // Listened for on the document, once: the controls work where they are, in this widget's drawer on a standalone
+  // page or in the app shell's player sheet (public/js/ui/now-playing.js moves the drawer there).
+  (function () {
+    if (window.__tanpuraControlsBound) return;
+    window.__tanpuraControlsBound = true;
+    document.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target : null;
+      if (!t) return;
+      var pitchBtn = t.closest('.tanpura-pitch-btn[data-pitch]');
+      if (pitchBtn) return selectTanpuraPitch(pitchBtn.getAttribute('data-pitch'));
+      var stringBtn = t.closest('.tanpura-first-str-btn[data-string]');
+      if (stringBtn) return setTanpuraFirstStr(stringBtn.getAttribute('data-string'));
+      if (t.closest('[data-tanpura-close]')) toggleTanpuraDrawer(false);
+    });
+    document.addEventListener('input', function (e) {
+      var el = e.target;
+      if (!el || !window.BhajanTanpura) return;
+      if (el.id === 'tanpuraVolumeRange') window.BhajanTanpura.setVolume(parseFloat(el.value));
+      else if (el.id === 'tanpuraTransitionRange') window.BhajanTanpura.setTransitionSpeed(parseInt(el.value, 10));
+    });
+  })();
 
   // --- Movable & Edge-Snapping Widget Controller ---
   (function () {

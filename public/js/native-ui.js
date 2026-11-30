@@ -133,6 +133,10 @@
     },
 
     confirm: function (messageOrOptions, legacyOptions) {
+      // Where the new frame's UI script runs (the app shell, redesign R1.3), its dialog asks.
+      if (window.BPUI && typeof window.BPUI.confirm === "function") {
+        return window.BPUI.confirm(messageOrOptions, legacyOptions);
+      }
       return new Promise(function (resolve) {
         var opts = {};
         if (typeof messageOrOptions === "string") {

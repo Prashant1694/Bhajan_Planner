@@ -164,12 +164,11 @@ test("FEAT-01 & FEAT-02 & DEBT-02: Plan View partials, accompanist print cue, .i
   );
   assert.ok(routerSrc.includes('"/plan-view/session.ics"'));
 
-  const appShellSrc = fs.readFileSync(
-    path.join(__dirname, "../views/app-shell.ejs"),
-    "utf8"
-  );
-  assert.ok(appShellSrc.includes("@media print"));
-  assert.ok(appShellSrc.includes("#mobileBottomCapsule"));
+  // On paper only the page: the app shell's frame (the dock, the app bar, the rail) is hidden (redesign R1).
+  const bridgeCss = fs.readFileSync(path.join(__dirname, "../public/css/legacy-bridge.css"), "utf8");
+  const printRules = bridgeCss.slice(bridgeCss.indexOf("@media print"));
+  assert.ok(bridgeCss.includes("@media print"));
+  for (const part of [".sd-shell-dock", ".sd-shell-bar", ".sd-shell-rail"]) assert.ok(printRules.includes(part), part);
 
   const icsRes = await request(app).get("/plan-view/session.ics?session_date=2026-11-19");
   assert.strictEqual(icsRes.status, 200);

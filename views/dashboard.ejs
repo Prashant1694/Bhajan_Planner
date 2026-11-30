@@ -728,7 +728,7 @@
       }
     })();
 
-    // Show the current theme on this page's toggle (the theme itself: views/partials/theme-init.ejs).
+    // Show the current theme on this page's toggle (the theme itself: public/js/ui/theme-init.js; Auto for everyone).
     if (typeof window.applyTheme === 'function') {
       window.applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' || document.documentElement.classList.contains('dark'));
     }
@@ -743,6 +743,11 @@
     // Toast Notification Dispatcher
     var toastTimeout;
     function triggerToast(message) {
+      // In the app: the one toast place (redesign R1.4).
+      if (window.BPUI && typeof window.BPUI.toast === 'function') {
+        window.BPUI.toast(message);
+        return;
+      }
       clearTimeout(toastTimeout);
       var toast = document.getElementById('toastNotification');
       var msgSpan = document.getElementById('toastMsg');
