@@ -99,6 +99,21 @@ test("R0.4: every component and every icon is on the page", async () => {
   for (const name of ICON_NAMES) assert.ok(html.includes(`#${name}"></use>`), `icon ${name}`);
 });
 
+test("R0.6: the guide shows Swami's cut-out on the sky, AVIF first, with its alt text and credit", async () => {
+  const html = (await (await superAdmin()).get("/admin/design")).text;
+  const { photo } = require("../services/photoCredits");
+  const swami = photo("brindavan");
+  assert.ok(html.includes('<source type="image/avif" srcset="/images/swami/brindavan-320.avif 320w, /images/swami/brindavan-640.avif 640w, /images/swami/brindavan-960.avif 960w"'));
+  assert.ok(html.includes('srcset="/images/swami/brindavan-320.webp 320w, /images/swami/brindavan-640.webp 640w, /images/swami/brindavan-960.webp 960w"'));
+  assert.ok(html.includes(`alt="${swami.alt}"`));
+  assert.ok(html.includes(`Photo: ${swami.author}, ${swami.licence}.`));
+  for (const file of swami.files) {
+    const res = await request(app).get(`/images/swami/${file}`);
+    assert.equal(res.status, 200, file);
+    assert.match(res.headers["content-type"], file.endsWith(".avif") ? /image\/avif/ : /image\/webp/, file);
+  }
+});
+
 test("R0.4: the Day / Night / Auto switch is offered on the development site only", async (t) => {
   const agent = await superAdmin();
   const prod = (await agent.get("/admin/design")).text;

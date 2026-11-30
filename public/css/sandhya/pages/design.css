@@ -106,6 +106,20 @@
   border-radius: var(--sd-radius-xl);
 }
 
+.sd-guide__hero {
+  min-height: 300px;
+  padding: var(--sd-space-6) var(--sd-space-5);
+  border-radius: var(--sd-radius-2xl);
+}
+
+.sd-guide__hero-text {
+  position: relative;
+  z-index: var(--sd-z-raised);
+  display: grid;
+  gap: var(--sd-space-1);
+  max-width: 52%;
+}
+
 .sd-guide__pin {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

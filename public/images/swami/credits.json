@@ -1,0 +1,25 @@
+{
+  "about": "Swami's photos in the app, with their authors and licences. The About page lists them; a test keeps this file and the folder in step. Every file here was checked one by one (redesign R0.6).",
+  "photos": [
+    {
+      "id": "brindavan",
+      "title": "Sri Sathya Sai Baba at Brindavan Ashram",
+      "alt": "Sri Sathya Sai Baba in his orange robe, smiling, both hands raised, a bundle of letters in his left hand",
+      "author": "Sri Sathya Sai Media Centre",
+      "licence": "Public domain (Public Domain Mark 1.0)",
+      "licenceUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Sri_Sathya_Sai_Baba_at_Brindavan_Ashram.jpg",
+      "original": "https://www.flickr.com/photos/193968254@N05/51575747546/",
+      "edited": "Cut out from its background, cropped to the upper body, dust specks removed from the robe, resized (scripts/swami-art/make_hero_cutout.py).",
+      "files": [
+        "brindavan-320.avif",
+        "brindavan-320.webp",
+        "brindavan-640.avif",
+        "brindavan-640.webp",
+        "brindavan-960.avif",
+        "brindavan-960.webp"
+      ],
+      "usedOn": ["The Home page's evening sky (from R1)", "The welcome screen (from R2)", "The style guide"]
+    }
+  ]
+}

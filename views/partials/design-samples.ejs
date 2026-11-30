@@ -177,6 +177,22 @@
   </div>
 </section>
 
+<section class="sd-guide__group" aria-labelledby="<%= id('photo') %>">
+  <h3 class="sd-label" id="<%= id('photo') %>">Swami's photo on the evening sky</h3>
+  <div class="sd-sky sd-guide__hero">
+    <div class="sd-guide__hero-text">
+      <p class="sd-label sd-sky__accent">Om Sri Sai Ram</p>
+      <p class="sd-title-2">Thursday bhajans</p>
+      <p>Tonight at 7:30 PM</p>
+    </div>
+    <picture>
+      <source type="image/avif" srcset="<%= swami.avif %>" sizes="(min-width: 600px) 320px, 58vw">
+      <img class="sd-sky__photo" src="/images/swami/brindavan-640.webp" srcset="<%= swami.webp %>" sizes="(min-width: 600px) 320px, 58vw" width="640" height="650" alt="<%= swami.alt %>" loading="lazy" decoding="async">
+    </picture>
+  </div>
+  <p class="sd-caption">Photo: <%= swami.author %>, <%= swami.licence %>. Edited: <%= swami.edited %> <a href="<%= swami.source %>">Source</a></p>
+</section>
+
 <section class="sd-guide__group" aria-labelledby="<%= id('lists') %>">
   <h3 class="sd-label" id="<%= id('lists') %>">Lists</h3>
   <div class="sd-guide__list-az">
