@@ -599,3 +599,22 @@ test("P6.11: after signing in, an admin lands on the admin page they asked for (
   });
   assert.match(offsite.text, /location\.href = "\/admin"/, "anything else goes to the dashboard");
 });
+
+test("P6.5: a locked session is not offered to singers, and opening it says it is closed", async () => {
+  const SessionMeta = require("../models/SessionMeta");
+  const { getAvailableDates } = require("../services/plannerService");
+  const openDate = Array.from((await getAvailableDates()).dates.keys()).sort()[0];
+  await SessionMeta.upsert({ session_date: openDate, is_locked: true });
+  try {
+    const singer = request.agent(app).set("X-Forwarded-For", "10.61.15.1");
+    const loginPage = await singer.get("/singer/login");
+    await singer.post("/api/singer/login").set("X-CSRF-Token", extractCsrf(loginPage.text)).send({ singer_id: 1, pin: "1234" });
+    const direct = await singer.get(`/submit-form?session_date=${openDate}`);
+    assert.equal(direct.status, 200, "no silent jump to the history page");
+    assert.match(direct.text, /Marking Is Closed for This Session/);
+    const form = await singer.get("/submit-form");
+    assert.doesNotMatch(form.text, new RegExp(`href="/submit-form\?session_date=${openDate}"`), "the locked date is not offered");
+  } finally {
+    await SessionMeta.upsert({ session_date: openDate, is_locked: false });
+  }
+});

@@ -73,6 +73,15 @@ exports.showSubmitForm = async (req, res) => {
     let sessionDate = req.query.session_date;
 
     const { dates: availableDates, status: thuStatus } = await getAvailableDates();
+    // A locked session is not offered to singers: picking one led to the history page (audit P6.5).
+    if (!isAdmin && availableDates.size > 0) {
+      const locked = await SessionMeta.findAll({
+        where: { session_date: Array.from(availableDates.keys()), is_locked: true },
+        attributes: ["session_date"],
+        raw: true
+      });
+      for (const row of locked) availableDates.delete(row.session_date);
+    }
 
     if (!sessionDate) {
       if (!isAdmin && thuStatus.opensAt8pmToday && process.env.NODE_ENV !== "test") {
@@ -133,7 +142,19 @@ exports.showSubmitForm = async (req, res) => {
       thuStatus.opensAt8pmToday &&
       process.env.NODE_ENV !== "test";
 
-    if (!isAdmin && (isManuallyLocked || isPastOrToday)) {
+    if (!isAdmin && isManuallyLocked && !isPastOrToday) {
+      // Said plainly, with the dates still open (it went to the history page without a word).
+      return res.render("session-select", {
+        pageTitle: "Session Locked",
+        page: "submit-form",
+        heading: "Marking Is Closed for This Session",
+        messageHtml: `The coordinators have locked the bhajan list for <strong>${escapeHtml(sessionDate)}</strong>.` +
+          (availableDates.size > 0 ? "<br><br>You can still mark a bhajan for:" : ""),
+        options: buildSessionOptions(availableDates, isAdmin),
+        isAdmin
+      });
+    }
+    if (!isAdmin && isPastOrToday) {
       return res.redirect("/database");
     }
 
