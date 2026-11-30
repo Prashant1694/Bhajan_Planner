@@ -783,7 +783,7 @@ exports.updateRules = async (req, res) => {
       }
     });
     res.json({ success: true, message: "Rules successfully saved!" });
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: "Failed to save deity rules." });
   }
 };

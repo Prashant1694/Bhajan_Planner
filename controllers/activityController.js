@@ -1,7 +1,6 @@
 const ActivityLog = require("../models/ActivityLog");
 const UserPresence = require("../models/UserPresence");
 const AdminUser = require("../models/AdminUser");
-const Singer = require("../models/Singer");
 const { Sequelize, Op } = require("sequelize");
 const { flushActivityBuffer } = require("../middleware/activityTracker");
 const { recordAudit, recentAudit } = require("../services/auditLog");

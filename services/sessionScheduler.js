@@ -9,7 +9,6 @@
 const { Sequelize } = require("sequelize");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionPermission = require("../models/SessionPermission");
-const SessionMeta = require("../models/SessionMeta");
 const { getThursdaySubmissionStatus, getLocalDateStr } = require("./helpers");
 const notificationService = require("./notificationService");
 

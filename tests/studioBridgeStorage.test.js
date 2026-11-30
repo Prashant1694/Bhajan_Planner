@@ -2,7 +2,7 @@
 // the browser's folder handles over the storage channel, the recorder using that folder as its default
 // root, stems recorded bit-exact by the bridge, and a page adopting a recording the bridge kept running.
 // Skips where the bridge cannot run (non-Windows hosts, no Python).
-/* global WebSocket, File */
+/* global WebSocket */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");

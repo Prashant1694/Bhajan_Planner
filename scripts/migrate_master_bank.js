@@ -522,7 +522,7 @@ async function runMigration({ isExecute = false }) {
 
   // Step 8: Archive Old Masters
   // All records not in activeIds become is_active = 0
-  const [archiveResult] = await sequelize.query(
+  await sequelize.query(
     `UPDATE master_bhajans SET is_active = 0 WHERE id NOT IN (${activeIds.join(",")})`
   );
   console.log(`Old records archived (is_active = 0): ${oldMastersNotInExcel}`);

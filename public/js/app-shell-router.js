@@ -80,7 +80,6 @@
   // ── High-Performance In-Memory Fragment Cache ────────────────────────────
   const fragmentCache = new Map();
   const MAX_CACHE_SIZE = 36;
-  const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
   const inFlightPrefetches = new Map();
 
   // ── Utility Helpers ──────────────────────────────────────────────────────

@@ -15,7 +15,9 @@ module.exports = [
         "warn",
         {
           argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_"
+          varsIgnorePattern: "^_",
+          // `catch (_)`: an error deliberately ignored (audit P8.3)
+          caughtErrorsIgnorePattern: "^_"
         }
       ],
       "no-undef": "error",

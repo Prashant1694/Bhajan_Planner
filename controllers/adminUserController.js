@@ -1,4 +1,3 @@
-const bcrypt = require("bcrypt");
 const AdminUser = require("../models/AdminUser");
 const adminUserService = require("../services/adminUserService");
 

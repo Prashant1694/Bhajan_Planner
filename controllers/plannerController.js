@@ -244,10 +244,6 @@ exports.submitForm = async (req, res) => {
 
     const effectiveSingerName =
       !isAdmin && req.session?.singer ? req.session.singer.name.trim() : (singer_name || "").trim();
-    const effectiveGender =
-      !isAdmin && req.session?.singer && req.session.singer.gender
-        ? req.session.singer.gender
-        : locked_gender || gender;
 
     if (!session_date || !effectiveSingerName || !deity || !title) {
       return renderStatusPage(res, 400, {

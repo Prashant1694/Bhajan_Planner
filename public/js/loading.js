@@ -26,7 +26,7 @@
       return;
     }
     sessionStorage.setItem("mandir_splash_seen", "1");
-  } catch (e) {}
+  } catch {}
 
   const quotes = [
     "Love All • Serve All — Help Ever • Hurt Never",

@@ -222,7 +222,7 @@ async function getCachedMissingCount(forceRefresh = false) {
   try {
     const { titles } = await getMissingBhajanTitles();
     return titles.length;
-  } catch (e) {
+  } catch {
     return cachedMissingCount || 0;
   }
 }

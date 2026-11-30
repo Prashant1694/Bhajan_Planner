@@ -1,6 +1,7 @@
 /**
  * DIWALI BHAJANS MODULE - FRONTEND LOGIC
  */
+/* exported removeEditModalBhajan, addBhajanToEditModal -- called from onclick attributes */
 
 let diwaliAvailablePairs = [];
 
@@ -387,7 +388,6 @@ function updateAllCardScales(newGender, scope = document) {
     if (card._selectedMasterBhajan) {
       const newScale = getScaleForGender(card._selectedMasterBhajan, newGender);
       const scaleInput = card.querySelector(".bhajan-scale-input, .edit-bhajan-scale");
-      const shrutiInput = card.querySelector(".bhajan-shruti-input, .edit-bhajan-shruti");
 
       if (newScale && scaleInput) {
         scaleInput.value = newScale;
@@ -760,7 +760,6 @@ function renderEditBhajanCard(b = {}, idx = 0, defaultPairId = null) {
 }
 
 function removeEditModalBhajan(btn) {
-  const container = document.getElementById("editBhajansContainer");
   btn.closest(".modal-bhajan-item").remove();
   updateEditModalBhajanNumbers();
 }

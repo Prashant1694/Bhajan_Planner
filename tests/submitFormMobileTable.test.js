@@ -122,17 +122,19 @@ test("Cache busting: asset versions synchronized and sw.js revalidates CSS/JS fe
   );
   const swJs = fs.readFileSync(path.join(__dirname, "../public/sw.js"), "utf8");
 
-  assert.ok(appShell.includes('/css/style.css?v=6.12"'));
-  assert.ok(appShell.includes("/css/<%= initialPageCss %>?v=6.13"));
-  assert.ok(appShell.includes('/js/app-shell-router.js?v=6.17"'));
-
-  assert.ok(mainLayout.includes('/css/style.css?v=6.12"'));
-  assert.ok(mainLayout.includes("/css/<%= pageCSS %>?v=6.13"));
-
-  assert.ok(routerJs.includes('const ASSET_VERSION = "6.13";'));
-
-  assert.ok(swJs.includes('const CACHE_VERSION = "v6.32";'));
-  assert.ok(swJs.includes('"/css/style.css?v=6.12"'));
-  assert.ok(swJs.includes('"/js/app-shell-router.js?v=6.17"'));
+  // The versions agree (no number pinned: a bump does not break this test; audit P8.1).
+  const v = (src, re) => (src.match(re) || [])[1];
+  const style = v(swJs, /"\/css\/style\.css\?v=([\d.]+)"/);
+  const router = v(swJs, /"\/js\/app-shell-router\.js\?v=([\d.]+)"/);
+  assert.ok(style && router, "the service worker precaches style.css and the router");
+  assert.equal(v(appShell, /\/css\/style\.css\?v=([\d.]+)"/), style);
+  assert.equal(v(mainLayout, /\/css\/style\.css\?v=([\d.]+)"/), style);
+  assert.equal(v(appShell, /\/js\/app-shell-router\.js\?v=([\d.]+)"/), router);
+  // A page's stylesheet has the same version whether the layout or the router links it.
+  const pageCss = v(routerJs, /const ASSET_VERSION = "([\d.]+)";/);
+  assert.ok(pageCss);
+  assert.equal(v(appShell, /\/css\/<%= initialPageCss %>\?v=([\d.]+)/), pageCss);
+  assert.equal(v(mainLayout, /\/css\/<%= pageCSS %>\?v=([\d.]+)/), pageCss);
+  assert.match(swJs, /const CACHE_VERSION = "v\d+\.\d+";/);
   assert.ok(swJs.includes('fetch(request, { cache: "no-cache" })'));
 });

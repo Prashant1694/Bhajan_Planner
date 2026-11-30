@@ -33,7 +33,6 @@ const Sinks = require("../public/js/live-stream-export-sinks");
 
 const SR = 48000;
 const DATE = "2026-12-05";
-const MB = 1024 * 1024;
 
 // A fake R2 bucket behind the real presign / multipart / publish code.
 function fakeBucket() {

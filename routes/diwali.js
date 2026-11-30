@@ -5,9 +5,7 @@ const { sanitizeInputs } = require("../middleware/security");
 const diwaliController = require("../controllers/diwaliController");
 const {
   requireLogin,
-  requireSuperAdmin,
-  requireApiLogin,
-  requireApiSuperAdmin
+  requireSuperAdmin
 } = require("../middleware/auth");
 
 const path = require("path");

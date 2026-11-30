@@ -78,14 +78,9 @@ test("Native Layer: fonts are self-hosted; no page, stylesheet, script or CSP us
 
 test("Native Layer: Service Worker precache list includes native.css and native-ui.js", () => {
   const swCode = fs.readFileSync(path.join(__dirname, "../public/sw.js"), "utf8");
-  assert.ok(
-    swCode.includes('"/css/native.css?v=6.10"'),
-    "Service Worker should precache native.css"
-  );
-  assert.ok(
-    swCode.includes('"/js/native-ui.js?v=6.9"'),
-    "Service Worker should precache native-ui.js"
-  );
+  // (the version numbers agree with the views: cssPhase5's P5.11 check; none pinned here, audit P8.1)
+  assert.match(swCode, /"\/css\/native\.css\?v=[\d.]+"/, "Service Worker should precache native.css");
+  assert.match(swCode, /"\/js\/native-ui\.js\?v=[\d.]+"/, "Service Worker should precache native-ui.js");
   assert.ok(
     !swCode.includes("compatibility"),
     "Service Worker should have removed CACHE_VERSION compatibility comment"

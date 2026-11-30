@@ -590,7 +590,7 @@ app.use((error, req, res, next) => {
 });
 
 // Global 500 error handler
-app.use((error, req, res, next) => {
+app.use((error, req, res, _next) => { // four arguments: that is how Express knows an error handler
   if (error?.type === "entity.too.large") {
     return sendError(req, res, 413, {
       code: "too_large",

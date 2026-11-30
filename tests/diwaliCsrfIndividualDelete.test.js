@@ -59,13 +59,16 @@ test("Diwali request helper loads before inline editor actions and is cache-bust
   const serviceWorker = fs.readFileSync(path.join(root, "public/sw.js"), "utf8");
 
   assert.ok(script.indexOf("window.diwaliPost = diwaliPost;") < script.indexOf("function initDiwaliModule()"));
+  // One version of the script everywhere (no number pinned here: a bump does not break this test; audit P8.1).
+  const versionOf = (src) => (src.match(/\/js\/diwali\.js\?v=([\d.]+)"/) || [])[1];
+  const version = versionOf(serviceWorker);
+  assert.ok(version, "the service worker precaches diwali.js");
   for (const view of [sequenceEditor, dashboard, entry, importView]) {
-    assert.match(view, /\/js\/diwali\.js\?v=7\.3"/);
+    assert.equal(versionOf(view), version);
   }
   const cacheMatch = serviceWorker.match(/CACHE_VERSION = "v(\d+)\.(\d+)"/);
   assert.ok(cacheMatch, "Service Worker must define semantic CACHE_VERSION");
   const major = Number(cacheMatch[1]);
   const minor = Number(cacheMatch[2]);
   assert.ok(major > 6 || (major === 6 && minor >= 13), "CACHE_VERSION must be >= v6.13");
-  assert.match(serviceWorker, /\/js\/diwali\.js\?v=7\.3"/);
 });

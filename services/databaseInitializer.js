@@ -21,13 +21,14 @@ const Bulletin = require("../models/Bulletin");
 const BhajanReport = require("../models/BhajanReport");
 const SingerBookmark = require("../models/SingerBookmark");
 const Singer = require("../models/Singer");
-const SessionPermission = require("../models/SessionPermission");
-const SessionMeta = require("../models/SessionMeta");
+// Required so that sequelize.sync() creates their tables.
+require("../models/SessionPermission");
+require("../models/SessionMeta");
 const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const LiveStream = require("../models/LiveStream");
-const LiveStreamPreset = require("../models/LiveStreamPreset");
-const StudioProject = require("../models/StudioProject");
+require("../models/LiveStreamPreset");
+require("../models/StudioProject");
 require("../models/AdminAuditLog"); // so sequelize.sync() creates admin_audit_log (audit P2.8)
 require("../models/NotificationTombstone"); // and notification_tombstones (audit P3.9)
 
@@ -507,7 +508,7 @@ async function ensureSingerGenderColumn() {
     if (!columns.some((column) => column.name === "gender")) {
       await sequelize.query("ALTER TABLE singer_dictionary ADD COLUMN gender VARCHAR(20)");
     }
-  } catch (err) {
+  } catch {
     // Ignore if table info query fails
   }
 }
@@ -554,7 +555,7 @@ async function ensureSingerPinColumn() {
         await sequelize.query(`ALTER TABLE singer_dictionary ADD COLUMN ${name} ${type}`);
       }
     }
-  } catch (err) {
+  } catch {
     // Ignore if table info query fails
   }
 }
@@ -616,7 +617,7 @@ async function migrateLegacySubmissions() {
 
     await BhajanSubmission.bulkCreate(mappedData);
     console.log(`✅ Migrated ${oldData.length} records.`);
-  } catch (error) {
+  } catch {
     // Ignore if legacy table does not exist
   }
 }

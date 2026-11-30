@@ -947,7 +947,7 @@
           }
           if (pinInput) pinInput.classList.add("is-invalid");
         }
-      } catch (err) {
+      } catch {
         enableBtn.disabled = false;
         enableBtn.textContent = "Enable Notifications";
         if (pinError) {
