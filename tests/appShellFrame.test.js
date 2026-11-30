@@ -178,3 +178,36 @@ test("R1.3: every page that opens in the detail sheet names itself (the sheet's 
   for (const [route, title] of Object.entries(titles)) assert.ok(title && title !== "Bhajan Planner", `${route}: ${title}`);
   assert.equal(titles["/my-activity"], "My activity");
 });
+
+test("R1: the bell opens the notifications as a sheet, with its tools; the old panel and its overlay are not in the shell", async () => {
+  const frame = frameOf((await request(app).get("/")).text);
+  assert.match(frame, /<dialog class="sd-sheet sd-chrome sd-notif-sheet" id="notifPanel" aria-labelledby="notifPanelTitle" data-testid="notifications-sheet">/);
+  assert.match(frame, /<h2 class="sd-title-3" id="notifPanelTitle" tabindex="-1" autofocus>Notifications<\/h2>/);
+  assert.match(frame, /<a class="sd-icon-btn" href="\/notification-settings" aria-label="Notification settings">/);
+  assert.match(frame, /<a class="sd-icon-btn" href="\/my-reports" aria-label="Your reports and feedback">/);
+  assert.match(frame, /id="notifCloseBtn" data-action="sheet-close" aria-label="Close"/);
+  assert.match(frame, /<div class="sd-notif-sheet__body" id="notifPanelBody"><\/div>/);
+  assert.match(frame, /id="notifPushBannerBtn">Turn on</);
+  assert.doesNotMatch(frame, /class="notif-panel"|notif-overlay|id="notifOverlay"/);
+
+  // Off the shell the old panel stays.
+  const standalone = (await request(app).get("/?standalone=1")).text;
+  assert.match(standalone, /<div class="notif-panel" id="notifPanel">/);
+  assert.doesNotMatch(standalone, /sd-notif-sheet/);
+});
+
+test("R1: the notifications sheet draws only icons that are in the sprite, and says times in words", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { ICON_NAMES } = require("../services/icons");
+  const js = fs.readFileSync(path.join(__dirname, "..", "public", "js", "notifications.js"), "utf8");
+  const start = js.indexOf("const NOTIF_ICONS = {");
+  assert.ok(start > 0);
+  const names = [...js.slice(start, js.indexOf("};", start)).matchAll(/:\s*"([a-z0-9-]+)"/g)].map((m) => m[1]);
+  for (const m of js.matchAll(/(?:spriteIcon|sheetNote)\(\s*"([a-z0-9-]+)"/g)) names.push(m[1]);
+  names.push("bell"); // a type with no icon of its own
+  assert.ok(names.length >= 7);
+  for (const name of names) assert.ok(ICON_NAMES.has(name), `icon ${name}`);
+  assert.doesNotMatch(js, /`\$\{diff(Min|Hr|Day)\}[mhd] ago`/, "no 5m / 2h / 3d");
+  assert.doesNotMatch(js, /notification bar|bar notifications|like WhatsApp/i, "plain words for getting them on the phone");
+});

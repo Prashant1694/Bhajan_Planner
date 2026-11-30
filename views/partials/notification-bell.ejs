@@ -9,6 +9,27 @@
 </button>
 <% } %>
 
+<% if (locals.inShell) { %>
+<!-- The app shell's notifications: a sheet the app bar's bell opens (redesign R1). It keeps the ids notifications.js
+     works with; the other pages keep the old panel below. -->
+<dialog class="sd-sheet sd-chrome sd-notif-sheet" id="notifPanel" aria-labelledby="notifPanelTitle" data-testid="notifications-sheet">
+  <div class="sd-sheet__grab" aria-hidden="true"></div>
+  <div class="sd-sheet__head">
+    <h2 class="sd-title-3" id="notifPanelTitle" tabindex="-1" autofocus>Notifications</h2>
+    <div class="sd-notif-sheet__tools">
+      <a class="sd-icon-btn" href="/my-reports" aria-label="Your reports and feedback"><%- icon("flag") %></a>
+      <a class="sd-icon-btn" href="/notification-settings" aria-label="Notification settings"><%- icon("cog") %></a>
+      <button type="button" class="sd-icon-btn" id="notifCloseBtn" data-action="sheet-close" aria-label="Close"><%- icon("x") %></button>
+    </div>
+  </div>
+  <div class="sd-notif-sheet__push" id="notifPushBanner">
+    <span class="sd-notif-sheet__pushicon"><%- icon("bell", { size: 20 }) %></span>
+    <p class="sd-notif-sheet__pushtext" id="notifPushBannerText">Get these on your phone too</p>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" id="notifPushBannerBtn">Turn on</button>
+  </div>
+  <div class="sd-notif-sheet__body" id="notifPanelBody"></div>
+</dialog>
+<% } else { %>
 <!-- Notification Panel -->
 <div class="notif-panel" id="notifPanel">
   <div class="notif-panel-header">
@@ -33,6 +54,7 @@
   </div>
 </div>
 <div class="notif-overlay" id="notifOverlay"></div>
+<% } %>
 
 <!-- One-Time First-Visit Permission Popup (the app shell has its own, as a sheet: partials/shell-prompts.ejs) -->
 <% if (!locals.inShell && (typeof isAdminPage === 'undefined' || !isAdminPage || !currentAdmin)) { %>

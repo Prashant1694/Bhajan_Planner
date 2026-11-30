@@ -157,21 +157,21 @@
       return {
         ok: false,
         reason: "insecure_context",
-        message: "Device push notifications require HTTPS."
+        message: "This address cannot send notifications to your phone. Open the app from its usual link."
       };
     }
     if (info.needsIosInstall) {
       return {
         ok: false,
         reason: "ios_install_required",
-        message: "On iPhone/iPad, tap Share -> Add to Home Screen, then open the installed app to enable notification bar alerts."
+        message: "On iPhone or iPad, add the app to your home screen first (tap Share, then Add to Home Screen), then turn them on from the app."
       };
     }
     if (!info.hasApis) {
       return {
         ok: false,
         reason: "unsupported",
-        message: "This browser does not support Web Push notifications."
+        message: "This browser cannot show notifications from the app."
       };
     }
 
@@ -189,14 +189,14 @@
       return {
         ok: false,
         reason: "permission_denied",
-        message: "Notifications are blocked in your browser/site settings. Allow notifications for this site and retry."
+        message: "Notifications are turned off for this site in your browser's settings. Turn them on there, then try again."
       };
     }
     if (perm !== "granted") {
       return {
         ok: false,
         reason: "permission_dismissed",
-        message: "Notification permission was not granted."
+        message: "Notifications were not allowed."
       };
     }
 
@@ -205,7 +205,7 @@
       return {
         ok: false,
         reason: "vapid_missing",
-        message: "Push notifications are not configured on the server (missing VAPID keys)."
+        message: "Notifications to phones are not set up yet. Please tell a coordinator."
       };
     }
 
@@ -218,7 +218,7 @@
       return {
         ok: false,
         reason: "sw_unavailable",
-        message: "Service worker is not ready yet. Please reload the page and try again.",
+        message: "The app is still starting. Reload the page and try again.",
         error: swErr
       };
     }
@@ -252,17 +252,22 @@
           });
           return { ok: true, subscription: retrySub.toJSON() };
         } catch (retryErr) {
+          console.warn("[Push] subscribe failed:", retryErr);
           return {
             ok: false,
             reason: "subscribe_failed",
-            message: retryErr.message || "Could not create browser push subscription."
+            message: "They could not be turned on. Try again.",
+            error: retryErr
           };
         }
       }
+      // The browser's own words are for developers: the console has them, the person gets plain ones.
+      console.warn("[Push] subscribe failed:", subErr);
       return {
         ok: false,
         reason: "subscribe_failed",
-        message: subErr && subErr.message ? subErr.message : "Could not subscribe to push notifications."
+        message: "They could not be turned on. Try again.",
+        error: subErr
       };
     }
   }
@@ -305,7 +310,7 @@
       return {
         ok: false,
         reason: syncRes.status === 401 ? "auth_required" : "sync_failed",
-        message: (syncRes.data && syncRes.data.error) || "Could not save push subscription to server."
+        message: (syncRes.data && syncRes.data.error) || "They could not be turned on. Try again."
       };
     }
     return { ok: true, subscription: subRes.subscription, data: syncRes.data };
@@ -383,6 +388,10 @@
 
   if (!bellBtn || !panel) return; // Admin pages don't have the user notification bell
 
+  // In the app shell the panel is a sheet (<dialog>, views/partials/notification-bell.ejs); on the other pages it is
+  // the old panel. Both keep the same ids.
+  const isSheet = panel.tagName === "DIALOG";
+
   // Prevent double-binding if script runs more than once
   if (bellBtn.dataset.notifBound === "1") return;
   bellButtons.forEach((b) => {
@@ -390,9 +399,12 @@
   });
 
   function setBadgeCount(count) {
+    // The bell's name says the number its badge shows ("Notifications, 2 new"), so what is seen is what is read.
+    const shown = count > 99 ? "99+" : String(count);
+    bellButtons.forEach((b) => b.setAttribute("aria-label", count > 0 ? `Notifications, ${shown} new` : "Notifications"));
     badges.forEach((b) => {
       if (count > 0) {
-        b.textContent = count > 99 ? "99+" : String(count);
+        b.textContent = shown;
         b.classList.add("has-unread");
         b.hidden = false;
         b.style.display = "flex";
@@ -433,10 +445,68 @@
     const diffDay = Math.floor(diffMs / 86400000);
 
     if (diffMin < 1) return "Just now";
-    if (diffMin < 60) return `${diffMin}m ago`;
-    if (diffHr < 24) return `${diffHr}h ago`;
-    if (diffDay < 7) return `${diffDay}d ago`;
+    if (diffMin < 60) return diffMin === 1 ? "1 minute ago" : `${diffMin} minutes ago`;
+    if (diffHr < 24) return diffHr === 1 ? "1 hour ago" : `${diffHr} hours ago`;
+    if (diffDay < 7) return diffDay === 1 ? "Yesterday" : `${diffDay} days ago`;
     return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  }
+
+  // ── The sheet's icons ────────────────────────────────────
+  // From the icon sprite (services/icons.js), as the views draw them; a notification's type picks one.
+  const NOTIF_ICONS = {
+    deadline_reminder: "clock",
+    schedule_published: "plan",
+    session_audio_published: "headphones",
+    partner_bhajan: "users",
+    bulletin_published: "megaphone",
+    custom: "megaphone"
+  };
+
+  function spriteIcon(name, size) {
+    const use = document.querySelector('use[href*="icons.svg"]');
+    const sprite = use ? use.getAttribute("href").split("#")[0] : "/images/icons.svg?v=1";
+    return (
+      `<svg class="sd-icon" width="${size}" height="${size}" aria-hidden="true" focusable="false" fill="none" ` +
+      `stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="${sprite}#${name}"></use></svg>`
+    );
+  }
+
+  // An empty or failed list in the sheet (fixed words only).
+  function sheetNote(iconName, title, text) {
+    return (
+      `<div class="sd-empty"><span class="sd-empty__icon">${spriteIcon(iconName, 24)}</span>` +
+      `<p class="sd-subheading">${title}</p><p class="sd-meta">${text}</p></div>`
+    );
+  }
+
+  // One notification as a row of the sheet's list. Built with DOM calls: a stored link or text never becomes markup.
+  function sheetRow(n) {
+    const row = document.createElement("li");
+    row.className = "sd-row sd-notif";
+    const main = document.createElement("div");
+    main.className = "sd-row__main";
+    const icon = document.createElement("span");
+    icon.className = "sd-notif__icon";
+    icon.innerHTML = spriteIcon(NOTIF_ICONS[n.type] || "bell", 20); // a fixed name from the list above
+    const path = sameSitePath(n.link);
+    const body = document.createElement(path ? "a" : "div");
+    body.className = path ? "sd-row__body sd-row__link" : "sd-row__body";
+    if (path) body.setAttribute("href", path);
+    body.dataset.id = String(n.id);
+    [
+      ["sd-notif__title", n.title],
+      ["sd-notif__text", n.body],
+      ["sd-row__meta", timeAgo(n.createdAt)]
+    ].forEach(([className, text]) => {
+      if (!text) return;
+      const line = document.createElement("span");
+      line.className = className;
+      line.textContent = text;
+      body.appendChild(line);
+    });
+    main.append(icon, body);
+    row.appendChild(main);
+    return row;
   }
 
   // ── Type icons ───────────────────────────────────────────
@@ -479,12 +549,35 @@
 
   // ── Load notifications ───────────────────────────────────
   function loadNotifications() {
-    panelBody.innerHTML = '<div class="notif-loading">Loading...</div>';
+    if (isSheet) {
+      panelBody.setAttribute("aria-busy", "true");
+      panelBody.innerHTML =
+        '<div class="sd-notif-sheet__loading" aria-label="Loading">' +
+        '<div class="sd-skeleton sd-placeholder__row"></div>'.repeat(3) +
+        "</div>";
+    } else {
+      panelBody.innerHTML = '<div class="notif-loading">Loading...</div>';
+    }
 
     fetch(`/api/notifications?device_id=${encodeURIComponent(deviceId)}`)
       .then((r) => r.json())
       .then((data) => {
         const notifications = data.notifications || [];
+
+        if (isSheet) {
+          panelBody.setAttribute("aria-busy", "false");
+          if (notifications.length === 0) {
+            panelBody.innerHTML = sheetNote("bell", "Nothing new", "Reminders and news from the coordinators show here.");
+            return;
+          }
+          const list = document.createElement("ul");
+          list.className = "sd-list sd-notif-list";
+          list.setAttribute("role", "list");
+          notifications.forEach((n) => list.appendChild(sheetRow(n)));
+          panelBody.textContent = "";
+          panelBody.appendChild(list);
+          return;
+        }
 
         if (notifications.length === 0) {
           panelBody.innerHTML = `
@@ -527,18 +620,13 @@
         panelBody.appendChild(list);
       })
       .catch(() => {
-        panelBody.innerHTML = '<div class="notif-loading">Failed to load notifications</div>';
+        if (isSheet) {
+          panelBody.setAttribute("aria-busy", "false");
+          panelBody.innerHTML = sheetNote("alert", "Could not load your notifications", "Check the connection and try again.");
+          return;
+        }
+        panelBody.innerHTML = '<div class="notif-loading">Could not load your notifications.</div>';
       });
-  }
-
-  // Delegate clicks on notification items so panel closes cleanly before Single-DOM router handles link
-  if (panelBody) {
-    panelBody.addEventListener("click", (e) => {
-      const linkEl = e.target.closest(".notif-item");
-      if (linkEl) {
-        closePanel();
-      }
-    });
   }
 
   // A path on this site, or null ("javascript:", "//elsewhere", "/\\elsewhere" are not).
@@ -587,8 +675,8 @@
       return;
     }
     if (info.needsIosInstall) {
-      pushBannerText.textContent = "Install app (Share -> Add to Home Screen) for bar notifications";
-      pushBannerBtn.textContent = "Guide";
+      pushBannerText.textContent = "On iPhone, add the app to your home screen first: tap Share, then Add to Home Screen.";
+      pushBannerBtn.textContent = "How";
       pushBannerBtn.disabled = false;
       pushBannerBtn.onclick = () => {
         closePanel();
@@ -606,7 +694,7 @@
       return;
     }
     if (info.permission === "denied") {
-      pushBannerText.textContent = "Notifications blocked in browser settings";
+      pushBannerText.textContent = "Notifications are turned off for this site in your browser's settings.";
       pushBannerBtn.textContent = "Settings";
       pushBannerBtn.disabled = false;
       pushBannerBtn.onclick = () => {
@@ -638,26 +726,26 @@
       }
 
       if (status.subscribed || status.hasSessionSinger) {
-        pushBannerText.textContent = "Receive alerts in your notification bar like WhatsApp";
-        pushBannerBtn.textContent = "Enable";
+        pushBannerText.textContent = "Get these on your phone too, like a message.";
+        pushBannerBtn.textContent = "Turn on";
         pushBannerBtn.disabled = false;
         pushBannerBtn.onclick = async () => {
           pushBannerBtn.disabled = true;
-          pushBannerBtn.textContent = "Enabling...";
+          pushBannerBtn.textContent = "Turning on…";
           const out = await enableNativePushOneTap();
           if (out.ok) {
-            pushBannerText.textContent = "Notification bar alerts active!";
-            pushBannerBtn.textContent = "Active";
+            pushBannerText.textContent = "Done: they come to this phone now.";
+            pushBannerBtn.textContent = "On";
             setTimeout(() => pushBanner.classList.remove("show"), 1600);
           } else {
             pushBannerBtn.disabled = false;
-            pushBannerBtn.textContent = "Retry";
-            pushBannerText.textContent = out.message || "Could not enable bar notifications";
+            pushBannerBtn.textContent = "Try again";
+            pushBannerText.textContent = out.message || "They could not be turned on.";
           }
         };
       } else {
-        pushBannerText.textContent = "Set up notification bar alerts for bhajans & updates";
-        pushBannerBtn.textContent = "Set Up";
+        pushBannerText.textContent = "Get these on your phone too: choose your name in the settings.";
+        pushBannerBtn.textContent = "Set up";
         pushBannerBtn.disabled = false;
         pushBannerBtn.onclick = () => {
           closePanel();
@@ -675,17 +763,33 @@
   }
 
   // ── Panel open/close ─────────────────────────────────────
-  function openPanel() {
-    panel.classList.add("open");
-    overlay.classList.add("show");
+  function isPanelOpen() {
+    return isSheet ? panel.open : panel.classList.contains("open");
+  }
+
+  // from: what opened it (the bell), where the focus goes back to when the sheet closes.
+  function openPanel(from) {
+    if (isSheet) {
+      if (window.BPUI && typeof window.BPUI.openSheet === "function") window.BPUI.openSheet(panel, from);
+      else if (!panel.open && typeof panel.showModal === "function") panel.showModal();
+    } else {
+      panel.classList.add("open");
+      if (overlay) overlay.classList.add("show");
+    }
     markAllAsReadSilently();
     loadNotifications();
     refreshPushBanner();
   }
 
   function closePanel() {
+    if (isSheet) {
+      if (!panel.open) return;
+      if (window.BPUI && typeof window.BPUI.closeSheet === "function") window.BPUI.closeSheet(panel);
+      else panel.close();
+      return;
+    }
     panel.classList.remove("open");
-    overlay.classList.remove("show");
+    if (overlay) overlay.classList.remove("show");
   }
 
   function handleBellToggle(e) {
@@ -693,20 +797,20 @@
       e.preventDefault();
       e.stopPropagation();
     }
-    if (panel.classList.contains("open")) {
+    if (isPanelOpen()) {
       closePanel();
     } else {
-      openPanel();
+      openPanel(e && e.currentTarget);
     }
   }
 
   bellButtons.forEach((b) => b.addEventListener("click", handleBellToggle));
-  if (closeBtn) closeBtn.addEventListener("click", closePanel);
+  // The sheet's close button is a data-action (BPUI closes it); the old panel's is bound here.
+  if (closeBtn && !isSheet) closeBtn.addEventListener("click", closePanel);
   if (overlay) overlay.addEventListener("click", closePanel);
+  // A link in the panel (a notification, the settings, the reports) closes it first; the router then opens the page.
   panel.addEventListener("click", (e) => {
-    if (e.target.closest(".notif-settings-link")) {
-      closePanel();
-    }
+    if (e.target.closest(".notif-settings-link, a[href]")) closePanel();
   });
   window.openNotifPanel = openPanel;
   window.closeNotifPanel = closePanel;

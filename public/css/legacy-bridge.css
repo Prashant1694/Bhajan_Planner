@@ -12,10 +12,10 @@ body.shell-body #standaloneHeaderWrap {
 }
 
 /* ---------- Focus ---------- */
-/* The heading that takes focus when its sheet opens (the detail sheet's title, a prompt's heading: redesign R1.3 and
-   R1.5) is where a screen reader starts, not a control, so it shows no ring, even when the sheet opens by itself (a
-   prompt, a shared link). native.css rings every [tabindex] with !important; this outranks it. */
-html body :is(.sd-detail__title, .sd-prompt__head h2)[tabindex]:focus-visible {
+/* The heading that takes focus when its sheet opens (the detail sheet's title, a prompt's or the notifications'
+   heading: redesign R1.3 and R1.5) is where a screen reader starts, not a control, so it shows no ring, even when the
+   sheet opens by itself (a prompt, a shared link). native.css rings every [tabindex] with !important; this outranks it. */
+html body :is(.sd-detail__title, .sd-sheet h2)[tabindex]:focus-visible {
   outline: none !important;
 }
 

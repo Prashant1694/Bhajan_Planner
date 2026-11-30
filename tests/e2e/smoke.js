@@ -763,6 +763,42 @@ async function promptChecks(browser) {
       { asked, pin, answered }
     );
 
+    // The bell names its count, and opens the notifications as a sheet: its list (or "Nothing new"); Escape closes it,
+    // the focus goes back to the bell.
+    page = await newPage(browser, MOBILE);
+    pages.push(page);
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    // Its name says the number its badge shows ("Notifications, 1 new"): what is seen is what is read.
+    await page.waitForFunction(() => !document.getElementById("shellNotifBadge").hidden, { timeout: 6000 }).catch(() => {});
+    const named = await page.evaluate(() => {
+      const badge = document.getElementById("shellNotifBadge");
+      const label = document.querySelector('[data-testid="header-notifications"]').getAttribute("aria-label");
+      return { label, badge: badge.hidden ? null : badge.textContent, ok: badge.hidden ? label === "Notifications" : label === `Notifications, ${badge.textContent} new` };
+    });
+    await page.click(tid("header-notifications"));
+    const bellOpen = await isOpen(page, "notifications-sheet", 5000);
+    await page
+      .waitForFunction(() => document.getElementById("notifPanelBody").getAttribute("aria-busy") === "false", { timeout: 8000 })
+      .catch(() => {});
+    const listed = await page.evaluate(() => ({
+      rows: document.querySelectorAll("#notifPanelBody .sd-notif").length,
+      empty: Boolean(document.querySelector("#notifPanelBody .sd-empty")),
+      focus: document.activeElement && document.activeElement.id
+    }));
+    await page.keyboard.press("Escape");
+    await sleep(400);
+    const bellAfter = await page.evaluate(() => ({
+      open: document.getElementById("notifPanel").open,
+      focus: document.activeElement && document.activeElement.getAttribute("data-testid")
+    }));
+    record(
+      "bell",
+      "the bell says its count and opens the notifications as a sheet; Escape closes it, the focus goes back to the bell",
+      named.ok && bellOpen && (listed.rows > 0 || listed.empty) && listed.focus === "notifPanelTitle" && !bellAfter.open &&
+        bellAfter.focus === "header-notifications",
+      { named, bellOpen, listed, bellAfter }
+    );
+
     // A shared link (not Home) asks nothing.
     page = await tab("bp_update_popup_2026_10_03");
     pages.push(page);

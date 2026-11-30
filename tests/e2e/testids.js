@@ -39,5 +39,6 @@ module.exports = {
   "prompt-install": "views/partials/shell-prompts.ejs",
   "prompt-reminders": "views/partials/shell-prompts.ejs",
   "prompt-whats-new": "views/partials/shell-prompts.ejs",
-  "prompt-whats-new-ok": "views/partials/shell-prompts.ejs"
+  "prompt-whats-new-ok": "views/partials/shell-prompts.ejs",
+  "notifications-sheet": "views/partials/notification-bell.ejs"
 };

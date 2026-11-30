@@ -606,6 +606,13 @@ body.detail-sheet-open .sd-detail-scrim {
   margin-top: var(--sd-space-5);
 }
 
+/* A sheet's heading that takes focus when the sheet opens (a prompt's, the notifications'): a screen reader starts
+   there, and a heading shows no focus ring. */
+.sd-sheet h2[tabindex="-1"]:focus,
+.sd-sheet h2[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
 /* ---------- Prompts: install, reminders, what is new (views/partials/shell-prompts.ejs) ---------- */
 .sd-prompt {
   width: min(100%, 480px);
@@ -630,11 +637,6 @@ body.detail-sheet-open .sd-detail-scrim {
   margin-bottom: var(--sd-space-1);
 }
 
-/* The heading takes focus when the prompt opens (a screen reader starts there); a heading shows no focus ring. */
-.sd-prompt__head h2:focus,
-.sd-prompt__head h2:focus-visible {
-  outline: none;
-}
 
 .sd-prompt__appicon {
   width: 64px;
@@ -715,6 +717,106 @@ body.detail-sheet-open .sd-detail-scrim {
 .sd-prompt__foot {
   color: var(--sd-ink-2);
   text-align: center;
+}
+
+/* ---------- Notifications: the bell's sheet (views/partials/notification-bell.ejs, public/js/notifications.js) ---------- */
+.sd-notif-sheet {
+  width: min(100%, 560px);
+}
+
+.sd-notif-sheet .sd-sheet__head {
+  align-items: center;
+  margin-bottom: var(--sd-space-3);
+}
+
+
+.sd-notif-sheet__tools {
+  display: flex;
+  gap: var(--sd-space-1);
+}
+
+/* Getting them on the phone too: shown by notifications.js (the class "show") when it can be turned on. */
+.sd-notif-sheet__push {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  margin-bottom: var(--sd-space-3);
+  padding: var(--sd-space-3) var(--sd-space-4);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-primary-soft);
+}
+
+.sd-notif-sheet__push:not(.show) {
+  display: none;
+}
+
+.sd-notif-sheet__pushicon {
+  display: grid;
+  flex: none;
+  color: var(--sd-primary);
+}
+
+.sd-notif-sheet__pushtext {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.sd-notif-sheet__push .sd-btn {
+  flex: none;
+}
+
+.sd-notif-sheet__body {
+  min-height: 160px;
+}
+
+.sd-notif-sheet__loading {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-notif .sd-row__main {
+  align-items: flex-start;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.sd-notif__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+}
+
+/* A notification's words wrap (its body to three lines); the list's rows otherwise keep to one line. */
+.sd-notif__title {
+  display: block;
+  font-size: var(--sd-text-md);
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.sd-notif__text {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.sd-notif .sd-row__meta {
+  margin-top: var(--sd-space-1);
+  font-size: var(--sd-text-xs);
 }
 
 /* ---------- Toasts above the dock ---------- */
