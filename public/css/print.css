@@ -1,0 +1,117 @@
+/* On paper (redesign R2.5): what the rebuilt pages print. Linked with media="print" (views/app-shell.ejs,
+   views/layouts/main.ejs), so the screen never waits for it. The shell's own print rules (only the open page prints,
+   from the detail sheet when one is open) are in legacy-bridge.css; R6 brings them and style.css's here. Paper is
+   white whatever the theme: colours are set here, not taken from the tokens. */
+
+@page {
+  size: A4 portrait;
+  margin: 12mm 16mm;
+}
+
+/* ---------- A bhajan's page: the title, the pitches and the words in a gold frame, on one page ---------- */
+.sd-bhajan {
+  display: block !important;
+  max-width: none !important;
+  padding: 0 !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+
+.sd-bhajan .no-print,
+.sd-bhajan .sd-tile-icon,
+.sd-bhajan__history,
+.sd-bhajan__words-head,
+.sd-bhajan__raag,
+.sd-bhajan__facts,
+.sd-bhajan__report,
+.sd-bhajan-sheet {
+  display: none !important;
+}
+
+.sd-bhajan .sd-card {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+.sd-bhajan__head {
+  display: block !important;
+  margin: 0 0 10pt !important;
+  padding: 0 0 8pt !important;
+  border-bottom: 1.5pt solid #222222;
+}
+
+.sd-bhajan__title {
+  margin: 2pt 0 !important;
+  color: #000000 !important;
+  font-size: 24pt !important;
+  line-height: 1.2 !important;
+}
+
+.sd-bhajan .sd-label,
+.sd-bhajan .sd-meta,
+.sd-bhajan .sd-caption,
+.sd-bhajan .sd-subheading {
+  color: #333333 !important;
+}
+
+.sd-bhajan__pitch {
+  margin: 0 0 12pt !important;
+}
+
+.sd-bhajan__pitch > .sd-label {
+  display: none !important;
+}
+
+.sd-bhajan__pitches {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 6pt 20pt;
+}
+
+.sd-bhajan__pitch-row {
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+.sd-bhajan .sd-key {
+  padding: 2pt 8pt !important;
+  border: 1pt solid #444444;
+  background: none !important;
+  color: #000000 !important;
+  font-size: 11pt !important;
+}
+
+.sd-bhajan__lyrics {
+  padding: 22pt 20pt !important;
+  border: 2pt solid #c59929;
+  border-radius: 6pt;
+  outline: 0.8pt solid rgba(197, 153, 41, 0.5);
+  outline-offset: -5pt;
+  background: #fffdfa !important;
+  color: #000000 !important;
+  font-size: 17pt !important;
+  line-height: 1.5 !important;
+}
+
+.sd-bhajan.is-medium .sd-bhajan__lyrics {
+  padding: 16pt !important;
+  font-size: 14pt !important;
+  line-height: 1.4 !important;
+}
+
+.sd-bhajan.is-dense .sd-bhajan__lyrics {
+  gap: 0.7em !important;
+  padding: 12pt !important;
+  font-size: 12pt !important;
+  line-height: 1.32 !important;
+}
+
+.sd-bhajan__stanza {
+  break-inside: avoid;
+}

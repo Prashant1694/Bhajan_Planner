@@ -385,3 +385,97 @@ test("R2.5: songbook.js shows the key for the voice and finds a title's letter",
   const { titleLetter } = require("../services/catalogCache");
   for (const t of ["  aarti", "108 Names", "ॐ Sai", "'Om' Shiva", "Zz"]) assert.equal(letterOf(t), titleLetter(t), t);
 });
+
+// A bhajan's page as the app's detail sheet gets it (the fragment).
+async function bhajanPage(agent, id) {
+  const res = await agent.get(`/bhajan/${id}`).set("X-App-Shell", "1");
+  assert.equal(res.status, 200);
+  return res.text;
+}
+
+test("R2.5: a bhajan's page for a visitor: the pitches with the tanpura, the words, Mark, Save, report; no handlers", async () => {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const { invalidateMasterCache } = require("../services/catalogCache");
+  const b = await MasterBhajan.create({
+    title: "R25 Page Bhajan",
+    deity: "Shiva, Sai",
+    raga: "Yaman",
+    tempo: "slow",
+    shruti: "5P",
+    shruti_female: "1P",
+    language: "Sanskrit",
+    sheet_filename: "R25-Page.pdf",
+    lyrics: "Line one\nLine two\n\nLine three",
+    is_active: true
+  });
+  invalidateMasterCache();
+  const page = await bhajanPage(request(app), b.id);
+  assert.match(page, /data-page-title="R25 Page Bhajan"/, "the sheet's title is the bhajan's");
+  assert.match(page, new RegExp(`<article class="sd-chrome sd-page sd-bhajan is-roomy" data-bhajan-root data-id="${b.id}" data-singer="0" data-saved="0">`));
+  assert.match(page, /<span class="sd-tile-icon sd-tile-icon--lg sd-tone-shiva" aria-hidden="true">S<\/span>/);
+  assert.match(page, /<p class="sd-label">Shiva, Sai · Raag Yaman<\/p>/);
+  assert.match(page, /<h1 class="sd-title-2 sd-bhajan__title" id="bhajanTitleDisplay">R25 Page Bhajan<\/h1>/);
+  assert.match(page, /<span class="sd-key sd-key--soft">5P · G<\/span>/);
+  assert.match(page, /data-action="bhajan-tanpura" data-pitch="G" aria-label="Tanpura in G">/);
+  assert.match(page, /<span class="sd-key sd-key--soft">1P · C<\/span>/);
+  assert.doesNotMatch(page, /data-testid="bhajan-your-pitch"|data-testid="bhajan-history"/, "nothing personal for a visitor");
+  assert.ok(page.includes(`href="/submit-form?prefill_title=R25%20Page%20Bhajan&amp;prefill_deity=Shiva%2C%20Sai&amp;prefill_scale=5P&amp;prefill_speed=slow&amp;master_id=${b.id}"`));
+  assert.match(page, /<a class="sd-btn" href="\/sheets\/R25-Page\.pdf" target="_blank" rel="noopener noreferrer">/);
+  assert.equal((page.match(/<p class="sd-bhajan__stanza">/g) || []).length, 2);
+  assert.match(page, /<p class="sd-bhajan__stanza">Line one<br>Line two<\/p>/);
+  assert.match(page, /data-action="bhajan-report" data-testid="report-open"/);
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-bhajan-sheet" id="reportModal" data-testid="report-dialog" aria-labelledby="reportTitle">/);
+  assert.match(page, /<p class="sd-sheet-text">Sign in with your name and PIN to keep this bhajan/);
+  assert.doesNotMatch(page, /id="songbookForm"/);
+  assert.match(page, /<script src="\/js\/bhajan-page\.js\?v=\d+"><\/script>/);
+  const markup = markupOf(page);
+  assert.doesNotMatch(markup, /\son[a-z]+=/, "no inline handlers");
+  assert.doesNotMatch(markup, /\sstyle="/, "no inline styles");
+  await MasterBhajan.destroy({ where: { id: b.id } });
+  invalidateMasterCache();
+});
+
+test("R2.5: a bhajan's page for a singer: their pitch first (kept, else last sung, else usual), how often they sang it", async () => {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const SingerBookmark = require("../models/SingerBookmark");
+  const { invalidateMasterCache } = require("../services/catalogCache");
+  const { addDays } = require("../services/sessionTimes");
+  const { getLocalDateStr } = require("../services/helpers");
+  const b = await MasterBhajan.create({ title: "R25 Sung Bhajan", deity: "Krishna", tempo: "Fast", shruti: "5P", shruti_female: "1P", is_active: true });
+  invalidateMasterCache();
+  const today = getLocalDateStr();
+  const thisYear = today.slice(0, 4);
+  const lastYear = String(Number(thisYear) - 1);
+  await BhajanSubmission.bulkCreate([
+    { session_date: `${lastYear}-11-13`, singer_name: "Test Singer", gender: "Male", title: "r25 sung bhajan", deity: "Krishna", scale: "4", speed: "Fast" },
+    { session_date: `${lastYear}-12-04`, singer_name: " test singer ", gender: "Male", title: "Another title", master_id: b.id, deity: "Krishna", scale: "4.5", speed: "Fast" },
+    { session_date: addDays(today, 9), singer_name: "Test Singer", gender: "Male", title: "R25 Sung Bhajan", master_id: b.id, deity: "Krishna", scale: "4.5", speed: "Fast" },
+    { session_date: `${lastYear}-12-11`, singer_name: "Other Singer", gender: "Male", title: "R25 Sung Bhajan", master_id: b.id, deity: "Krishna", scale: "6", speed: "Fast" }
+  ]);
+  await SingerBookmark.create({ singer_id: 1, master_id: b.id, custom_scale: "3P", notes: "Slow start" });
+  const agent = await signedInSinger();
+
+  let page = await bhajanPage(agent, b.id);
+  assert.match(page, /data-singer="1" data-saved="1">/);
+  const yours = page.slice(page.indexOf('data-testid="bhajan-your-pitch"'), page.indexOf("</li>", page.indexOf('data-testid="bhajan-your-pitch"')));
+  assert.match(yours, /<span class="sd-caption">The pitch you keep for it<\/span>/);
+  assert.match(yours, /<span class="sd-key sd-key--lg">3P · E<\/span>/);
+  assert.match(yours, /data-action="bhajan-tanpura" data-pitch="E"/);
+  assert.match(page, new RegExp(`You sang it twice here, last on 4 Dec ${lastYear}\. Marked for [0-9]{1,2} [A-Z][a-z]{2}( ${thisYear})?\.`));
+  assert.match(page, /<input type="text" class="sd-input" id="sbCustomScale" value="3P"/);
+  assert.match(page, /<textarea class="sd-input sd-bhajan-sheet__notes" id="sbNotes" rows="3" placeholder="[^"]*">Slow start<\/textarea>/);
+  assert.match(page, /id="sbRemoveBtn" data-action="bhajan-unsave">Take it out<\/button>/);
+  assert.match(page, /prefill_scale=3P&amp;/, "Mark takes the singer's pitch");
+
+  // Not kept any more: the pitch they sang it in last time.
+  await SingerBookmark.destroy({ where: { singer_id: 1, master_id: b.id } });
+  page = await bhajanPage(agent, b.id);
+  assert.match(page, /data-saved="0">/);
+  assert.match(page, /The pitch you sang it in last time<\/span><\/span>\s*<span class="sd-key sd-key--lg">4\.5 · F#<\/span>/);
+  assert.match(page, /id="sbRemoveBtn" data-action="bhajan-unsave" hidden>/);
+
+  await BhajanSubmission.destroy({ where: { title: ["r25 sung bhajan", "Another title", "R25 Sung Bhajan"] } });
+  await MasterBhajan.destroy({ where: { id: b.id } });
+  invalidateMasterCache();
+});

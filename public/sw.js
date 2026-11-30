@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.45";
+const CACHE_VERSION = "v6.46";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -37,8 +37,9 @@ const PRECACHE_URLS = [
   "/css/sandhya/base.css?v=2",
   "/css/sandhya/components.css?v=2",
   "/css/sandhya/shell.css?v=4",
-  "/css/sandhya/pages/singer.css?v=5",
+  "/css/sandhya/pages/singer.css?v=6",
   "/css/legacy-bridge.css?v=5",
+  "/css/print.css?v=1",
   "/images/icons.svg?v=2",
   "/js/ui/theme-init.js?v=2",
   "/js/ui/ui.js?v=2",
@@ -56,9 +57,10 @@ const PRECACHE_URLS = [
   "/js/native-ui.js?v=6.10",
   "/js/haptics.js?v=6.6",
   "/js/app-shell-router.js?v=6.20",
-  "/js/script.js?v=6.15",
+  "/js/script.js?v=6.16",
   "/js/mark.js?v=1",
   "/js/songbook.js?v=1",
+  "/js/bhajan-page.js?v=1",
   "/js/loading.js?v=6.7",
   "/js/pwa.js?v=6.10",
   "/js/notifications.js?v=6.14",

@@ -147,7 +147,9 @@ test("P2.3: stored pitch, tempo and deity never reach a handler or a class name 
   const bank = (await request(app).get("/master-bank").set("X-App-Shell", "1")).text;
   assert.ok(!/\son[a-z]+="/.test(bank), "/master-bank: no inline handler");
   assert.ok(bank.includes("0000 Planted Pitch Test"), "/master-bank: the planted row is in the list, as text");
-  assert.ok((await request(app).get(`/bhajan/${old.id}`)).text.includes("playTanpuraPitch(this.dataset.pitch)"));
+  const details = (await request(app).get(`/bhajan/${old.id}`).set("X-App-Shell", "1")).text;
+  assert.ok(!/\son[a-z]+="/.test(details), "/bhajan: no inline handler");
+  assert.ok(details.includes('data-action="bhajan-tanpura" data-pitch="A"'), "the ladies' 6P plays A from its data-pitch");
 });
 
 test("P2.3: client-side lists build stored text as text (cards, markers, timestamps, DAW, Diwali, greeting)", () => {

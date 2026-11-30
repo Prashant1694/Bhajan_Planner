@@ -1638,3 +1638,331 @@ a.sd-plan__title:hover {
   gap: var(--sd-space-2);
   padding-top: var(--sd-space-2);
 }
+
+/* ---------- A bhajan's page (views/bhajan-details.ejs, R2.5) ---------- */
+.sd-bhajan {
+  display: grid;
+  gap: var(--sd-space-4);
+  max-width: 760px;
+}
+
+.sd-bhajan__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-4);
+  padding: var(--sd-space-2) var(--sd-space-1) 0;
+}
+
+.sd-bhajan__head-text {
+  display: grid;
+  gap: var(--sd-space-1);
+  min-width: 0;
+}
+
+.sd-bhajan__title {
+  overflow-wrap: anywhere;
+}
+
+/* The pitches: yours first, then the bhajan's for gents and ladies, each with the tanpura in its key. */
+.sd-bhajan__pitch {
+  display: grid;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-4);
+}
+
+.sd-bhajan__pitches {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-bhajan__pitch-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 56px;
+  padding: var(--sd-space-2) 0;
+}
+
+.sd-bhajan__pitch-row + .sd-bhajan__pitch-row {
+  box-shadow: inset 0 1px 0 var(--sd-line);
+}
+
+.sd-bhajan__pitch-row.is-you {
+  margin: 0 calc(-1 * var(--sd-space-2));
+  padding: var(--sd-space-3) var(--sd-space-2);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-primary-soft);
+}
+
+.sd-bhajan__pitch-who {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-bhajan__history {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-2);
+  margin: var(--sd-space-1) 0 0;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+}
+
+.sd-bhajan__history .sd-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--sd-primary);
+}
+
+/* Two to a row on a phone, all four in one row when there is room. */
+.sd-bhajan__actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--sd-space-2);
+}
+
+.sd-bhajan__save-on,
+.sd-bhajan__save-off {
+  display: inline-flex;
+}
+
+.sd-bhajan__save[aria-pressed="true"] .sd-bhajan__save-off,
+.sd-bhajan__save[aria-pressed="false"] .sd-bhajan__save-on {
+  display: none;
+}
+
+.sd-bhajan__save[aria-pressed="true"] {
+  color: var(--sd-primary);
+}
+
+/* The words: large, in the display face, the size the singer chose (bhajan-page.js sets --sd-lyrics-size). */
+.sd-bhajan__words {
+  display: grid;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-4);
+}
+
+.sd-bhajan__words-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-bhajan__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-1);
+}
+
+.sd-bhajan__tools .sd-chip {
+  min-height: 40px;
+  padding: 0 var(--sd-space-3);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.sd-bhajan__tools .sd-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.sd-bhajan__lyrics {
+  display: grid;
+  gap: 1.1em;
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-lyrics-size, 20px);
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.sd-bhajan__lyrics.is-centred {
+  text-align: center;
+}
+
+.sd-bhajan__stanza {
+  margin: 0;
+}
+
+.sd-bhajan__raag {
+  display: grid;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-4);
+}
+
+.sd-bhajan__notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-1);
+  margin: 0;
+}
+
+.sd-bhajan__note {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 32px;
+  padding: 0 var(--sd-space-2);
+  border-radius: var(--sd-radius-sm);
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+  font-weight: 800;
+}
+
+.sd-bhajan__note.is-western {
+  background: var(--sd-surface-2);
+  color: var(--sd-ink);
+}
+
+.sd-bhajan__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--sd-space-3) var(--sd-space-4);
+  margin: 0;
+  padding: var(--sd-space-4);
+}
+
+.sd-bhajan__facts dt {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+}
+
+.sd-bhajan__facts dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sd-bhajan__report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-bhajan__reports-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sd-space-1);
+  min-height: var(--sd-target);
+  font-size: var(--sd-text-sm);
+  font-weight: 750;
+}
+
+/* The page's sheets: Save (the repertoire) and Report a mistake. */
+.sd-bhajan-sheet {
+  width: min(100%, 560px);
+}
+
+.sd-bhajan-sheet__form {
+  display: grid;
+  gap: var(--sd-space-4);
+}
+
+.sd-bhajan-sheet__notes {
+  min-height: 96px;
+  padding: var(--sd-space-3);
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.sd-bhajan-sheet__pair {
+  display: grid;
+  gap: var(--sd-space-4);
+}
+
+@media (min-width: 560px) {
+  .sd-bhajan-sheet__pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.sd-bhajan-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sd-space-2);
+}
+
+.sd-bhajan-sheet__actions .sd-btn--danger {
+  margin-right: auto;
+}
+
+.sd-bhajan-report__cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sd-bhajan-report__cats legend {
+  margin-bottom: var(--sd-space-2);
+  padding: 0;
+}
+
+/* A checkbox drawn as a chip: the box stays (hidden) for keyboards and screen readers. */
+.sd-bhajan-report__cat {
+  position: relative;
+  display: inline-flex;
+}
+
+.sd-bhajan-report__cat input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sd-bhajan-report__cat span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--sd-space-3);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sd-bhajan-report__cat input:checked + span {
+  border-color: transparent;
+  background: var(--sd-primary);
+  color: var(--sd-on-primary);
+}
+
+.sd-bhajan-report__cat input:focus-visible + span {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: 2px;
+}
+
+.sd-bhajan-report__done {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-2) 0;
+  text-align: center;
+}
+
+.sd-bhajan-report__ticket {
+  margin: var(--sd-space-1) 0 var(--sd-space-3);
+  padding: var(--sd-space-2) var(--sd-space-4);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+  font-size: var(--sd-text-xl);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}

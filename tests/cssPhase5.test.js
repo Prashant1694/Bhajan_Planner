@@ -43,14 +43,13 @@ test("P5.11: My Activity does not load style.css a second time", () => {
   assert.doesNotMatch(controller, /pageCSS:\s*["']style\.css["']/);
 });
 
-test("P5.1: the details page's shades of the brand colours stay on the page", () => {
-  const css = read("public/css/bhajan-details.css");
-  const rootBlock = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
-  for (const token of ["--saffron:", "--saffron-dk:", "--maroon:", "--ink:", "--ink-soft:", "--border-subtle:"]) {
-    assert.ok(!rootBlock.includes(token), `${token} is not set on :root by bhajan-details.css`);
-  }
-  assert.match(css, /\.zen-detail-stage,\s*\.report-modal-overlay\s*\{\s*--saffron: #d97706;/);
-  assert.match(css, /\[data-theme="dark"\] \.zen-detail-stage,[\s\S]{0,120}\{\s*--saffron: #f59e0b;[\s\S]{0,80}--maroon: #f0849c;/);
+// P5.1 in the redesign (R2.5): a bhajan's page has no stylesheet of its own any more (its shades of the brand colours
+// set :root for every page once); it is built on the Sandhya tokens, which every page shares.
+test("P5.1: a bhajan's page sets no colours of its own: it uses the Sandhya tokens", () => {
+  assert.ok(!fs.existsSync(path.join(__dirname, "..", "public", "css", "bhajan-details.css")));
+  const controller = read("controllers/masterBankController.js");
+  const render = controller.slice(controller.indexOf('res.render("bhajan-details"'));
+  assert.match(render.slice(0, 300), /pageCSS: null/);
 });
 
 test("P5.2: the router puts a page's stylesheet before native.css", () => {
@@ -100,13 +99,12 @@ test("P5.8: dialogs that open by display move to <body> when they open, and coun
   const nativeUi = read("public/js/native-ui.js");
   assert.match(nativeUi, /function isOpenOverlay\(m\)/);
   assert.match(nativeUi, /!m\._bpHomeMarker\.isConnected && !isOpenOverlay\(m\)/);
-  const teleport = /window\.BPModal\.teleport\(/;
-  // (The Mark page's dialogs are <dialog> sheets since redesign R2.3, the Songbook's since R2.5: the top layer,
-  // nothing to move.)
-  for (const [rel, count] of [["views/bhajan-details.ejs", 2]]) {
-    const n = (read(rel).match(new RegExp(teleport.source, "g")) || []).length;
-    assert.ok(n >= count, `${rel} moves its dialogs to <body> (${n})`);
+  // The Mark page's dialogs are <dialog> sheets since redesign R2.3, the Songbook's and a bhajan page's since R2.5:
+  // the top layer, nothing to move.
+  for (const rel of ["views/submit-form.ejs", "views/master-bank.ejs", "views/bhajan-details.ejs"]) {
+    assert.doesNotMatch(read(rel), /window\.BPModal\.teleport\(/, rel);
   }
+  assert.match(read("views/bhajan-details.ejs"), /<dialog class="sd-sheet sd-chrome sd-bhajan-sheet" id="reportModal"/);
   const hub = read("views/singer-hub.ejs");
   assert.match(hub, /function showHubDialog\(id\)/);
   for (const id of ["changePinModal", "editSongbookModal", "preferredScaleModal", "adminSwitchModal"]) {

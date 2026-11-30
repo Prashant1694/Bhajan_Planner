@@ -44,16 +44,7 @@
     uniqueRagas = Array.from(ragaMap.values()).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   }
 
-  function getWesternScale(indianScale) {
-    if (!indianScale || indianScale === "-" || indianScale === "Not specified") return "-";
-    const match = indianScale.toString().trim().match(/^([\d.]+)\s*([PMpm])?.*$/);
-    if (!match) return "-";
-    const numMap = { 1: 0, 1.5: 1, 2: 2, 2.5: 3, 3: 4, 4: 5, 4.5: 6, 5: 7, 5.5: 8, 6: 9, 6.5: 10, 7: 11 };
-    if (numMap[match[1]] === undefined) return "-";
-    let index = numMap[match[1]];
-    if ((match[2] || "").toUpperCase() === "M") index = (index + 5) % 12;
-    return ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][index];
-  }
+  const getWesternScale = westernKey; // a pitch's key, "5P" -> "G" (services/helpers.js, linear on any input)
   // The pitch a row shows for the chosen voice: "5P · G".
   const keyOf = (b, v) => {
     const pitch = String((v === "f" ? b.shruti_female : b.shruti) || "").trim();

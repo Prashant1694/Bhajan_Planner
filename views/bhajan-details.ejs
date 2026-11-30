@@ -1,1264 +1,302 @@
 <%
-  function getWesternScale(indianScale) {
-    if (!indianScale || indianScale === '-' || indianScale === 'Not specified') return '-';
-    const match = indianScale.toString().trim().match(/^([\d\.]+)\s*([PMpm])?.*$/);
-    if (!match) return '-';
-    const numMap = {'1':0, '1.5':1, '2':2, '2.5':3, '3':4, '4':5, '4.5':6, '5':7, '5.5':8, '6':9, '6.5':10, '7':11};
-    if (numMap[match[1]] === undefined) return '-';
-    let index = numMap[match[1]];
-    if ((match[2] || '').toUpperCase() === 'M') index = (index + 5) % 12;
-    return ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][index];
-  }
+  // A bhajan's page (redesign R2.5): opens in the app's detail sheet from the Songbook, the Live Plan and shared
+  // links. The words as stored (romanized), the pitch for gents and ladies with the tanpura in that key and, for a
+  // signed-in singer, their own pitch and how often they sang it here; Mark, Save (with the pitch and notes they keep),
+  // the sheet PDF, print, and a report when something is wrong. The behaviour is public/js/bhajan-page.js; no inline
+  // handler. On paper it prints the title, the pitches and the words in a frame (public/css/print.css).
+  const me = locals.mine || null;
+  const clean = (v) => {
+    const s = String(v == null ? "" : v).trim();
+    return s && s !== "-" && s !== "Not specified" ? s : "";
+  };
+  const noteOf = (pitch) => {
+    const n = westernKey(clean(pitch));
+    return n && n !== "-" ? n : "";
+  };
+  const keyOf = (pitch) => {
+    const p = clean(pitch);
+    if (!p) return "";
+    const n = noteOf(p);
+    return n ? `${p} · ${n}` : p;
+  };
+  const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
+  const dayLabel = (d) => {
+    const dt = new Date(`${d}T00:00:00Z`);
+    if (isNaN(dt)) return d;
+    const thisYear = dt.getUTCFullYear() === new Date().getUTCFullYear();
+    return dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: thisYear ? undefined : "numeric", timeZone: "UTC" });
+  };
+  const timesWord = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
-  const hasLyrics = bhajan.lyrics && bhajan.lyrics.trim().length > 0;
-  const westM = getWesternScale(bhajan.shruti);
-  const westF = getWesternScale(bhajan.shruti_female);
+  const lyrics = String(bhajan.lyrics || "").trim();
+  const stanzas = lyrics ? lyrics.split(/\r?\n\s*\r?\n/).map((st) => st.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)).filter((st) => st.length) : [];
+  // On paper the words fill one A4 page: smaller type for longer bhajans.
+  const lineCount = stanzas.reduce((n, st) => n + st.length, 0);
+  const density = lineCount > 22 ? "is-dense" : lineCount > 13 ? "is-medium" : "is-roomy";
 
-  // Split lyrics into paragraphs/stanzas
-  const stanzas = hasLyrics 
-    ? bhajan.lyrics.trim().split(/\r?\n\s*\r?\n/).filter(Boolean)
-    : [];
+  const deities = String(bhajan.deity || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const raga = clean(bhajan.raga);
+  const tempo = cap(clean(bhajan.tempo));
+  const level = cap(clean(bhajan.level));
+  const language = clean(bhajan.language).replace(/(^|[^a-z])([a-z])/g, (m, before, c) => before + c.toUpperCase());
+  const sheetHref = bhajan.sheet_filename ? "/sheets/" + encodeURIComponent(bhajan.sheet_filename) : "";
+  const gents = clean(bhajan.shruti);
+  const ladies = clean(bhajan.shruti_female);
+  const mine = me && me.pitch ? me.pitch : null;
+  // When the singer's pitch is just the bhajan's for their voice, that row is theirs (no row of its own).
+  const ownRow = mine && mine.source !== "voice" ? mine : null;
+  const voiceRow = mine && mine.source === "voice" ? (me.female ? "Ladies" : "Gents") : "";
+  const SOURCE = {
+    saved: "the pitch you keep for it",
+    last: "the pitch you sang it in last time",
+    usual: "your usual pitch",
+    voice: me && me.female ? "its pitch for ladies" : "its pitch for gents"
+  };
+  const markHref =
+    "/submit-form?prefill_title=" + encodeURIComponent(bhajan.title || "") +
+    "&prefill_deity=" + encodeURIComponent(bhajan.deity || "") +
+    "&prefill_scale=" + encodeURIComponent(mine ? mine.scale : gents) +
+    "&prefill_speed=" + encodeURIComponent(bhajan.tempo || "") +
+    "&master_id=" + Number(bhajan.id);
 
-  // Calculate total non-empty lyrics lines for dynamic full-frame print layout
-  const totalLyricsLines = stanzas.reduce((acc, st) => {
-    return acc + st.split(/\r?\n/).filter(l => l.trim().length > 0).length;
-  }, 0);
-
-  let printDensityClass = 'print-spacious';
-  if (totalLyricsLines > 22) {
-    printDensityClass = 'print-compact';
-  } else if (totalLyricsLines > 13) {
-    printDensityClass = 'print-medium';
+  // The raag's notes as stored ("S R2 G3 ... In the Key of C: C D E ..."): the swaras, the key's notes, a note before
+  // them and a footnote after.
+  let ragaNotes = null;
+  if (clean(bhajan.raga_notes)) {
+    let text = String(bhajan.raga_notes).trim();
+    let footnote = "";
+    const foot = text.match(/(\*[^*]+)$/);
+    if (foot && /octave|lower|notes/i.test(foot[1])) {
+      footnote = foot[0].trim().replace(/^\*\s*/, "");
+      text = text.slice(0, text.length - foot[0].length).trim();
+    }
+    text = text.replace(/^Notes:\s*/i, "").replace(/([a-zA-Z0-9])In the Key of/i, "$1 In the Key of");
+    let swaras = text;
+    let western = "";
+    let keyName = "C";
+    const key = text.match(/(?:In\s+the\s+Key\s+of\s+([A-Ga-g#♭b]+):?|Key\s+of\s+([A-Ga-g#♭b]+):?)/i);
+    if (key) {
+      swaras = text.slice(0, key.index).trim();
+      keyName = (key[1] || key[2] || "C").toUpperCase();
+      western = text.slice(key.index + key[0].length).trim();
+    }
+    let lead = "";
+    const start = swaras.search(/(?:^|\s)([nNrgmdsNRGMDS][123]?\s+[nNrgmdsNRGMDS][123]?\s+[nNrgmdsNRGMDS])/);
+    if (start > 0) {
+      lead = swaras.slice(0, start).trim();
+      swaras = swaras.slice(start).trim();
+    }
+    ragaNotes = {
+      lead,
+      swaras: swaras.split(/\s+/).filter(Boolean).map((t) => {
+        const m = t.match(/^([a-zA-Z]+)(\d+)?$/);
+        return { note: m ? m[1] : t, sub: m && m[2] ? m[2] : "" };
+      }),
+      keyName,
+      western: western.split(/\s+/).filter(Boolean),
+      footnote
+    };
   }
 %>
 
-<div class="zen-detail-stage bhajan-detail-page <%= printDensityClass %>">
-  <!-- Prasanthi Sanctum Top Border -->
-  <div class="prasanthi-border no-print" aria-hidden="true"></div>
-
-  <!-- Floating Sacred Ambient Light Orbs -->
-  <div class="sacred-orbs-canvas no-print" aria-hidden="true">
-    <div class="sacred-orb sacred-orb-1"></div>
-    <div class="sacred-orb sacred-orb-2"></div>
-    <div class="sacred-orb sacred-orb-3"></div>
-    <div class="sacred-orb sacred-orb-4"></div>
-    <div class="sacred-grid-texture"></div>
-  </div>
-
-  <div class="detail-container zen-detail-container">
-
-    <!-- Top Breadcrumb & Navigation -->
-    <nav class="detail-nav-bar no-print" aria-label="Breadcrumb navigation">
-      <a href="/master-bank" class="detail-back-btn zen-glass-panel" id="backToBankBtn" onclick="if(window.AppShell){event.preventDefault();window.AppShell.back('/master-bank');}else if(window.history.length>1){event.preventDefault();window.history.back();}">
-        <span class="back-arrow">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="19" y1="12" x2="5" y2="12"></line>
-            <polyline points="12 19 5 12 12 5"></polyline>
-          </svg>
-        </span>
-        <span>Master Bhajan Bank</span>
-      </a>
-
-      <div class="detail-breadcrumbs zen-glass-panel">
-        <a href="/master-bank" class="crumb-home-link" title="Return to Master Bank">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px; margin-right:4px;">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-          </svg>
-          <span>Master Bank</span>
-        </a>
-        <span class="crumb-sep">/</span>
-        <% if (bhajan.deity) { %>
-          <span class="crumb-deity"><%= bhajan.deity %></span>
-          <span class="crumb-sep">/</span>
-        <% } %>
-        <span class="crumb-current" title="<%= bhajan.title %>"><%= bhajan.title %></span>
-      </div>
-    </nav>
-
-    <!-- Sacred Header Hero Card -->
-    <header class="detail-hero-card zen-glass-panel">
-      <div class="hero-card-sheen" aria-hidden="true"></div>
-      <div class="detail-hero-content">
-        <div class="hero-pre-badge-row">
-          <span class="hero-catalog-chip">#<%= bhajan.id %></span>
-          <% if (bhajan.level) { %>
-            <span class="hero-sub-chip">Level <%= bhajan.level %></span>
-          <% } %>
-          <span class="hero-sub-chip sanctuary-badge">Prasanthi Repertoire</span>
-        </div>
-
-        <h1 class="detail-bhajan-title" id="bhajanTitleDisplay"><%= bhajan.title %></h1>
-
-        <div class="detail-badge-strip">
-          <% if (bhajan.deity) { %>
-            <% bhajan.deity.split(',').map(d => d.trim()).filter(Boolean).forEach(d => { %>
-              <span class="hero-pill deity-pill">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/></svg>
-                <span><%= d %></span>
-              </span>
-            <% }); %>
-          <% } %>
-          <% if (bhajan.tempo) { %>
-            <span class="hero-pill tempo-pill">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-              <span><%= bhajan.tempo %></span>
-            </span>
-          <% } %>
-          <% if (bhajan.raga && bhajan.raga !== '-' && bhajan.raga !== 'Not specified') { %>
-            <span class="hero-pill raga-pill">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
-              <span>Raag <%= bhajan.raga %></span>
-            </span>
-          <% } %>
-          <% if (bhajan.language) { %>
-            <span class="hero-pill lang-pill">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" x2="22" y1="12" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-              <span><%= bhajan.language %></span>
-            </span>
-          <% } %>
-          <% if (bhajan.sheet_filename) { %>
-            <a href="/sheets/<%= encodeURIComponent(bhajan.sheet_filename) %>" target="_blank" rel="noopener noreferrer" class="hero-pill sheet-pill" title="Open official PDF music notation & sheet">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
-              <span>Music Sheet ↗</span>
-            </a>
-          <% } %>
-        </div>
-      </div>
-    </header>
-
-    <!-- ======================================================== -->
-    <!-- 1. TOP SECTION: SACRED BHAJAN LYRICS (FIRST AT TOP)       -->
-    <!-- ======================================================== -->
-    <section class="lyrics-section-card zen-glass-panel" id="lyricsSection" aria-label="Bhajan Lyrics">
-      
-      <!-- Lyrics Action Toolbar: Segmented Modern Glass Controls -->
-      <div class="lyrics-toolbar">
-        <div class="lyrics-controls-group">
-
-          <!-- Segment 1: Reading & Appearance Settings -->
-          <div class="segmented-control-cluster typography-cluster">
-            <!-- Tactile Font Size Adjustment (+ / - / Reset) -->
-            <div class="font-size-adjuster font-size-pill" role="group" aria-label="Adjust font size">
-              <button type="button" id="fontDec" class="font-btn" onclick="changeLyricsFontSize(-2)" title="Decrease font size" aria-label="Decrease font size">A−</button>
-              <span id="fontSizeDisplay" class="font-size-indicator" title="Current text size">20px</span>
-              <button type="button" id="fontInc" class="font-btn" onclick="changeLyricsFontSize(2)" title="Increase font size" aria-label="Increase font size">A+</button>
-              <button type="button" id="fontReset" class="font-btn font-reset-btn" onclick="changeLyricsFontSize(0)" title="Reset font size to default (20px)" aria-label="Reset font size">↺</button>
-            </div>
-
-            <!-- Floral Frame Toggle -->
-            <button type="button" id="toggleFrameBtn" class="tool-btn active" onclick="toggleFloralFrame()" title="Toggle decorative frame">
-              <span class="btn-icon" id="frameIcon">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
-              </span>
-              <span class="btn-text" id="frameText">Frame</span>
-            </button>
-
-            <!-- Alignment Toggle (Default Left-Aligned) -->
-            <button type="button" id="toggleAlignBtn" class="tool-btn" onclick="toggleLyricsAlignment()" title="Toggle text alignment (Left / Center)">
-              <span class="btn-icon" id="alignIcon">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
-              </span>
-              <span class="btn-text" id="alignText">Center</span>
-            </button>
-          </div>
-
-          <!-- Segment 2: Quick Devotional Actions -->
-          <div class="segmented-control-cluster actions-cluster">
-            <!-- Copy Lyrics Button -->
-            <button type="button" id="copyLyricsBtn" class="tool-btn copy-btn" onclick="copyBhajanLyrics()" title="Copy full lyrics to clipboard">
-              <span class="btn-icon" id="copyIcon">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-              </span>
-              <span class="btn-text" id="copyBtnText">Copy</span>
-            </button>
-
-            <!-- Print Button -->
-            <button type="button" onclick="window.print()" class="tool-btn print-btn no-print" title="Print lyrics sheet">
-              <span class="btn-icon">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
-              </span>
-              <span class="btn-text">Print</span>
-            </button>
-
-            <% if (bhajan.sheet_filename) { %>
-              <!-- Official Music Sheet Button -->
-              <a href="/sheets/<%= encodeURIComponent(bhajan.sheet_filename) %>" target="_blank" rel="noopener noreferrer" class="tool-btn sheet-btn no-print" title="Open official reference music sheet (PDF)">
-                <span class="btn-icon">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
-                </span>
-                <span class="btn-text">Music Sheet</span>
-              </a>
-            <% } %>
-
-            <!-- Schedule This Bhajan Button -->
-            <a href="/submit-form?prefill_title=<%= encodeURIComponent(bhajan.title) %>&prefill_deity=<%= encodeURIComponent(bhajan.deity || '') %>&prefill_scale=<%= encodeURIComponent(bhajan.shruti || '') %>&prefill_speed=<%= encodeURIComponent(bhajan.tempo || '') %>&master_id=<%= bhajan.id %>" class="tool-btn schedule-tool-btn no-print" title="Schedule this bhajan for the upcoming session">
-              <span class="btn-icon">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-              </span>
-              <span class="btn-text">Schedule</span>
-            </a>
-
-            <!-- Add to My Songbook Button -->
-            <button type="button" id="songbookBtn" onclick="openSongbookModal()" class="tool-btn songbook-btn no-print" title="Save this bhajan to your personal Songbook repertoire">
-              <span class="btn-icon" id="songbookIcon">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-              </span>
-              <span class="btn-text" id="songbookBtnText">Songbook</span>
-            </button>
-
-            <!-- Report Issue / Suggest Correction Button -->
-            <button type="button" onclick="openReportModal()" class="tool-btn report-btn no-print" data-testid="report-open" title="Report incorrect lyrics, scale, or details">
-              <span class="btn-icon">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>
-              </span>
-              <span class="btn-text">Report</span>
-            </button>
-
-            <!-- Track Reports Button -->
-            <a href="/my-reports" class="tool-btn track-btn no-print" id="trackReportsLink" title="Track your reported issues & admin replies">
-              <span class="btn-icon">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/></svg>
-              </span>
-              <span class="btn-text">My Reports</span>
-              <span id="unreadReplyDot" class="unread-reply-dot" style="display:none;"></span>
-            </a>
-          </div>
-
-        </div>
-      </div>
-
-      <!-- Devotional Lyrics Reading Area (Sacred Golden Floral Frame) -->
-      <div class="lyrics-parchment floral-frame-active" id="lyricsViewport">
-        <!-- Botanical Corner Embellishments: Top-Left & Bottom-Right -->
-        <img src="/images/corner-floral-tl.svg" class="parchment-corner corner-tl" alt="" aria-hidden="true" />
-        <img src="/images/corner-floral-br.svg" class="parchment-corner corner-br" alt="" aria-hidden="true" />
-        
-        <!-- Sacred Central Watermark Glow -->
-        <div class="parchment-watermark" aria-hidden="true"></div>
-
-        <% if (hasLyrics) { %>
-          <div class="lyrics-container" id="lyricsContainer">
-            <% stanzas.forEach((stanza, sIdx) => { %>
-              <div class="lyrics-stanza <%= sIdx === 0 ? 'first-stanza' : '' %>" data-stanza-idx="<%= sIdx + 1 %>">
-                <% stanza.split(/\r?\n/).forEach(line => { %>
-                  <% if (line.trim().length > 0) { %>
-                    <div class="lyrics-line"><%= line.trim() %></div>
-                  <% } %>
-                <% }) %>
-              </div>
-              <% if (sIdx < stanzas.length - 1) { %>
-                <div class="stanza-ornament" aria-hidden="true">✦ ✦ ✦</div>
-              <% } %>
-            <% }) %>
-          </div>
-        <% } else { %>
-          <div class="lyrics-empty-state">
-            <span class="empty-icon">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20"></path><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
-            </span>
-            <h3>Lyrics Currently Being Transcribed</h3>
-            <p>The lyrics for this bhajan are being formatted. Pitch, harmonium, and raga references are provided below.</p>
-          </div>
-        <% } %>
-      </div>
-
-      <!-- Hidden Raw Data Elements for Clipboard & Scripts (Safe against quotes/escapes) -->
-      <div id="rawBhajanData" 
-           data-title="<%= bhajan.title %>" 
-           data-deity="<%= bhajan.deity || '' %>" 
-           style="display:none;" 
-           aria-hidden="true">
-        <textarea id="rawLyricsText"><%= bhajan.lyrics || '' %></textarea>
-      </div>
-    </section>
-
-    <!-- ======================================================== -->
-    <!-- 2. BOTTOM SECTION: ACCOMPANIMENT & MUSICAL DETAILS       -->
-    <!-- ======================================================== -->
-    <section class="metadata-section-card zen-glass-panel" id="accompanimentSection" aria-label="Musical Accompaniment & Specifications">
-      <div class="meta-section-header">
-        <div class="meta-header-icon-box">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 18V5l12-2v13"></path>
-            <circle cx="6" cy="18" r="3"></circle>
-            <circle cx="18" cy="16" r="3"></circle>
-          </svg>
-        </div>
-        <div>
-          <h2 class="meta-section-title">Musical Accompaniment &amp; Singing Guide</h2>
-          <p class="meta-section-sub">Standard references for harmonium, keyboard, tabla, and vocalists</p>
-        </div>
-      </div>
-
-      <div class="meta-specs-grid">
-        
-        <!-- Male Scale / Shruti -->
-        <div class="spec-tile spec-tile-pitch">
-          <div class="spec-tile-icon-box pitch-icon-box">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="12" x="2" y="6" rx="2"></rect><line x1="6" x2="6" y1="6" y2="12"></line><line x1="10" x2="10" y1="6" y2="12"></line><line x1="14" x2="14" y1="6" y2="12"></line><line x1="18" x2="18" y1="6" y2="12"></line></svg>
-          </div>
-          <div class="spec-tile-info">
-            <span class="spec-label">Male Scale / Shruti</span>
-            <div class="spec-value-row">
-              <% if (bhajan.shruti && bhajan.shruti !== '-' && bhajan.shruti !== 'Not specified') { %>
-                <strong class="pitch-indian"><%= bhajan.shruti %></strong>
-                <% if (westM !== '-') { %>
-                  <span class="pitch-western">Key of <%= westM %></span>
-                <% } %>
-                <button type="button" class="spec-drone-btn" data-pitch="<%= (westM && westM !== "-") ? westM : bhajan.shruti %>" onclick="window.playTanpuraPitch(this.dataset.pitch);" title="Audition Tanpura drone in pitch <%= (westM && westM !== "-") ? westM : bhajan.shruti %>" aria-label="Play Tanpura in male pitch">
-                  <span class="drone-btn-icon"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
-                  <span class="drone-btn-text">Drone</span>
-                </button>
-              <% } else { %>
-                <span class="muted-note">Not specified</span>
-              <% } %>
-            </div>
-          </div>
-        </div>
-
-        <!-- Female Scale / Shruti -->
-        <div class="spec-tile spec-tile-pitch">
-          <div class="spec-tile-icon-box pitch-icon-box female-pitch-box">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="12" x="2" y="6" rx="2"></rect><line x1="6" x2="6" y1="6" y2="12"></line><line x1="10" x2="10" y1="6" y2="12"></line><line x1="14" x2="14" y1="6" y2="12"></line><line x1="18" x2="18" y1="6" y2="12"></line></svg>
-          </div>
-          <div class="spec-tile-info">
-            <span class="spec-label">Female Scale / Shruti</span>
-            <div class="spec-value-row">
-              <% if (bhajan.shruti_female && bhajan.shruti_female !== '-' && bhajan.shruti_female !== 'Not specified') { %>
-                <strong class="pitch-indian"><%= bhajan.shruti_female %></strong>
-                <% if (westF !== '-') { %>
-                  <span class="pitch-western">Key of <%= westF %></span>
-                <% } %>
-                <button type="button" class="spec-drone-btn" data-pitch="<%= (westF && westF !== "-") ? westF : bhajan.shruti_female %>" onclick="window.playTanpuraPitch(this.dataset.pitch);" title="Audition Tanpura drone in pitch <%= (westF && westF !== "-") ? westF : bhajan.shruti_female %>" aria-label="Play Tanpura in female pitch">
-                  <span class="drone-btn-icon"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
-                  <span class="drone-btn-text">Drone</span>
-                </button>
-              <% } else { %>
-                <span class="muted-note">Same as male or −5 semitones</span>
-              <% } %>
-            </div>
-          </div>
-        </div>
-
-        <!-- Deity Spec -->
-        <div class="spec-tile">
-          <div class="spec-tile-icon-box deity-icon-box">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polygon points="12 6 15 11 20 12 16 16 17 21 12 18 7 21 8 16 4 12 9 11 12 6"></polygon></svg>
-          </div>
-          <div class="spec-tile-info">
-            <span class="spec-label">Deity / Aspect</span>
-            <span class="spec-value highlight-val"><%= bhajan.deity || 'Not specified' %></span>
-          </div>
-        </div>
-
-        <!-- Speed / Tempo Spec -->
-        <div class="spec-tile">
-          <div class="spec-tile-icon-box tempo-icon-box">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-          </div>
-          <div class="spec-tile-info">
-            <span class="spec-label">Speed / Tempo</span>
-            <span class="spec-value">
-              <% if (bhajan.tempo) { %>
-                <span class="tempo-tag-badge"><%= bhajan.tempo %></span>
-              <% } else { %>
-                <span class="muted-note">Not specified</span>
-              <% } %>
-            </span>
-          </div>
-        </div>
-
-        <!-- Classical Raag Spec -->
-        <div class="spec-tile">
-          <div class="spec-tile-icon-box raga-icon-box">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
-          </div>
-          <div class="spec-tile-info">
-            <span class="spec-label">Classical Raag</span>
-            <span class="spec-value raga-title-val"><%= (bhajan.raga && bhajan.raga !== '-' && bhajan.raga !== 'Not specified') ? bhajan.raga : 'Not specified' %></span>
-          </div>
-        </div>
-
-        <!-- Language Spec -->
-        <div class="spec-tile">
-          <div class="spec-tile-icon-box lang-icon-box">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" x2="22" y1="12" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-          </div>
-          <div class="spec-tile-info">
-            <span class="spec-label">Devotional Language</span>
-            <span class="spec-value"><%= bhajan.language || 'Not specified' %></span>
-          </div>
-        </div>
-
-        <!-- Difficulty Level Spec -->
-        <div class="spec-tile">
-          <div class="spec-tile-icon-box level-icon-box">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-          </div>
-          <div class="spec-tile-info">
-            <span class="spec-label">Difficulty / Level</span>
-            <span class="spec-value"><%= bhajan.level ? `Level ${bhajan.level}` : 'Standard' %></span>
-          </div>
-        </div>
-
-        <!-- Master Bank ID Spec -->
-        <div class="spec-tile">
-          <div class="spec-tile-icon-box id-icon-box">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 7h10v10H7z"/></svg>
-          </div>
-          <div class="spec-tile-info">
-            <span class="spec-label">Master Catalog ID</span>
-            <span class="spec-value mono-id">#<%= bhajan.id %></span>
-          </div>
-        </div>
-
-        <% if (bhajan.sheet_filename) { %>
-          <!-- Official Music Sheet Reference Spec Tile -->
-          <div class="spec-tile spec-tile-sheet">
-            <div class="spec-tile-icon-box sheet-icon-box">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
-            </div>
-            <div class="spec-tile-info">
-              <span class="spec-label">Official Music Sheet</span>
-              <span class="spec-value">
-                <a href="/sheets/<%= encodeURIComponent(bhajan.sheet_filename) %>" target="_blank" rel="noopener noreferrer" class="spec-sheet-link" title="Open <%= bhajan.sheet_filename %> in new tab">
-                  <%= bhajan.sheet_filename %> ↗
-                </a>
-              </span>
-            </div>
-          </div>
-        <% } %>
-
-        <% if (bhajan.raga_notes) { 
-          // Parse raga notes intelligently into swaras, western scale, commentary, and footnote
-          let rText = (bhajan.raga_notes || '').trim();
-          let rFootnote = '';
-          const footMatch = rText.match(/(\*[^*]+)$/);
-          if (footMatch && (footMatch[1].toLowerCase().includes('octave') || footMatch[1].toLowerCase().includes('lower') || footMatch[1].toLowerCase().includes('notes'))) {
-            rFootnote = footMatch[0].trim().replace(/^\*\s*/, '');
-            rText = rText.substring(0, rText.length - footMatch[0].length).trim();
-          }
-          rText = rText.replace(/^Notes:\s*/i, '').trim();
-          // Fix concatenated words like SIn the Key of C:
-          rText = rText.replace(/([a-zA-Z0-9])In the Key of/i, '$1 In the Key of');
-          
-          let swarasRaw = rText;
-          let westernRaw = '';
-          let westernKey = 'Key of C';
-          const keyMatch = rText.match(/(?:In\s+the\s+Key\s+of\s+([A-Ga-g#♭b]+):?|Key\s+of\s+([A-Ga-g#♭b]+):?)/i);
-          if (keyMatch) {
-            swarasRaw = rText.substring(0, keyMatch.index).trim();
-            westernKey = keyMatch[1] ? ('Key of ' + keyMatch[1].toUpperCase()) : 'Key of C';
-            westernRaw = rText.substring(keyMatch.index + keyMatch[0].length).trim();
-          }
-
-          let commentary = '';
-          const swaraStartMatch = swarasRaw.search(/(?:^|\s)([nNrgmdsNRGMDS][123]?\s+[nNrgmdsNRGMDS][123]?\s+[nNrgmdsNRGMDS])/);
-          if (swaraStartMatch > 0) {
-            commentary = swarasRaw.substring(0, swaraStartMatch).trim();
-            swarasRaw = swarasRaw.substring(swaraStartMatch).trim();
-          }
-
-          const swaraTokens = swarasRaw.split(/\s+/).filter(Boolean);
-          const westernTokens = westernRaw.split(/\s+/).filter(Boolean);
-        %>
-          <!-- Dedicated Raag Singing & Swara Notes -->
-          <div class="spec-tile spec-tile-full-width raga-master-tile">
-            <div class="raga-master-box">
-              <div class="raga-master-head">
-                <div class="raga-master-icon-wrap">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 18V5l12-2v13"></path>
-                    <circle cx="6" cy="18" r="3"></circle>
-                    <circle cx="18" cy="16" r="3"></circle>
-                  </svg>
-                </div>
-                <div class="raga-master-title-area">
-                  <div class="raga-master-badge-row">
-                    <span class="raga-master-badge">Raag Swara Notes &amp; Scale Details</span>
-                    <span class="raga-master-subbadge">Melodic Framework</span>
-                  </div>
-                  <h4 class="raga-master-heading">Arohana &bull; Avarohana Sequence</h4>
-                </div>
-              </div>
-
-              <% if (commentary) { %>
-                <div class="raga-master-commentary">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-                  <span><%= commentary %></span>
-                </div>
-              <% } %>
-
-              <div class="raga-master-sections">
-                <!-- Indian Classical Swara Sequence -->
-                <div class="raga-sequence-card swara-sequence-card">
-                  <div class="raga-sequence-header">
-                    <span class="sequence-title">Indian Swaras</span>
-                    <span class="sequence-sub">Classical Notation</span>
-                  </div>
-                  <div class="swara-chips-flow">
-                    <% if (swaraTokens.length > 0) { %>
-                      <% swaraTokens.forEach(tok => { 
-                        const m = tok.match(/^([a-zA-Z]+)(\d+)?$/);
-                        const note = m ? m[1] : tok;
-                        const sub = m && m[2] ? m[2] : '';
-                      %>
-                        <span class="musical-swara-pill">
-                          <span class="swara-note"><%= note %></span><% if (sub) { %><sub class="swara-sub"><%= sub %></sub><% } %>
-                        </span>
-                      <% }) %>
-                    <% } else { %>
-                      <span class="swara-fallback-text"><%= swarasRaw %></span>
-                    <% } %>
-                  </div>
-                </div>
-
-                <!-- Western Key Equivalent -->
-                <% if (westernRaw) { %>
-                  <div class="raga-sequence-card western-sequence-card">
-                    <div class="raga-sequence-header">
-                      <span class="sequence-title western-title"><%= westernKey %></span>
-                      <span class="sequence-sub">Harmonium &bull; Piano Notes</span>
-                    </div>
-                    <div class="western-chips-flow">
-                      <% westernTokens.forEach(tok => { %>
-                        <span class="musical-western-pill"><%= tok %></span>
-                      <% }) %>
-                    </div>
-                  </div>
-                <% } %>
-              </div>
-
-              <% if (rFootnote) { %>
-                <div class="raga-master-footnote">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                  <span><%= rFootnote %></span>
-                </div>
-              <% } %>
-            </div>
-          </div>
-        <% } %>
-
-      </div>
-    </section>
-
-    <!-- Bottom Navigation & Action Strip -->
-    <div class="detail-footer-nav no-print">
-      <a href="/master-bank" class="footer-nav-btn secondary-btn" onclick="if(window.AppShell){event.preventDefault();window.AppShell.back('/master-bank');}else if(window.history.length>1){event.preventDefault();window.history.back();}">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="19" y1="12" x2="5" y2="12"></line>
-          <polyline points="12 19 5 12 12 5"></polyline>
-        </svg>
-        <span>Master Bhajan Bank</span>
-      </a>
-      <button type="button" onclick="(document.getElementById('shellDetailBody') || window).scrollTo({ top: 0, behavior: 'smooth' })" class="footer-nav-btn text-btn">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" y1="19" x2="12" y2="5"></line>
-          <polyline points="5 12 12 5 19 12"></polyline>
-        </svg>
-        <span>Back to Top</span>
-      </button>
+<article class="sd-chrome sd-page sd-bhajan <%= density %>" data-bhajan-root data-id="<%= bhajan.id %>" data-singer="<%= me ? 1 : 0 %>" data-saved="<%= me && me.saved ? 1 : 0 %>">
+  <header class="sd-bhajan__head">
+    <span class="sd-tile-icon sd-tile-icon--lg sd-tone-<%= deityTone(bhajan.deity) %>" aria-hidden="true"><%= deityInitial(bhajan.deity) %></span>
+    <div class="sd-bhajan__head-text">
+      <p class="sd-label"><%= [deities.join(", "), raga ? "Raag " + raga : ""].filter(Boolean).join(" · ") %></p>
+      <h1 class="sd-title-2 sd-bhajan__title" id="bhajanTitleDisplay"><%= bhajan.title %></h1>
+      <% if (tempo || language || level) { %><p class="sd-meta"><%= [tempo, language, level].filter(Boolean).join(" · ") %></p><% } %>
     </div>
+  </header>
 
+  <section class="sd-card sd-bhajan__pitch" aria-labelledby="bhajanPitchTitle">
+    <h2 class="sd-label" id="bhajanPitchTitle">Pitch</h2>
+    <ul class="sd-bhajan__pitches">
+      <% if (ownRow) { %>
+      <li class="sd-bhajan__pitch-row is-you" data-testid="bhajan-your-pitch">
+        <span class="sd-bhajan__pitch-who"><span class="sd-subheading">Yours</span><span class="sd-caption"><%= cap(SOURCE[ownRow.source]) %></span></span>
+        <span class="sd-key sd-key--lg"><%= keyOf(ownRow.scale) %></span>
+        <% if (noteOf(ownRow.scale)) { %><button type="button" class="sd-btn sd-btn--sm sd-btn--gold no-print" data-action="bhajan-tanpura" data-pitch="<%= noteOf(ownRow.scale) %>" aria-label="Tanpura in <%= noteOf(ownRow.scale) %>"><%- icon("play", { size: 16 }) %>Tanpura</button><% } %>
+      </li>
+      <% } %>
+      <% [["Gents", gents], ["Ladies", ladies]].forEach(([who, pitch]) => { const yours = who === voiceRow; %>
+      <li class="sd-bhajan__pitch-row<%= yours ? ' is-you' : '' %>"<% if (yours) { %> data-testid="bhajan-your-pitch"<% } %>>
+        <span class="sd-bhajan__pitch-who"><span class="sd-subheading"><%= who %></span><% if (yours) { %><span class="sd-caption">For your voice</span><% } %></span>
+        <% if (pitch) { %>
+        <span class="sd-key <%= yours ? 'sd-key--lg' : 'sd-key--soft' %>"><%= keyOf(pitch) %></span>
+        <% if (noteOf(pitch)) { %><button type="button" class="sd-btn sd-btn--sm<%= yours ? ' sd-btn--gold' : '' %> no-print" data-action="bhajan-tanpura" data-pitch="<%= noteOf(pitch) %>" aria-label="Tanpura in <%= noteOf(pitch) %>"><%- icon("play", { size: 16 }) %>Tanpura</button><% } %>
+        <% } else { %>
+        <span class="sd-caption">Not given</span>
+        <% } %>
+      </li>
+      <% }) %>
+    </ul>
+    <% if (me) { %>
+    <p class="sd-bhajan__history" data-testid="bhajan-history"><%- icon("clock", { size: 18 }) %><span><% if (me.sungCount) { %>You sang it <%= timesWord(me.sungCount) %> here, last on <%= dayLabel(me.lastSung) %>.<% } else { %>You have not sung it here yet.<% } %><% if (me.nextMarked) { %> Marked for <%= dayLabel(me.nextMarked) %>.<% } %></span></p>
+    <% } %>
+  </section>
+
+  <div class="sd-bhajan__actions no-print">
+    <a class="sd-btn sd-btn--primary" href="<%= markHref %>"><%- icon("mic", { size: 18 }) %>Mark it</a>
+    <button type="button" class="sd-btn sd-bhajan__save" id="songbookBtn" data-action="bhajan-save" aria-haspopup="dialog" aria-pressed="<%= me && me.saved ? 'true' : 'false' %>"><span class="sd-bhajan__save-off"><%- icon("heart", { size: 18 }) %></span><span class="sd-bhajan__save-on"><%- icon("heart-fill", { size: 18 }) %></span><span id="songbookBtnText"><%= me && me.saved ? "Saved" : "Save" %></span></button>
+    <% if (sheetHref) { %><a class="sd-btn" href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 18 }) %>Sheet</a><% } %>
+    <button type="button" class="sd-btn" data-action="bhajan-print"><%- icon("print", { size: 18 }) %>Print</button>
   </div>
-</div>
 
-<!-- ======================================================== -->
-<!-- FLOATING TANPURA PRACTICE DRONE WIDGET                    -->
-<!-- ======================================================== -->
+  <section class="sd-card sd-bhajan__words" aria-labelledby="bhajanWordsTitle">
+    <div class="sd-bhajan__words-head">
+      <h2 class="sd-heading" id="bhajanWordsTitle">Words</h2>
+      <% if (stanzas.length) { %>
+      <div class="sd-bhajan__tools no-print" role="group" aria-label="Reading the words">
+        <button type="button" class="sd-chip" id="fontDec" data-action="bhajan-font" data-step="-2"><span aria-hidden="true">A−</span><span class="sd-visually-hidden">Smaller words</span></button>
+        <button type="button" class="sd-chip" id="fontInc" data-action="bhajan-font" data-step="2"><span aria-hidden="true">A+</span><span class="sd-visually-hidden">Larger words</span></button>
+        <button type="button" class="sd-chip" id="toggleAlignBtn" data-action="bhajan-align" aria-pressed="false">Centre</button>
+        <button type="button" class="sd-chip" id="copyLyricsBtn" data-action="bhajan-copy">Copy</button>
+      </div>
+      <% } %>
+    </div>
+    <% if (stanzas.length) { %>
+    <div class="sd-bhajan__lyrics" id="lyricsContainer">
+      <% stanzas.forEach((lines) => { %>
+      <p class="sd-bhajan__stanza"><% lines.forEach((line, i) => { %><%= line %><% if (i < lines.length - 1) { %><br><% } %><% }) %></p>
+      <% }) %>
+    </div>
+    <% } else { %>
+    <div class="sd-empty sd-bhajan__no-words">
+      <span class="sd-empty__icon"><%- icon("note") %></span>
+      <p class="sd-subheading">The words are not in the Songbook yet</p>
+      <p class="sd-meta">If you have them, send them with a report: the admins add them.</p>
+    </div>
+    <% } %>
+  </section>
+
+  <% if (ragaNotes) { %>
+  <section class="sd-card sd-bhajan__raag" aria-labelledby="bhajanRaagTitle">
+    <h2 class="sd-heading" id="bhajanRaagTitle">Raag <%= raga %></h2>
+    <% if (ragaNotes.lead) { %><p class="sd-meta"><%= ragaNotes.lead %></p><% } %>
+    <% if (ragaNotes.swaras.length) { %>
+    <p class="sd-label">Swaras</p>
+    <p class="sd-bhajan__notes"><% ragaNotes.swaras.forEach((s) => { %><span class="sd-bhajan__note"><%= s.note %><% if (s.sub) { %><sub><%= s.sub %></sub><% } %></span><% }) %></p>
+    <% } %>
+    <% if (ragaNotes.western.length) { %>
+    <p class="sd-label">In the key of <%= ragaNotes.keyName %></p>
+    <p class="sd-bhajan__notes"><% ragaNotes.western.forEach((n) => { %><span class="sd-bhajan__note is-western"><%= n %></span><% }) %></p>
+    <% } %>
+    <% if (ragaNotes.footnote) { %><p class="sd-caption"><%= ragaNotes.footnote %></p><% } %>
+  </section>
+  <% } %>
+
+  <dl class="sd-card sd-bhajan__facts">
+    <div><dt>Deity</dt><dd><%= deities.join(", ") || "Not given" %></dd></div>
+    <div><dt>Raag</dt><dd><%= raga || "Not given" %></dd></div>
+    <div><dt>Tempo</dt><dd><%= tempo || "Not given" %></dd></div>
+    <% if (language) { %><div><dt>Language</dt><dd><%= language %></dd></div><% } %>
+    <% if (level) { %><div><dt>Level</dt><dd><%= level %></dd></div><% } %>
+    <% if (sheetHref) { %><div><dt>Sheet</dt><dd><a href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%= bhajan.sheet_filename %></a></dd></div><% } %>
+    <div><dt>Number</dt><dd class="sd-num">#<%= bhajan.id %></dd></div>
+  </dl>
+
+  <div class="sd-bhajan__report no-print">
+    <button type="button" class="sd-btn sd-btn--ghost" data-action="bhajan-report" data-testid="report-open" aria-haspopup="dialog"><%- icon("flag", { size: 18 }) %>Report a mistake</button>
+    <a class="sd-bhajan__reports-link" href="/my-reports">Your reports<span class="sd-badge sd-badge--dot" id="unreadReplyDot" hidden><span class="sd-visually-hidden">(a reply)</span></span></a>
+  </div>
+
+  <!-- Copy takes these: the title, the deity and the words exactly as stored. -->
+  <template id="rawBhajanData" data-title="<%= bhajan.title %>" data-deity="<%= bhajan.deity || '' %>"><%= lyrics %></template>
+
+  <!-- Save: the bhajan in the singer's repertoire, with the pitch and notes they keep for it. -->
+  <dialog class="sd-sheet sd-chrome sd-bhajan-sheet" id="songbookModal" aria-labelledby="songbookTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <h2 class="sd-title-3" id="songbookTitle" tabindex="-1">Your repertoire</h2>
+        <p class="sd-meta"><%= bhajan.title %></p>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <% if (!me) { %>
+    <p class="sd-sheet-text">Sign in with your name and PIN to keep this bhajan with the pitch and notes you sing it with.</p>
+    <a class="sd-btn sd-btn--primary sd-btn--block" href="/singer/login?redirect=<%= encodeURIComponent('/bhajan/' + bhajan.id) %>">Sign in</a>
+    <% } else { %>
+    <form id="songbookForm" class="sd-bhajan-sheet__form">
+      <div class="sd-field">
+        <label class="sd-field__label" for="sbCustomScale">Your pitch for it</label>
+        <input type="text" class="sd-input" id="sbCustomScale" value="<%= me.keptScale || (mine ? mine.scale : '') %>" placeholder="5P, 4.5 or G#" autocomplete="off" aria-describedby="sbScaleHint">
+        <p class="sd-field__hint" id="sbScaleHint">The bhajan's own pitch: gents <%= keyOf(gents) || "not given" %>, ladies <%= keyOf(ladies) || "not given" %>.</p>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="sbNotes">Notes for practice (optional)</label>
+        <textarea class="sd-input sd-bhajan-sheet__notes" id="sbNotes" rows="3" placeholder="A slow alaap first; the second line twice"><%= me.notes %></textarea>
+      </div>
+      <div class="sd-bhajan-sheet__actions">
+        <button type="button" class="sd-btn sd-btn--danger" id="sbRemoveBtn" data-action="bhajan-unsave"<%= me.saved ? "" : " hidden" %>>Take it out</button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="sbSaveBtn"><%= me.saved ? "Save changes" : "Save" %></button>
+      </div>
+    </form>
+    <% } %>
+  </dialog>
+
+  <!-- Report a mistake: what is wrong, what it should be; a ticket to follow it. -->
+  <dialog class="sd-sheet sd-chrome sd-bhajan-sheet" id="reportModal" data-testid="report-dialog" aria-labelledby="reportTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <h2 class="sd-title-3" id="reportTitle" tabindex="-1">Report a mistake</h2>
+        <p class="sd-meta"><%= bhajan.title %></p>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <div id="reportFormBody">
+      <form id="bhajanReportForm" class="sd-bhajan-sheet__form">
+        <input type="hidden" id="reportMasterId" value="<%= bhajan.id %>">
+        <input type="hidden" id="reportBhajanTitle" value="<%= bhajan.title %>">
+        <fieldset class="sd-bhajan-report__cats">
+          <legend class="sd-field__label">What is wrong? Choose any.</legend>
+          <% [["lyrics", "The words"], ["scale", "The pitch"], ["raga", "The raag"], ["deity", "The deity"], ["tempo", "The tempo"], ["sheet", "The sheet"], ["spelling", "A spelling"], ["other", "Something else"]].forEach(([value, label], i) => { %>
+          <label class="sd-bhajan-report__cat"><input type="checkbox" name="reportCat" value="<%= value %>"<%= i === 0 ? " checked" : "" %>><span><%= label %></span></label>
+          <% }) %>
+        </fieldset>
+        <div class="sd-field">
+          <label class="sd-field__label" for="reportDescription">What should it be? (optional)</label>
+          <textarea class="sd-input sd-bhajan-sheet__notes" id="reportDescription" data-testid="report-description" rows="3"></textarea>
+        </div>
+        <div class="sd-field">
+          <label class="sd-field__label" for="reportSuggestion">The right words (optional)</label>
+          <textarea class="sd-input sd-bhajan-sheet__notes" id="reportSuggestion" rows="3" placeholder="Paste the words as they should be"></textarea>
+        </div>
+        <div class="sd-bhajan-sheet__pair">
+          <div class="sd-field">
+            <label class="sd-field__label" for="reporterName">Your name (optional)</label>
+            <input type="text" class="sd-input" id="reporterName" autocomplete="name">
+          </div>
+          <div class="sd-field">
+            <label class="sd-field__label" for="reporterContact">Phone or email (optional)</label>
+            <input type="text" class="sd-input" id="reporterContact" autocomplete="off" aria-describedby="reporterContactHint">
+            <p class="sd-field__hint" id="reporterContactHint">Only to tell you when it is fixed.</p>
+          </div>
+        </div>
+        <div class="sd-bhajan-sheet__actions">
+          <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+          <button type="submit" class="sd-btn sd-btn--primary" id="submitReportBtn" data-testid="report-submit">Send the report</button>
+        </div>
+      </form>
+    </div>
+    <div class="sd-bhajan-report__done" id="reportSuccessBody" hidden>
+      <span class="sd-empty__icon"><%- icon("check") %></span>
+      <p class="sd-subheading">Thank you</p>
+      <p class="sd-meta">The admins look at every report. Your ticket:</p>
+      <p class="sd-bhajan-report__ticket sd-num" id="createdTicketCode" data-testid="report-ticket">REP-XXXX</p>
+      <div class="sd-bhajan-sheet__actions">
+        <a class="sd-btn" href="/my-reports">Follow it</a>
+        <button type="button" class="sd-btn sd-btn--primary" data-action="sheet-close">Done</button>
+      </div>
+    </div>
+  </dialog>
+</article>
+<script src="/js/bhajan-page.js?v=1"></script>
+
 <% if (!locals.isShellFragment) { %>
 <link rel="stylesheet" href="/css/tanpura.css?v=6.6">
 <%- include('partials/tanpura-widget') %>
-<% } %>
-
-<!-- ======================================================== -->
-<!-- SONGBOOK / REPERTOIRE MODAL                              -->
-<!-- ======================================================== -->
-<div id="songbookModal" class="report-modal-overlay" style="display:none;" aria-modal="true" role="dialog">
-  <div class="report-modal-card zen-glass-panel">
-    
-    <!-- Modal Header -->
-    <div class="modal-card-header songbook-header">
-      <div class="modal-card-title-group">
-        <div class="modal-header-icon-box songbook-icon-box">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-        </div>
-        <div>
-          <h2 class="modal-heading">My Singer Songbook</h2>
-          <div class="modal-subheading">Bhajan: <strong><%= bhajan.title %></strong></div>
-        </div>
-      </div>
-      <button type="button" onclick="closeSongbookModal()" class="modal-close-icon-btn" aria-label="Close modal">&times;</button>
-    </div>
-
-    <!-- Modal Body -->
-    <div id="songbookModalBody" class="modal-card-body">
-      <div id="songbookAuthNotice" style="display: none;" class="auth-required-notice">
-        <div class="auth-icon-wrap">
-          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        </div>
-        <h3>Singer Verification Required</h3>
-        <p>Please sign in with your 4-digit PIN to save this bhajan to your personal Songbook repertoire and record your preferred singing scale.</p>
-        <a href="/singer/login?redirect=<%= encodeURIComponent('/bhajan/' + bhajan.id) %>" class="modal-primary-btn auth-login-link">
-          Singer Login with 4-Digit PIN
-        </a>
-      </div>
-
-      <form id="songbookForm" onsubmit="handleSongbookFormSubmit(event)" style="display: none;">
-        <input type="hidden" id="sbMasterId" value="<%= bhajan.id %>">
-        
-        <div class="songbook-meta-summary">
-          <div class="summary-row">
-            <span>Default Catalog Pitch:</span>
-            <strong><%= bhajan.shruti || 'Not specified' %></strong>
-          </div>
-          <% if (bhajan.shruti_female) { %>
-            <div class="summary-row">
-              <span>Female Reference Pitch:</span>
-              <strong><%= bhajan.shruti_female %></strong>
-            </div>
-          <% } %>
-        </div>
-
-        <div class="form-field-group">
-          <label for="sbCustomScale" class="form-field-label">My Singing Pitch / Scale</label>
-          <input
-            type="text"
-            id="sbCustomScale"
-            class="form-field-input"
-            placeholder="e.g. 4.5 Safed, G#, 5 Kaali"
-            value="<%= bhajan.shruti || '' %>"
-          >
-          <small class="form-field-help">The harmonium key you prefer when leading this bhajan.</small>
-        </div>
-
-        <div class="form-field-group">
-          <label for="sbNotes" class="form-field-label">Personal Practice Notes (Optional)</label>
-          <textarea
-            id="sbNotes"
-            rows="3"
-            class="form-field-textarea"
-            placeholder="e.g. Lead with slow alaap; repeat charan twice..."
-          ></textarea>
-        </div>
-
-        <div class="modal-card-actions">
-          <button type="button" id="sbRemoveBtn" onclick="handleSongbookRemove()" class="modal-danger-btn" style="display: none;">
-            Remove from Songbook
-          </button>
-          <div class="modal-actions-right">
-            <button type="button" onclick="closeSongbookModal()" class="modal-secondary-btn">Cancel</button>
-            <button type="submit" id="sbSaveBtn" class="modal-primary-btn songbook-save-btn">
-              Save to Songbook
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
-
-  </div>
-</div>
-
-<!-- ======================================================== -->
-<!-- MODAL: REPORT BHAJAN ISSUE / SUGGEST CORRECTION           -->
-<!-- ======================================================== -->
-<div id="reportModal" data-testid="report-dialog" class="report-modal-overlay" style="display:none;" aria-modal="true" role="dialog">
-  <div class="report-modal-card zen-glass-panel">
-    
-    <!-- Modal Header -->
-    <div class="modal-card-header report-header">
-      <div class="modal-card-title-group">
-        <div class="modal-header-icon-box report-icon-box">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>
-        </div>
-        <div>
-          <h2 class="modal-heading">Report an Issue / Suggest Correction</h2>
-          <div class="modal-subheading">Bhajan: <strong><%= bhajan.title %></strong></div>
-        </div>
-      </div>
-      <button type="button" onclick="closeReportModal()" class="modal-close-icon-btn" aria-label="Close modal">&times;</button>
-    </div>
-
-    <!-- Modal Form Body -->
-    <div id="reportFormBody" class="modal-card-body">
-      <form id="bhajanReportForm" onsubmit="handleBhajanReportSubmit(event)">
-        <input type="hidden" id="reportMasterId" value="<%= bhajan.id %>">
-        <input type="hidden" id="reportBhajanTitle" value="<%= bhajan.title %>">
-
-        <!-- Category Checkboxes -->
-        <div class="form-field-group">
-          <label class="form-field-label">
-            What needs to be corrected? <span class="form-field-optional">(Select all that apply)</span>
-          </label>
-          <div class="report-categories-grid">
-            <label class="category-check-card">
-              <input type="checkbox" name="reportCat" value="lyrics" checked>
-              <span>Lyrics incorrect / missing</span>
-            </label>
-            <label class="category-check-card">
-              <input type="checkbox" name="reportCat" value="scale">
-              <span>Scale / Pitch incorrect</span>
-            </label>
-            <label class="category-check-card">
-              <input type="checkbox" name="reportCat" value="raga">
-              <span>Raga name inaccurate</span>
-            </label>
-            <label class="category-check-card">
-              <input type="checkbox" name="reportCat" value="deity">
-              <span>Deity categorization</span>
-            </label>
-            <label class="category-check-card">
-              <input type="checkbox" name="reportCat" value="tempo">
-              <span>Tempo (Speed) wrong</span>
-            </label>
-            <label class="category-check-card">
-              <input type="checkbox" name="reportCat" value="sheet">
-              <span>Music Sheet error</span>
-            </label>
-            <label class="category-check-card">
-              <input type="checkbox" name="reportCat" value="spelling">
-              <span>Title / word typo</span>
-            </label>
-            <label class="category-check-card">
-              <input type="checkbox" name="reportCat" value="other">
-              <span>Other detail</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Description -->
-        <div class="form-field-group">
-          <label for="reportDescription" class="form-field-label">
-            Issue Details <span class="form-field-hint">(Optional — not required if option is checked above)</span>
-          </label>
-          <textarea
-            id="reportDescription" data-testid="report-description"
-            rows="3"
-            class="form-field-textarea"
-            placeholder="Optional: No need to write anything if your issue is covered by the checkboxes above. You can add specific details here..."
-          ></textarea>
-        </div>
-
-        <!-- Suggested Correction / Lyrics (Optional) -->
-        <div class="form-field-group">
-          <label for="reportSuggestion" class="form-field-label">
-            Suggested Correction / Full Lyrics <span class="form-field-optional">(Optional)</span>
-          </label>
-          <textarea
-            id="reportSuggestion"
-            rows="3"
-            class="form-field-textarea"
-            placeholder="Paste verified lyrics or recommended changes here..."
-          ></textarea>
-        </div>
-
-        <!-- Reporter Info (Optional) -->
-        <div class="form-row-two-col">
-          <div class="form-field-group">
-            <label for="reporterName" class="form-field-label">Your Name (Optional)</label>
-            <input
-              type="text"
-              id="reporterName"
-              class="form-field-input"
-              placeholder="e.g. Prashant"
-            >
-          </div>
-          <div class="form-field-group">
-            <label for="reporterContact" class="form-field-label">Contact (Email/Phone - Optional)</label>
-            <input
-              type="text"
-              id="reporterContact"
-              class="form-field-input"
-              placeholder="For update notifications"
-            >
-          </div>
-        </div>
-
-        <!-- Actions -->
-        <div class="modal-card-actions">
-          <div class="modal-actions-right">
-            <button type="button" onclick="closeReportModal()" class="modal-secondary-btn">Cancel</button>
-            <button type="submit" id="submitReportBtn" data-testid="report-submit" class="modal-primary-btn report-submit-btn">Submit Report</button>
-          </div>
-        </div>
-      </form>
-    </div>
-
-    <!-- Success Confirmation State (shown after submit) -->
-    <div id="reportSuccessBody" class="modal-card-body report-success-state" style="display: none;">
-      <div class="success-icon-badge">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-      </div>
-      <h3 class="success-title">Report Submitted!</h3>
-      <p class="success-desc">
-        Thank you for helping keep our Bhajan Bank accurate. Our music and coordination team will review this.
-      </p>
-      
-      <div class="ticket-code-card">
-        <div class="ticket-code-label">Your Reference Ticket</div>
-        <div id="createdTicketCode" data-testid="report-ticket" class="ticket-code-value">REP-XXXX</div>
-      </div>
-
-      <div class="success-actions-row">
-        <a href="/my-reports" class="modal-primary-btn track-ticket-link">
-          Track Ticket Status
-        </a>
-        <button type="button" onclick="closeReportModal()" class="modal-secondary-btn">
-          Done
-        </button>
-      </div>
-    </div>
-
-  </div>
-</div>
-
-<!-- ======================================================== -->
-<!-- AUDIO TANPURA JAVASCRIPT ENGINE                          -->
-<!-- ======================================================== -->
-<% if (!locals.isShellFragment) { %>
 <script src="/js/tanpura.js?v=6.7"></script>
 <% } %>
-
-<!-- ======================================================== -->
-<!-- CLIENT SCRIPTS (FONT RESIZE, ALIGN, COPY, MODALS)        -->
-<!-- ======================================================== -->
-<script>
-(function() {
-  const DEFAULT_SIZE = 20;
-  const MIN_SIZE = 14;
-  const MAX_SIZE = 36;
-  let currentSize = DEFAULT_SIZE;
-
-  // Restore saved preference
-  try {
-    const saved = localStorage.getItem('bp_bhajan_lyrics_font_size');
-    if (saved) {
-      const parsed = parseInt(saved, 10);
-      if (!isNaN(parsed) && parsed >= MIN_SIZE && parsed <= MAX_SIZE) {
-        currentSize = parsed;
-      }
-    }
-  } catch (e) {}
-
-  function applySize(size) {
-    currentSize = Math.max(MIN_SIZE, Math.min(MAX_SIZE, size));
-
-    // Update CSS variables on document & container
-    document.documentElement.style.setProperty('--lyrics-font-size', currentSize + 'px');
-    
-    const container = document.getElementById('lyricsContainer');
-    if (container) {
-      container.style.setProperty('--lyrics-font-size', currentSize + 'px');
-      container.style.fontSize = currentSize + 'px';
-      
-      // Enforce on all lyrics lines directly for instant, flawless rendering
-      const lines = container.querySelectorAll('.lyrics-line');
-      for (let i = 0; i < lines.length; i++) {
-        lines[i].style.fontSize = currentSize + 'px';
-      }
-    }
-
-    const display = document.getElementById('fontSizeDisplay');
-    if (display) {
-      display.textContent = currentSize + 'px';
-      display.title = 'Current font size: ' + currentSize + 'px';
-    }
-
-    const btnDec = document.getElementById('fontDec');
-    const btnInc = document.getElementById('fontInc');
-    if (btnDec) btnDec.disabled = (currentSize <= MIN_SIZE);
-    if (btnInc) btnInc.disabled = (currentSize >= MAX_SIZE);
-
-    try {
-      localStorage.setItem('bp_bhajan_lyrics_font_size', String(currentSize));
-    } catch (e) {}
-  }
-
-  // Expose global controller
-  window.changeLyricsFontSize = function(delta) {
-    if (delta === 0) {
-      applySize(DEFAULT_SIZE);
-    } else {
-      applySize(currentSize + delta);
-    }
-  };
-
-  // Alignment Toggle (Default is Left Aligned)
-  let isLeftAligned = true;
-
-  // Restore saved alignment preference
-  try {
-    const savedAlign = localStorage.getItem('bp_bhajan_lyrics_alignment');
-    if (savedAlign === 'center') {
-      isLeftAligned = false;
-    }
-  } catch (e) {}
-
-  function applyAlignment(leftAligned) {
-    isLeftAligned = !!leftAligned;
-    const container = document.getElementById('lyricsContainer');
-    const alignBtn = document.getElementById('toggleAlignBtn');
-    const alignIcon = document.getElementById('alignIcon');
-    const alignText = document.getElementById('alignText');
-
-    const centerSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="10" x2="6" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="18" y1="18" x2="6" y2="18"/></svg>';
-    const leftSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>';
-
-    if (container) {
-      if (!isLeftAligned) {
-        container.classList.add('align-center');
-        container.style.textAlign = 'center';
-        const lines = container.querySelectorAll('.lyrics-line');
-        for (let i = 0; i < lines.length; i++) {
-          lines[i].style.textAlign = 'center';
-        }
-        const stanzas = container.querySelectorAll('.lyrics-stanza');
-        for (let s = 0; s < stanzas.length; s++) {
-          stanzas[s].style.textAlign = 'center';
-        }
-      } else {
-        container.classList.remove('align-center');
-        container.style.textAlign = 'left';
-        const lines = container.querySelectorAll('.lyrics-line');
-        for (let i = 0; i < lines.length; i++) {
-          lines[i].style.textAlign = 'left';
-        }
-        const stanzas = container.querySelectorAll('.lyrics-stanza');
-        for (let s = 0; s < stanzas.length; s++) {
-          stanzas[s].style.textAlign = 'left';
-        }
-      }
-    }
-
-    if (alignBtn) {
-      alignBtn.classList.toggle('active', !isLeftAligned);
-      alignBtn.title = isLeftAligned ? 'Center align lyrics text' : 'Left align lyrics text';
-    }
-    if (alignText) {
-      alignText.textContent = isLeftAligned ? 'Center' : 'Left';
-    }
-    if (alignIcon) {
-      alignIcon.innerHTML = isLeftAligned ? centerSvg : leftSvg;
-    }
-
-    try {
-      localStorage.setItem('bp_bhajan_lyrics_alignment', isLeftAligned ? 'left' : 'center');
-    } catch (e) {}
-  }
-
-  window.toggleLyricsAlignment = function() {
-    applyAlignment(!isLeftAligned);
-  };
-
-  // Copy Lyrics to Clipboard
-  window.copyBhajanLyrics = async function() {
-    const rawDataElem = document.getElementById('rawBhajanData');
-    const lyricsElem = document.getElementById('rawLyricsText');
-    const copyBtn = document.getElementById('copyLyricsBtn');
-    const copyBtnText = document.getElementById('copyBtnText');
-
-    if (!lyricsElem || !lyricsElem.value.trim()) return;
-
-    const title = rawDataElem ? rawDataElem.getAttribute('data-title') : '';
-    const deity = rawDataElem ? rawDataElem.getAttribute('data-deity') : '';
-    const lyrics = lyricsElem.value.trim();
-
-    const formatted = (title ? title : 'Bhajan') + (deity ? ' (' + deity + ')' : '') + '\n\n' + lyrics + '\n\n— Sri Sathya Sai Seva Organisation, Gandhinagar';
-
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(formatted);
-      } else {
-        lyricsElem.style.display = 'block';
-        lyricsElem.select();
-        document.execCommand('copy');
-        lyricsElem.style.display = 'none';
-      }
-
-      if (copyBtn) copyBtn.classList.add('copied');
-      if (copyBtnText) copyBtnText.textContent = 'Copied!';
-
-      setTimeout(function() {
-        if (copyBtn) copyBtn.classList.remove('copied');
-        if (copyBtnText) copyBtnText.textContent = 'Copy';
-      }, 2000);
-    } catch (err) {
-      alert('Could not copy lyrics to clipboard.');
-    }
-  };
-
-  // Frame Toggle
-  let isFrameActive = true;
-  try {
-    const savedFrame = localStorage.getItem('bp_bhajan_lyrics_floral_frame');
-    if (savedFrame !== null) {
-      isFrameActive = (savedFrame === 'true');
-    }
-  } catch (e) {}
-
-  function applyFrameState(active) {
-    isFrameActive = active;
-    const viewport = document.getElementById('lyricsViewport');
-    const btn = document.getElementById('toggleFrameBtn');
-    const text = document.getElementById('frameText');
-    if (viewport) {
-      viewport.classList.toggle('floral-frame-active', isFrameActive);
-    }
-    if (btn) {
-      btn.classList.toggle('active', isFrameActive);
-    }
-    if (text) text.textContent = isFrameActive ? 'Frame' : 'Clean';
-    try {
-      localStorage.setItem('bp_bhajan_lyrics_floral_frame', String(isFrameActive));
-    } catch (e) {}
-  }
-
-  window.toggleFloralFrame = function() {
-    applyFrameState(!isFrameActive);
-  };
-
-  // -------------------------------------------------------------
-  // REPORT ISSUE / SUGGEST CORRECTION MODAL CONTROLLER
-  // -------------------------------------------------------------
-  window.openReportModal = function() {
-    const modal = document.getElementById('reportModal');
-    if (!modal) return;
-    document.getElementById('reportFormBody').style.display = 'block';
-    document.getElementById('reportSuccessBody').style.display = 'none';
-    // Over the header and the bottom nav: out of the details sheet (audit P5.8).
-    if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(modal);
-    modal.style.display = 'flex';
-  };
-
-  window.closeReportModal = function() {
-    const modal = document.getElementById('reportModal');
-    if (modal) modal.style.display = 'none';
-  };
-
-  window.handleBhajanReportSubmit = async function(e) {
-    e.preventDefault();
-    const btn = document.getElementById('submitReportBtn');
-    const masterId = document.getElementById('reportMasterId').value;
-    const bhajanTitle = document.getElementById('reportBhajanTitle').value;
-    const desc = document.getElementById('reportDescription').value;
-    const suggestion = document.getElementById('reportSuggestion').value;
-    const reporterName = document.getElementById('reporterName').value;
-    const reporterContact = document.getElementById('reporterContact').value;
-
-    const checkedCats = [];
-    const catCheckboxes = document.querySelectorAll('input[name="reportCat"]:checked');
-    catCheckboxes.forEach(cb => checkedCats.push(cb.value));
-
-    if (checkedCats.length === 0 && (!desc || !desc.trim())) {
-      alert('Please select at least one issue category above, or provide details in the description.');
-      return;
-    }
-
-    try {
-      btn.disabled = true;
-      btn.textContent = 'Submitting...';
-
-      const devId = localStorage.getItem('bp_device_id') || '';
-      const res = await fetch('/api/reports/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          master_id: masterId,
-          bhajan_title: bhajanTitle,
-          categories: checkedCats,
-          description: desc,
-          suggested_correction: suggestion,
-          reporter_name: reporterName,
-          reporter_contact: reporterContact,
-          visitor_id: devId
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to submit report');
-
-      // Save ticket code into localStorage for easy tracking
-      try {
-        const stored = JSON.parse(localStorage.getItem('bp_my_report_tickets') || '[]');
-        if (data.ticket && data.ticket.ticket_code && !stored.includes(data.ticket.ticket_code)) {
-          stored.unshift(data.ticket.ticket_code);
-          localStorage.setItem('bp_my_report_tickets', JSON.stringify(stored));
-        }
-      } catch (_) {}
-
-      // Show success screen
-      document.getElementById('createdTicketCode').textContent = data.ticket.ticket_code;
-      document.getElementById('reportFormBody').style.display = 'none';
-      document.getElementById('reportSuccessBody').style.display = 'block';
-
-      // Reset form
-      document.getElementById('bhajanReportForm').reset();
-    } catch (err) {
-      alert('Error submitting report: ' + err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Submit Report';
-    }
-  };
-
-  // Check if admin has responded to any past reports from this device
-  async function checkReportNotifications() {
-    try {
-      let storedTickets = [];
-      try {
-        storedTickets = JSON.parse(localStorage.getItem('bp_my_report_tickets') || '[]');
-      } catch (_) {}
-
-      const devId = localStorage.getItem('bp_device_id') || '';
-      if (storedTickets.length === 0 && !devId) return;
-
-      const p = [];
-      if (storedTickets.length > 0) p.push('tickets=' + encodeURIComponent(storedTickets.join(',')));
-      if (devId) p.push('visitor_id=' + encodeURIComponent(devId));
-
-      const res = await fetch('/api/reports/my-reports?' + p.join('&'));
-      const data = await res.json();
-
-      if (data && data.has_unread_reply) {
-        const dot = document.getElementById('unreadReplyDot');
-        if (dot) dot.style.display = 'block';
-      }
-    } catch (_) {}
-  }
-
-  // -------------------------------------------------------------
-  // SONGBOOK / REPERTOIRE CONTROLLER
-  // -------------------------------------------------------------
-  let isSongbookBookmarked = false;
-  let isSingerLoggedIn = false;
-
-  async function checkSongbookStatus() {
-    try {
-      const res = await fetch('/api/singer/songbook/check/<%= bhajan.id %>');
-      const data = await res.json();
-      isSingerLoggedIn = Boolean(data.loggedIn);
-      isSongbookBookmarked = Boolean(data.bookmarked);
-
-      const btn = document.getElementById('songbookBtn');
-      const icon = document.getElementById('songbookIcon');
-      const text = document.getElementById('songbookBtnText');
-      const removeBtn = document.getElementById('sbRemoveBtn');
-      const scaleInput = document.getElementById('sbCustomScale');
-      const notesInput = document.getElementById('sbNotes');
-
-      if (isSongbookBookmarked && data.bookmark) {
-        if (icon) icon.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="#7c3aed" stroke="#7c3aed" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
-        if (text) text.textContent = 'In Songbook';
-        if (btn) {
-          btn.classList.add('bookmarked');
-        }
-        if (removeBtn) removeBtn.style.display = 'inline-block';
-        if (scaleInput && data.bookmark.custom_scale) scaleInput.value = data.bookmark.custom_scale;
-        if (notesInput && data.bookmark.notes) notesInput.value = data.bookmark.notes;
-      } else {
-        if (icon) icon.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
-        if (text) text.textContent = 'Songbook';
-        if (btn) {
-          btn.classList.remove('bookmarked');
-        }
-        if (removeBtn) removeBtn.style.display = 'none';
-      }
-    } catch (_) {}
-  }
-
-  window.openSongbookModal = function() {
-    const modal = document.getElementById('songbookModal');
-    const authNotice = document.getElementById('songbookAuthNotice');
-    const form = document.getElementById('songbookForm');
-
-    if (!isSingerLoggedIn) {
-      if (authNotice) authNotice.style.display = 'block';
-      if (form) form.style.display = 'none';
-    } else {
-      if (authNotice) authNotice.style.display = 'none';
-      if (form) form.style.display = 'block';
-    }
-
-    if (modal) {
-      if (window.BPModal && window.BPModal.teleport) window.BPModal.teleport(modal);
-      modal.style.display = 'flex';
-    }
-  };
-
-  window.closeSongbookModal = function() {
-    const modal = document.getElementById('songbookModal');
-    if (modal) modal.style.display = 'none';
-  };
-
-  window.handleSongbookFormSubmit = async function(e) {
-    e.preventDefault();
-    const btn = document.getElementById('sbSaveBtn');
-    const masterId = document.getElementById('sbMasterId').value;
-    const customScale = document.getElementById('sbCustomScale').value;
-    const notes = document.getElementById('sbNotes').value;
-
-    try {
-      btn.disabled = true;
-      btn.textContent = 'Saving...';
-
-      let endpoint = isSongbookBookmarked ? '/api/singer/songbook/update' : '/api/singer/songbook/toggle';
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ master_id: masterId, custom_scale: customScale, notes: notes })
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to save');
-
-      await checkSongbookStatus();
-      closeSongbookModal();
-    } catch (err) {
-      alert('Error: ' + err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Save to Songbook';
-    }
-  };
-
-  window.handleSongbookRemove = async function() {
-    const ok = window.BPSheet
-      ? await window.BPSheet.confirm('Remove this bhajan from your Songbook?', { isDestructive: true })
-      : confirm('Remove this bhajan from your Songbook?');
-    if (!ok) return;
-    try {
-      const res = await fetch('/api/singer/songbook/toggle', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ master_id: '<%= bhajan.id %>' })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to remove');
-
-      await checkSongbookStatus();
-      closeSongbookModal();
-    } catch (err) {
-      alert('Error: ' + err.message);
-    }
-  };
-
-  // Run on page load
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() { 
-      applySize(currentSize);
-      applyFrameState(isFrameActive);
-      applyAlignment(isLeftAligned);
-      checkReportNotifications();
-      checkSongbookStatus();
-    });
-  } else {
-    applySize(currentSize);
-    applyFrameState(isFrameActive);
-    applyAlignment(isLeftAligned);
-    checkReportNotifications();
-    checkSongbookStatus();
-  }
-})();
-</script>

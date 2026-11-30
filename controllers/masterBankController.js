@@ -2,7 +2,7 @@ const MasterBhajan = require("../models/MasterBhajan");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const sequelize = require("../config/database");
 const { Sequelize, Op } = require("sequelize");
-const { invalidateMissingCount } = require("../services/helpers");
+const { invalidateMissingCount, getWesternScale, getLocalDateStr } = require("../services/helpers");
 const {
   getMasterCatalog,
   invalidateMasterCache,
@@ -66,7 +66,8 @@ exports.showMasterBank = async (req, res) => {
       voice: singer && /^f/i.test(String(singer.gender || "")) ? "f" : "m",
       savedIds,
       practise,
-      titleLetter
+      titleLetter,
+      westernKey: getWesternScale
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showMasterBank error:`, error);
@@ -487,6 +488,58 @@ exports.reconcileBhajan = async (req, res) => {
   }
 };
 
+// The signed-in singer and one bhajan (redesign R2.5): saved or not (with the pitch and notes they keep for it), how
+// often they sang it here and when last (their past bhajans, matched by name and by the bhajan or its title), the
+// next session they marked it for, and the pitch the page offers them first: the one they keep, else the one they
+// last sang it in, else their usual pitch, else the bhajan's own pitch for their voice.
+async function singerWithBhajan(singer, bhajan) {
+  if (!singer || !singer.id) return null;
+  const today = getLocalDateStr();
+  const lower = (col) => sequelize.fn("lower", sequelize.fn("trim", sequelize.col(col)));
+  const [bookmark, rows] = await Promise.all([
+    SingerBookmark.findOne({ where: { singer_id: singer.id, master_id: bhajan.id }, raw: true }),
+    BhajanSubmission.findAll({
+      where: {
+        [Op.and]: [
+          sequelize.where(lower("singer_name"), String(singer.name || "").trim().toLowerCase()),
+          {
+            [Op.or]: [
+              { master_id: bhajan.id },
+              sequelize.where(lower("title"), String(bhajan.title || "").trim().toLowerCase())
+            ]
+          }
+        ]
+      },
+      attributes: ["session_date", "scale"],
+      order: [["session_date", "DESC"]],
+      raw: true
+    })
+  ]);
+  const sung = rows.filter((r) => String(r.session_date) < today);
+  const coming = rows.filter((r) => String(r.session_date) >= today);
+  const female = /^f/i.test(String(singer.gender || ""));
+  const kept = String((bookmark && bookmark.custom_scale) || "").trim();
+  const last = sung.length ? String(sung[0].scale || "").trim() : "";
+  const usual = String(singer.preferred_scale || "").trim();
+  const voice = String((female ? bhajan.shruti_female : bhajan.shruti) || "").trim();
+  const pick = [
+    [kept, "saved"],
+    [last, "last"],
+    [usual, "usual"],
+    [voice, "voice"]
+  ].find(([scale]) => scale && scale !== "-");
+  return {
+    saved: Boolean(bookmark),
+    keptScale: kept,
+    notes: String((bookmark && bookmark.notes) || ""),
+    sungCount: sung.length,
+    lastSung: sung.length ? String(sung[0].session_date) : null,
+    nextMarked: coming.length ? String(coming[coming.length - 1].session_date) : null,
+    pitch: pick ? { scale: pick[0], source: pick[1] } : null,
+    female
+  };
+}
+
 exports.showBhajanDetails = async (req, res) => {
   try {
     const rawId = req.params.id;
@@ -531,13 +584,18 @@ exports.showBhajanDetails = async (req, res) => {
     }
 
     const isAdmin = !!(req.session && (req.session.adminUserId || req.session.admin));
+    const singer = (req.session && req.session.singer) || null;
+    const mine = await singerWithBhajan(singer, bhajan);
 
     res.render("bhajan-details", {
       bhajan,
-      pageTitle: `${bhajan.title} — Lyrics & Details`,
-      pageCSS: "bhajan-details.css",
+      pageTitle: bhajan.title,
+      pageCSS: null,
       page: "bhajan-details",
-      isAdmin
+      isAdmin,
+      isSinger: Boolean(mine),
+      mine,
+      westernKey: getWesternScale
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error in showBhajanDetails:`, error);

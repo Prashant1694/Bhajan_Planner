@@ -32,7 +32,8 @@ test("Native Layer: native.css comes after today's sheets in both layouts; only 
     "/css/sandhya/tokens.css",
     "/css/sandhya/base.css",
     "/css/sandhya/components.css",
-    "/css/sandhya/pages/singer.css"
+    "/css/sandhya/pages/singer.css",
+    "/css/print.css"
   ]);
   assert.deepStrictEqual(sheetsAfterNative(appShell, "views/app-shell.ejs"), [
     "/css/legacy-bridge.css",
@@ -40,7 +41,8 @@ test("Native Layer: native.css comes after today's sheets in both layouts; only 
     "/css/sandhya/base.css",
     "/css/sandhya/components.css",
     "/css/sandhya/shell.css",
-    "/css/sandhya/pages/singer.css"
+    "/css/sandhya/pages/singer.css",
+    "/css/print.css"
   ]);
 });
 
