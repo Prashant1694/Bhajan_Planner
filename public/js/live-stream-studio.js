@@ -183,6 +183,19 @@
   let recStatsTimer = null;
   // Stop Recording is running: the bridge reporting "idle" meanwhile is that stop, not one by itself.
   let stoppingRecording = false;
+  // The start in progress ({ key, label }): one at a time, so a second click no longer started a second engine,
+  // take or broadcast beside the first (audit P7.2).
+  let startingAction = null;
+  // Each of these restarts the audio engine (Restart / Switch Input, the driver, the input, the sample rate, the
+  // buffer, the test file): 0.5 to 4 s of silence in the stream and the stems, and 44.1 kHz into the 48 kHz
+  // encoder played about 9% fast. Locked while on air or recording (audit P7.1).
+  const ENGINE_RESTART_CONTROL_IDS = [
+    "lsSoundcheckBtn", "lsCaptureBackendSelect", "lsAudioInputSelect", "lsHwSampleRateSelect", "lsHwBufferSelect",
+    "lsUseTestFileBtn"
+  ];
+  // How long the page waits for a bridge to answer. With no bridge the connection fails at once (about 10 ms);
+  // a bridge busy listing its devices took longer than the 650 ms it had, and was missed at load (audit P7.2b).
+  const BRIDGE_PROBE_TIMEOUT_MS = 2500;
   let bridgeAutoStopSeen = false;
   let lastSpaceCheckAt = 0;
   // Set by the recording controls below (the telemetry handler is outside their scope).
@@ -253,6 +266,22 @@
     box.textContent = text;
     box.style.borderColor = isError ? "var(--studio-danger)" : "var(--studio-accent-border)";
     box.style.color = isError ? "var(--studio-danger)" : "var(--studio-text)";
+  }
+
+  // Opens a recording in the DAW; the button that asked waits (disabled) until it is open, and a failure is said
+  // instead of lost (audit P7.2).
+  async function openRecordingInDaw(recResult, btn) {
+    const daw = window.LiveStudioDaw;
+    if (!daw || typeof daw.openFromRecording !== "function") return false;
+    if (btn) btn.disabled = true;
+    try {
+      return await daw.openFromRecording(recResult);
+    } catch (err) {
+      showStudioMessage("Could not open the recording in the DAW: " + (err && err.message ? err.message : err), true);
+      return false;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   function buildImpulseResponse(ctx, seconds) {
@@ -2293,7 +2322,11 @@
   async function initAudioEngine(requestedMode) {
     const backendSel = $("lsCaptureBackendSelect");
     const defaultBackendMode = backendSel && backendSel.value === "asio" ? "asio" : "device";
-    const mode = requestedMode || activeSourceMode || defaultBackendMode;
+    // A running engine keeps its source (the browser input, the bridge or a test file); one that is not running
+    // starts on the driver the selector shows. It started on the last source used instead: with the bridge found
+    // and selected at load, Start Rec or Go Live without a soundcheck went through the browser, without the
+    // bridge's bit-exact stems (audit P7.2b).
+    const mode = requestedMode || (audioCtx ? activeSourceMode : defaultBackendMode);
     const requestedRate = Number($("lsHwSampleRateSelect")?.value || 48000);
     const requestedLatencyHint = ($("lsHwBufferSelect")?.value || "interactive");
     if (
@@ -2798,10 +2831,6 @@
   function updateHeroStatusUi() {
     const orb = $("lsStatusOrb");
     const statusText = $("lsStatusText");
-    const goLiveBtn = $("lsGoLiveBtn");
-    const stopBtn = $("lsStopBtn");
-    const bitrateSel = $("lsBitrateSelect");
-    const soundcheckBtn = $("lsSoundcheckBtn");
 
     if (orb) {
       orb.classList.toggle("is-live", isLive);
@@ -2812,7 +2841,11 @@
       listenerChip.classList.toggle("live-active", Boolean(isLive));
     }
     if (statusText) {
-      if (isLive && broadcastStatus === "reconnecting") {
+      if (broadcastStatus === "starting") {
+        statusText.textContent = "Starting the broadcast…";
+      } else if (broadcastStatus === "stopping") {
+        statusText.textContent = "Ending the broadcast…";
+      } else if (isLive && broadcastStatus === "reconnecting") {
         statusText.textContent = "ON AIR · Reconnecting to the relay…";
       } else if (isLive) {
         statusText.textContent = "ON AIR · Streaming Live";
@@ -2822,11 +2855,113 @@
         statusText.textContent = "Offline — Ready to Connect Interface";
       }
     }
-    if (goLiveBtn) goLiveBtn.disabled = isLive;
-    if (stopBtn) stopBtn.disabled = !isLive;
-    if (bitrateSel) bitrateSel.disabled = isLive;
+    renderStudioControls();
+  }
+
+  function isRecordingNow() {
+    const R = window.LiveStudioRecorder;
+    return Boolean(R && typeof R.isRecording === "function" && R.isRecording());
+  }
+
+  // Why the audio engine may not be restarted now ("" when it may): on air, recording, saving a recording.
+  function engineBusyReason() {
+    if (stoppingRecording) return "Locked while the recording is being saved.";
+    const recording = isRecordingNow();
+    if (!isLive && !recording) return "";
+    const what = isLive && recording ? "on air and recording" : isLive ? "on air" : "recording";
+    const gap = isLive && recording ? "the stream and the stems" : isLive ? "the stream" : "the stems";
+    const first = isLive && recording
+      ? "End the stream and stop the recording first."
+      : isLive ? "End the stream first." : "Stop the recording first.";
+    return `Locked while ${what}: changing the input, driver, sample rate or buffer restarts the audio engine and ` +
+      `leaves a gap in ${gap}. ${first}`;
+  }
+
+  function engineLockReason() {
+    return startingAction ? `${startingAction.label} Wait for it to finish.` : engineBusyReason();
+  }
+
+  // One start at a time: the controls are locked at once and the clicked button says what is happening; all of
+  // them come back when it ends, also when it fails (audit P7.2).
+  async function runStartAction(key, label, fn) {
+    if (startingAction) return undefined;
+    startingAction = { key, label };
+    renderStudioControls();
+    try {
+      return await fn();
+    } finally {
+      startingAction = null;
+      renderStudioControls();
+    }
+  }
+
+  // A button's own label (its <span> when it has one, next to an icon), written only when it changes.
+  function setButtonLabel(btn, text) {
+    const target = btn.querySelector("span") || btn;
+    if (target.textContent !== text) target.textContent = text;
+  }
+
+  function idleButtonLabel(btn) {
+    if (!btn.dataset.idleLabel) btn.dataset.idleLabel = (btn.querySelector("span") || btn).textContent.trim();
+    return btn.dataset.idleLabel;
+  }
+
+  // Which of the studio's start, stop and restart controls can be used now, in one place (audit P7.1, P7.2).
+  function renderStudioControls() {
+    const reason = engineLockReason();
+    ENGINE_RESTART_CONTROL_IDS.forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      if (el.dataset.idleTitle === undefined) el.dataset.idleTitle = el.getAttribute("title") || "";
+      el.disabled = Boolean(reason) || (id === "lsUseTestFileBtn" && !testFileObj);
+      const title = reason || el.dataset.idleTitle;
+      if (!title) el.removeAttribute("title");
+      else if (el.getAttribute("title") !== title) el.setAttribute("title", title);
+    });
+    const note = $("lsEngineLockNote");
+    if (note) {
+      const text = startingAction ? "" : reason;
+      if (note.textContent !== text) note.textContent = text;
+      note.classList.toggle("ls-is-hidden", !text);
+    }
+
+    const busy = startingAction ? startingAction.key : "";
+    const recording = isRecordingNow();
+    const broadcastMoving = broadcastStatus === "starting" || broadcastStatus === "stopping";
+    const soundcheckBtn = $("lsSoundcheckBtn");
     if (soundcheckBtn) {
-      soundcheckBtn.textContent = audioCtx ? "Restart / Switch Input" : "Start Audio Soundcheck";
+      setButtonLabel(soundcheckBtn, busy === "soundcheck"
+        ? "Connecting…"
+        : (audioCtx ? "Restart / Switch Input" : "Start Audio Soundcheck"));
+    }
+    const testFileBtn = $("lsUseTestFileBtn");
+    if (testFileBtn) setButtonLabel(testFileBtn, busy === "testfile" ? "Starting…" : idleButtonLabel(testFileBtn));
+    const goLiveBtn = $("lsGoLiveBtn");
+    if (goLiveBtn) {
+      goLiveBtn.disabled = isLive || Boolean(busy) || broadcastMoving;
+      setButtonLabel(goLiveBtn, busy === "golive" ? "Starting…" : idleButtonLabel(goLiveBtn));
+    }
+    const stopBtn = $("lsStopBtn");
+    if (stopBtn) {
+      stopBtn.disabled = !isLive;
+      setButtonLabel(stopBtn, broadcastStatus === "stopping" ? "Ending…" : idleButtonLabel(stopBtn));
+    }
+    const bitrateSel = $("lsBitrateSelect");
+    if (bitrateSel) bitrateSel.disabled = isLive || Boolean(busy) || broadcastMoving;
+    const startRecBtn = $("lsStartRecOnlyBtn");
+    if (startRecBtn) {
+      startRecBtn.disabled = recording || stoppingRecording || Boolean(busy);
+      setButtonLabel(startRecBtn, busy === "rec" ? "Starting…" : idleButtonLabel(startRecBtn));
+    }
+    const recLiveBtn = $("lsRecordAndLiveBtn");
+    if (recLiveBtn) {
+      recLiveBtn.disabled = recording || stoppingRecording || isLive || Boolean(busy) || broadcastMoving;
+      setButtonLabel(recLiveBtn, busy === "reclive" ? "Starting…" : idleButtonLabel(recLiveBtn));
+    }
+    const stopRecBtn = $("lsStopRecBtn");
+    if (stopRecBtn) {
+      stopRecBtn.disabled = !recording || stoppingRecording;
+      setButtonLabel(stopRecBtn, stoppingRecording ? "Saving…" : idleButtonLabel(stopRecBtn));
     }
   }
 
@@ -3194,10 +3329,18 @@
     }
   }
 
+  // Finding the bridge selects it for the next start of the engine. The selector shows the driver a running engine
+  // uses, so it is not switched under one: it was, and Start Rec then recorded through the browser while the
+  // selector said Bridge (audit P7.2b). Soundcheck switches a running input to the bridge by itself.
+  function selectBridgeForNextStart() {
+    const sel = $("lsCaptureBackendSelect");
+    if (sel && !audioCtx) sel.value = "asio";
+  }
+
   // Passive monitor: device info, pin levels and per-pin audio (BPMC) without taking the capture role.
   const monitorRouter = BridgeProto.createBridgeMessageRouter({
     "bridge-info": (msg) => {
-      if ($("lsCaptureBackendSelect")) $("lsCaptureBackendSelect").value = "asio";
+      selectBridgeForNextStart();
       handleBridgeInfoMeta(msg);
     },
     "input-levels": (msg) => handleLivePinLevelsMessage(msg),
@@ -3369,7 +3512,7 @@
     lastPassiveBridgeProbeAt = Date.now();
     if (asioSocket && asioSocket.readyState === 1) return { active: true };
     if (bridgeMonitorSocket && bridgeMonitorSocket.readyState === 1) {
-      if (switchBackendIfFound && $("lsCaptureBackendSelect")) $("lsCaptureBackendSelect").value = "asio";
+      if (switchBackendIfFound) selectBridgeForNextStart();
       return activeDetectedChannelCount > 0
         ? { cleanName: activeDetectedDeviceName, hostApi: activeDetectedDriverName, channels: activeDetectedChannelCount }
         : { active: true };
@@ -3387,15 +3530,13 @@
         if (val) connectPassiveBridgeMonitor();
         resolve(val);
       };
-      const timer = setTimeout(() => done(null), 650);
+      const timer = setTimeout(() => done(null), BRIDGE_PROBE_TIMEOUT_MS);
       try {
         sock = new WebSocket(BridgeProto.bridgeUrl("monitor"));
         sock.onmessage = (ev) => BridgeProto.createBridgeMessageRouter({
           "bridge-info": (meta) => {
             clearTimeout(timer);
-            if (switchBackendIfFound && $("lsCaptureBackendSelect")) {
-              $("lsCaptureBackendSelect").value = "asio";
-            }
+            if (switchBackendIfFound) selectBridgeForNextStart();
             handleBridgeInfoMeta(meta);
             done(meta);
           }
@@ -3557,8 +3698,11 @@
       };
     }
     if ($("lsCaptureBackendSelect")) {
-      $("lsCaptureBackendSelect").onchange = async function () {
-        const nextMode = this.value === "asio" ? "asio" : "device";
+      $("lsCaptureBackendSelect").onchange = function () {
+        return runStartAction("backend", "Switching the capture driver…", () => switchCaptureBackend(this.value));
+      };
+      const switchCaptureBackend = async (value) => {
+        const nextMode = value === "asio" ? "asio" : "device";
         activeSourceMode = nextMode;
         if (nextMode === "asio") {
           await probeLocalAudioBridge(false);
@@ -3589,7 +3733,12 @@
     }
 
     if ($("lsSoundcheckBtn")) {
-      $("lsSoundcheckBtn").onclick = async () => {
+      $("lsSoundcheckBtn").onclick = () => runStartAction("soundcheck", "Connecting the audio input…", async () => {
+        const busyReason = engineBusyReason();
+        if (busyReason) {
+          showStudioMessage(busyReason, true);
+          return;
+        }
         const drawer = $("lsSoundcheckDrawer");
         if (drawer) {
           drawer.classList.remove("ls-is-hidden");
@@ -3598,7 +3747,9 @@
         }
         try {
           if ($("lsCaptureBackendSelect")?.value !== "asio") {
-            await probeLocalAudioBridge(true);
+            // Soundcheck prefers the bridge, also when it restarts an input that is running.
+            const found = await probeLocalAudioBridge(true);
+            if (found && $("lsCaptureBackendSelect")) $("lsCaptureBackendSelect").value = "asio";
           }
           const targetMode =
             $("lsCaptureBackendSelect") && $("lsCaptureBackendSelect").value === "asio"
@@ -3618,18 +3769,20 @@
         } catch (err) {
           showStudioMessage("Audio input error: " + err.message, true);
         }
-      };
+      });
     }
 
-    const reinitOnHwParamChange = async () => {
-      if (!audioCtx) return;
-      try {
-        await releaseAudioEngine();
-        await initAudioEngine(activeSourceMode);
-        showStudioMessage("Reconfigured audio interface sample rate / buffer settings.", false);
-      } catch (err) {
-        showStudioMessage("Hardware reconfig failed: " + err.message, true);
-      }
+    const reinitOnHwParamChange = () => {
+      if (!audioCtx) return undefined;
+      return runStartAction("hw", "Applying the sample rate and buffer…", async () => {
+        try {
+          await releaseAudioEngine();
+          await initAudioEngine(activeSourceMode);
+          showStudioMessage("Reconfigured audio interface sample rate / buffer settings.", false);
+        } catch (err) {
+          showStudioMessage("Hardware reconfig failed: " + err.message, true);
+        }
+      });
     };
     if ($("lsHwSampleRateSelect")) $("lsHwSampleRateSelect").onchange = reinitOnHwParamChange;
     if ($("lsHwBufferSelect")) $("lsHwBufferSelect").onchange = reinitOnHwParamChange;
@@ -3678,19 +3831,23 @@
         testFileObj = file;
         if (file) {
           testFileUrl = URL.createObjectURL(file);
-          if ($("lsUseTestFileBtn")) $("lsUseTestFileBtn").disabled = false;
           if ($("lsTestFileStatus")) {
             $("lsTestFileStatus").textContent = `Loaded: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
           }
-        } else {
-          if ($("lsUseTestFileBtn")) $("lsUseTestFileBtn").disabled = true;
-          if ($("lsTestFileStatus")) $("lsTestFileStatus").textContent = "No test file selected";
+        } else if ($("lsTestFileStatus")) {
+          $("lsTestFileStatus").textContent = "No test file selected";
         }
+        renderStudioControls();
       };
     }
 
     if ($("lsUseTestFileBtn")) {
-      $("lsUseTestFileBtn").onclick = async () => {
+      $("lsUseTestFileBtn").onclick = () => runStartAction("testfile", "Starting the test file…", async () => {
+        const busyReason = engineBusyReason();
+        if (busyReason) {
+          showStudioMessage(busyReason, true);
+          return;
+        }
         try {
           activeSourceMode = "file";
           await releaseAudioEngine();
@@ -3717,7 +3874,7 @@
         } catch (err) {
           showStudioMessage("Test file error: " + err.message, true);
         }
-      };
+      });
     }
 
     if ($("lsTestFilePauseBtn")) {
@@ -4141,7 +4298,12 @@
 
     if ($("lsSavePresetBtn")) {
       $("lsSavePresetBtn").onclick = async function () {
-        const name = window.prompt("Enter a name for this EQ & Effects preset:", "Mandir Custom Mix");
+        const answer = await UiKit.askInPage({
+          title: "Save the preset",
+          fields: [{ label: "Name of this EQ and effects preset", value: "Mandir Custom Mix", required: true }],
+          okLabel: "Save"
+        });
+        const name = answer ? answer[0] : "";
         if (!name || !name.trim()) return;
         try {
           const res = await fetch("/api/admin/live-stream/presets", {
@@ -4168,7 +4330,7 @@
         const selId = $("lsPresetSelect") ? $("lsPresetSelect").value : "";
         const chosen = presets.find((p) => p.id === selId);
         if (!chosen || chosen.isBuiltIn || !chosen.dbId) return;
-        if (!window.confirm(`Delete custom preset "${chosen.name}"?`)) return;
+        if (!(await UiKit.confirmInPage(`Delete custom preset "${chosen.name}"?`, { title: "Delete the preset", okLabel: "Delete", danger: true }))) return;
         try {
           const res = await fetch(`/api/admin/live-stream/presets/${chosen.dbId}`, {
             method: "DELETE",
@@ -4185,7 +4347,7 @@
       };
     }
 
-    if ($("lsGoLiveBtn")) $("lsGoLiveBtn").onclick = goLive;
+    if ($("lsGoLiveBtn")) $("lsGoLiveBtn").onclick = () => runStartAction("golive", "Starting the broadcast…", goLive);
     if ($("lsStopBtn")) $("lsStopBtn").onclick = stopBroadcast;
     if ($("lsClearNowSingingBtn")) $("lsClearNowSingingBtn").onclick = () => setNowSingingItem(null);
 
@@ -4255,9 +4417,7 @@
         pill.classList.remove("ls-rec-pill-warn");
         pill.title = "";
       }
-      if ($("lsStartRecOnlyBtn")) $("lsStartRecOnlyBtn").disabled = recording;
-      if ($("lsRecordAndLiveBtn")) $("lsRecordAndLiveBtn").disabled = recording || isLive;
-      if ($("lsStopRecBtn")) $("lsStopRecBtn").disabled = !recording;
+      renderStudioControls();
       // No deleting a recording while recording or live (the click checks again).
       const delBtn = $("lsVaultDeleteBtn");
       if (delBtn) {
@@ -4538,10 +4698,12 @@
     async function stopRecordingWorkflow() {
       if (!window.LiveStudioRecorder || !window.LiveStudioRecorder.isRecording() || stoppingRecording) return;
       stoppingRecording = true;
+      renderStudioControls();
       try {
         await finishRecordingWorkflow();
       } finally {
         stoppingRecording = false;
+        renderStudioControls();
       }
     }
     requestRecordingStop = stopRecordingWorkflow;
@@ -4609,9 +4771,7 @@
             openDawBtn.type = "button";
             openDawBtn.className = "ls-btn ls-btn-primary";
             openDawBtn.textContent = "Edit in Post-Production DAW →";
-            openDawBtn.onclick = () => {
-              if (window.LiveStudioDaw) window.LiveStudioDaw.openFromRecording(res);
-            };
+            openDawBtn.onclick = () => openRecordingInDaw(res, openDawBtn);
             dlList.appendChild(openDawBtn);
           }
           if (Array.isArray(res.fallbackDownloads)) {
@@ -4691,7 +4851,7 @@
         }
 
         if ($("lsAutoOpenDawCheck")?.checked && window.LiveStudioDaw && (res.dryCh1File || res.dryCh2File || res.masterFile)) {
-          window.LiveStudioDaw.openFromRecording(res);
+          openRecordingInDaw(res, null);
         }
         updateResourceStrip();
       } catch (err) {
@@ -4745,10 +4905,11 @@
     }
 
     if ($("lsStartRecOnlyBtn")) {
-      $("lsStartRecOnlyBtn").onclick = () => startRecordingWorkflow(false);
+      $("lsStartRecOnlyBtn").onclick = () => runStartAction("rec", "Starting the recording…", () => startRecordingWorkflow(false));
     }
     if ($("lsRecordAndLiveBtn")) {
-      $("lsRecordAndLiveBtn").onclick = () => startRecordingWorkflow(true);
+      $("lsRecordAndLiveBtn").onclick = () =>
+        runStartAction("reclive", "Starting the recording and the broadcast…", () => startRecordingWorkflow(true));
     }
     if ($("lsStopRecBtn")) {
       $("lsStopRecBtn").onclick = stopRecordingWorkflow;
@@ -4784,20 +4945,28 @@
     }
 
     if ($("lsAddManualTsBtn")) {
-      $("lsAddManualTsBtn").onclick = () => {
-        const title = window.prompt("Bhajan Title for timestamp marker:", "");
-        if (!title || !title.trim()) return;
-        const singer = window.prompt("Singer Name:", "Samiti Singer") || "Samiti Singer";
+      $("lsAddManualTsBtn").onclick = async () => {
+        // The recording's time when the button was pressed (it goes on while the question is open).
         const defaultSec =
           window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording()
             ? window.LiveStudioRecorder.getStats().elapsedSeconds
             : 0;
-        const timeStr = window.prompt("Start Timestamp (MM:SS):", formatTsMmSs(defaultSec));
-        if (timeStr === null) return;
+        const answer = await UiKit.askInPage({
+          title: "Add a bhajan marker",
+          fields: [
+            { label: "Bhajan title", value: "", required: true },
+            { label: "Singer", value: "Samiti Singer" },
+            { label: "Start (MM:SS)", value: formatTsMmSs(defaultSec) }
+          ],
+          okLabel: "Add marker"
+        });
+        if (!answer) return;
+        const [title, singer, timeStr] = answer;
+        if (!title.trim()) return;
         capturedTimestamps.push({
           submission_id: null,
           bhajan_title: title.trim(),
-          singer_name: singer.trim(),
+          singer_name: singer.trim() || "Samiti Singer",
           deity: "",
           start_seconds: parseTsInputToSeconds(timeStr)
         });
@@ -4860,7 +5029,11 @@
           const mc = window.LiveStreamMarkers.checkMarkers(capturedTimestamps, { plan: bhajansList, durationSec: publishDurationSec || 0 });
           mc.issues.filter((x) => x.type === "outside").forEach((x) => problems.push(`- Bhajan markers: ${x.message}`));
         }
-        if (problems.length && !window.confirm(`The quality checks found problems:\n${problems.join("\n")}\n\nUpload anyway?`)) {
+        if (problems.length && !(await UiKit.confirmInPage(`The quality checks found problems:\n${problems.join("\n")}\n\nUpload anyway?`, {
+          title: "Upload with these problems?",
+          okLabel: "Upload anyway",
+          danger: true
+        }))) {
           showStudioMessage("Upload cancelled. Fix the issues listed and render again.", true);
           return;
         }
@@ -5215,9 +5388,7 @@
 
     if ($("lsDawAutoLoadRecBtn")) {
       $("lsDawAutoLoadRecBtn").onclick = () => {
-        if (lastRecordedResult && window.LiveStudioDaw) {
-          window.LiveStudioDaw.openFromRecording(lastRecordedResult);
-        }
+        if (lastRecordedResult) openRecordingInDaw(lastRecordedResult, $("lsDawAutoLoadRecBtn"));
       };
     }
 
@@ -5702,6 +5873,11 @@
 
         if (openBtn) {
           openBtn.onclick = async () => {
+            // Opening it switches the session the recorder works on: not while another one is still opening.
+            if (window.LiveStudioDaw && typeof window.LiveStudioDaw.isOpening === "function" && window.LiveStudioDaw.isOpening()) {
+              showStudioMessage("A session is still opening in the DAW. Wait for it to finish.", true);
+              return;
+            }
             openBtn.disabled = true;
             try {
               // The DAW's pending edits go into the session open until now, before it switches.
@@ -5720,7 +5896,7 @@
                 $("lsDawAutoLoadRecBtn").disabled = !(loaded.dryCh1File || loaded.dryCh2File || loaded.masterFile);
               }
               if (window.LiveStudioDaw && typeof window.LiveStudioDaw.openFromRecording === "function") {
-                await window.LiveStudioDaw.openFromRecording(loaded);
+                if ((await window.LiveStudioDaw.openFromRecording(loaded)) === false) return;
               }
               showStudioMessage(`Recovered recording "${latest.sessionUid}" from the ${latest.storage === "user_folder" ? "chosen SSD folder" : "Default SSD Vault"} into the DAW (session date ${loaded.sessionDate}).`, false);
             } catch (err) {

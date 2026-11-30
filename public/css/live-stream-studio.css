@@ -3531,6 +3531,63 @@ details[open] > summary .ls-io-chevron {
   display: none;
 }
 
+/* Questions asked inside the page (audit P7.3): a modal <dialog> placed in the studio, so it has the
+   studio's theme; it replaces window.prompt / confirm, which stopped the broadcast while open. */
+.ls-ask-dialog {
+  /* centred like any modal dialog (style.css's "* { margin: 0 }" took the browser's auto margins away) */
+  margin: auto;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 18px 18px 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--ls-radius-lg);
+  background: var(--studio-panel-elevated);
+  color: var(--studio-text);
+  box-shadow: var(--studio-popover-shadow);
+  font-family: var(--ls-font);
+  font-size: 13px;
+}
+
+.ls-ask-dialog::backdrop {
+  background: rgba(8, 6, 28, 0.45);
+}
+
+.ls-ask-dialog .ls-ask-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--studio-text);
+}
+
+.ls-ask-dialog .ls-ask-message {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+  line-height: 1.45;
+  color: var(--studio-text-secondary);
+}
+
+.ls-ask-dialog .ls-ask-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--studio-text-secondary);
+}
+
+.ls-ask-dialog .ls-ask-field .ls-input {
+  width: 100%;
+}
+
+.ls-ask-dialog .ls-ask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .ls-fallback-links {
   display: flex;
   flex-direction: column;

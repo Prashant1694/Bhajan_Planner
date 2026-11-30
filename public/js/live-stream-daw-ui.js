@@ -42,6 +42,8 @@
   let enginePreview = null;
   let lastRenderUsedMixEngine = false;
   let isPlaying = false;
+  // The session openFromRecording is opening: one at a time (audit P7.2).
+  let openingSession = null;
   let playStartTimelineSec = 0;
   let playStartCtxTime = 0;
   let playheadSec = 0;
@@ -600,12 +602,65 @@
     return UiKit.prepareHiDpiCanvas(canvas, fallbackW, fallbackH);
   }
 
+  // Decoding and making buffers need no audio device: an OfflineAudioContext (a realtime one held the device and
+  // an audio thread for the page's whole life; audit P7.9).
   function getDecodeContext() {
     if (!decodeCtx) {
+      const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
       const Ctx = window.AudioContext || window.webkitAudioContext;
-      decodeCtx = new Ctx({ sampleRate: 48000 });
+      decodeCtx = Offline ? new Offline(2, 1, 48000) : new Ctx({ sampleRate: 48000 });
     }
     return decodeCtx;
+  }
+
+  // Decoded audio that no clip uses (on the timeline or in an undo or redo step) is let go, with its source.
+  function pruneUnusedSources() {
+    const used = new Set();
+    const note = (clips) => (clips || []).forEach((c) => {
+      if (c && c.sourceId) used.add(c.sourceId);
+    });
+    note(state.clips);
+    (state.undoStack || []).forEach((step) => note(step.clips));
+    (state.redoStack || []).forEach((step) => note(step.clips));
+    Object.keys(sourceBuffers).forEach((id) => {
+      if (!used.has(id)) delete sourceBuffers[id];
+    });
+    Object.keys(state.sources || {}).forEach((id) => {
+      if (!used.has(id)) delete state.sources[id];
+    });
+  }
+
+  // The live stream copy of the session that was open: its audio element and object URL go with it.
+  function releaseReferenceTrack() {
+    const r = referenceTrack;
+    referenceTrack = null;
+    if (!r) return;
+    if (r.timer) window.clearInterval(r.timer);
+    if (r.audioEl) {
+      try {
+        r.audioEl.pause();
+        r.audioEl.removeAttribute("src");
+        r.audioEl.load();
+      } catch { }
+    }
+    if (r.url) URL.revokeObjectURL(r.url);
+  }
+
+  // Opening another session lets the previous one's audio go (audit P7.9): its decoded stems stayed in memory
+  // (about 1.4 GB for two hours) beside the new ones, B lined the live copy up against them, and a frozen track
+  // played the old session's render. Its undo steps go too: they name audio that is no longer loaded.
+  function forgetPreviousSessionAudio() {
+    if (isPlaying) stopPreviewPlayback();
+    Object.keys(frozenTrackBuffers).forEach((id) => {
+      delete frozenTrackBuffers[id];
+    });
+    (state.tracks || []).forEach((tr) => {
+      if (tr.frozen) tr.frozen = false;
+    });
+    state.clips = [];
+    state.undoStack = [];
+    state.redoStack = [];
+    pruneUnusedSources();
   }
 
   function formatTimecode(sec, includeTenths) {
@@ -861,6 +916,7 @@
       const audioBuf = await decodeAudioFile(file);
       if (!appendMode && !targetTrackId) {
         state.clips = [];
+        pruneUnusedSources();
       }
       const srcId = Engine.addSource(state, {
         name: file.name,
@@ -1003,7 +1059,10 @@
     }
     if (res.failed.length > 0) {
       const list = res.failed.map((f) => `${f.name}: ${f.error}`).join("; ");
-      if (o.forExport && !window.confirm(`These VST3 effects could not be rendered and would be left out of the file:\n\n${list}\n\nExport without them?`)) {
+      if (o.forExport && !(await UiKit.confirmInPage(`These VST3 effects could not be rendered and would be left out of the file:\n\n${list}\n\nExport without them?`, {
+        title: "Export without these effects?",
+        okLabel: "Export without them"
+      }))) {
         throw new Error("Export cancelled: VST3 effects were not available.");
       }
       setStatusNotice(`VST3 bypassed (${list})`, true);
@@ -1650,8 +1709,24 @@
     );
   }
 
+  // A preview context left running after playback keeps the audio device and its thread busy: it is suspended
+  // after 20 s without playback (audit P7.9). Play resumes it.
+  let previewIdleTimer = 0;
+  let previewSuspending = null;
+  function schedulePreviewIdleSuspend() {
+    window.clearTimeout(previewIdleTimer);
+    previewIdleTimer = window.setTimeout(() => {
+      previewIdleTimer = 0;
+      if (!previewCtx || isPlaying || previewCtx.state !== "running") return;
+      previewSuspending = previewCtx.suspend().catch(() => { }).then(() => {
+        previewSuspending = null;
+      });
+    }, 20000);
+  }
+
   function stopPreviewPlayback(resetShuttle = true) {
     isPlaying = false;
+    schedulePreviewIdleSuspend();
     window.cancelAnimationFrame(previewRaf);
     stopShuttleReverse();
     if (resetShuttle) shuttleSpeed = 1.0;
@@ -2237,6 +2312,8 @@
     if (!previewCtx) {
       previewCtx = new Ctx({ sampleRate: 48000 });
     }
+    window.clearTimeout(previewIdleTimer);
+    if (previewSuspending) await previewSuspending;
     if (previewCtx.state === "suspended") {
       await previewCtx.resume();
     }
@@ -2414,9 +2491,14 @@
       titleEl.title = idx === 0
         ? "CH 1 Vocals (Lead & Chorus) — Double-click to rename"
         : "CH 2 Instruments (Harmonium, Tabla & All Instruments) — Double-click to rename";
-      titleEl.ondblclick = (ev) => {
+      titleEl.ondblclick = async (ev) => {
         ev.stopPropagation();
-        const nextName = window.prompt("Rename Track:", tr.name);
+        const answer = await UiKit.askInPage({
+          title: "Rename the track",
+          fields: [{ label: "Track name", value: tr.name, required: true }],
+          okLabel: "Rename"
+        });
+        const nextName = answer ? answer[0] : "";
         if (nextName && nextName.trim()) {
           Engine.renameTrack(state, tr.id, nextName.trim());
           updateAllDawUi();
@@ -4783,7 +4865,10 @@
     }
     if (failed.length) {
       const list = failed.map((f) => `${f.name}: ${f.error}`).join("; ");
-      if (!window.confirm(`These VST3 effects could not be loaded and would be left out of the file:\n\n${list}\n\nExport without them?`)) {
+      if (!(await UiKit.confirmInPage(`These VST3 effects could not be loaded and would be left out of the file:\n\n${list}\n\nExport without them?`, {
+        title: "Export without these effects?",
+        okLabel: "Export without them"
+      }))) {
         throw new Error("Export cancelled: VST3 effects were not available.");
       }
       setStatusNotice(`VST3 bypassed (${list})`, true);
@@ -6050,6 +6135,10 @@
     // File loaders
     if ($("lsDawLoadStemsBtn")) {
       $("lsDawLoadStemsBtn").onclick = () => {
+        if (openingSession) {
+          setStatusNotice("A session is still opening. Wait for it to finish.", true);
+          return;
+        }
         const f1 = $("lsDawFileCh1Input")?.files?.[0] || null;
         const f2 = $("lsDawFileCh2Input")?.files?.[0] || null;
         if (!f1 && !f2) {
@@ -6057,6 +6146,7 @@
           return;
         }
         state.clips = [];
+        pruneUnusedSources();
         loadDualStemFiles(f1, f2, "2-Track Stems");
       };
     }
@@ -6064,6 +6154,11 @@
     if ($("lsDawSingleFileInput")) {
       $("lsDawSingleFileInput").onchange = function () {
         const f = this.files && this.files[0];
+        if (f && openingSession) {
+          setStatusNotice("A session is still opening. Wait for it to finish.", true);
+          this.value = "";
+          return;
+        }
         if (f) loadSingleAudioFile(f, false, null);
         this.value = "";
       };
@@ -6196,13 +6291,18 @@
       };
     }
     if ($("lsDawSaveChainPresetBtn")) {
-      $("lsDawSaveChainPresetBtn").onclick = () => {
+      $("lsDawSaveChainPresetBtn").onclick = async () => {
         const targetTrack = Engine.getTrackById(state, state.selectedTrackId);
         if (!targetTrack || !Array.isArray(targetTrack.fxRack) || targetTrack.fxRack.length === 0) {
           setStatusNotice("Add at least 1 effect to this track before saving a chain preset.", true);
           return;
         }
-        const name = window.prompt("Name this custom FX chain preset:", `${targetTrack.name} Chain`);
+        const answer = await UiKit.askInPage({
+          title: "Save the FX chain preset",
+          fields: [{ label: "Preset name", value: `${targetTrack.name} Chain`, required: true }],
+          okLabel: "Save"
+        });
+        const name = answer ? answer[0] : "";
         if (!name || !name.trim()) return;
         const list = loadCustomChainPresets();
         const id = `c-${Date.now().toString(36)}`;
@@ -6333,6 +6433,25 @@
           return { part: "body", item: it, pxPerSec };
         }
         return null;
+      }
+
+      // A dragged clip edge is one Trim Clip step: the clip goes back to where the drag began, and Engine.trimClip
+      // applies the new edge, with its undo step and the markers after the clip moved with the audio. The drag
+      // changed the clip by itself: there was no undo, and the markers kept their old times, so the published
+      // timestamps were off by the trimmed length (audit P7.7).
+      function commitClipEdgeDrag(drag) {
+        const c = state.clips.find((x) => x.id === drag.clipId);
+        if (!c) return;
+        const edges = { newSourceStart: c.sourceStart, newSourceEnd: c.sourceEnd };
+        const offset = c.timelineOffsetSec;
+        c.sourceStart = drag.origSourceStart;
+        c.sourceEnd = drag.origSourceEnd;
+        if (c.trackId) c.timelineOffsetSec = drag.origTimelineOffsetSec;
+        if (!Engine.trimClip(state, drag.clipId, edges)) return;
+        // A clip on a track of its own keeps its audio in place: its left edge moved along the timeline.
+        const trimmed = state.clips.find((x) => x.id === drag.clipId);
+        if (trimmed && trimmed.trackId) trimmed.timelineOffsetSec = offset;
+        pushMarkersToStudioBridge();
       }
 
       canvas.addEventListener("contextmenu", (ev) => {
@@ -6496,6 +6615,7 @@
             origEndSec: it.timelineEnd,
             origSourceStart: it.clip.sourceStart,
             origSourceEnd: it.clip.sourceEnd,
+            origTimelineOffsetSec: it.clip.timelineOffsetSec,
             didPushUndo: false
           };
           renderClipInspector();
@@ -6592,7 +6712,9 @@
 
       window.addEventListener("mouseup", (ev) => {
         if (clipDragState) {
+          const drag = clipDragState;
           clipDragState = null;
+          if (drag.mode === "trim-left" || drag.mode === "trim-right") commitClipEdgeDrag(drag);
           setAuditionTool(activeTool);
           updateAllDawUi();
           return;
@@ -7219,7 +7341,7 @@
       };
     }
     if ($("lsDawAddMarkerBtn")) {
-      $("lsDawAddMarkerBtn").onclick = () => {
+      $("lsDawAddMarkerBtn").onclick = async () => {
         // Suggest the next bhajan of the session plan; a title that matches the plan links the marker to it.
         const plan =
           window.LiveStudioBridge && typeof window.LiveStudioBridge.getSessionBhajans === "function"
@@ -7228,7 +7350,19 @@
         const norm = (v) => String(v || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
         const markedIds = new Set((state.markers || []).map((m) => Number(m.submission_id)).filter(Boolean));
         const next = plan.find((b) => !markedIds.has(Number(b.id)));
-        const title = window.prompt("Bhajan Title at current playhead:", next ? next.title : "");
+        // Where the playhead was when the button was pressed (a playing preview goes on while the question is open).
+        const atSec = playheadSec;
+        const answer = await UiKit.askInPage({
+          title: "Add a bhajan marker",
+          message: `At ${formatTimecode(atSec)}.`,
+          fields: [
+            { label: "Bhajan title", value: next ? next.title : "", required: true },
+            { label: "Singer (empty: the plan's singer)", value: "", placeholder: (next && next.singer_name) || "Samiti Singer" }
+          ],
+          okLabel: "Add marker"
+        });
+        if (!answer) return;
+        const title = answer[0];
         if (!title || !title.trim()) return;
         const typed = norm(title);
         const match =
@@ -7237,16 +7371,13 @@
             : plan.find((b) => norm(b.title) === typed && !markedIds.has(Number(b.id))) ||
               plan.find((b) => norm(b.title) === typed) ||
               null;
-        const singer =
-          window.prompt("Singer Name:", (match && match.singer_name) || "Samiti Singer") ||
-          (match && match.singer_name) ||
-          "Samiti Singer";
+        const singer = answer[1].trim() || (match && match.singer_name) || "Samiti Singer";
         Engine.addMarker(state, {
           submission_id: match ? match.id : null,
           bhajan_title: title.trim(),
           singer_name: singer.trim(),
           deity: (match && match.deity) || "",
-          start_seconds: playheadSec
+          start_seconds: atSec
         });
         pushMarkersToStudioBridge();
         updateAllDawUi();
@@ -7402,6 +7533,51 @@
       $("lsDawRenderBtn").onclick = () => renderEditedMixToMp3();
     }
 
+    async function openSessionInDaw(recResult) {
+      const rec = window.LiveStudioRecorder;
+      // The session open until now keeps its edits (saved into its own folder before the switch).
+      await flushAutosave();
+      if (recResult && recResult.sessionUid && rec && typeof rec.openSessionForEditing === "function") {
+        try {
+          await rec.openSessionForEditing(recResult.sessionDate, recResult.sessionUid);
+        } catch (err) {
+          if (/being recorded/i.test(String(err && err.message))) {
+            setStatusNotice(err.message, true);
+            return false;
+          }
+          // No session folder (kept in memory only): nothing of this DAW may go into the previous one's.
+          if (typeof rec.closeSession === "function") rec.closeSession();
+        }
+      }
+      // A render of the previous session can never be uploaded as this one's master.
+      disarmRender();
+      switchStudioTab("daw");
+      // Edits publish under the recording's own date (and link to that date's plan), even days later.
+      if (recResult && recResult.sessionDate && window.LiveStudioBridge && typeof window.LiveStudioBridge.adoptSessionDate === "function") {
+        try {
+          await window.LiveStudioBridge.adoptSessionDate(recResult.sessionDate);
+        } catch (_) { }
+      }
+      pullMarkersFromStudioBridge();
+      if (referenceTrack && referenceTrack.active) await toggleReferenceAB(false);
+      releaseReferenceTrack();
+      forgetPreviousSessionAudio();
+      if (recResult && (recResult.dryCh1File || recResult.dryCh2File)) {
+        const srcId = await loadDualStemFiles(
+          recResult.dryCh1File,
+          recResult.dryCh2File,
+          `${recResult.sessionDate} Recording`
+        );
+        // Finish Session: check, restore or start the mix, markers, the stream copy, a render to upload.
+        if (srcId) await prepareSessionInDaw(recResult, srcId);
+      } else if (recResult && recResult.masterFile) {
+        await loadSingleAudioFile(recResult.masterFile, false, null);
+      }
+      // What was just opened (or restored from its daw-project.json) is the saved state.
+      savedRevision = projectRevision();
+      return true;
+    }
+
     window.LiveStudioDaw = {
       // Is the transport playing? (The studio pauses its decorations meanwhile.)
       isPlaying: () => isPlaying,
@@ -7416,49 +7592,19 @@
           blockers: mixEngineBlockers(48000)
         };
       },
-      openFromRecording: async function (recResult) {
-        const rec = window.LiveStudioRecorder;
-        // The session open until now keeps its edits (saved into its own folder before the switch).
-        await flushAutosave();
-        if (recResult && recResult.sessionUid && rec && typeof rec.openSessionForEditing === "function") {
-          try {
-            await rec.openSessionForEditing(recResult.sessionDate, recResult.sessionUid);
-          } catch (err) {
-            if (/being recorded/i.test(String(err && err.message))) {
-              setStatusNotice(err.message, true);
-              return;
-            }
-            // No session folder (kept in memory only): nothing of this DAW may go into the previous one's.
-            if (typeof rec.closeSession === "function") rec.closeSession();
-          }
+      // One session opens at a time: a second Open while the first was still loading put both into one
+      // timeline (audit P7.2). The refused call says so and resolves to false; a finished open to true.
+      openFromRecording: function (recResult) {
+        if (openingSession) {
+          setStatusNotice("A session is still opening. Wait for it to finish.", true);
+          return Promise.resolve(false);
         }
-        // A render of the previous session can never be uploaded as this one's master.
-        disarmRender();
-        switchStudioTab("daw");
-        // Edits publish under the recording's own date (and link to that date's plan), even days later.
-        if (recResult && recResult.sessionDate && window.LiveStudioBridge && typeof window.LiveStudioBridge.adoptSessionDate === "function") {
-          try {
-            await window.LiveStudioBridge.adoptSessionDate(recResult.sessionDate);
-          } catch (_) { }
-        }
-        pullMarkersFromStudioBridge();
-        state.clips = [];
-        if (referenceTrack && referenceTrack.active) await toggleReferenceAB(false);
-        referenceTrack = null;
-        if (recResult && (recResult.dryCh1File || recResult.dryCh2File)) {
-          const srcId = await loadDualStemFiles(
-            recResult.dryCh1File,
-            recResult.dryCh2File,
-            `${recResult.sessionDate} Recording`
-          );
-          // Finish Session: check, restore or start the mix, markers, the stream copy, a render to upload.
-          if (srcId) await prepareSessionInDaw(recResult, srcId);
-        } else if (recResult && recResult.masterFile) {
-          await loadSingleAudioFile(recResult.masterFile, false, null);
-        }
-        // What was just opened (or restored from its daw-project.json) is the saved state.
-        savedRevision = projectRevision();
+        openingSession = openSessionInDaw(recResult).finally(() => {
+          openingSession = null;
+        });
+        return openingSession;
       },
+      isOpening: () => Boolean(openingSession),
       // Finish Session pieces for scripts and the coming UI.
       reference: {
         toggle: (on) => toggleReferenceAB(on),
