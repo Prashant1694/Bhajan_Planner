@@ -7,7 +7,7 @@ const { testPushLimit } = require("../middleware/security");
 
 // ── Public API routes (use device_id for identity) ───────────
 router.get("/notification-settings", (req, res) => {
-  res.render("notification-settings", { pageTitle: "Notification Settings", showLoader: false });
+  res.render("notification-settings", { pageTitle: "Reminders", showLoader: false });
 });
 router.get("/api/notifications", notificationController.getNotifications);
 router.get("/api/notifications/unread-count", notificationController.getUnreadCount);

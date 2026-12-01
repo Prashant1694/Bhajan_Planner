@@ -608,3 +608,20 @@ test("R2.7: About Bhajan Planner opens as a detail page with the photos' credits
   const router = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "public", "js", "app-shell-router.js"), "utf8");
   assert.match(router, /p === "\/about" \|\|/, "a detail page: it opens in the sheet");
 });
+
+test("R2.7: Reminders: this phone's state, the name and PIN to turn them on, the taps you can feel; no handlers", async () => {
+  const res = await request(app).get("/notification-settings").set("X-App-Shell", "1");
+  assert.equal(res.status, 200);
+  assert.match(res.text, /data-page-title="Reminders"/);
+  assert.match(res.text, /<div class="sd-chrome sd-page sd-reminders" data-reminders-root data-testid="reminders-page">/);
+  assert.match(res.text, /<p class="sd-subheading" id="notifStatusText" aria-live="polite">Checking…<\/p>/);
+  assert.match(res.text, /<label class="sd-field__label" for="singerSelect">Your name<\/label>/);
+  assert.match(res.text, /<input type="password" class="sd-input" id="settingsPinInput" maxlength="4"/);
+  assert.match(res.text, /<a href="\/singer\/login\?redirect=%2Fnotification-settings">sign-in page<\/a>/);
+  assert.match(res.text, /<input type="checkbox" id="hapticVibeToggle" role="switch">/);
+  assert.equal((res.text.match(/data-action="haptic-try" data-type="[a-z]+"/g) || []).length, 8);
+  assert.match(res.text, /<script src="\/js\/reminders\.js\?v=\d+"><\/script>/);
+  const markup = markupOf(res.text);
+  assert.doesNotMatch(markup, /\son[a-z]+=/, "no inline handlers");
+  assert.doesNotMatch(markup, /\sstyle="/, "no inline styles");
+});

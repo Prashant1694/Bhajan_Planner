@@ -2321,3 +2321,99 @@ a.sd-plan__title:hover {
 .sd-about__end {
   text-align: center;
 }
+
+/* ---------- Reminders (views/notification-settings.ejs, R2.7) ---------- */
+.sd-reminders {
+  display: grid;
+  gap: var(--sd-space-4);
+  max-width: 640px;
+}
+
+.sd-reminders__head {
+  display: grid;
+  gap: var(--sd-space-1);
+  padding: var(--sd-space-2) var(--sd-space-1) 0;
+}
+
+.sd-reminders__status,
+.sd-reminders__form,
+.sd-reminders__haptics {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-reminders__status .sd-label,
+.sd-reminders__status .sd-subheading {
+  margin: 0;
+}
+
+.sd-reminders.is-on .sd-reminders__status .sd-subheading {
+  color: var(--sd-ok);
+}
+
+.sd-reminders__note,
+.sd-reminders__msg,
+.sd-reminders__error {
+  margin: 0;
+  padding: var(--sd-space-2) var(--sd-space-3);
+  border-radius: var(--sd-radius-sm);
+  background: var(--sd-warn-bg);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+}
+
+.sd-reminders__note.is-on,
+.sd-reminders__msg {
+  background: var(--sd-ok-bg);
+}
+
+.sd-reminders__msg.is-error,
+.sd-reminders__error {
+  background: var(--sd-danger-bg);
+}
+
+.sd-reminders__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+}
+
+.sd-reminders__pin {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-reminders__pin .sd-input {
+  flex: 1;
+  font-size: var(--sd-text-xl);
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+/* A setting with its switch at the end of the row. */
+.sd-reminders__switch {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sd-space-3);
+  font-weight: inherit;
+}
+
+.sd-reminders__switch-text {
+  display: grid;
+  gap: 2px;
+}
+
+.sd-reminders__tries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-1);
+}
+
+.sd-reminders__tries .sd-chip {
+  min-height: 40px;
+  padding: 0 var(--sd-space-3);
+  font-family: inherit;
+  cursor: pointer;
+}

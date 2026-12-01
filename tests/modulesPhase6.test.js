@@ -130,8 +130,9 @@ test("P6.7: after 'Disable notifications' on a device, a page load does not subs
   await optedOut.push.autoSyncIfGranted();
   assert.equal(optedOut.subscribes(), 2, "and syncing works again");
 
-  const settings = read("views/notification-settings.ejs");
-  assert.match(settings, /window\.BPPush\.setOptedOut\(true\)/, "the settings page's Disable sets the opt-out");
+  // The reminders page's script (redesign R2.7).
+  const settings = read("public/js/reminders.js");
+  assert.match(settings, /window\.BPPush\.setOptedOut\(true\)/, "the reminders page's Turn off sets the opt-out");
 });
 
 test("P6.12: a whole year's Diwali import (well over 100 KB) goes through; over 2 MB is a JSON 413", async () => {
