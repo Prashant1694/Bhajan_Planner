@@ -625,3 +625,24 @@ test("R2.7: Reminders: this phone's state, the name and PIN to turn them on, the
   assert.doesNotMatch(markup, /\son[a-z]+=/, "no inline handlers");
   assert.doesNotMatch(markup, /\sstyle="/, "no inline styles");
 });
+
+// R2.8 (audit P2.4 stage 2): the rebuilt singer pages and their parts have no inline handler and no inline style, so
+// they keep working under R6's strict policy. (Their few page scripts get the policy's nonce in R6.)
+test("R2.8: no inline handler or style in the rebuilt singer pages and their parts", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const files = [
+    "views/singer-login.ejs", "views/dashboard.ejs", "views/submit-form.ejs", "views/session-select.ejs",
+    "views/submission-status.ejs", "views/plan-view.ejs", "views/master-bank.ejs", "views/bhajan-details.ejs",
+    "views/singer-hub.ejs", "views/notification-settings.ejs", "views/about.ejs",
+    "views/partials/bank-row.ejs", "views/partials/bank-card.ejs", "views/partials/deity-cards-grid.ejs",
+    "views/partials/plan-table-rows.ejs", "views/partials/sd-hero-art.ejs", "views/partials/sd-tanpura.ejs"
+  ];
+  const problems = [];
+  for (const rel of files) {
+    const text = fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+    if (/\son[a-z]+\s*=/.test(text)) problems.push(`${rel}: an inline handler`);
+    if (/\sstyle\s*=\s*"/.test(text)) problems.push(`${rel}: an inline style`);
+  }
+  assert.deepEqual(problems, []);
+});
