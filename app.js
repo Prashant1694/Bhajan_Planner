@@ -138,14 +138,15 @@ app.locals.icon = require("./services/icons").icon;
 // A deity's colour and emblem (services/deityTone.js): sd-tone-<%= deityTone(b.deity) %>, and a bhajan's tile
 // <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(b.deity) %>"><%- deityEmblem(b.deity) %></span> (R7.2).
 {
-  const { deityTone, deityKey, deityInitial } = require("./services/deityTone");
+  const { deityTone, deityKey, deityInitial, DEITY_ART } = require("./services/deityTone");
   const { icon } = require("./services/icons");
   app.locals.deityTone = deityTone;
   app.locals.deityKey = deityKey;
-  // Sai's is a picture that fills its tile (R7.2 follow-up); the others are line emblems.
+  // A picture the user gave fills its tile, exactly as given (Sai's, R7.2 follow-up); the others are line emblems.
   app.locals.deityEmblem = (deity) => {
     const key = deityKey(deity);
-    return icon("deity-" + key, key === "sai" ? { className: "sd-deity__art" } : {});
+    if (DEITY_ART[key]) return `<img class="sd-icon sd-deity__art" src="${DEITY_ART[key]}" alt="" width="64" height="64" decoding="async">`;
+    return icon("deity-" + key);
   };
   app.locals.deityInitial = deityInitial;
   // A pitch's key, "5P" -> "G" (linear on any input: audit P2.5).

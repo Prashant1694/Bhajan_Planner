@@ -34,8 +34,13 @@ const KEY_RULES = [
   [/mata|devi|durga|amba|lakshmi|saraswati|amma|gayatri|parvati|sarada|bhavani|kali|shakti/, "devi"]
 ];
 
-// Every emblem the sprite has (a test checks each one is drawn there).
+// Every emblem: a picture the user gave, shown exactly as given (DEITY_ART), else the sprite's line emblem
+// (a test checks each one is there). The user will give a picture for each deity in time (2026-12-01).
 const DEITY_KEYS = ["ganesha", "sarvadharma", "guru", "sai", "subrahmanya", "shiva", "vitthala", "narayana", "krishna", "hanuman", "rama", "devi", "other"];
+const DEITY_ART = {
+  // The user's picture for Sai: Swami walking into the sun on a path (2026-12-01), cut to a square, otherwise as given.
+  sai: "/images/deities/sai.webp?v=1"
+};
 
 function firstDeity(deity) {
   return String(deity || "")
@@ -63,4 +68,4 @@ function deityInitial(deity) {
   return m ? m[0].toUpperCase() : "ॐ";
 }
 
-module.exports = { deityTone, deityKey, deityInitial, DEITY_KEYS };
+module.exports = { deityTone, deityKey, deityInitial, DEITY_KEYS, DEITY_ART };

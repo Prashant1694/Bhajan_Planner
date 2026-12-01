@@ -27,8 +27,8 @@ test("R0.3: the sprite is one SVG of uniquely named 24 px symbols, with nothing 
   const ids = symbols.map((attrs) => (attrs.match(/\bid="([a-z0-9-]+)"/) || [])[1]);
   assert.ok(ids.every(Boolean), "every symbol has an id");
   assert.equal(new Set(ids).size, ids.length, "ids are unique");
-  // 24 px symbols; Sai's picture alone is drawn on 48 (R7.2 follow-up: Swami before the sun, in its own colours).
-  for (const attrs of symbols) assert.match(attrs, /id="deity-sai"/.test(attrs) ? /viewBox="0 0 48 48"/ : /viewBox="0 0 24 24"/);
+  // All 24 px (Sai's tile is the user's own picture, an image file: services/deityTone.js DEITY_ART).
+  for (const attrs of symbols) assert.match(attrs, /viewBox="0 0 24 24"/);
   assert.doesNotMatch(SPRITE, /<script|\son[a-z]+=|javascript:|xlink:href="http|href="http/i);
   assert.deepEqual([...ICON_NAMES], ids, "the helper knows the sprite's names");
   // A filled icon (the active tab) has its outline twin.
@@ -65,4 +65,18 @@ test("R0.3: an unknown icon renders nothing and warns once", (t) => {
   assert.equal(icon("no-such-icon"), "");
   assert.equal(icon("no-such-icon"), "");
   assert.equal(warn.mock.callCount(), 1);
+});
+
+test("the scripts that rebuild an icon fall back to the sprite's current address", () => {
+  const dir = path.join(ROOT, "public", "js");
+  const files = fs.readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith(".js"));
+  let seen = 0;
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(dir, String(f)), "utf8");
+    for (const m of src.matchAll(/\/images\/icons\.svg\?v=[0-9.]+/g)) {
+      seen++;
+      assert.equal(m[0], SPRITE_URL, String(f));
+    }
+  }
+  assert.ok(seen >= 2, "notifications.js and songbook.js");
 });

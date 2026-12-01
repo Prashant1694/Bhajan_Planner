@@ -19,8 +19,10 @@
   const STATE_KEY = "bp_bank_filter_state";
   const VOICE_KEY = "bp_bank_voice";
   const TONES = ["sai", "krishna", "shiva", "devi", "rama", "ganesha", "other"];
-  // The deity emblems the sprite has (services/deityTone.js DEITY_KEYS, R7.2).
+  // The deity emblems (services/deityTone.js DEITY_KEYS, R7.2), and the pictures the user gave (DEITY_ART: shown
+  // exactly as given; the same addresses as there, a test checks).
   const KEYS = ["ganesha", "sarvadharma", "guru", "sai", "subrahmanya", "shiva", "vitthala", "narayana", "krishna", "hanuman", "rama", "devi", "other"];
+  const ART = { sai: "/images/deities/sai.webp?v=1" };
   const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const SCALE_STEPS = { 1: 0, 1.5: 1, 2: 2, 2.5: 3, 3: 4, 4: 5, 4.5: 6, 5: 7, 5.5: 8, 6: 9, 6.5: 10, 7: 11 };
   // A deity chip finds the bhajans named with another spelling of it too.
@@ -302,12 +304,38 @@
   // The deity's emblem in its colour (R7.2): the template's tile holds the sprite's <use>, pointed at the emblem.
   function setTile(tile, b) {
     tile.className = "sd-tile-icon sd-deity sd-deity--" + (TONES.indexOf(b.tone) !== -1 ? b.tone : "other");
-    const use = tile.querySelector("use");
     const key = KEYS.indexOf(b.key) !== -1 ? b.key : "other";
+    const art = tile.querySelector("img");
+    if (ART[key]) {
+      // A picture the user gave fills the tile (the row's template holds a sprite icon: it gives way).
+      if (art && art.getAttribute("src") === ART[key]) return;
+      const img = document.createElement("img");
+      img.className = "sd-icon sd-deity__art";
+      img.src = ART[key];
+      img.alt = "";
+      img.width = 64;
+      img.height = 64;
+      img.decoding = "async";
+      tile.textContent = "";
+      tile.appendChild(img);
+      return;
+    }
+    if (art) {
+      // A tile that showed a picture and now shows a line emblem: the sprite icon comes back.
+      const anyUse = document.querySelector('use[href*="icons.svg"]');
+      const sprite = anyUse ? anyUse.getAttribute("href").split("#")[0] : "/images/icons.svg?v=5";
+      tile.textContent = "";
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      for (const [k, v] of Object.entries({ class: "sd-icon", width: "22", height: "22", "aria-hidden": "true", focusable: "false", fill: "none", stroke: "currentColor", "stroke-width": "1.9", "stroke-linecap": "round", "stroke-linejoin": "round" })) svg.setAttribute(k, v);
+      const fresh = document.createElementNS(ns, "use");
+      fresh.setAttribute("href", sprite + "#deity-" + key);
+      svg.appendChild(fresh);
+      tile.appendChild(svg);
+      return;
+    }
+    const use = tile.querySelector("use");
     if (use) use.setAttribute("href", use.getAttribute("href").split("#")[0] + "#deity-" + key);
-    // Sai's is a picture that fills its tile (R7.2 follow-up).
-    const svg = tile.querySelector("svg");
-    if (svg) svg.classList.toggle("sd-deity__art", key === "sai");
   }
 
   function rowFor(page, b) {

@@ -396,7 +396,7 @@ test("R2.5: a singer's saved bhajans: marked in the list and first under Keep pr
 });
 
 test("R2.5: one colour per deity, and the catalog A to Z whatever the capitals", async () => {
-  const { deityTone, deityKey, deityInitial, DEITY_KEYS } = require("../services/deityTone");
+  const { deityTone, deityKey, deityInitial, DEITY_KEYS, DEITY_ART } = require("../services/deityTone");
   const tones = { Sai: "sai", Guru: "sai", "Shirdi Sai": "sai", Ganesha: "ganesha", Shiva: "shiva", Subrahmanya: "shiva", Krishna: "krishna", "Krishna, Rama": "krishna", Vitthala: "krishna", Narayana: "krishna", Rama: "rama", Hanuman: "rama", Devi: "devi", Mata: "devi", "Sarva Dharma": "other", "": "other" };
   for (const [deity, tone] of Object.entries(tones)) assert.equal(deityTone(deity), tone, deity);
   assert.equal(deityInitial("Sai, Krishna"), "S");
@@ -405,7 +405,11 @@ test("R2.5: one colour per deity, and the catalog A to Z whatever the capitals",
   const keys = { Krishna: "krishna", Sai: "sai", "Shirdi Sai": "sai", Guru: "guru", "Guru, Sai": "guru", Shiva: "shiva", Rama: "rama", Mata: "devi", Ganesha: "ganesha", "Ganesha, Mata": "ganesha", Narayana: "narayana", SarvaDharma: "sarvadharma", "Sarva Dharma": "sarvadharma", Vitthala: "vitthala", Hanuman: "hanuman", "Hanuman, Rama": "hanuman", Subrahmanya: "subrahmanya", Ayyappa: "shiva", "": "other", Unknown: "other" };
   for (const [deity, key] of Object.entries(keys)) assert.equal(deityKey(deity), key, deity);
   const sprite = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "public", "images", "icons.svg"), "utf8");
-  for (const k of DEITY_KEYS) assert.match(sprite, new RegExp('<symbol id="deity-' + k + '" viewBox="0 0 ' + (k === "sai" ? "48 48" : "24 24") + '">'), k);
+  // A deity with a picture the user gave shows that file, as given; the others, the sprite's line emblem.
+  for (const k of DEITY_KEYS) {
+    if (DEITY_ART[k]) assert.ok(require("node:fs").existsSync(require("node:path").join(__dirname, "..", "public", DEITY_ART[k].split("?")[0])), k + " picture");
+    else assert.match(sprite, new RegExp('<symbol id="deity-' + k + '" viewBox="0 0 24 24">'), k);
+  }
 
   const MasterBhajan = require("../models/MasterBhajan");
   const { getMasterCatalog, invalidateMasterCache } = require("../services/catalogCache");
@@ -697,4 +701,33 @@ test("R2.8: no inline handler or style in the rebuilt singer pages and their par
     if (/\sstyle\s*=\s*"/.test(text)) problems.push(`${rel}: an inline style`);
   }
   assert.deepEqual(problems, []);
+});
+
+test("R7.2 follow-up: Sai's tile is the user's own picture, as given, wherever a deity's tile shows", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { DEITY_ART } = require("../services/deityTone");
+  assert.equal(DEITY_ART.sai, "/images/deities/sai.webp?v=1", "Sai: the user's picture");
+  assert.ok(fs.existsSync(path.join(__dirname, "..", "public", "images", "deities", "sai.webp")));
+  const sprite = fs.readFileSync(path.join(__dirname, "..", "public", "images", "icons.svg"), "utf8");
+  assert.doesNotMatch(sprite, /id="deity-sai"/, "no drawing of Sai of ours");
+  const sw = fs.readFileSync(path.join(__dirname, "..", "public", "sw.js"), "utf8");
+  assert.ok(sw.includes('"/images/deities/sai.webp?v=1",'), "kept for offline");
+  // The Songbook's own script swaps a row's tile to the same file.
+  const songbookJs = fs.readFileSync(path.join(__dirname, "..", "public", "js", "songbook.js"), "utf8");
+  assert.ok(songbookJs.includes('const ART = { sai: "' + DEITY_ART.sai + '" };'), "the Songbook script, the same file");
+
+  const img = '<img class="sd-icon sd-deity__art" src="/images/deities/sai.webp?v=1" alt="" width="64" height="64" decoding="async">';
+  assert.equal(app.locals.deityEmblem("Sai"), img);
+  assert.equal(app.locals.deityEmblem("Sai Baba, Shiva"), img, "the first deity named");
+  assert.match(app.locals.deityEmblem("Krishna"), /<svg class="sd-icon"[^>]*><use href="[^"]+#deity-krishna"><\/use><\/svg>/, "the others as before");
+
+  const MasterBhajan = require("../models/MasterBhajan");
+  const { invalidateMasterCache } = require("../services/catalogCache");
+  const b = await MasterBhajan.create({ title: "R72 Sai Picture Bhajan", deity: "Sai", shruti: "1P", is_active: true });
+  invalidateMasterCache();
+  const page = await bhajanPage(request(app), b.id);
+  assert.ok(page.includes('<span class="sd-tile-icon sd-tile-icon--lg sd-deity sd-deity--sai" aria-hidden="true">' + img + "</span>"), "the bhajan's page");
+  await MasterBhajan.destroy({ where: { id: b.id } });
+  invalidateMasterCache();
 });
