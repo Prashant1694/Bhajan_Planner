@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.83";
+const CACHE_VERSION = "v6.84";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -28,7 +28,7 @@ const PRECACHE_URLS = [
   // The installed app's first screen (redesign R7.4): shown from here at once while the app's page loads.
   "/launch.html",
   "/css/sandhya/launch.css?v=1",
-  "/js/launch.js?v=1",
+  "/js/launch.js?v=2",
   "/api/master-bhajans/catalog.json",
   // The app's frame and pages (Sandhya, redesign R1-R6): its fonts, styles, icons and behaviour.
   "/fonts/plus-jakarta-sans-v12-latin.woff2",
@@ -289,6 +289,37 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(caches.match("/launch.html").then((hit) => hit || fetch(request)));
     // (The navigation's preload, unused here, is let go of quietly.)
     if (event.preloadResponse) event.waitUntil(event.preloadResponse.catch(() => {}));
+    return;
+  }
+
+  // 3c. Opening the app on Home (R7.4, as installed apps open "/" until their start page is updated, which a phone
+  // can take days to do): the launch screen first, at once, then Home itself. The launch screen marks its hand-off
+  // with a cookie of a few seconds (bp_launch), so its own request for Home goes to the network: never a loop. Only
+  // where the service worker can read cookies (Chrome, Edge, Samsung Internet); elsewhere Home loads as before.
+  if (request.mode === "navigate" && url.pathname === "/" && self.cookieStore) {
+    event.respondWith(
+      (async () => {
+        let handedOff = true;
+        try {
+          // bp_launch_off: the browser checks (tests/e2e), which act on Home as soon as it opens.
+          handedOff = Boolean((await self.cookieStore.get("bp_launch")) || (await self.cookieStore.get("bp_launch_off")));
+          if (handedOff) await self.cookieStore.delete("bp_launch").catch(() => {});
+        } catch (_) {
+          handedOff = true;
+        }
+        if (!handedOff) {
+          const screen = await caches.match("/launch.html");
+          if (screen) {
+            if (event.preloadResponse) event.waitUntil(event.preloadResponse.catch(() => {}));
+            return screen;
+          }
+        }
+        return navigationResponse(event);
+      })().catch(async () => {
+        const fallback = await caches.match("/offline.html");
+        return fallback || new Response("", { status: 503, statusText: "Offline" });
+      })
+    );
     return;
   }
 

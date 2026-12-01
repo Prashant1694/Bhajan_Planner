@@ -1,20 +1,29 @@
-/* The installed app's first screen (redesign R7.4; public/launch.html). It is on screen as soon as the app opens; once
-   its first frame is drawn, it asks for the app's page (?to=, a path of this app only, else Home) in its place, so
-   Back never returns here. The browser keeps this screen, with its halo turning, until that page is ready to show:
-   a quick network shows it for a moment, a slow one for as long as it takes. */
+/* The installed app's first screen (redesign R7.4; public/launch.html). The service worker shows it at once when the
+   app opens: at /launch.html (the manifests' start page) or in place of Home (installed apps that still open "/").
+   Once its first frame is drawn, it asks for the page in its place (Back never returns here): at /launch.html the
+   ?to= path (a path of this app only, else Home), in place of Home the same address. A cookie of a few seconds
+   (bp_launch) tells the service worker that this request is the hand-off, so it goes to the network. The browser
+   keeps this screen, with its halo turning, until that page is ready to show. */
 (function () {
   "use strict";
 
   var to = "/";
   try {
-    var asked = new URLSearchParams(window.location.search).get("to");
-    // A path of this app: "/master-bank" or "/plan-view?date=…", never "//elsewhere" or "https://…".
-    if (asked && /^\/(?![/\\])[^\s]*$/.test(asked)) to = asked;
+    if (window.location.pathname === "/launch.html") {
+      var asked = new URLSearchParams(window.location.search).get("to");
+      // A path of this app: "/master-bank" or "/plan-view?date=…", never "//elsewhere" or "https://…".
+      if (asked && /^\/(?![/\\])[^\s]*$/.test(asked)) to = asked;
+    } else {
+      to = window.location.pathname + window.location.search;
+    }
   } catch (_) {
     /* an old browser: Home */
   }
 
   function go() {
+    try {
+      document.cookie = "bp_launch=1; Max-Age=15; Path=/; SameSite=Lax";
+    } catch (_) {}
     window.location.replace(to);
   }
 

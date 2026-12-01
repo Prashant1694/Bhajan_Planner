@@ -66,6 +66,7 @@ function neededHeight() {
 
 async function signIn(context, who, data) {
   const page = await context.newPage();
+  await E.skipLaunchScreen(page);
   if (who === "singer") {
     await page.goto(E.BASE + "/singer/login", { waitUntil: "load" });
     const status = await page.evaluate(async (body) => {
@@ -85,6 +86,7 @@ async function signIn(context, who, data) {
 
 async function preparePage(context, viewportName, mode) {
   const page = await context.newPage();
+  await E.skipLaunchScreen(page);
   const viewport = VIEWPORTS[viewportName];
   await page.setViewport(viewport);
   if (viewport.isMobile) await page.setUserAgent(MOBILE_UA);

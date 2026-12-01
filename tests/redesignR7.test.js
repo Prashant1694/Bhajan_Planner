@@ -36,13 +36,20 @@ test("R7.4: the installed app opens on the launch screen, kept by the service wo
 
 test("R7.4: the launch screen goes on to a page of this app only, after its first frame, without a Back entry", () => {
   const src = read("public/js/launch.js");
-  const go = (search) => {
+  let cookie = "";
+  const go = (search, pathname = "/launch.html") => {
     let replaced = null;
     let frame = null;
+    cookie = "";
     const sandbox = {
       URLSearchParams,
+      document: {
+        set cookie(v) {
+          cookie = v;
+        }
+      },
       window: {
-        location: { search, replace: (u) => (replaced = u) },
+        location: { pathname, search, replace: (u) => (replaced = u) },
         requestAnimationFrame: (fn) => (frame = fn),
         setTimeout: (fn) => fn()
       }
@@ -50,6 +57,7 @@ test("R7.4: the launch screen goes on to a page of this app only, after its firs
     vm.runInNewContext(src, sandbox);
     assert.equal(replaced, null, "nothing before the first frame");
     frame();
+    assert.match(cookie, /^bp_launch=1; Max-Age=15; Path=\/; SameSite=Lax$/, "the hand-off is marked for the service worker");
     return replaced;
   };
   assert.equal(go(""), "/");
@@ -59,6 +67,14 @@ test("R7.4: the launch screen goes on to a page of this app only, after its firs
   assert.equal(go("?to=https://elsewhere.example/"), "/");
   assert.equal(go("?to=/\\elsewhere.example"), "/");
   assert.equal(go("?to=javascript:alert(1)"), "/");
+  // Served in place of Home (installed apps that still open "/"): on to the same address.
+  assert.equal(go("", "/"), "/");
+  assert.equal(go("?source=pwa", "/"), "/?source=pwa");
+  // The service worker shows it in place of Home unless that cookie says it is the hand-off; never a loop.
+  const sw = read("public/sw.js");
+  assert.match(sw, /url\.pathname === "\/" && self\.cookieStore\) \{/);
+  assert.match(sw, /handedOff = Boolean\(\(await self\.cookieStore\.get\("bp_launch"\)\) \|\| \(await self\.cookieStore\.get\("bp_launch_off"\)\)\);/);
+  assert.match(sw, /if \(!handedOff\) \{\s*const screen = await caches\.match\("\/launch\.html"\);/);
 });
 
 test("R7.4: the old splash is gone (photo, quote, timer), and nothing loads it", () => {

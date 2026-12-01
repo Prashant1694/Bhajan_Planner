@@ -62,4 +62,10 @@ function serverEnv() {
   });
 }
 
-module.exports = { REPO, RUN, PORT, BASE, SUPER_ADMIN, SINGER_PIN, findChrome, serverEnv };
+// The checks open Home and act on it at once: they skip the installed app's launch screen (redesign R7.4), which the
+// service worker shows before Home unless this cookie is set. (The smoke test checks the launch screen on its own.)
+async function skipLaunchScreen(page) {
+  await page.setCookie({ name: "bp_launch_off", value: "1", url: BASE });
+}
+
+module.exports = { REPO, RUN, PORT, BASE, SUPER_ADMIN, SINGER_PIN, findChrome, serverEnv, skipLaunchScreen };

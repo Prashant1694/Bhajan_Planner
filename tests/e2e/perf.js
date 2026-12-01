@@ -88,6 +88,7 @@ async function measure(page, url) {
 
 async function newPhonePage(context) {
   const page = await context.newPage();
+  await E.skipLaunchScreen(page);
   await page.setViewport(PHONE);
   await page.setUserAgent(MOBILE_UA);
   await page.evaluateOnNewDocument(() => {
@@ -123,6 +124,7 @@ const kb = (n) => `${Math.round(n / 1024)} KB`;
     // The server compiles each page's template on its first request: warm it up first, unthrottled.
     const warmup = await browser.createBrowserContext();
     const w = await warmup.newPage();
+    await E.skipLaunchScreen(w);
     for (const p of list) await w.goto(E.BASE + p.route, { waitUntil: "load" }).catch(() => {});
     await warmup.close();
 

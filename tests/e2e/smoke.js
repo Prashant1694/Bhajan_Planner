@@ -99,6 +99,7 @@ function portOpen(port) {
 
 async function newPage(browser, viewport) {
   const page = await browser.newPage();
+  await E.skipLaunchScreen(page);
   await page.setViewport(viewport);
   if (viewport.isMobile) await page.setUserAgent(MOBILE_UA);
   await page.evaluateOnNewDocument(() => {
@@ -1052,6 +1053,43 @@ async function homeChecks(browser) {
   }
 }
 
+// ---------------------------------------------------------------- launch
+// Redesign R7.4: with the service worker in charge, opening Home shows the launch screen first (from the cache,
+// at once), then Home itself; its hand-off cookie means it never loops. A profile of its own, without the cookie
+// the other checks use to skip it.
+async function launchScreen(browser) {
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await page.setViewport(MOBILE);
+    await page.setUserAgent(MOBILE_UA);
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    const controlled = await page
+      .waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, { timeout: 20000 })
+      .then(() => true, () => false);
+    const seen = [];
+    page.on("response", async (r) => {
+      if (!r.request().isNavigationRequest() || new URL(r.url()).pathname !== "/") return;
+      const text = await r.text().catch(() => "");
+      seen.push(text.includes('class="sd-launch"') ? "launch" : text.includes('id="shellViewport"') ? "home" : "other");
+    });
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    await page.waitForSelector("#shellViewport", { timeout: 20000 }).catch(() => null);
+    await sleep(800);
+    const end = await page.evaluate(() => ({ url: location.pathname + location.search, home: Boolean(document.querySelector("#shellViewport")), handOff: document.cookie.includes("bp_launch=") }));
+    record(
+      "launch",
+      "opening Home shows the launch screen first, then Home, with no loop",
+      controlled && seen.join() === "launch,home" && end.url === "/" && end.home && !end.handOff,
+      { controlled, seen, end }
+    );
+  } catch (e) {
+    record("launch", "the launch screen check ran", false, e.message);
+  } finally {
+    await context.close();
+  }
+}
+
 // ---------------------------------------------------------------- welcome
 // Redesign R2.1: a singer signs in on the welcome screen with the PIN pad, in a browser profile of its own (the
 // other pages share a signed-in session). A wrong PIN first: the pad empties and says why; then the right one.
@@ -1059,6 +1097,7 @@ async function welcomeScreen(browser, data) {
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage();
+    await E.skipLaunchScreen(page);
     await page.setViewport(MOBILE);
     await page.setUserAgent(MOBILE_UA);
     await page.evaluateOnNewDocument(() => {
@@ -1428,6 +1467,7 @@ async function designGuide(browser) {
     await promptChecks(browser);
     await welcomeScreen(browser, data);
     await homeChecks(browser);
+    await launchScreen(browser);
     await liveStream(browser, adminPage);
     // (Before the journey, which ends by signing out.)
     await diwaliJourney(adminPage);
