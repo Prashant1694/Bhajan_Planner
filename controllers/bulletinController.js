@@ -53,8 +53,7 @@ exports.listBulletins = async (req, res) => {
       bulletins,
       CATEGORY_INFO,
       formatContent,
-      pageTitle: "Bulletins",
-      showLoader: false
+      pageTitle: "Bulletins"
     });
   } catch (error) {
     serverFailed(req, res, error, "load the bulletins");
@@ -79,8 +78,7 @@ exports.bulletinDetail = async (req, res) => {
       bulletin,
       CATEGORY_INFO,
       formatContent,
-      pageTitle: bulletin.title,
-      showLoader: false
+      pageTitle: bulletin.title
     });
   } catch (error) {
     serverFailed(req, res, error, "load this bulletin");

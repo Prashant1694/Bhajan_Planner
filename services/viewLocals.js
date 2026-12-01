@@ -33,7 +33,6 @@ function applyBaseLocals(req, res) {
   res.locals.page = "";
   res.locals.pageTitle = "Bhajan Planner";
   res.locals.pageCSS = null;
-  res.locals.showLoader = false;
 
   const query = req.query || {};
   const headers = req.headers || {};

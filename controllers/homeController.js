@@ -57,14 +57,6 @@ function sessionState(session, now, todayStr, lockedDates) {
 }
 
 exports.home = async (req, res) => {
-  const isShellFragment =
-    req.headers["x-app-shell"] === "1" || req.query._fragment === "1";
-  const isIframe =
-    req.query._embed === "1" ||
-    req.query.embed === "1" ||
-    req.headers["sec-fetch-dest"] === "iframe" ||
-    (Boolean(req.headers["referer"]) && req.headers["referer"].includes("_embed=1"));
-
   const now = new Date();
   const todayStr = getLocalDateStr();
   const thuStatus = getThursdaySubmissionStatus();
@@ -195,7 +187,6 @@ exports.home = async (req, res) => {
   const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 
   res.render("dashboard", {
-    showLoader: !isIframe && !isShellFragment,
     pageTitle: "Home",
     page: "home",
     pageCSS: null,

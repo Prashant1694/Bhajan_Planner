@@ -20,11 +20,15 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.80";
+const CACHE_VERSION = "v6.81";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
   "/offline.html",
+  // The installed app's first screen (redesign R7.4): shown from here at once while the app's page loads.
+  "/launch.html",
+  "/css/sandhya/launch.css?v=1",
+  "/js/launch.js?v=1",
   "/api/master-bhajans/catalog.json",
   // The app's frame and pages (Sandhya, redesign R1-R6): its fonts, styles, icons and behaviour.
   "/fonts/plus-jakarta-sans-v12-latin.woff2",
@@ -33,7 +37,7 @@ const PRECACHE_URLS = [
   "/css/sandhya/tokens.css?v=6",
   "/css/sandhya/base.css?v=4",
   "/css/sandhya/components.css?v=5",
-  "/css/sandhya/shell.css?v=6",
+  "/css/sandhya/shell.css?v=7",
   "/css/sandhya/pages/singer.css?v=16",
   "/css/print.css?v=2",
   "/images/icons.svg?v=3",
@@ -42,13 +46,12 @@ const PRECACHE_URLS = [
   "/js/ui/now-playing.js?v=3",
   "/js/ui/prompts.js?v=3",
   "/css/sandhya/pages/diwali.css?v=2",
-  "/css/loading.css?v=6.7",
   "/css/pwa.css?v=6.7",
   "/css/tanpura.css?v=6.7",
   "/css/session-audio.css?v=6.6",
   "/js/native-ui.js?v=6.11",
   "/js/haptics.js?v=6.6",
-  "/js/app-shell-router.js?v=6.24",
+  "/js/app-shell-router.js?v=6.25",
   "/js/script.js?v=6.26",
   "/js/mark.js?v=3",
   "/js/songbook.js?v=2",
@@ -61,7 +64,6 @@ const PRECACHE_URLS = [
   "/js/plan-view.js?v=1",
   "/js/singer-login.js?v=1",
   "/js/ui/shell-boot.js?v=1",
-  "/js/loading.js?v=6.7",
   "/js/pwa.js?v=6.11",
   "/js/notifications.js?v=6.16",
   "/js/diwali.js?v=8",
@@ -278,6 +280,15 @@ self.addEventListener("fetch", (event) => {
         }
       })
     );
+    return;
+  }
+
+  // 3b. The installed app's first screen (redesign R7.4; manifest start_url): from the cache at once, so its loader
+  // shows while the app's page comes over the network. It holds nothing personal.
+  if (request.mode === "navigate" && url.pathname === "/launch.html") {
+    event.respondWith(caches.match("/launch.html").then((hit) => hit || fetch(request)));
+    // (The navigation's preload, unused here, is let go of quietly.)
+    if (event.preloadResponse) event.waitUntil(event.preloadResponse.catch(() => {}));
     return;
   }
 

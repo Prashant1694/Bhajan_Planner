@@ -62,10 +62,6 @@
     <link rel="stylesheet" href="/css/pwa.css?v=6.7">
   <% } %>
 
-  <% if (!isEmbed && typeof showLoader !== "undefined" && showLoader) { %>
-    <link rel="stylesheet" href="/css/loading.css?v=6.7">
-  <% } %>
-
 
   <%# A page's own old sheet (the studio's); the old admin.css is gone (R6.2). %>
   <% if (pageCSS && pageCSS !== "admin.css") { %>
@@ -130,10 +126,6 @@
     </div>
   <% } %>
 
-  <% if (!isEmbed && typeof showLoader !== "undefined" && showLoader) { %>
-    <%- include("../partials/loading") %>
-  <% } %>
-
   <% if (!isEmbed && isAuthAdmin) { %>
     <%# The admin frame (redesign R4.1): the sidebar (a drawer up to a tablet's width), the top bar, the page; the
         first stop for a keyboard skips to the page (WCAG 2.4.1; redesign R6.4). %>
@@ -172,9 +164,6 @@
   <% } %>
   <%# The report dots are lit by the pages that have them (public/js/app-shell-router.js, public/js/bhajan-page.js). %>
 
-  <% if (!isEmbed && typeof showLoader !== "undefined" && showLoader) { %>
-    <script src="/js/loading.js?v=6.7"></script>
-  <% } %>
 </body>
 
 </html>

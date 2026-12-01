@@ -38,7 +38,9 @@ function bump(argv, log = console.log, root = ROOT) {
     return 2;
   }
   const swPath = path.join(root, "public", "sw.js");
-  const files = [...listFiles(path.join(root, "views"), ".ejs"), swPath];
+  // The views, the static launch screen (redesign R7.4: it links the same sheets and scripts) and the precache list.
+  const launch = path.join(root, "public", "launch.html");
+  const files = [...listFiles(path.join(root, "views"), ".ejs"), ...(fs.existsSync(launch) ? [launch] : []), swPath];
   const contents = new Map(files.map((f) => [f, fs.readFileSync(f, "utf8")]));
   let bumped = 0;
   let failed = false;

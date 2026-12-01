@@ -5,7 +5,7 @@
   "id": "bhajan-planner-dev-ssso-gn",
   "lang": "en",
   "dir": "ltr",
-  "start_url": "/",
+  "start_url": "/launch.html",
   "scope": "/",
   "display": "standalone",
   "display_override": [
@@ -25,7 +25,7 @@
       "name": "Songbook Catalog (Dev)",
       "short_name": "Songbook",
       "description": "Browse and search the development Master Bhajan Bank",
-      "url": "/master-bank",
+      "url": "/launch.html?to=/master-bank",
       "icons": [
         {
           "src": "/images/icons/dev/icon-192x192.png",
@@ -38,7 +38,7 @@
       "name": "Session Lineup (Dev)",
       "short_name": "Lineup",
       "description": "View development scheduled bhajan lineup",
-      "url": "/plan-view",
+      "url": "/launch.html?to=/plan-view",
       "icons": [
         {
           "src": "/images/icons/dev/icon-192x192.png",
@@ -51,7 +51,7 @@
       "name": "Submit Bhajan (Dev)",
       "short_name": "Submit",
       "description": "Submit a bhajan for upcoming development session",
-      "url": "/submit-form",
+      "url": "/launch.html?to=/submit-form",
       "icons": [
         {
           "src": "/images/icons/dev/icon-192x192.png",

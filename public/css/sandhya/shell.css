@@ -92,6 +92,7 @@ html.sd-shell body.shell-body {
   height: 3px;
   z-index: var(--sd-z-sticky);
   background: var(--sd-primary-grad);
+  overflow: hidden;
   transform: scaleX(0);
   transform-origin: left center;
   opacity: 0;
@@ -104,6 +105,27 @@ html.sd-shell body.shell-body {
   transition:
     transform 1.8s cubic-bezier(0.12, 0.8, 0.32, 1),
     opacity var(--sd-dur-1) ease;
+}
+
+/* A gold shine runs along it while the page loads (R7.4, as on the launch screen); only then. */
+.sd-shell .shell-load-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--sd-on-sky-accent), transparent);
+  opacity: 0;
+  transform: translateX(-100%);
+}
+
+.sd-shell .shell-load-bar.is-loading::after {
+  opacity: 0.9;
+  animation: sd-load-shine 1.1s var(--sd-ease) infinite;
+}
+
+@keyframes sd-load-shine {
+  to {
+    transform: translateX(100%);
+  }
 }
 
 .sd-shell .shell-load-bar.is-done {

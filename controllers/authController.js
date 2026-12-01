@@ -118,8 +118,7 @@ exports.showLogin = (req, res) => {
     pageTitle: "Coordinator sign-in",
     error: null,
     next: adminNextPath(req),
-    googleClientId: getPublicGoogleClientId(req),
-    showLoader: true
+    googleClientId: getPublicGoogleClientId(req)
   });
 };
 
@@ -141,8 +140,7 @@ exports.login = async (req, res) => {
         error: "Invalid username or password.",
         next: adminNextPath(req),
         username,
-        googleClientId: getPublicGoogleClientId(req),
-        showLoader: false
+        googleClientId: getPublicGoogleClientId(req)
       });
     }
 
@@ -153,8 +151,7 @@ exports.login = async (req, res) => {
         error: "Invalid username or password.",
         next: adminNextPath(req),
         username,
-        googleClientId: getPublicGoogleClientId(req),
-        showLoader: false
+        googleClientId: getPublicGoogleClientId(req)
       });
     }
 
@@ -173,8 +170,7 @@ exports.login = async (req, res) => {
     res.status(500).render("admin-login", {
       pageTitle: "Coordinator sign-in",
       error: "Login failed. Please try again.",
-      googleClientId: getPublicGoogleClientId(req),
-      showLoader: false
+      googleClientId: getPublicGoogleClientId(req)
     });
   }
 };

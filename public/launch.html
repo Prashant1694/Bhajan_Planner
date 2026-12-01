@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<!-- The installed app's first screen (redesign R7.4; manifest start_url). The service worker keeps it, so it shows at
+     once when the app opens: the evening sky, the emblem in a turning gold halo, the app's name. public/js/launch.js
+     then asks for the app's page; the browser keeps this screen, animating, only while that page is on its way. -->
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f3fe">
+  <title>Bhajan Planner</title>
+  <script src="/js/ui/theme-init.js?v=3"></script>
+  <link rel="stylesheet" href="/css/sandhya/fonts.css?v=1">
+  <link rel="stylesheet" href="/css/sandhya/tokens.css?v=6">
+  <link rel="stylesheet" href="/css/sandhya/launch.css?v=1">
+</head>
+<body class="sd-launch">
+  <main class="sd-launch__stage" aria-busy="true">
+    <div class="sd-launch__mark" role="img" aria-label="Bhajan Planner is opening">
+      <span class="sd-launch__glow" aria-hidden="true"></span>
+      <span class="sd-launch__halo" aria-hidden="true"></span>
+      <span class="sd-launch__disc" aria-hidden="true"><img src="/images/logo.png" alt="" width="62" height="62"></span>
+    </div>
+    <p class="sd-launch__om">Om Sri Sai Ram</p>
+    <h1 class="sd-launch__name">Bhajan Planner</h1>
+  </main>
+  <script src="/js/launch.js?v=1"></script>
+</body>
+</html>

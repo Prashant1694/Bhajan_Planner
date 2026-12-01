@@ -253,7 +253,6 @@ exports.dashboard = async (req, res) => {
     res.render("admin-dashboard", {
       page: "dashboard",
       pageTitle: "Dashboard",
-      showLoader: false,
       isAdminPage: true,
       year,
       month,
