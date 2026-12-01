@@ -1532,7 +1532,11 @@ a.sd-console__title:hover {
   flex-wrap: wrap;
 }
 
+/* Above the row's link, which covers the whole row (components.css .sd-row__link::after), as .sd-row__trail is: the
+   buttons answer their own taps (they used to open the bulletin's editor). */
 .sd-admin-list__actions {
+  position: relative;
+  z-index: var(--sd-z-raised);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

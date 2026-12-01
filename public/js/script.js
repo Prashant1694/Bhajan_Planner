@@ -184,36 +184,11 @@ if (!window.AppShell && typeof window.switchTab !== "function") {
   window.switchTab = switchAdminSubTab;
 }
 
-// ============================================================================
-// IDEMPOTENT MODAL ENHANCEMENTS (Works on initial load & Shell mount)
-// ============================================================================
-// The open-modal scroll lock, moving modals to <body> and drag-to-dismiss are native-ui.js's (one observer, one
-// drag gesture; this file had a second of each: audit P4.8).
-function initModalEnhancements(root) {
-  const scope = root || document;
-
-  scope.querySelectorAll(".modal").forEach((modal) => {
-    if (modal.dataset.modalEnhanced === "1") return;
-    modal.dataset.modalEnhanced = "1";
-
-    modal.addEventListener("click", function (e) {
-      if (e.target === this) {
-        this.classList.remove("show");
-        if (this.id === "detailsModal") this.style.display = "none";
-      }
-    });
-  });
-
-  const hasOpenModal = document.querySelector(".modal.show") !== null;
-  document.body.classList.toggle("modal-open", hasOpenModal);
-}
-
 // url: the page's own address when the app shell mounts it. The rebuilt pages' own behaviour is in their own files,
 // which those pages load: the Mark page's public/js/mark.js (redesign R2.3), the Songbook's public/js/songbook.js,
 // a bhajan's page's public/js/bhajan-page.js (R2.5), My Hub's public/js/hub.js and the reminders' reminders.js (R2.7),
 // the Archives' public/js/archives.js (R3.2), the reports page's public/js/my-reports.js (R3.3).
 function initPageEnhancements(root, url) {
-  initModalEnhancements(root);
   if (window.BPMark && typeof window.BPMark.init === "function") window.BPMark.init(root, url);
   if (window.BPSongbook && typeof window.BPSongbook.init === "function") window.BPSongbook.init(root);
   if (window.BPBhajanPage && typeof window.BPBhajanPage.init === "function") window.BPBhajanPage.init(root);

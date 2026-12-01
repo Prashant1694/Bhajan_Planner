@@ -951,26 +951,11 @@
     });
   }
 
+  // Every open sheet or dialog closes: the player sheet, a page's own sheets (the old modals are gone: redesign R6.2).
   function dismissActiveModals() {
-    if (typeof window.closeQuickLyrics === "function") {
-      try { window.closeQuickLyrics(); } catch (_) {}
-    }
-    const openModals = document.querySelectorAll(".modal.show");
-    openModals.forEach((m) => {
-      m.classList.remove("show");
-    });
-    if (window.BPSheet && typeof window.BPSheet.closeAll === "function") {
-      try { window.BPSheet.closeAll(); } catch (_) {}
-    }
-    // The player sheet (and any other new sheet or dialog) closes too.
     document.querySelectorAll("dialog.sd-sheet[open], dialog.sd-dialog[open]").forEach((d) => {
       if (window.BPUI) window.BPUI.closeSheet(d);
     });
-    const hasRemaining = document.querySelectorAll(".modal.show, .bp-sheet-container.show").length > 0;
-    if (!hasRemaining) {
-      document.documentElement.classList.remove("bp-sheet-lock");
-      document.body.classList.remove("modal-open");
-    }
   }
 
   // ── The detail sheet (redesign R1.3) ─────────────────────────────────────
@@ -2020,9 +2005,7 @@
   // ── Browser History Popstate Handler ─────────────────────────────────────
   // A dialog, sheet or panel open: Back closes it and the page stays (it used to close it and also leave
   // the page). The entry Back took away is put back.
-  const OVERLAY_SELECTOR =
-    ".modal.show, .bp-sheet-container.show, .lyrics-modal-backdrop.active, .notif-panel.open, " +
-    ".tanpura-popover.open, #audioMarkersModal.is-open, dialog.sd-sheet[open], dialog.sd-dialog[open]";
+  const OVERLAY_SELECTOR = "#audioMarkersModal.is-open, dialog.sd-sheet[open], dialog.sd-dialog[open]";
   let lastEntry = { state: window.history.state, url: window.location.href };
   function rememberEntry() {
     lastEntry = { state: window.history.state, url: window.location.href };

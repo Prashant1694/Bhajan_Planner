@@ -309,10 +309,9 @@ test("Native Layer: the Songbook's editor is a dialog sheet; no page has an old-
   for (const file of views) {
     assert.ok(!/class="modal[ "]/.test(fs.readFileSync(file, "utf8")), `${path.basename(file)}: no old-style modal`);
   }
-  assert.ok(
-    nativeJs.includes("modalLockObserver") || nativeJs.includes("openModals"),
-    "native-ui.js must observe and sync scroll locks for open modals"
-  );
+  // native-ui.js keeps only the questions (Sandhya's dialog) and the data-confirm forms (redesign R6.2).
+  assert.doesNotMatch(nativeJs, /MutationObserver|teleportModal|bp-sheet-lock|attachDragGesture|enhanceMobileCards/);
+  assert.match(nativeJs, /return window\.BPUI\.confirm\(messageOrOptions, legacyOptions\);/);
 });
 
 test("Native Layer: the router closes open sheets when it navigates or opens the detail sheet", () => {

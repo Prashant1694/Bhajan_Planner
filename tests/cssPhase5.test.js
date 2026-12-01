@@ -111,10 +111,9 @@ test("P5.10: a table is one card per row on phones (Sandhya's .sd-table); admin 
   assert.match(admin, /\.sd-admin \{\s*display: flex;\s*width: 100%;\s*height: 100vh;\s*height: 100dvh;\s*overflow: hidden;/);
 });
 
-test("P5.8: dialogs that open by display move to <body> when they open, and count as open while they show", () => {
-  const nativeUi = read("public/js/native-ui.js");
-  assert.match(nativeUi, /function isOpenOverlay\(m\)/);
-  assert.match(nativeUi, /!m\._bpHomeMarker\.isConnected && !isOpenOverlay\(m\)/);
+test("P5.8: every dialog is a <dialog> (the top layer: nothing to move to <body>); the old modal handling is gone", () => {
+  // native-ui.js used to move open old-style modals to <body>; none is left (redesign R6.2).
+  assert.doesNotMatch(read("public/js/native-ui.js"), /function isOpenOverlay|_bpHomeMarker|window\.BPModal/);
   // The Mark page's dialogs are <dialog> sheets since redesign R2.3, the Songbook's and a bhajan page's since R2.5:
   // the top layer, nothing to move.
   // My Hub's since R2.7.

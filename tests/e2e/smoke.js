@@ -899,6 +899,25 @@ async function adminJourney(adminPage, singerPage, sessionDate) {
   record("admin", "the bulletin appears on /bulletins", publicList.includes(title));
   record("admin", "the bulletin's script tag is escaped", !publicList.includes("<script>alert(1)</script>"));
 
+  // The list's buttons answer a real click: the row's link covers the whole row, and its buttons must sit above it
+  // (redesign R6.2 found Pin, Publish and Archive opening the bulletin's editor instead).
+  await adminPage.goto(E.BASE + "/admin/bulletins", { waitUntil: "load" });
+  const pinHandle = await adminPage.evaluateHandle((t) => {
+    const row = [...document.querySelectorAll(".sd-row")].find((r) => r.textContent.includes(t));
+    return row ? row.querySelector('[data-action="bulletin-pin"]') : null;
+  }, title);
+  const pinButton = pinHandle.asElement();
+  let pinned = false;
+  if (pinButton) {
+    await Promise.all([adminPage.waitForNavigation({ waitUntil: "load", timeout: 30000 }).catch(() => {}), pinButton.click()]);
+    pinned = await adminPage.evaluate((t) => {
+      const row = [...document.querySelectorAll(".sd-row")].find((r) => r.textContent.includes(t));
+      const b = row && row.querySelector('[data-action="bulletin-pin"]');
+      return location.pathname === "/admin/bulletins" && Boolean(b) && b.getAttribute("aria-pressed") === "true";
+    }, title);
+  }
+  record("admin", "a bulletin is pinned from the list by a real click", pinned, { button: Boolean(pinButton), at: adminPage.url() });
+
   await adminPage.goto(E.BASE + "/admin/reports", { waitUntil: "load" });
   const reports = await adminPage.evaluate(() => document.body.innerText);
   record("admin", "the visitor's report reaches /admin/reports", reports.includes("Smoke test: a word in line 2"));

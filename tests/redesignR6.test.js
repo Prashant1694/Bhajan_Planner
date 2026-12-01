@@ -73,3 +73,24 @@ test("R6.1: the strict script policy is reported (not enforced) on the developme
     .send(JSON.stringify({ "csp-report": { "document-uri": "https://x/", "violated-directive": "script-src-attr", "blocked-uri": "inline" } }));
   assert.equal(report.status, 204);
 });
+
+test("R6.2: a list row whose title is a link keeps its buttons above that link", () => {
+  // The link covers the whole row (components.css .sd-row__link::after); the row's other buttons sit in a raised
+  // group, .sd-row__trail or .sd-admin-list__actions (the admins' bulletin list had Pin, Publish and Archive under it).
+  assert.match(read("public/css/sandhya/components.css"), /\.sd-row__trail \{[^}]*position: relative;[^}]*z-index: var\(--sd-z-raised\);/);
+  assert.match(read("public/css/sandhya/pages/admin.css"), /\.sd-admin-list__actions \{\s*position: relative;\s*z-index: var\(--sd-z-raised\);/);
+  const bad = [];
+  for (const file of views()) {
+    const text = fs.readFileSync(file, "utf8");
+    for (const m of text.matchAll(/<li class="sd-row[^"]*"[^>]*>([\s\S]*?)<\/li>/g)) {
+      const row = m[1];
+      // (A button may itself be the row's link: Home's "Add the app" row.)
+      const control = /<button(?![^>]*sd-row__link)|<form/;
+      if (!/sd-row__link/.test(row) || !control.test(row)) continue;
+      const group = row.search(/sd-row__trail|sd-admin-list__actions/);
+      const firstControl = row.search(control);
+      if (group < 0 || firstControl < group) bad.push(path.relative(ROOT, file));
+    }
+  }
+  assert.deepEqual([...new Set(bad)], []);
+});
