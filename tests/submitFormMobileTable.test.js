@@ -29,11 +29,12 @@ test("Cache busting: asset versions synchronized and sw.js revalidates CSS/JS fe
 
   // The versions agree (no number pinned: a bump does not break this test; audit P8.1).
   const v = (src, re) => (src.match(re) || [])[1];
-  const style = v(swJs, /"\/css\/style\.css\?v=([\d.]+)"/);
+  // Sandhya's base sheet is on every page (the old style.css is gone: redesign R6.2).
+  const base = v(swJs, /"\/css\/sandhya\/base\.css\?v=([\d.]+)"/);
   const router = v(swJs, /"\/js\/app-shell-router\.js\?v=([\d.]+)"/);
-  assert.ok(style && router, "the service worker precaches style.css and the router");
-  assert.equal(v(appShell, /\/css\/style\.css\?v=([\d.]+)"/), style);
-  assert.equal(v(mainLayout, /\/css\/style\.css\?v=([\d.]+)"/), style);
+  assert.ok(base && router, "the service worker precaches Sandhya's base sheet and the router");
+  assert.equal(v(appShell, /\/css\/sandhya\/base\.css\?v=([\d.]+)"/), base);
+  assert.equal(v(mainLayout, /\/css\/sandhya\/base\.css\?v=([\d.]+)"/), base);
   assert.equal(v(appShell, /\/js\/app-shell-router\.js\?v=([\d.]+)"/), router);
   // A page's stylesheet has the same version whether the layout or the router links it.
   const pageCss = v(routerJs, /const ASSET_VERSION = "([\d.]+)";/);

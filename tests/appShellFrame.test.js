@@ -79,7 +79,8 @@ test("R1: the detail sheet sits outside the panes, hidden, closes by data-action
   assert.match(html, /<aside id="shellDetailSheet" data-testid="detail-sheet" class="sd-detail shell-detail-sheet" role="dialog" aria-modal="true" aria-labelledby="shellDetailTitle" aria-hidden="true" data-close-action="detail-close">/);
   assert.match(html, /<div class="sd-detail-scrim" data-action="detail-close" aria-hidden="true"><\/div>/);
   assert.match(html, /<h2 class="sd-detail__title" id="shellDetailTitle" tabindex="-1">/);
-  assert.match(html, /<div class="sd-detail__body shell-detail-body" id="shellDetailBody" data-testid="detail-body"><\/div>/);
+  // A keyboard reaches the sheet's scrolling body, also when its page has nothing else to focus (redesign R6.2).
+  assert.match(html, /<div class="sd-detail__body shell-detail-body" id="shellDetailBody" data-testid="detail-body" role="region" aria-labelledby="shellDetailTitle" tabindex="0"><\/div>/);
   assert.match(html, /<dialog class="sd-sheet sd-chrome sd-player-sheet" id="sdPlayerSheet"/);
   for (const id of ["sdPlayerLive", "sdPlayerSession", "sdPlayerTanpura"]) assert.match(html, new RegExp(`id="${id}"[^>]*hidden`), id);
   assert.match(html, /<div class="sd-toasts sd-chrome" role="status" aria-live="polite"><\/div>/, "one toast place");
@@ -153,12 +154,13 @@ test("R1.5: the install, reminders and what-is-new prompts are sheets in plain w
   assert.match(prompts, /data-action="sheet-close" id="whatsNewDismissBtn" data-testid="prompt-whats-new-ok"/);
 });
 
-test("R1.5: off the shell the old prompts stay, with plain words and no app size", async () => {
+test("R1.5 and R6.2: off the shell only the install banner stays; the old bell, reminders and What's New are gone", async () => {
   const html = (await request(app).get("/?standalone=1")).text;
   assert.match(html, /<div class="pwa-install-overlay" id="pwaInstallOverlay">/);
   assert.doesNotMatch(html, /App size|pwaBannerSize/);
-  assert.match(html, /id="notifPromptOverlay"/);
-  assert.match(html, />\s*Turn on reminders\s*</);
+  assert.doesNotMatch(html, /id="notifPromptOverlay"|id="notifBellBtn"|id="notifPanel"|id="whatsNewOverlay"|whats-new\.js/);
+  assert.doesNotMatch(html, /floating-theme-toggle|id="themeToggle"/, "the old floating theme toggle is gone");
+  assert.match(html, /<div id="top-nav-bar" class="sd-nav-progress" aria-hidden="true">/, "the page-load bar is Sandhya's");
   assert.doesNotMatch(html, /<dialog[^>]+sd-prompt/);
 });
 
@@ -192,10 +194,9 @@ test("R1: the bell opens the notifications as a sheet, with its tools; the old p
   assert.match(frame, /id="notifPushBannerBtn">Turn on</);
   assert.doesNotMatch(frame, /class="notif-panel"|notif-overlay|id="notifOverlay"/);
 
-  // Off the shell the old panel stays.
+  // Off the shell there is no bell: the old panel went with the old sheets (redesign R6.2).
   const standalone = (await request(app).get("/?standalone=1")).text;
-  assert.match(standalone, /<div class="notif-panel" id="notifPanel">/);
-  assert.doesNotMatch(standalone, /sd-notif-sheet/);
+  assert.doesNotMatch(standalone, /id="notifPanel"|notif-panel|sd-notif-sheet/);
 });
 
 test("R1: the notifications sheet draws only icons that are in the sprite, and says times in words", () => {

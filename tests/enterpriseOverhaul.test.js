@@ -213,6 +213,7 @@ test("Route Audit: /singers and /singer-dictionary safely redirect without 404/5
     const topbar = fs.readFileSync(path.join(__dirname, "../views/partials/topbar.ejs"), "utf8");
     assert.ok(topbar.includes("data-theme-switch hidden"));
     assert.ok(!topbar.includes("onclick="), "no inline handler");
-    assert.ok(read("public/css/legacy-bridge.css").includes("html[data-theme-switch=\"off\"] #topbarThemeToggle"));
+    // The old toggles are gone with the old sheets (redesign R6.2); the studio's own hides where switching is off.
+    assert.ok(read("public/css/live-stream-studio.css").includes("html[data-theme-switch=\"off\"] .ls-theme-quick-btn {"));
   });
 

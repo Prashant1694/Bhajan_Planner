@@ -1272,7 +1272,7 @@ a.sd-plan__title:hover {
   resize: vertical;
 }
 
-/* The A4 table is for paper only (style.css shows it when printing). */
+/* The A4 table is for paper only (print.css shows it when printing). */
 @media screen {
   .sd-plan__print {
     display: none;
@@ -1565,7 +1565,7 @@ a.sd-plan__title:hover {
   place-items: center;
   min-width: 24px;
   height: var(--sd-az-h, 20px);
-  min-height: 0; /* style.css gives every button 44 px */
+  min-height: 0;
   padding: 0;
   border: 0;
   background: none;

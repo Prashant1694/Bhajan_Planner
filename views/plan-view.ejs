@@ -1,8 +1,8 @@
 <%
   // Redesign R2.4: the Live Plan. The session's lineup with its scale and key large; during the session the "now
   // singing" card from the live stream (the coordinators' Now Singing) and "up next", with Tune when it is you; the
-  // session's recording; calendar, PDF, print and (coordinators) share. On paper it prints the A4 table (style.css's
-  // print styles, as before). The behaviour is the script at the end; no inline handler.
+  // session's recording; calendar, PDF, print and (coordinators) share. On paper it prints the A4 table (its print
+  // styles are in public/css/print.css). The behaviour is the script at the end; no inline handler.
   const isFragment = Boolean(locals.isShellFragment);
   const me = locals.currentSinger && locals.currentSinger.name ? String(locals.currentSinger.name).trim().toLowerCase() : "";
   const isMe = (name) => Boolean(me) && String(name || "").trim().toLowerCase() === me;
@@ -11,7 +11,7 @@
   const hasAudio = Boolean(sessionAudio && sessionAudio.audio_url);
 %>
 <% if (!isFragment) { %>
-  <link rel="stylesheet" href="/css/session-audio.css?v=6.5">
+  <link rel="stylesheet" href="/css/session-audio.css?v=6.6">
 <% } %>
 
 <div class="sd-chrome sd-page sd-plan" data-plan-root data-session="<%= sessionDate %>" data-today="<%= locals.isToday ? '1' : '' %>">

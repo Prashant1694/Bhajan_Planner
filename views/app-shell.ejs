@@ -2,7 +2,7 @@
   // The app shell (redesign R1): the frame every singer page lives in. The server renders the page asked for into its
   // tab's pane (app.js); public/js/app-shell-router.js switches tabs, opens detail pages in the sheet and keeps history.
   // Frame: app bar (top), rail (desktop), dock with the now-playing bar, the tab bar and the Mark button (phones),
-  // the detail sheet and the player sheet. Styles: /css/sandhya/shell.css; today's pages: /css/legacy-bridge.css.
+  // the detail sheet and the player sheet. Styles: /css/sandhya/shell.css (and Sandhya's base, components and pages).
   // No inline handlers: actions are data attributes (data-nav-tab, data-nav-route, data-action).
   const activeTabKey = (typeof initialTab !== 'undefined' && initialTab) ? initialTab : 'home';
   const initRoute = (typeof initialRoute !== 'undefined' && initialRoute) ? initialRoute : '/';
@@ -62,33 +62,27 @@
   <%# Scripts read the security token from the meta tag above (no inline script: redesign R6.1). %>
 
   <!-- Day / Night / Auto, set before the first paint (redesign R0.5) -->
-  <script src="/js/ui/theme-init.js?v=2"></script>
+  <script src="/js/ui/theme-init.js?v=3"></script>
 
-  <!-- Self-hosted fonts: the frame's (Plus Jakarta Sans, Cormorant Garamond) and today's pages' (Inter, Fraunces) -->
+  <!-- Self-hosted fonts (public/css/sandhya/fonts.css): Plus Jakarta Sans and Cormorant Garamond -->
   <link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/fonts/inter-v20-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/fonts.css?v=1">
+  <link rel="preload" href="/fonts/cormorant-garamond-v21-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/sandhya/fonts.css?v=1">
 
-  <!-- Today's pages -->
-  <link rel="stylesheet" href="/css/style.css?v=6.13">
-  <link rel="stylesheet" href="/css/notifications.css?v=6.8">
-  <link rel="stylesheet" href="/css/bulletin.css?v=6.5">
-  <link rel="stylesheet" href="/css/session-audio.css?v=6.5">
-  <link rel="stylesheet" href="/css/live-stream.css?v=1.1">
+  <!-- The players' own parts, until they are rebuilt (the old global sheets are gone: redesign R6.2) -->
+  <link rel="stylesheet" href="/css/session-audio.css?v=6.6">
+  <link rel="stylesheet" href="/css/live-stream.css?v=1.2">
   <% if (typeof initialPageCss !== 'undefined' && initialPageCss) { %>
     <link rel="stylesheet" href="/css/<%= initialPageCss %>?v=6.13">
   <% } %>
-  <link rel="stylesheet" href="/css/native.css?v=6.10">
-  <link rel="stylesheet" href="/css/legacy-bridge.css?v=9">
 
   <!-- The frame (Sandhya) -->
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=5">
-  <link rel="stylesheet" href="/css/sandhya/base.css?v=2">
-  <link rel="stylesheet" href="/css/sandhya/components.css?v=2">
-  <link rel="stylesheet" href="/css/sandhya/shell.css?v=5">
-  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=13">
-  <link rel="stylesheet" href="/css/print.css?v=1" media="print">
+  <link rel="stylesheet" href="/css/sandhya/base.css?v=3">
+  <link rel="stylesheet" href="/css/sandhya/components.css?v=3">
+  <link rel="stylesheet" href="/css/sandhya/shell.css?v=6">
+  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=14">
+  <link rel="stylesheet" href="/css/print.css?v=2" media="print">
 </head>
 
 <body class="shell-body">
@@ -176,7 +170,8 @@
       <h2 class="sd-detail__title" id="shellDetailTitle" tabindex="-1">Details</h2>
       <button type="button" class="sd-icon-btn" data-action="detail-close"><%- icon("x", { label: "Close" }) %></button>
     </header>
-    <div class="sd-detail__body shell-detail-body" id="shellDetailBody" data-testid="detail-body"></div>
+    <%# The page in the sheet scrolls here; a keyboard can reach it, also when the page has nothing else to focus. %>
+    <div class="sd-detail__body shell-detail-body" id="shellDetailBody" data-testid="detail-body" role="region" aria-labelledby="shellDetailTitle" tabindex="0"></div>
   </aside>
 
   <!-- Dock (phones and tablets): what plays, the four tabs and the Mark button; on desktop only what plays -->
@@ -268,7 +263,7 @@
 
   <!-- The frame's behaviour, then the persistent engines, then the router (last: it boots the first page) -->
   <script src="/js/ui/ui.js?v=2"></script>
-  <script src="/js/ui/prompts.js?v=1"></script>
+  <script src="/js/ui/prompts.js?v=2"></script>
   <script src="/js/haptics.js?v=6.6"></script>
   <script src="/js/tanpura.js?v=6.8"></script>
   <script src="/js/ui/tanpura-player.js?v=1"></script>
@@ -279,7 +274,7 @@
   <script src="/js/native-ui.js?v=6.10"></script>
   <script src="/js/pwa.js?v=6.11"></script>
   <script src="/js/notifications.js?v=6.14"></script>
-  <script src="/js/app-shell-router.js?v=6.21"></script>
+  <script src="/js/app-shell-router.js?v=6.22"></script>
 </body>
 
 </html>

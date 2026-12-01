@@ -1322,6 +1322,12 @@
   margin-bottom: var(--sd-space-4);
 }
 
+/* A sheet's heading takes focus when the sheet opens, so a screen reader starts there; a heading shows no ring. */
+.sd-sheet :is(h1, h2)[tabindex]:focus,
+.sd-sheet :is(h1, h2)[tabindex]:focus-visible {
+  outline: none;
+}
+
 .sd-dialog {
   width: min(100% - 32px, 420px);
   padding: var(--sd-space-6);
@@ -1558,11 +1564,14 @@
     background: var(--sd-surface);
   }
 
+  /* The column name on the left, the value on the right (also when it wraps). */
   .sd-table td {
     display: flex;
+    align-items: flex-start;
     justify-content: space-between;
     gap: var(--sd-space-4);
     padding: var(--sd-space-2) 0;
+    text-align: right;
   }
 
   .sd-table td:last-child {
@@ -1571,9 +1580,11 @@
 
   .sd-table td::before {
     content: attr(data-label);
+    flex: none;
     color: var(--sd-ink-2);
     font-size: var(--sd-text-xs);
     font-weight: 800;
+    text-align: left;
   }
 }
 
@@ -1628,4 +1639,14 @@
   align-items: center;
   gap: var(--sd-space-3);
   min-height: 72px;
+}
+
+/* Less transparency asked for: the dock's glass bars are solid. */
+@media (prefers-reduced-transparency: reduce) {
+  .sd-tabbar.bp-blur,
+  .sd-nowplaying.bp-blur {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--sd-surface);
+  }
 }

@@ -160,22 +160,19 @@ test("View Plan tab exposes PDF export button and isolates inactive app-shell pa
   );
   assert.ok(routerSrc.includes('"/plan-view/pdf"'));
 
-  // On paper the app shell prints only the page showing (redesign R1: the rules are in the bridge sheet).
-  const bridgeCss = fs.readFileSync(
-    path.join(__dirname, "../public/css/legacy-bridge.css"),
+  // On paper the app shell prints only the page showing (redesign R1; one print sheet since R6.2).
+  const printCss = fs.readFileSync(
+    path.join(__dirname, "../public/css/print.css"),
     "utf8"
   );
-  const printIdx = bridgeCss.indexOf("@media print");
+  const printIdx = printCss.indexOf("@media print");
   assert.ok(printIdx >= 0);
-  const printBlock = bridgeCss.slice(printIdx);
+  const printBlock = printCss.slice(printIdx);
   assert.ok(printBlock.includes(".shell-pane:not(.active-pane)"));
   assert.ok(!/^\s*\.shell-pane,\s*$/m.test(printBlock));
   assert.ok(printBlock.includes("body.shell-body.detail-sheet-open .shell-pane"), "a detail page open: only it is printed");
 
-  const styleCss = fs.readFileSync(
-    path.join(__dirname, "../public/css/style.css"),
-    "utf8"
-  );
-  assert.ok(styleCss.includes(".shell-pane:not(.active-pane)"));
-  assert.ok(styleCss.includes("table-layout: fixed;"));
+  // The A4 table's own print rules (they were style.css's) are in the same sheet.
+  assert.ok(printCss.includes(".shell-pane:not(.active-pane)"));
+  assert.ok(printCss.includes("table-layout: fixed;"));
 });

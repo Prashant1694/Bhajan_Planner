@@ -331,7 +331,7 @@ test("Push frontend & SW static guarantees", () => {
   assert.match(swSrc, /addEventListener\(["']notificationclick["']/);
   assert.match(swSrc, /addEventListener\(["']pushsubscriptionchange["']/);
   assert.match(swSrc, /BP_PUSH_RECEIVED/);
-  assert.match(swSrc, /\/css\/native\.css\?v=[\d.]+/);
+  assert.match(swSrc, /\/css\/sandhya\/base\.css\?v=[\d.]+/);
   assert.match(swSrc, /\/js\/native-ui\.js\?v=[\d.]+/);
 
   assert.match(notifJs, /window\.BPPush\s*=/);
@@ -389,7 +389,7 @@ test("Tanpura SSR: app-shell routes render strictly one tanpuraFloatingWidget", 
 test("Tanpura client architecture: singleton, router deduplication, CSS visibility & sync", () => {
   const tanpuraJs = fs.readFileSync(path.join(ROOT, "public", "js", "tanpura.js"), "utf8");
   const routerJs = fs.readFileSync(path.join(ROOT, "public", "js", "app-shell-router.js"), "utf8");
-  const bridgeCss = fs.readFileSync(path.join(ROOT, "public", "css", "legacy-bridge.css"), "utf8");
+  const bhajanPage = fs.readFileSync(path.join(ROOT, "views", "bhajan-details.ejs"), "utf8");
   const nowPlaying = fs.readFileSync(path.join(ROOT, "public", "js", "ui", "now-playing.js"), "utf8");
   // The widget's markup and its script (a file since redesign R6.1: no inline script).
   const widgetEjs =
@@ -405,8 +405,8 @@ test("Tanpura client architecture: singleton, router deduplication, CSS visibili
 
   // In the app shell the floating pill is not shown (a stray one is hidden): the now-playing bar shows the tanpura,
   // and the player sheet has its own player (redesign R2.6), not the widget's drawer.
-  assert.match(bridgeCss, /html\.sd-shell #tanpuraFloatingWidget,/);
-  assert.doesNotMatch(bridgeCss, /tanpura-drawer-panel/);
+  // In the app the old floating widget is not rendered at all: the player sheet holds the tanpura (redesign R6.2).
+  assert.match(bhajanPage, /<% if \(!locals\.isShellFragment\) \{ %>\s*<link rel="stylesheet" href="\/css\/tanpura\.css\?v=[\d.]+">\s*<%- include\('partials\/tanpura-widget'\) %>/);
   assert.doesNotMatch(nowPlaying, /tanpuraDrawerPanel/);
   assert.match(widgetEjs, /tanpuraBound/);
   assert.match(widgetEjs, /clampTanpuraPosition/);

@@ -48,12 +48,12 @@
 
 /* Header Session Recording Banner (Harmonized with Page Palette) */
 .session-audio-banner {
-  background: var(--surface, #ffffff);
+  background: var(--sd-surface, #ffffff);
   border: 1px solid rgba(217, 138, 43, 0.25);
   border-left: 4px solid #d97706;
   border-radius: 12px;
   padding: 14px 18px;
-  color: var(--text, #1e293b);
+  color: var(--sd-ink, #1e293b);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -64,7 +64,7 @@
 }
 
 [data-theme="dark"] .session-audio-banner {
-  background: var(--surface, #1e293b);
+  background: var(--sd-surface, #1e293b);
   border-color: rgba(245, 158, 11, 0.25);
   border-left-color: #f59e0b;
   color: #f1f5f9;
@@ -110,7 +110,7 @@
   font-size: 14.5px;
   font-weight: 700;
   margin: 0 0 2px 0;
-  color: var(--text, #1e293b);
+  color: var(--sd-ink, #1e293b);
   word-break: break-word;
 }
 
@@ -122,7 +122,7 @@
 .audio-banner-sub,
 .session-audio-banner-sub {
   font-size: 12.5px;
-  color: var(--text-light, #64748b);
+  color: var(--sd-ink-2, #64748b);
   margin: 0;
   line-height: 1.4;
 }
@@ -324,7 +324,7 @@
 .audio-track-title {
   font-size: 14px;
   font-weight: 700;
-  color: var(--ink, #1e293b);
+  color: var(--sd-ink, #1e293b);
   margin: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -338,7 +338,7 @@
 
 .audio-track-meta {
   font-size: 12px;
-  color: var(--ink-soft, #64748b);
+  color: var(--sd-ink-2, #64748b);
   margin: 2px 0 0 0;
   white-space: nowrap;
   overflow: hidden;
@@ -452,8 +452,8 @@
   font-weight: 600;
   border-radius: 8px;
   border: 1px solid rgba(217, 119, 6, 0.24);
-  background: var(--surface, #ffffff);
-  color: var(--ink, #1e293b);
+  background: var(--sd-surface, #ffffff);
+  color: var(--sd-ink, #1e293b);
   max-width: 200px;
   cursor: pointer;
 }
@@ -476,7 +476,7 @@
   justify-content: center;
   font-size: 22px;
   font-weight: 700;
-  color: var(--ink-soft, #64748b);
+  color: var(--sd-ink-2, #64748b);
   cursor: pointer;
   padding: 0;
   line-height: 1;
@@ -496,8 +496,8 @@
 
 .audio-close-bar-btn:hover {
   color: #ffffff;
-  background: var(--danger, #ef4444);
-  border-color: var(--danger, #ef4444);
+  background: var(--sd-danger, #ef4444);
+  border-color: var(--sd-danger, #ef4444);
 }
 
 [data-theme="dark"] .audio-close-bar-btn {
@@ -600,8 +600,8 @@
   font-weight: 600;
   border-radius: 8px;
   border: 1px solid rgba(217, 119, 6, 0.28);
-  background: var(--surface, #ffffff);
-  color: var(--ink, #1e293b);
+  background: var(--sd-surface, #ffffff);
+  color: var(--sd-ink, #1e293b);
   cursor: pointer;
   max-width: 175px;
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
@@ -634,12 +634,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--sd-font-ui);
 }
 
 .marker-btn-chevron {
   flex-shrink: 0;
-  color: var(--ink-soft, #78716c);
+  color: var(--sd-ink-2, #78716c);
   margin-left: auto;
 }
 
@@ -686,7 +686,7 @@
   transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
   padding: 10px 18px calc(16px + env(safe-area-inset-bottom, 0px)) 18px;
   box-sizing: border-box;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--sd-font-ui);
 }
 
 .audio-markers-modal.is-open .audio-markers-sheet {
@@ -768,7 +768,7 @@
 }
 
 .audio-markers-heading {
-  font-family: 'Fraunces', Georgia, serif;
+  font-family: var(--sd-font-display);
   font-size: 17px;
   font-weight: 700;
   color: #1c1917;
@@ -916,7 +916,7 @@
 }
 
 .marker-time-badge {
-  font-family: 'Inter', monospace;
+  font-family: var(--sd-font-ui);
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1039,4 +1039,35 @@
   padding: 24px 12px;
   color: #78716c;
   font-size: 12.5px;
+}
+
+/* ---------- In the app (redesign R1; R6.2 brought these from the old legacy-bridge.css) ---------- */
+/* The bar is never fixed to the page's bottom in the app: the now-playing bar shows what plays, and the player sheet
+   holds the bar's controls (public/js/ui/now-playing.js moves it there). */
+html.sd-shell body > .sticky-audio-bar {
+  display: none !important;
+}
+
+#sdPlayerSheet .sticky-audio-bar {
+  position: static !important;
+  inset: auto !important;
+  display: block !important;
+  width: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  animation: none !important;
+  z-index: auto !important;
+  color: inherit !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }

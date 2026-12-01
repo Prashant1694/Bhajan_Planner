@@ -2,7 +2,7 @@
 // Bumps the ?v= of the named public files everywhere they are linked (the views and the service worker's precache
 // list), and the service worker's CACHE_VERSION, so a changed file reaches every browser. There is no build step
 // (audit P4.10: the safest choice, decided 2026-11-30); this does the bumping that was done by hand.
-//   npm run bump-asset -- public/js/notifications.js public/css/native.css
+//   npm run bump-asset -- public/js/notifications.js public/css/sandhya/base.css
 //   npm run bump-asset -- --check public/js/notifications.js     (says what would change, changes nothing)
 // A stylesheet linked only as a page stylesheet (`pageCSS`) shares one version with every page stylesheet (the
 // layouts and the router's ASSET_VERSION): the script says so instead of guessing.

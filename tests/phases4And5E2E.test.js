@@ -166,10 +166,11 @@ test("FEAT-01 & FEAT-02 & DEBT-02: Plan View partials, accompanist print cue, .i
   );
   assert.ok(routerSrc.includes('"/plan-view/session.ics"'));
 
-  // On paper only the page: the app shell's frame (the dock, the app bar, the rail) is hidden (redesign R1).
-  const bridgeCss = fs.readFileSync(path.join(__dirname, "../public/css/legacy-bridge.css"), "utf8");
-  const printRules = bridgeCss.slice(bridgeCss.indexOf("@media print"));
-  assert.ok(bridgeCss.includes("@media print"));
+  // On paper only the page: the app shell's frame (the dock, the app bar, the rail) is hidden (redesign R1; the
+  // rules are in the print sheet since R6.2).
+  const printCss = fs.readFileSync(path.join(__dirname, "../public/css/print.css"), "utf8");
+  const printRules = printCss.slice(printCss.indexOf("@media print"));
+  assert.ok(printCss.includes("@media print"));
   for (const part of [".sd-shell-dock", ".sd-shell-bar", ".sd-shell-rail"]) assert.ok(printRules.includes(part), part);
 
   const icsRes = await request(app).get("/plan-view/session.ics?session_date=2026-11-19");
@@ -289,9 +290,10 @@ test("FEAT-05, DEBT-03 & DEBT-04: Offline SW caching, CSS @layer & !important ra
   assert.ok(sw.includes("isOfflineDevotionalPage"));
   assert.ok(!sw.includes('"/api/singer/songbook"'), "Private per-singer songbook must not be cached in SW");
 
-  const styleCss = fs.readFileSync(path.join(__dirname, "../public/css/style.css"), "utf8");
-  assert.ok(styleCss.includes("@layer base, components, layout, overrides;"));
-  assert.equal(fs.existsSync(path.join(__dirname, "../public/css/admin.css")), false, "the old admin.css is gone (redesign R6.2)");
+  // The old global sheets are gone (redesign R6.2): every page is on Sandhya's sheets.
+  for (const old of ["style.css", "native.css", "legacy-bridge.css", "admin.css"]) {
+    assert.equal(fs.existsSync(path.join(__dirname, "../public/css", old)), false, `the old ${old} is gone`);
+  }
 
   // !important ceiling ratchet across CSS directory
   const cssDir = path.join(__dirname, "../public/css");
@@ -302,7 +304,8 @@ test("FEAT-05, DEBT-03 & DEBT-04: Offline SW caching, CSS @layer & !important ra
       const content = fs.readFileSync(path.join(cssDir, f), "utf8");
       totalImportant += (content.match(/!important/g) || []).length;
     });
-  assert.ok(totalImportant <= 3300, `CSS !important count (${totalImportant}) must stay at or below 3300`);
+  // 3,300 before redesign R6.2 removed the old global sheets; lower it as the remaining old sheets go.
+  assert.ok(totalImportant <= 1000, `CSS !important count (${totalImportant}) must stay at or below 1000`);
 
   const gitignore = fs.readFileSync(path.join(__dirname, "../.gitignore"), "utf8");
   assert.ok(!/^tests\/\s*$/m.test(gitignore), ".gitignore must not ignore tests/");

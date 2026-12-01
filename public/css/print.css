@@ -1,8 +1,756 @@
-/* On paper (redesign R2.5): what the rebuilt pages print. Linked with media="print" (views/app-shell.ejs,
-   views/layouts/main.ejs), so the screen never waits for it. The shell's own print rules (only the open page prints,
-   from the detail sheet when one is open) are in legacy-bridge.css; R6 brings them and style.css's here. Paper is
+/* On paper: every page's print rules, in one sheet (redesign R2.5; R6.2 brought here the rules that were in style.css,
+   native.css and legacy-bridge.css, in the order they applied, so a page prints as before, in the app's own type).
+   Linked with media="print" (views/app-shell.ejs, views/layouts/main.ejs), so the screen never waits for it. Paper is
    white whatever the theme: colours are set here, not taken from the tokens. */
 
+
+/* ========== From style.css: the letterhead, the footer, the A4 plan table and clean tables ========== */
+@media print {
+  .app-bottom-nav {
+    display: none !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm 13mm 14mm 13mm;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-shadow: none !important;
+    text-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    font-family:
+      "Plus Jakarta Sans",
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      Roboto,
+      Arial,
+      sans-serif;
+    font-size: 10pt;
+    line-height: 1.4;
+  }
+
+  .container,
+  .container-xl,
+  .plan-page-shell,
+  .shell-pane.active-pane,
+  .shell-pane.active-pane > .container {
+    max-width: 100%;
+    width: 100%;
+    padding: 0;
+    margin: 0;
+    background: #ffffff;
+  }
+
+  .shell-pane:not(.active-pane) {
+    display: none !important;
+  }
+
+  /* ── 1. Strictly Suppress Non-Print UI, Controls, Banners & Bottom Nav ── */
+  .no-print,
+  .print-hide-emoji,
+  .shell-top-header,
+  #shellTopHeader,
+  .header-right,
+  #shellThemeToggle,
+  #shellNotifBtn,
+  .desktop-nav,
+  #desktopNav,
+  .shell-sidebar,
+  .shell-sidebar-overlay,
+  .shell-load-bar,
+  .shell-bottom-nav,
+  .native-bottom-nav,
+  #nativeBottomNav,
+  .mobile-bottom-capsule,
+  #mobileBottomCapsule,
+  #appBottomNav,
+  .app-bottom-nav,
+  .outer-shell-only-bottom-nav,
+  .theme-toggle,
+  .floating-theme-toggle,
+  .notif-bell-btn,
+  #notifBellBtn,
+  .notif-badge,
+  .notif-panel,
+  .notif-overlay,
+  .notif-prompt-overlay,
+  .pwa-install-overlay,
+  #pwaInstallOverlay,
+  .notification-bell-container,
+  .top-nav-progress,
+  .sidebar,
+  .admin-sidebar,
+  .sidebar-overlay,
+  .topbar,
+  .admin-topbar,
+  .plan-header-card,
+  .plan-switcher-row,
+  .plan-actions-bar,
+  .plan-view-tabs,
+  .plan-share-card,
+  .sheet-link-pill,
+  .btn-quick-lyrics,
+  .session-audio-banner,
+  #sessionAudioTab,
+  .session-audio-edge-tab,
+  .sticky-audio-bar,
+  #stickyAudioBar,
+  #tanpuraFloatingWidget,
+  .sacred-orbs-canvas,
+  .prasanthi-border,
+  .history-filter-bar,
+  #historyLoadMoreContainer,
+  button,
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+
+  /* ── 2. Strictly Suppress ALL Timeline Cards and Mobile Cards ── */
+  .plan-timeline,
+  .plan-timeline *,
+  .timeline-item,
+  .timeline-item *,
+  .timeline-card,
+  .timeline-card *,
+  .timeline-spine,
+  .timeline-line,
+  .timeline-step-badge,
+  .bhajan-mobile-card,
+  .bhajan-mobile-card *,
+  .mobile-card,
+  .mobile-card * {
+    display: none !important;
+  }
+
+  /* ── 3. Universal SSSSO Gandhinagar Print Letterhead ── */
+  .universal-print-letterhead {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1;
+    position: static;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    width: 100%;
+    margin: 0 0 8pt 0;
+    padding: 0;
+    page-break-after: avoid;
+    break-after: avoid;
+  }
+
+  .letterhead-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10pt;
+    padding-bottom: 4pt;
+  }
+
+  .letterhead-logo-wrap {
+    flex: 0 0 54px;
+    width: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .letterhead-logo {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    display: block;
+  }
+
+  .letterhead-logo-right {
+    margin-left: auto;
+  }
+
+  .letterhead-center-text {
+    flex: 1 1 auto;
+    text-align: center;
+    min-width: 0;
+  }
+
+  .letterhead-spacer {
+    flex: 0 0 54px;
+    width: 54px;
+    display: block;
+  }
+
+  .letterhead-invoc {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 9.5pt;
+    font-weight: 700;
+    color: #7d2f45;
+    letter-spacing: 1.5px;
+    margin-bottom: 2pt;
+  }
+
+  .letterhead-org-title {
+    font-family: "Plus Jakarta Sans", Arial, sans-serif;
+    font-size: 12pt;
+    font-weight: 800;
+    color: #1e293b;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    line-height: 1.25;
+    margin-bottom: 2.5pt;
+  }
+
+  .letterhead-samiti-address {
+    font-family: "Plus Jakarta Sans", Arial, sans-serif;
+    font-size: 8pt;
+    color: #475569;
+    line-height: 1.35;
+    margin-bottom: 2pt;
+  }
+
+  .letterhead-contact-line {
+    font-family: "Plus Jakarta Sans", Arial, sans-serif;
+    font-size: 7.8pt;
+    color: #64748b;
+    font-weight: 600;
+    letter-spacing: 0.15px;
+  }
+
+  .letterhead-divider {
+    width: 100%;
+    margin: 5pt 0 9pt 0;
+  }
+
+  .letterhead-divider .divider-primary {
+    height: 2.5px;
+    background-color: #7d2f45;
+    width: 100%;
+  }
+
+  .letterhead-divider .divider-secondary {
+    height: 1.25px;
+    background-color: #d98a2b;
+    width: 100%;
+    margin-top: 2px;
+  }
+
+  /* ── 4. Print-Only Document Sub-Header / Session Banner ── */
+  .print-session-banner {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1;
+    position: static;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    background-color: #fcf8f2;
+    border: 0.75pt solid #e6dcd0;
+    border-left: 4pt solid #7d2f45;
+    padding: 7pt 10pt;
+    margin: 0 0 9pt 0;
+    border-radius: 3pt;
+    page-break-after: avoid;
+    break-after: avoid;
+  }
+
+  .print-banner-title {
+    font-size: 11.5pt;
+    font-weight: 800;
+    color: #7d2f45;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+
+  .print-banner-meta {
+    font-size: 8.8pt;
+    color: #8c6038;
+    font-weight: 600;
+    margin-top: 2pt;
+  }
+
+  .plan-raga-cue {
+    display: block;
+    font-size: 8pt;
+    color: #64748b;
+    font-weight: 600;
+    margin-top: 2pt;
+  }
+
+  .plan-partner-sub {
+    display: inline-block;
+    font-size: 8pt;
+    color: #475569;
+    font-weight: 500;
+    margin-top: 1.5pt;
+  }
+
+  .print-accompanist-cue {
+    display: block;
+    margin-top: 8pt;
+    padding: 6.5pt 9pt;
+    background-color: #f8fafc;
+    border: 0.75pt solid #e2e8f0;
+    border-left: 3pt solid #d98a2b;
+    border-radius: 2.5pt;
+    font-size: 8.5pt;
+    color: #334155;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  /* ── 5. Clean, Vibrant & Elegant Tabular Presentation (NEVER CARDS) ── */
+  .plan-table-container,
+  .table-container {
+    display: block !important;
+    visibility: visible !important;
+    width: 100%;
+    max-width: 100%;
+    overflow: visible !important;
+    border: none;
+    box-shadow: none;
+    border-radius: 0;
+    margin: 2pt 0 8pt 0;
+    padding: 0;
+    background: #ffffff;
+  }
+
+  table,
+  .plan-table-container table,
+  .table-container table,
+  .submitted-bhajans table,
+  .history-session table {
+    display: table !important;
+    width: 100% !important;
+    border-collapse: collapse;
+    table-layout: auto;
+    margin: 0 0 8pt 0;
+    border: 1pt solid #7d2f45;
+    background-color: #ffffff;
+    font-size: 9.2pt;
+    box-shadow: none;
+    border-radius: 0;
+  }
+
+  .plan-table-container table {
+    table-layout: fixed;
+  }
+
+  .plan-table-container th:nth-child(1) { width: 5%; text-align: center; }
+  .plan-table-container th:nth-child(2) { width: 21%; }
+  .plan-table-container th:nth-child(3) { width: 31%; }
+  .plan-table-container th:nth-child(4) { width: 16%; }
+  .plan-table-container th:nth-child(5) { width: 14%; }
+  .plan-table-container th:nth-child(6) { width: 13%; }
+
+  thead,
+  .plan-table-container thead,
+  .table-container thead,
+  .submitted-bhajans thead,
+  .history-session thead {
+    display: table-header-group !important;
+    position: static !important;
+    width: auto;
+    height: auto;
+    clip: auto;
+    overflow: visible;
+    white-space: normal;
+    border: none;
+  }
+
+  thead tr,
+  .plan-table-container thead tr,
+  .table-container thead tr,
+  .submitted-bhajans thead tr,
+  .history-session thead tr {
+    display: table-row !important;
+    position: static !important;
+    width: auto;
+    height: auto;
+    clip: auto;
+    overflow: visible;
+    white-space: normal;
+    border: none;
+    background-color: #7d2f45;
+  }
+
+  tbody,
+  .plan-table-container tbody,
+  .table-container tbody,
+  .submitted-bhajans tbody,
+  .history-session tbody {
+    display: table-row-group !important;
+  }
+
+  tr,
+  .plan-table-container tr,
+  .table-container tr,
+  .submitted-bhajans tr,
+  .history-session tr {
+    display: table-row !important;
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  th,
+  .plan-table-container th,
+  .table-container th,
+  .submitted-bhajans th,
+  .history-session th {
+    display: table-cell !important;
+    position: static !important;
+    height: auto;
+    background-color: #7d2f45 !important;
+    color: #ffffff !important;
+    border: 0.75pt solid #631e32;
+    border-bottom: 2pt solid #d98a2b;
+    padding: 6.5pt 5.5pt !important;
+    font-size: 8pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    text-align: left !important;
+    vertical-align: middle;
+    box-sizing: border-box;
+  }
+
+  td,
+  .plan-table-container td,
+  .table-container td,
+  .submitted-bhajans td,
+  .history-session td {
+    display: table-cell !important;
+    position: static !important;
+    width: auto;
+    height: auto;
+    border: 0.75pt solid #ebdccb;
+    padding: 6.5pt 5.5pt !important;
+    font-size: 9.2pt;
+    line-height: 1.38;
+    color: #1e293b !important;
+    vertical-align: middle;
+    background-color: #ffffff;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    text-align: left !important;
+    justify-content: flex-start;
+    box-sizing: border-box;
+  }
+
+  /* CRITICAL: Completely eliminate pseudo-elements (data-label) in print! */
+  td::before,
+  td:before,
+  th::before,
+  th:before,
+  .plan-table-container td::before,
+  .plan-table-container td:before,
+  .table-container td::before,
+  .table-container td:before,
+  .submitted-bhajans td::before,
+  .submitted-bhajans td:before,
+  .history-session td::before,
+  .history-session td:before {
+    display: none !important;
+    content: none !important;
+  }
+
+  /* Step Number (#) column */
+  td[data-label="#"],
+  .plan-table-container td[data-label="#"] {
+    font-size: 10pt;
+    font-weight: 800;
+    color: #7d2f45 !important;
+    text-align: center !important;
+    border-bottom: 0.75pt solid #ebdccb;
+    margin-bottom: 0;
+    padding: 6.5pt 4pt !important;
+  }
+
+  .plan-table-container td[data-label="Deity"],
+  .plan-table-container td[data-label="Pitch / Scale"],
+  .plan-table-container td[data-label="Tempo"] {
+    white-space: normal;
+  }
+
+  /* Alternating Row Tinting (Soft Divine Ivory) */
+  tbody tr:nth-child(even) td {
+    background-color: #fdfbf7;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  /* ── 6. History Tab Session Blocks ── */
+  .submitted-bhajans.history-session {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    border: 1pt solid #e2d3c1;
+    border-radius: 4pt;
+    box-shadow: none;
+    margin-bottom: 12pt;
+    padding: 7pt 9pt;
+    background-color: #ffffff;
+  }
+
+  .submitted-bhajans-heading {
+    border-bottom: 1.25pt solid #d98a2b;
+    padding-bottom: 4pt;
+    margin-bottom: 6pt;
+  }
+
+  .submitted-bhajans-heading h3 {
+    font-size: 12pt;
+    color: #7d2f45;
+    margin: 0;
+    font-weight: 700;
+  }
+
+  .submitted-bhajans-heading p {
+    font-size: 9pt;
+    color: #8c6038;
+    margin: 2pt 0 0 0;
+  }
+
+  /* ── 7. Badges, Pills & Typography in Print ── */
+  .deity-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2pt 5.5pt;
+    border-radius: 3pt;
+    font-size: 7.5pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.25px;
+    background-color: #fef3c7;
+    color: #92400e;
+    border: 0.75pt solid #f59e0b;
+    line-height: 1.25;
+    white-space: normal;
+    max-width: 100%;
+  }
+
+  .speed-pill {
+    display: inline-block;
+    padding: 2pt 5.5pt;
+    border-radius: 3pt;
+    font-size: 7.5pt;
+    font-weight: 700;
+    background-color: #ecfdf5;
+    color: #065f46;
+    border: 0.75pt solid #6ee7b7;
+    line-height: 1.25;
+    white-space: normal;
+    max-width: 100%;
+  }
+
+  .acc-key-tag {
+    display: inline-block;
+    margin-left: 3px;
+    padding: 1.5pt 4.5pt;
+    font-size: 7.8pt;
+    font-weight: 800;
+    border-radius: 2.5pt;
+    background-color: #ede9fe;
+    color: #5b21b6;
+    border: 0.75pt solid #c4b5fd;
+    line-height: 1.25;
+  }
+
+  a,
+  a:visited {
+    color: #0f172a;
+    text-decoration: none;
+  }
+
+  /* ── 8. Universal SSSSO Gandhinagar Print Footer ── */
+  .universal-print-footer {
+    position: static;
+    clear: both;
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    width: 100%;
+    margin-top: 14pt;
+    padding-top: 5pt;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .print-footer-rule {
+    height: 1.25px;
+    background-color: #d98a2b;
+    width: 100%;
+    margin-bottom: 4pt;
+  }
+
+  .print-footer-quote {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 9.5pt;
+    font-style: italic;
+    font-weight: 600;
+    color: #7d2f45;
+    text-align: center;
+    margin-bottom: 3pt;
+  }
+
+  .print-footer-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Plus Jakarta Sans", Arial, sans-serif;
+    font-size: 8.2pt;
+    color: #475569;
+    border-top: 0.5pt solid #e2e8f0;
+    padding-top: 3pt;
+  }
+
+  .print-footer-row .footer-center-text {
+    font-weight: 700;
+    color: #334155;
+    text-align: center;
+    letter-spacing: 0.25px;
+  }
+}
+
+/* ========== From native.css: no navigation, sheets or players on paper ========== */
+@media print {
+  .native-bottom-nav,
+  .mobile-bottom-capsule,
+  .shell-bottom-nav,
+  .modal,
+  .bp-sheet-container,
+  .bp-sheet-backdrop,
+  .sacred-orbs-canvas,
+  .no-print {
+    display: none !important;
+  }
+}
+
+@media print {
+  .shell-top-header,
+  #shellTopHeader,
+  .header-right,
+  #shellThemeToggle,
+  #shellNotifBtn,
+  .topbar,
+  .admin-topbar,
+  .admin-sidebar,
+  .sidebar,
+  .native-bottom-nav,
+  #nativeBottomNav,
+  .mobile-bottom-capsule,
+  #mobileBottomCapsule,
+  #appBottomNav,
+  .app-bottom-nav,
+  body.admin-page #mobileBottomCapsule,
+  body.admin-page #mobileBottomCapsule.native-bottom-nav,
+  #tanpuraFloatingWidget,
+  #stickyAudioBar {
+    display: none !important;
+  }
+}
+
+/* ========== From legacy-bridge.css: only the open page prints (the detail sheet's when one is open) ========== */
+@media print {
+  .sd-shell-bar,
+  .sd-shell-rail,
+  .sd-shell-dock,
+  .sd-detail-scrim,
+  .sd-detail__head,
+  .sd-detail__grab,
+  .sd-toasts,
+  #sdPlayerSheet,
+  .sd-prompt,
+  .shell-load-bar,
+  #tanpuraFloatingWidget,
+  .sticky-audio-bar,
+  .sticky-live-bar,
+  .pwa-install-overlay,
+  .notif-panel,
+  .notif-overlay,
+  .notif-prompt-overlay,
+  #whatsNewOverlay,
+  .sacred-orbs-canvas,
+  .prasanthi-border,
+  .shell-pane:not(.active-pane) {
+    display: none !important;
+  }
+
+  html.sd-shell,
+  html.sd-shell body.shell-body,
+  .sd-shell-layout,
+  .sd-shell-main,
+  .sd-shell-viewport,
+  .shell-pane.active-pane,
+  .shell-pane.active-pane > .container,
+  .plan-page-shell {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    contain: none !important;
+    background: #ffffff !important;
+    color: #1e293b !important;
+    visibility: visible !important;
+    content-visibility: visible !important;
+  }
+
+  /* A detail page open (a bhajan's lyrics): only it is printed. */
+  body.shell-body.detail-sheet-open .shell-pane {
+    display: none !important;
+  }
+
+  body.shell-body.detail-sheet-open .sd-detail,
+  body.shell-body.detail-sheet-open .sd-detail__body {
+    position: static !important;
+    display: block !important;
+    height: auto !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+    transform: none !important;
+    visibility: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.shell-body:not(.detail-sheet-open) .sd-detail {
+    display: none !important;
+  }
+}
+
+/* ========== The rebuilt pages (R2.5 onwards) ========== */
 @page {
   size: A4 portrait;
   margin: 12mm 16mm;

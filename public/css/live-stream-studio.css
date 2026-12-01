@@ -305,7 +305,8 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   box-sizing: border-box;
 }
 
-/* Isolation from the site's global style.css (typography & control resets) */
+/* The studio's own type and control resets (they answered the old global style.css, gone since redesign R6.2, and keep
+   the studio the same whatever the other sheets set) */
 .ls-studio-wrap h1,
 .ls-studio-wrap h2,
 .ls-studio-wrap h3,
@@ -893,6 +894,12 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
 
 .ls-icon-btn svg {
   transition: transform 0.25s ease;
+}
+
+/* The theme button only where testers may switch: everyone else has Auto (public/js/ui/theme-init.js sets
+   data-theme-switch; redesign R6.2, it was in the old legacy-bridge.css). */
+html[data-theme-switch="off"] .ls-theme-quick-btn {
+  display: none;
 }
 
 .ls-theme-quick-btn .ls-icon-sun {
@@ -3687,7 +3694,8 @@ details[open] > summary .ls-io-chevron {
 /* Questions asked inside the page (audit P7.3): a modal <dialog> placed in the studio, so it has the
    studio's theme; it replaces window.prompt / confirm, which stopped the broadcast while open. */
 .ls-ask-dialog {
-  /* centred like any modal dialog (style.css's "* { margin: 0 }" took the browser's auto margins away) */
+  /* centred like any modal dialog (the global reset's "* { margin: 0 }", in Sandhya's base.css, takes the browser's
+     auto margins away) */
   margin: auto;
   width: min(440px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);

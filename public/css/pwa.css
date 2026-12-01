@@ -65,7 +65,7 @@
 }
 
 .pwa-banner-info h3 {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--sd-font-display);
   font-size: 1.15rem;
   font-weight: 600;
   color: #221e2a;

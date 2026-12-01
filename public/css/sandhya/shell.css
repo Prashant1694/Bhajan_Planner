@@ -1,8 +1,8 @@
 /* The app shell (redesign R1): the frame every singer page lives in (views/app-shell.ejs).
    The panes scroll, not the window: the router keeps each tab's place in its pane. The app bar sits above the panes,
    the dock floats over their end (phones and tablets), the rail stands at the left (1024 px and wider), and the
-   detail sheet rises over everything but the dialogs. Today's pages fill the panes unchanged until their own phase
-   rebuilds them; the rules they still need from the old shell are in /css/legacy-bridge.css. */
+   detail sheet rises over everything but the dialogs. Every page in the panes is built on Sandhya (the old sheets went
+   in redesign R6.2). */
 
 html.sd-shell {
   --sd-bar-h: 60px;
@@ -202,14 +202,18 @@ html.sd-shell body.shell-body {
   box-shadow: var(--sd-shadow-1);
 }
 
-/* The bell's unread count sits on its corner. */
+/* The bell's unread count sits on its corner, ringed in the button's colour. public/js/notifications.js shows it
+   (display: flex, inline) when there is a count; otherwise it stays hidden. */
 .sd-shell-bar .notif-badge {
   position: absolute;
   top: 2px;
   right: 2px;
+  align-items: center;
+  justify-content: center;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
+  border: 2px solid var(--sd-surface);
   border-radius: var(--sd-radius-pill);
   background: var(--sd-live-fill);
   color: var(--sd-on-live);
@@ -486,6 +490,16 @@ body.detail-sheet-open .sd-detail-scrim {
   padding-bottom: calc(var(--sd-space-8) + env(safe-area-inset-bottom, 0px));
 }
 
+/* A keyboard can reach the body to scroll it (views/app-shell.ejs gives it tabindex="0"). */
+.sd-detail__body:focus-visible {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: -3px;
+}
+
+.sd-detail__body:focus:not(:focus-visible) {
+  outline: none;
+}
+
 @media (min-width: 1024px) {
   .sd-detail {
     top: 0;
@@ -607,13 +621,6 @@ body.detail-sheet-open .sd-detail-scrim {
   display: grid;
   gap: var(--sd-space-2);
   margin-top: var(--sd-space-5);
-}
-
-/* A sheet's heading that takes focus when the sheet opens (a prompt's, the notifications'): a screen reader starts
-   there, and a heading shows no focus ring. */
-.sd-sheet h2[tabindex="-1"]:focus,
-.sd-sheet h2[tabindex="-1"]:focus-visible {
-  outline: none;
 }
 
 /* ---------- Prompts: install, reminders, what is new (views/partials/shell-prompts.ejs) ---------- */

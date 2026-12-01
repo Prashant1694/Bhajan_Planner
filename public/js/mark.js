@@ -371,8 +371,18 @@
       }
     };
 
+    // A list that opens below its field is scrolled into view at once: the pane keeps the dock's height free at its
+    // end (scroll-padding), so the first options never open under the dock (the app's frame is the screen's full
+    // height since redesign R6.2). Not smooth: a tap must not land on a list that is still moving.
+    const revealList = (list, wasShown) => {
+      if (!wasShown && list.classList.contains("show") && typeof list.scrollIntoView === "function") {
+        list.scrollIntoView({ block: "nearest" });
+      }
+    };
+
     const renderSingerSuggestions = () => {
       if (!singerInput || !singerSuggestions || singerInput.readOnly) return;
+      const singerListShown = singerSuggestions.classList.contains("show");
       const search = singerInput.value.trim().toLocaleLowerCase();
       const matches = singerNames.filter((name) => name.toLocaleLowerCase().includes(search)).slice(0, 12);
       singerSuggestions.textContent = "";
@@ -396,6 +406,7 @@
       });
       singerSuggestions.classList.toggle("show", matches.length > 0);
       singerInput.setAttribute("aria-expanded", String(matches.length > 0));
+      revealList(singerSuggestions, singerListShown);
     };
 
     if (singerList) {
@@ -474,6 +485,7 @@
 
     const renderBhajanSuggestions = () => {
       if (!suggestions || !titleInput || !selectedDeity) return;
+      const bhajanListShown = suggestions.classList.contains("show");
       const search = normalizeForSearch(titleInput.value.trim());
       const tokens = search.split(" ").filter(Boolean);
       const matches = currentMasterBhajans
@@ -515,6 +527,7 @@
       });
       suggestions.classList.toggle("show", matches.length > 0);
       titleInput.setAttribute("aria-expanded", String(matches.length > 0));
+      revealList(suggestions, bhajanListShown);
     };
 
     // Female singers: the songbook's female scale, or five steps below the male one.

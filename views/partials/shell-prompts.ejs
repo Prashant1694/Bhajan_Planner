@@ -3,8 +3,8 @@
   // new. One a session at most, only on Home (BPInterstitial in public/js/ui/prompts.js), never over each other.
   // Each one's heading takes focus when it opens (autofocus), so a screen reader starts there and no button is
   // picked out for someone who did not ask for the prompt.
-  // They keep the ids pwa.js and notifications.js work with; pages outside the shell keep the old ones
-  // (views/layouts/main.ejs, partials/notification-bell.ejs, partials/whats-new-modal.ejs).
+  // They keep the ids pwa.js and notifications.js work with. Of the old ones, only the install banner stays, on the
+  // pages opened on their own (views/layouts/main.ejs; the rest went with the old sheets, redesign R6.2).
   const promptPwa = locals.pwaMeta || locals.pwa || {};
 %>
 <!-- Install the app -->

@@ -303,7 +303,7 @@ app.use(
         res.setHeader("Pragma", "no-cache");
         res.setHeader("Expires", "0");
       }
-      // Font files carry their version in the name (public/css/fonts.css): they never change.
+      // Font files carry their version in the name (public/css/sandhya/fonts.css): they never change.
       if (/[\\/]fonts[\\/][^\\/]+\.woff2$/.test(filePath)) {
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       }

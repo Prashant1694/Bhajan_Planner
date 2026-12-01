@@ -26,8 +26,9 @@
   // The browser bar colour per mode: the page's own background, so the phone's status bar runs into the app bar;
   // the same values as --sd-theme-color in public/css/sandhya/tokens.css.
   var THEME_COLOR = { light: "#f7f3fe", dark: "#0b0c1d" };
-  // Today's pages' theme toggles (hidden where switching is not allowed: public/css/legacy-bridge.css).
-  var OLD_TOGGLES = "#topbarThemeToggle, #themeToggle, #themeToggleBtn, .theme-toggle, .admin-theme-toggle-btn, .floating-theme-toggle";
+  // The studio's theme button, the last of the old toggles (hidden where switching is not allowed:
+  // public/css/live-stream-studio.css; the others went with the old sheets in redesign R6.2).
+  var OLD_TOGGLES = ".admin-theme-toggle-btn";
 
   // Sunrise and sunset, as UTC milliseconds, for Gandhinagar on the UTC calendar day of `date`.
   function sunTimes(date) {
@@ -165,8 +166,8 @@
       }
     };
 
-    // Today's pages call these (the admin top bar's toggle, Home). Where switching is not allowed they change
-    // nothing, and the old toggles are hidden (public/css/legacy-bridge.css reads data-theme-switch).
+    // The studio's theme button calls these (through the click handler below). Where switching is not allowed they
+    // change nothing, and the button is hidden (public/css/live-stream-studio.css reads data-theme-switch).
     win.applyTheme = function (isDark, opts) {
       if (switchOn && opts && opts.remember) return win.BPTheme.set(isDark ? "night" : "day");
       return apply();
@@ -182,7 +183,7 @@
       return win.BPTheme.set(current().theme === "dark" ? "day" : "night");
     };
     html.setAttribute("data-theme-switch", switchOn ? "on" : "off");
-    // Today's toggle buttons, also those in pages mounted later (shown only where switching is allowed).
+    // The studio's theme button (shown only where switching is allowed).
     if (doc.addEventListener) {
       doc.addEventListener("click", function (e) {
         var t = e.target && e.target.closest ? e.target.closest(OLD_TOGGLES) : null;

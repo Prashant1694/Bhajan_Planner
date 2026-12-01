@@ -302,8 +302,9 @@ test("Live Stream static integration: SW bypass, router shell script & zero !imp
   assert.ok(swSrc.includes('url.pathname.startsWith("/api/live-stream/")'));
   assert.ok(routerSrc.includes('"live-stream-player.js"'));
   assert.ok(appShell.includes('id="shellLivePill"'));
-  assert.ok(appShell.indexOf("/css/live-stream.css") < appShell.indexOf("/css/native.css"));
-  assert.ok(mainLayout.indexOf("/css/live-stream.css") < mainLayout.indexOf("/css/native.css"));
+  // The player's sheet comes before Sandhya's, which come last (the old global sheets are gone: redesign R6.2).
+  assert.ok(appShell.indexOf("/css/live-stream.css") < appShell.indexOf("/css/sandhya/tokens.css"));
+  assert.ok(mainLayout.indexOf("/css/live-stream.css") < mainLayout.indexOf("/css/sandhya/tokens.css"));
   assert.strictEqual((studioCss.match(/!important/g) || []).length, 0);
   assert.strictEqual((playerCss.match(/!important/g) || []).length, 0);
   assert.ok(studioEjs.includes('id="lsTestFileInput"'));

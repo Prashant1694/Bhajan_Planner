@@ -121,7 +121,7 @@ exports.showStudio = async (req, res) => {
       page: "live-stream",
       pageCSS: "live-stream-studio.css",
       // the studio stylesheet changes with its markup: its own revision keeps a cached copy from pairing with new markup
-      pageCSSRev: "studio-ui-18",
+      pageCSSRev: "studio-ui-19",
       sessionDate,
       scheduledBhajans: bhajans,
       presets: presetList,

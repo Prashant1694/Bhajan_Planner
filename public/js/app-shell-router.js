@@ -265,12 +265,12 @@
     });
   }
 
-  // A page's stylesheet goes where a whole page load puts it: before native.css, which comes last. Appended
-  // after it, the page's rules beat native.css, so a page looked different reached in the app than after a
-  // reload (audit P5.2).
+  // A page's stylesheet goes where a whole page load puts it: before Sandhya's sheets, which come last
+  // (views/app-shell.ejs). Appended after them, the page's rules would beat Sandhya's, so a page would look
+  // different reached in the app than after a reload (audit P5.2).
   function insertPageStylesheet(link) {
-    const native = document.querySelector('link[rel="stylesheet"][href*="/css/native.css"]');
-    if (native && native.parentNode) native.parentNode.insertBefore(link, native);
+    const frame = document.querySelector('link[rel="stylesheet"][href*="/css/sandhya/tokens.css"]');
+    if (frame && frame.parentNode) frame.parentNode.insertBefore(link, frame);
     else document.head.appendChild(link);
   }
 

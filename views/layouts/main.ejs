@@ -51,21 +51,19 @@
   <title><%= typeof pageTitle !== "undefined" ? pageTitle : "Bhajan Planner" %></title>
 
   <!-- Day / Night / Auto, set before the first paint (redesign R0.5; Auto for everyone) -->
-  <script src="/js/ui/theme-init.js?v=2"></script>
+  <script src="/js/ui/theme-init.js?v=3"></script>
 
-  <!-- Self-hosted fonts (public/css/fonts.css); the two files most pages need load first -->
-  <link rel="preload" href="/fonts/inter-v20-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/fonts/fraunces-v38-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/fonts.css?v=1">
+  <!-- Self-hosted fonts (public/css/sandhya/fonts.css); the two files every page needs load first -->
+  <link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/cormorant-garamond-v21-latin.woff2" as="font" type="font/woff2" crossorigin>
 
-  <!-- Global CSS (v6.10) -->
-  <link rel="stylesheet" href="/css/style.css?v=6.13">
-  <link rel="stylesheet" href="/css/pwa.css?v=6.6">
-  <link rel="stylesheet" href="/css/notifications.css?v=6.8">
-  <link rel="stylesheet" href="/css/bulletin.css?v=6.5">
+  <%# The old global sheets (style.css, native.css, legacy-bridge.css, the old fonts) are gone (redesign R6.2). %>
+  <% if (!isEmbed) { %>
+    <link rel="stylesheet" href="/css/pwa.css?v=6.7">
+  <% } %>
 
   <% if (!isEmbed && typeof showLoader !== "undefined" && showLoader) { %>
-    <link rel="stylesheet" href="/css/loading.css?v=6.6">
+    <link rel="stylesheet" href="/css/loading.css?v=6.7">
   <% } %>
 
 
@@ -75,22 +73,19 @@
   <% } %>
 
   <% if (!isEmbed && !isAuthAdmin) { %>
-    <link rel="stylesheet" href="/css/live-stream.css?v=1.1">
+    <link rel="stylesheet" href="/css/live-stream.css?v=1.2">
   <% } %>
 
-  <!-- Native Polish Layer (Loaded Last) -->
-  <link rel="stylesheet" href="/css/native.css?v=6.10">
-  <link rel="stylesheet" href="/css/legacy-bridge.css?v=9">
-  <!-- Sandhya (the redesign): pages rebuilt on it look the same here as in the app (a page opened on its own, tests) -->
+  <!-- Sandhya (the redesign): every page's look, the same here as in the app (a page opened on its own, tests) -->
   <link rel="stylesheet" href="/css/sandhya/fonts.css?v=1">
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=5">
-  <link rel="stylesheet" href="/css/sandhya/base.css?v=2">
-  <link rel="stylesheet" href="/css/sandhya/components.css?v=2">
-  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=13">
+  <link rel="stylesheet" href="/css/sandhya/base.css?v=3">
+  <link rel="stylesheet" href="/css/sandhya/components.css?v=3">
+  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=14">
   <% if (isAuthAdmin) { %>
-  <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=9">
+  <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=10">
   <% } %>
-  <link rel="stylesheet" href="/css/print.css?v=1" media="print">
+  <link rel="stylesheet" href="/css/print.css?v=2" media="print">
 
 </head>
 
@@ -99,10 +94,9 @@
   <!-- Universal SSSSO Print Letterhead -->
   <%- include('../partials/universal-print-header') %>
 
-  <div id="top-nav-bar" class="top-nav-progress" aria-hidden="true">
-    <div id="top-nav-fill" class="top-nav-fill">
-      <div class="top-nav-glow"></div>
-    </div>
+  <%# The bar that shows the next page is on its way (public/js/script.js fills it). %>
+  <div id="top-nav-bar" class="sd-nav-progress" aria-hidden="true">
+    <div id="top-nav-fill" class="sd-nav-progress__fill"></div>
   </div>
 
   <% if (!isEmbed) { %>
@@ -138,21 +132,6 @@
 
   <% if (!isEmbed && typeof showLoader !== "undefined" && showLoader) { %>
     <%- include("../partials/loading") %>
-  <% } %>
-
-  <% if (!isEmbed && !isAuthAdmin) { %>
-    <!-- Floating Dark Mode Toggle for standalone views -->
-    <button class="theme-toggle floating-theme-toggle" id="themeToggle" aria-label="Toggle dark mode" aria-pressed="false" data-tooltip="Switch to Dark">
-      <span class="icon-moon" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-      </span>
-      <span class="icon-sun" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-      </span>
-    </button>
-
-    <%- include("../partials/notification-bell") %>
-    <%- include("../partials/whats-new-modal") %>
   <% } %>
 
   <% if (!isEmbed && isAuthAdmin) { %>

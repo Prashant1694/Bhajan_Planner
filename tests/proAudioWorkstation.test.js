@@ -1379,7 +1379,8 @@ test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS is
     assert.ok(def.test(lightBlock) && def.test(darkBlock), `${studio} is ${sandhya} in both themes`);
   });
 
-  // 4. Global style.css isolation rules (typography + control min-height + input contrast)
+  // 4. The studio's own resets (typography, control min-height, input contrast; they answered the old global
+  //    sheet, gone since redesign R6.2, and keep the studio the same whatever a page sheet sets)
   assert.ok(cssSrc.includes("min-height: 0;"));
   assert.ok(cssSrc.includes(".ls-studio-wrap h1"));
   assert.ok(cssSrc.includes('[data-theme="dark"] .ls-studio-wrap input.ls-input'));

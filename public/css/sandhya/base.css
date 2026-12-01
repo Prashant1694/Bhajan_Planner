@@ -4,6 +4,147 @@
    Longhand font properties only: the font shorthand would reset the lining numbers set here (a style rule the
    token test enforces). */
 
+/* ---------- Every page (R6.2) ---------- */
+/* The old global sheets (style.css, native.css) are gone. What every page was built on stays, here: one box model,
+   no default margins or padding, the app's type and colours on the page itself, and taps that behave as in an app. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  background: var(--sd-bg);
+  color: var(--sd-ink);
+  font-family: var(--sd-font-ui);
+  font-size: var(--sd-text-md);
+  line-height: 1.5;
+}
+
+/* The installed app does not bounce at its ends. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+/* A tap acts at once (no double-tap zoom to wait for), and a long press on a button or a link opens no menu. */
+a,
+button,
+nav,
+[role="button"] {
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"] {
+  user-select: text;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* A pressed button gives under the finger on a touch screen (not in the studio, whose controls are dragged and held:
+   audit P5.7). */
+@media (hover: none) {
+  button:not(:disabled):not(.ls-studio-wrap *):active {
+    transform: scale(0.965);
+    opacity: 0.82;
+    transition:
+      transform 120ms ease,
+      opacity 120ms ease;
+  }
+}
+
+/* Blur is costly on phones and touch tablets (every frame redraws what is behind it): there only the surfaces marked
+   .bp-blur are blurred (the dock's bars; audit P5.5). The others are nearly opaque and look the same without it.
+   (:not(#bp-keep-blur) matches every element and gives the rule an id's weight, over every class.) */
+@media (max-width: 1023px), (hover: none) {
+  html body *:not(.bp-blur):not(#bp-keep-blur) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* A field is at least 16 px on a phone, or iOS zooms the page in when it is tapped (audit P5.7; the studio's compact
+   controls keep their size). */
+@media (max-width: 768px) {
+  :is(.sd-root, .sd-chrome) :is(input:not([type="checkbox"], [type="radio"]), select, textarea):not(.ls-studio-wrap *) {
+    font-size: 16px;
+  }
+}
+
+/* What is only for paper (public/css/print.css shows it when printing): the letterhead, the footer, the plan's
+   heading. */
+@media screen {
+  .universal-print-letterhead,
+  .universal-print-footer,
+  .print-session-banner {
+    display: none;
+  }
+}
+
+/* The bar that shows the next page is on its way, on the pages opened on their own (layouts/main.ejs;
+   public/js/script.js fills it). The app's frame has its own (shell.css). */
+.sd-nav-progress {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: var(--sd-z-toast);
+  height: 3px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--sd-dur-1) ease;
+}
+
+.sd-nav-progress.active {
+  opacity: 1;
+}
+
+.sd-nav-progress__fill {
+  width: 0%;
+  height: 100%;
+  background: var(--sd-primary-grad);
+  transition: width 0.18s ease-out;
+}
+
 .sd-chrome {
   color: var(--sd-ink);
   font-family: var(--sd-font-ui);

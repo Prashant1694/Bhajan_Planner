@@ -5,7 +5,7 @@
      turn stays free.
    - What is new: a sheet (views/partials/shell-prompts.ejs) shown once to each device; closing it in any way
      (Got it, the grabber, Escape, a tap outside) counts as seen, and lets the reminders prompt ask on a later visit.
-   Outside the app shell the old partial does the same (views/partials/whats-new-modal.ejs). */
+   Pages opened on their own have no prompts (the old ones went with the old sheets: redesign R6.2). */
 (function () {
   "use strict";
 

@@ -346,7 +346,7 @@ body.loading-lock {
 
 .loader-title-sairam {
   margin: 0;
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--sd-font-display);
   font-size: clamp(1.25rem, 3.2vw, 1.65rem);
   font-weight: 700;
   letter-spacing: 2px;
@@ -489,7 +489,7 @@ body.loading-lock {
 }
 
 .mandir-progress-num {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--sd-font-display);
   font-size: clamp(0.82rem, 2.2vw, 0.95rem);
   font-weight: 700;
   letter-spacing: 1px;
@@ -564,14 +564,14 @@ body.loading-lock {
 
 .quote-open-mark,
 .quote-close-mark {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--sd-font-display);
   font-size: 1.4rem;
   color: var(--loader-gold);
   line-height: 1;
 }
 
 .mandir-quote-text {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: var(--sd-font-display);
   font-size: clamp(0.92rem, 2.4vw, 1.05rem);
   font-weight: 500;
   font-style: italic;

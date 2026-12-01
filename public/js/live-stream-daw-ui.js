@@ -4275,10 +4275,10 @@
       ctx.strokeStyle = pal.border;
       ctx.strokeRect(boxX + 0.5, boxY + 0.5, boxW - 1, 55);
       ctx.fillStyle = pal.text;
-      ctx.font = "700 12px Inter, system-ui, sans-serif";
+      ctx.font = "700 12px \"Plus Jakarta Sans\", system-ui, sans-serif";
       ctx.fillText("Multitrack Arrangement Ready", boxX + 14, boxY + 23);
       ctx.fillStyle = pal.textSecondary;
-      ctx.font = "500 11px Inter, system-ui, sans-serif";
+      ctx.font = "500 11px \"Plus Jakarta Sans\", system-ui, sans-serif";
       ctx.fillText("Use Load Recording, Open File, or + Audio on any track header.", boxX + 14, boxY + 41);
     }
 
@@ -4369,7 +4369,7 @@
       }
 
       ctx.fillStyle = pal.text;
-      ctx.font = "600 11px Inter, system-ui, sans-serif";
+      ctx.font = "600 11px \"Plus Jakarta Sans\", system-ui, sans-serif";
       const tag = c.gainDb ? `${c.label} (${c.gainDb > 0 ? "+" : ""}${c.gainDb}dB)` : c.label;
       ctx.fillText(tag.slice(0, 34), x + 7, laneY + 13);
     }
@@ -4475,7 +4475,7 @@
       ctx.fillStyle = pal.success;
       ctx.fillRect(mx, 2, Math.min(114, Math.max(36, m.bhajan_title.length * 6.5)), 15);
       ctx.fillStyle = "#ffffff";
-      ctx.font = "700 10px Inter, system-ui, sans-serif";
+      ctx.font = "700 10px \"Plus Jakarta Sans\", system-ui, sans-serif";
       ctx.fillText(m.bhajan_title.slice(0, 16), mx + 4, 13);
     });
 

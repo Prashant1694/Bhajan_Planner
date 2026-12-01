@@ -12,24 +12,24 @@ test.before(async () => {
 const { app } = require("../app");
 const MasterBhajan = require("../models/MasterBhajan");
 
-// native.css polishes today's pages, so it comes after their sheets; after it come only the bridge that lets those
-// pages live in the new frame (/css/legacy-bridge.css) and, in the app shell, the frame's own sheets (redesign R1).
-test("Native Layer: native.css comes after today's sheets in both layouts; only the bridge and the frame follow", () => {
+// Sandhya's sheets come last in both layouts, after the few sheets of the parts not rebuilt yet (the players, the
+// notifications' list, the install banner, the splash); the old global sheets are gone (redesign R6.2).
+test("Native Layer: Sandhya's sheets come last in both layouts, then only the print sheet", () => {
   const mainLayout = fs.readFileSync(path.join(__dirname, "../views/layouts/main.ejs"), "utf8");
   const appShell = fs.readFileSync(path.join(__dirname, "../views/app-shell.ejs"), "utf8");
 
-  function sheetsAfterNative(content, layoutName) {
+  function sheetsFromTokens(content, layoutName) {
     const cssLinks = Array.from(content.matchAll(/<link[^>]+rel=["']stylesheet["'][^>]*>/gi)).map((m) => m[0]);
-    const nativeAt = cssLinks.findIndex((l) => l.includes("/css/native.css"));
-    assert.ok(nativeAt >= 0, `${layoutName} loads native.css`);
-    return cssLinks.slice(nativeAt + 1).map((l) => (l.match(/href="([^"?]+)/) || [])[1]);
+    const tokensAt = cssLinks.findIndex((l) => l.includes("/css/sandhya/tokens.css"));
+    assert.ok(tokensAt >= 0, `${layoutName} loads Sandhya's tokens`);
+    for (const l of cssLinks) {
+      assert.doesNotMatch(l, /\/css\/(style|native|legacy-bridge|fonts|bulletin|admin)\.css/, `${layoutName}: ${l}`);
+    }
+    return cssLinks.slice(tokensAt).map((l) => (l.match(/href="([^"?]+)/) || [])[1]);
   }
 
-  // Redesign R2: pages rebuilt on Sandhya also render here (a page opened on its own, the tests); R4.1: the admin
-  // pages' own Sandhya sheet (admin pages only).
-  assert.deepStrictEqual(sheetsAfterNative(mainLayout, "views/layouts/main.ejs"), [
-    "/css/legacy-bridge.css",
-    "/css/sandhya/fonts.css",
+  // Pages opened on their own (and the tests) render here; the admin pages' own Sandhya sheet (R4.1) only for them.
+  assert.deepStrictEqual(sheetsFromTokens(mainLayout, "views/layouts/main.ejs"), [
     "/css/sandhya/tokens.css",
     "/css/sandhya/base.css",
     "/css/sandhya/components.css",
@@ -37,8 +37,7 @@ test("Native Layer: native.css comes after today's sheets in both layouts; only 
     "/css/sandhya/pages/admin.css",
     "/css/print.css"
   ]);
-  assert.deepStrictEqual(sheetsAfterNative(appShell, "views/app-shell.ejs"), [
-    "/css/legacy-bridge.css",
+  assert.deepStrictEqual(sheetsFromTokens(appShell, "views/app-shell.ejs"), [
     "/css/sandhya/tokens.css",
     "/css/sandhya/base.css",
     "/css/sandhya/components.css",
@@ -54,14 +53,14 @@ test("Native Layer: fonts are self-hosted; no page, stylesheet, script or CSP us
   const root = path.join(__dirname, "..");
   const mainLayout = fs.readFileSync(path.join(root, "views/layouts/main.ejs"), "utf8");
   const appShell = fs.readFileSync(path.join(root, "views/app-shell.ejs"), "utf8");
+  // Sandhya's two families on every page (Plus Jakarta Sans for the words, Cormorant Garamond for the titles); the
+  // two files every page needs load first. Inter and Fraunces went with the old sheets (redesign R6.2).
   for (const content of [mainLayout, appShell]) {
-    assert.ok(content.includes('<link rel="preload" href="/fonts/inter-v20-latin.woff2" as="font" type="font/woff2" crossorigin>'));
-    assert.ok(content.includes('<link rel="stylesheet" href="/css/fonts.css?v='));
+    assert.ok(content.includes('<link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>'));
+    assert.ok(content.includes('<link rel="preload" href="/fonts/cormorant-garamond-v21-latin.woff2" as="font" type="font/woff2" crossorigin>'));
+    assert.ok(content.includes('<link rel="stylesheet" href="/css/sandhya/fonts.css?v='));
+    assert.ok(!/inter-v20|fraunces-v38|\/css\/fonts\.css/.test(content));
   }
-  // Admin pages use Fraunces for their titles; the app shell's frame uses Plus Jakarta Sans (redesign R1).
-  assert.ok(mainLayout.includes('<link rel="preload" href="/fonts/fraunces-v38-latin.woff2" as="font" type="font/woff2" crossorigin>'));
-  assert.ok(appShell.includes('<link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>'));
-  assert.ok(appShell.includes('<link rel="stylesheet" href="/css/sandhya/fonts.css?v='));
 
   const walk = (dir) =>
     fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
@@ -74,33 +73,34 @@ test("Native Layer: fonts are self-hosted; no page, stylesheet, script or CSP us
     assert.ok(!/fonts\.(googleapis|gstatic)\.com/.test(text), `${path.relative(root, file)} still refers to Google Fonts`);
   }
 
-  const fontsCss = fs.readFileSync(path.join(root, "public/css/fonts.css"), "utf8");
+  const fontsCss = fs.readFileSync(path.join(root, "public/css/sandhya/fonts.css"), "utf8");
   const faces = fontsCss.match(/@font-face\s*\{[^}]+\}/g) || [];
-  assert.equal(faces.length, 6, "Fraunces, Fraunces italic and Inter, latin and latin-ext");
+  assert.equal(faces.length, 6, "Cormorant Garamond, its italic and Plus Jakarta Sans, latin and latin-ext");
   for (const face of faces) {
     assert.match(face, /font-display: swap;/);
     const file = (face.match(/url\("\/fonts\/([^"]+)"\)/) || [])[1];
     const bytes = fs.readFileSync(path.join(root, "public/fonts", file));
     assert.equal(bytes.subarray(0, 4).toString("latin1"), "wOF2", `${file} is WOFF2`);
   }
-  for (const license of ["Inter-OFL.txt", "Fraunces-OFL.txt"]) {
+  for (const license of ["PlusJakartaSans-OFL.txt", "CormorantGaramond-OFL.txt"]) {
     assert.match(fs.readFileSync(path.join(root, "public/fonts", license), "utf8"), /SIL OPEN FONT LICENSE/i);
   }
 
   const res = await request(app).get("/");
   const csp = res.headers["content-security-policy"] || "";
   assert.match(csp, /font-src 'self'(;|$)/, "fonts only from this site");
-  const font = await request(app).get("/fonts/inter-v20-latin.woff2");
+  const font = await request(app).get("/fonts/plus-jakarta-sans-v12-latin.woff2");
   assert.equal(font.status, 200);
   assert.match(font.headers["content-type"], /font\/woff2/);
   assert.match(font.headers["cache-control"], /max-age=31536000, immutable/, "versioned font files are cached for good");
 });
 
-test("Native Layer: Service Worker precache list includes native.css and native-ui.js", () => {
+test("Native Layer: Service Worker precache list has Sandhya's base sheet and native-ui.js, not the old sheets", () => {
   const swCode = fs.readFileSync(path.join(__dirname, "../public/sw.js"), "utf8");
   // (the version numbers agree with the views: cssPhase5's P5.11 check; none pinned here, audit P8.1)
-  assert.match(swCode, /"\/css\/native\.css\?v=[\d.]+"/, "Service Worker should precache native.css");
+  assert.match(swCode, /"\/css\/sandhya\/base\.css\?v=[\d.]+"/, "Service Worker should precache Sandhya's base sheet");
   assert.match(swCode, /"\/js\/native-ui\.js\?v=[\d.]+"/, "Service Worker should precache native-ui.js");
+  assert.doesNotMatch(swCode, /\/css\/(style|native|legacy-bridge|fonts|bulletin)\.css/, "the old sheets are gone (redesign R6.2)");
   assert.ok(
     !swCode.includes("compatibility"),
     "Service Worker should have removed CACHE_VERSION compatibility comment"
@@ -289,11 +289,10 @@ test("Native Layer: App-shell router idle pre-warm does not mount inactive panes
 
 // The Songbook (redesign R2.5) has no quick-lyrics modal any more: a bhajan opens its own page in the app's detail
 // sheet, and the admins' editor is a <dialog> sheet (the top layer: the page behind is inert and does not scroll).
-// The old pages' modals still freeze the panes behind them (native.css, native-ui.js).
-test("Native Layer: the Songbook's editor is a dialog sheet; old modals still lock the panes behind them", () => {
+// No page has an old-style modal left, so the old sheets' pane lock went with them (redesign R6.2).
+test("Native Layer: the Songbook's editor is a dialog sheet; no page has an old-style modal left", () => {
   const masterBankEjs = fs.readFileSync(path.join(__dirname, "../views/master-bank.ejs"), "utf8");
   const songbookJs = fs.readFileSync(path.join(__dirname, "../public/js/songbook.js"), "utf8");
-  const nativeCss = fs.readFileSync(path.join(__dirname, "../public/css/native.css"), "utf8");
   const nativeJs = fs.readFileSync(path.join(__dirname, "../public/js/native-ui.js"), "utf8");
 
   assert.ok(!masterBankEjs.includes('id="quickLyricsModal"'), "no quick-lyrics modal in the Songbook");
@@ -301,11 +300,15 @@ test("Native Layer: the Songbook's editor is a dialog sheet; old modals still lo
   assert.match(masterBankEjs, /<dialog class="sd-sheet sd-chrome sd-bank-edit" id="adminEditBhajanModal"/);
   assert.match(songbookJs, /window\.BPUI\.openSheet\(dialog, opener\)/);
 
-  assert.ok(
-    nativeCss.includes("html.bp-sheet-lock .shell-pane") || nativeCss.includes("body.modal-open .shell-pane"),
-    "native.css must freeze .shell-pane under modal-open / bp-sheet-lock"
-  );
-  assert.ok(nativeCss.includes("touch-action: none !important"), "native.css must disable touch-action on frozen containers");
+  const views = (function walk(dir) {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+      const p = path.join(dir, d.name);
+      return d.isDirectory() ? walk(p) : d.name.endsWith(".ejs") ? [p] : [];
+    });
+  })(path.join(__dirname, "../views"));
+  for (const file of views) {
+    assert.ok(!/class="modal[ "]/.test(fs.readFileSync(file, "utf8")), `${path.basename(file)}: no old-style modal`);
+  }
   assert.ok(
     nativeJs.includes("modalLockObserver") || nativeJs.includes("openModals"),
     "native-ui.js must observe and sync scroll locks for open modals"

@@ -5,8 +5,7 @@
 
 /* ---------- The frame ---------- */
 /* ---------- The frame's structure (R6.2: it was in the old admin.css) ---------- */
-/* The admin pages fill the window: no page margin around the frame (style.css gives every body one), and only the
-   frame's own parts scroll. */
+/* The admin pages fill the window: no page margin around the frame, and only the frame's own parts scroll. */
 body.admin-page {
   margin: 0;
   padding: 0;
@@ -1047,6 +1046,7 @@ a.sd-console__title:hover {
   .sd-console__stamps td {
     display: table-cell;
     padding: var(--sd-space-2);
+    text-align: left;
   }
 
   .sd-console__stamps td::before {
