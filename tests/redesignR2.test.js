@@ -360,7 +360,7 @@ test("R2.5: one colour per deity, and the catalog A to Z whatever the capitals",
   const keys = { Krishna: "krishna", Sai: "sai", "Shirdi Sai": "sai", Guru: "guru", "Guru, Sai": "guru", Shiva: "shiva", Rama: "rama", Mata: "devi", Ganesha: "ganesha", "Ganesha, Mata": "ganesha", Narayana: "narayana", SarvaDharma: "sarvadharma", "Sarva Dharma": "sarvadharma", Vitthala: "vitthala", Hanuman: "hanuman", "Hanuman, Rama": "hanuman", Subrahmanya: "subrahmanya", Ayyappa: "shiva", "": "other", Unknown: "other" };
   for (const [deity, key] of Object.entries(keys)) assert.equal(deityKey(deity), key, deity);
   const sprite = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "public", "images", "icons.svg"), "utf8");
-  for (const k of DEITY_KEYS) assert.match(sprite, new RegExp('<symbol id="deity-' + k + '" viewBox="0 0 24 24">'), k);
+  for (const k of DEITY_KEYS) assert.match(sprite, new RegExp('<symbol id="deity-' + k + '" viewBox="0 0 ' + (k === "sai" ? "48 48" : "24 24") + '">'), k);
 
   const MasterBhajan = require("../models/MasterBhajan");
   const { getMasterCatalog, invalidateMasterCache } = require("../services/catalogCache");

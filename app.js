@@ -142,7 +142,11 @@ app.locals.icon = require("./services/icons").icon;
   const { icon } = require("./services/icons");
   app.locals.deityTone = deityTone;
   app.locals.deityKey = deityKey;
-  app.locals.deityEmblem = (deity) => icon("deity-" + deityKey(deity));
+  // Sai's is a picture that fills its tile (R7.2 follow-up); the others are line emblems.
+  app.locals.deityEmblem = (deity) => {
+    const key = deityKey(deity);
+    return icon("deity-" + key, key === "sai" ? { className: "sd-deity__art" } : {});
+  };
   app.locals.deityInitial = deityInitial;
   // A pitch's key, "5P" -> "G" (linear on any input: audit P2.5).
   app.locals.westernKey = require("./services/helpers").getWesternScale;

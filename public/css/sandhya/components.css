@@ -331,6 +331,7 @@
 /* A bhajan's deity (R7.2): its emblem in the deity's colour on a soft tint of it, a fine ring around (the deity's
    letter on a strong gradient was heavy beside the text, row after row). services/deityTone.js picks the emblem. */
 .sd-tile-icon.sd-deity {
+  overflow: hidden;
   background: var(--sd-deity-tint);
   color: var(--sd-deity-ink);
   box-shadow: inset 0 0 0 1px var(--sd-deity-ring);
@@ -339,6 +340,12 @@
 .sd-deity .sd-icon {
   width: 56%;
   height: 56%;
+}
+
+/* Sai's picture (Swami before the sun, in its own colours) fills its tile, its own night sky behind it. */
+.sd-deity .sd-icon.sd-deity__art {
+  width: 100%;
+  height: 100%;
 }
 
 .sd-deity--sai { --sd-deity-ink: var(--sd-deity-sai-ink); --sd-deity-tint: var(--sd-deity-sai-tint); }

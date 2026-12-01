@@ -303,7 +303,11 @@
   function setTile(tile, b) {
     tile.className = "sd-tile-icon sd-deity sd-deity--" + (TONES.indexOf(b.tone) !== -1 ? b.tone : "other");
     const use = tile.querySelector("use");
-    if (use) use.setAttribute("href", use.getAttribute("href").split("#")[0] + "#deity-" + (KEYS.indexOf(b.key) !== -1 ? b.key : "other"));
+    const key = KEYS.indexOf(b.key) !== -1 ? b.key : "other";
+    if (use) use.setAttribute("href", use.getAttribute("href").split("#")[0] + "#deity-" + key);
+    // Sai's is a picture that fills its tile (R7.2 follow-up).
+    const svg = tile.querySelector("svg");
+    if (svg) svg.classList.toggle("sd-deity__art", key === "sai");
   }
 
   function rowFor(page, b) {

@@ -27,7 +27,8 @@ test("R0.3: the sprite is one SVG of uniquely named 24 px symbols, with nothing 
   const ids = symbols.map((attrs) => (attrs.match(/\bid="([a-z0-9-]+)"/) || [])[1]);
   assert.ok(ids.every(Boolean), "every symbol has an id");
   assert.equal(new Set(ids).size, ids.length, "ids are unique");
-  for (const attrs of symbols) assert.match(attrs, /viewBox="0 0 24 24"/);
+  // 24 px symbols; Sai's picture alone is drawn on 48 (R7.2 follow-up: Swami before the sun, in its own colours).
+  for (const attrs of symbols) assert.match(attrs, /id="deity-sai"/.test(attrs) ? /viewBox="0 0 48 48"/ : /viewBox="0 0 24 24"/);
   assert.doesNotMatch(SPRITE, /<script|\son[a-z]+=|javascript:|xlink:href="http|href="http/i);
   assert.deepEqual([...ICON_NAMES], ids, "the helper knows the sprite's names");
   // A filled icon (the active tab) has its outline twin.

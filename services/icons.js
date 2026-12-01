@@ -8,7 +8,7 @@ const path = require("path");
 const { escapeHtml } = require("./securityHelpers");
 
 // Bump with any change to the sprite, so browsers and the service worker fetch the new one.
-const SPRITE_VERSION = "3";
+const SPRITE_VERSION = "4";
 const SPRITE_URL = `/images/icons.svg?v=${SPRITE_VERSION}`;
 const SPRITE_FILE = path.join(__dirname, "..", "public", "images", "icons.svg");
 const NAMES = new Set([...fs.readFileSync(SPRITE_FILE, "utf8").matchAll(/<symbol id="([a-z0-9-]+)"/g)].map((m) => m[1]));
