@@ -271,12 +271,13 @@ test("Master Bank permissions enforce super_admin for add/delete while preservin
 
     const regMissing = await invokeApp("GET", "/admin/missing-bhajans", { cookies: regularAuth.cookies });
     assert.equal(regMissing.status, 200);
-    assert.match(regMissing.text, /IS_SUPERADMIN_MISSING_CATCHER\s*=\s*false/);
+    assert.match(regMissing.text, /data-missing-root data-superadmin="0"/);
+    assert.ok(!regMissing.text.includes('data-action="missing-add"'), "only super admins add a bhajan as new");
     assert.ok(!regMissing.text.includes('id="missingBhajanModal"'));
 
     const supMissing = await invokeApp("GET", "/admin/missing-bhajans", { cookies: superAuth.cookies });
     assert.equal(supMissing.status, 200);
-    assert.match(supMissing.text, /IS_SUPERADMIN_MISSING_CATCHER\s*=\s*true/);
+    assert.match(supMissing.text, /data-missing-root data-superadmin="1"/);
     assert.ok(supMissing.text.includes('id="missingBhajanModal"'));
   });
 });

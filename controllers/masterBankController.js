@@ -363,7 +363,7 @@ exports.showArchivedMasterBank = async (req, res) => {
     }));
 
     res.render("admin-archived-master", {
-      pageTitle: "Archived Master Bhajans",
+      pageTitle: "Archived bhajans",
       isAdminPage: true,
       pageCSS: "admin.css",
       page: "archived-master",

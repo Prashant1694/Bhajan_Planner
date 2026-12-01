@@ -536,3 +536,58 @@ test("R4.4: analytics, activity and the audit log: stat tiles, one-hue bars with
   assert.doesNotMatch(au, /<script/);
   assert.match(au, /<h1 class="sd-title-2">Audit log<\/h1>/);
 });
+
+test("R4.5: missing bhajans: each title with Find in the Songbook (Add as new for super admins), in sheets, no inline code", async () => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const title = "R45 Unmatched <Bhajan> Title";
+  const sung = await BhajanSubmission.create({ session_date: "2025-01-09", singer_name: "R45 Singer", gender: "Male", title, deity: "Sai", scale: "5", speed: "Medium" });
+  const agent = await superAdmin();
+  const first = await agent.get("/admin/missing-bhajans");
+  assert.equal(first.status, 200);
+  const pages = Number((first.text.match(/<span class="sd-console__stat-value sd-num">\d+ of (\d+)<\/span>/) || [])[1]);
+  assert.ok(pages >= 1, "the pages tile");
+  let page = "";
+  for (let n = 1; n <= pages && !page.includes("R45 Unmatched"); n++) {
+    page = partOf((await agent.get(`/admin/missing-bhajans?page=${n}`)).text, '<div class="sd-chrome sd-page sd-admin-list sd-missing" data-missing-root data-superadmin="1" data-testid="admin-missing">');
+  }
+  noInline(page.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/missing-bhajans");
+  assert.match(page, /<script src="\/js\/admin-missing\.js\?v=\d+"><\/script>/);
+  assert.match(page, /<h1 class="sd-title-2">Missing bhajans<\/h1>/);
+  // The title is text (escaped), with its two actions named after it for a screen reader.
+  assert.ok(page.includes('data-submitted-title="R45 Unmatched &lt;Bhajan&gt; Title"'), "escaped in the attribute");
+  assert.match(page, /Find in the Songbook<span class="sd-visually-hidden">: R45 Unmatched &lt;Bhajan&gt; Title<\/span>/);
+  assert.match(page, /Add as new<span class="sd-visually-hidden">: R45 Unmatched &lt;Bhajan&gt; Title<\/span>/);
+  // The finder and the new-bhajan form are sheets; a found bhajan is built from a template, not from HTML strings.
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-console-sheet" id="missingLinkSheet"/);
+  assert.match(page, /<input type="search" id="missingLinkQuery" class="mb-master-search-input"/);
+  assert.match(page, /<template id="missingResultTemplate">/);
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-console-sheet" id="missingBhajanModal"/);
+  for (const id of ["mbTitle", "mbDeity", "mbTempo", "mbShruti", "mbShrutiFemale", "mbRaga", "mbLevel"]) assert.ok(page.includes(`for="${id}"`), id);
+  const script = require("fs").readFileSync(require("path").join(__dirname, "../public/js/admin-missing.js"), "utf8");
+  assert.doesNotMatch(script, /innerHTML/, "results are built with textContent");
+  assert.match(script, /\/api\/admin\/reconcile-bhajan/);
+  assert.match(script, /\/api\/add-master-bhajan/);
+  await sung.destroy();
+});
+
+test("R4.5: archived bhajans: a search over all and over the page, Restore for super admins after a confirmation", async () => {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const gone = await MasterBhajan.create({ title: "R45 Archived <Old> Bhajan", deity: "Rama", tempo: "Slow", shruti: "4P", is_active: false });
+  const agent = await superAdmin();
+  const res = await agent.get(`/admin/archived-master-bhajans?q=${encodeURIComponent("R45 Archived")}`);
+  assert.equal(res.status, 200);
+  const page = partOf(res.text, '<div class="sd-chrome sd-page sd-admin-list" data-archived-root data-testid="admin-archived">');
+  noInline(page.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/archived-master-bhajans");
+  assert.match(page, /<h2 class="sd-console__heading" id="archivedTitle">1 archived bhajan matches “R45 Archived”<\/h2>/);
+  assert.match(page, /<label for="filterArchivedTitle" class="sd-visually-hidden">/);
+  assert.ok(page.includes("R45 Archived &lt;Old&gt; Bhajan"), "the title as text");
+  assert.match(page, new RegExp(`No\. ${gone.id} · Rama · Slow · Pitch 4P`));
+  assert.match(page, new RegExp(`data-action="archived-restore" data-id="${gone.id}"`));
+
+  const regular = await regularAdmin();
+  const seen = await regular.get(`/admin/archived-master-bhajans?q=${encodeURIComponent("R45 Archived")}`);
+  assert.equal(seen.status, 200);
+  assert.ok(seen.text.includes("R45 Archived &lt;Old&gt; Bhajan"));
+  assert.doesNotMatch(seen.text, /data-action="archived-restore"/, "only super admins restore");
+  await gone.destroy();
+});

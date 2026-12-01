@@ -1928,10 +1928,50 @@ a.sd-chip {
   white-space: nowrap;
 }
 
-.sd-activity-admin__pages {
+.sd-activity-admin__pages,
+.sd-admin-list__pages {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--sd-space-3);
+}
+
+/* ---------- Missing bhajans (views/admin-missing-bhajans.ejs, public/js/admin-missing.js; R4.5) ---------- */
+.sd-missing__num {
+  flex: none;
+  min-width: 2.5em;
+  text-align: right;
+}
+
+.sd-missing__title {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sd-missing__finder {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-missing__results {
+  max-height: min(50vh, 420px);
+  overflow-y: auto;
+}
+
+.sd-missing__results .sd-row__body,
+.sd-archived__body {
+  display: grid;
+  flex: 1 1 200px;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* On a phone a row keeps one button: "Add it as new" is also in the finder sheet. */
+@media (max-width: 600px) {
+  .sd-missing__add {
+    display: none;
+  }
 }

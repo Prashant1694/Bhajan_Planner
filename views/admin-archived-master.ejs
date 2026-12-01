@@ -1,142 +1,66 @@
-<div class="container container-xl">
-  <div class="header">
-    <h1>Archived Master Bhajans</h1>
-    <p>Historical legacy records preserved for referential integrity</p>
-  </div>
-
-  <div class="bank-body">
-    <div class="page-toolbar">
-      <div class="toolbar-heading">
-        <h2><%= typeof totalCount !== 'undefined' ? totalCount : bhajans.length %> Archived Bhajans</h2>
-        <p>These records are hidden from normal search, Thursday submissions, and Diwali module.</p>
-      </div>
-      <div class="toolbar-actions">
-        <a href="/master-bank" class="button secondary">Active Master Bank</a>
-        <a href="/admin" class="button secondary">Admin Dashboard</a>
-      </div>
+<%
+  // Archived bhajans (redesign R4.5; /admin/archived-master-bhajans): the bhajans taken out of the Songbook, 50 to a
+  // page. They stay for the sessions and Diwali lists that name them and are hidden from searches, marking and the
+  // Diwali module. A search over all of them (title, deity or number) or over this page as you type; super admins can
+  // restore one, after a confirmation. The behaviour is public/js/admin-archived.js; no inline handler or style.
+  const list = locals.bhajans || [];
+  const isSuper = Boolean(locals.isSuperAdmin);
+  const q = typeof query === "string" ? query : "";
+  const total = typeof totalCount !== "undefined" ? totalCount : list.length;
+  const here = typeof pageNum !== "undefined" ? pageNum : 1;
+  const pages = typeof totalPages !== "undefined" ? totalPages : 1;
+  const pageLink = (n) => `/admin/archived-master-bhajans?page=${n}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+%>
+<div class="sd-chrome sd-page sd-admin-list" data-archived-root data-testid="admin-archived">
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Archived bhajans</h1>
+      <p class="sd-meta">Bhajans taken out of the Songbook. They stay for the sessions and Diwali lists that name them, and are hidden from searches, marking and the Diwali module.<%= isSuper ? " You can bring one back." : "" %></p>
     </div>
+    <a class="sd-btn sd-btn--ghost" href="/master-bank"><%- icon("book", { size: 18 }) %>Songbook</a>
+  </header>
 
-    <form method="GET" action="/admin/archived-master-bhajans" class="adm-search-form-row">
-      <div class="search-field" style="flex:1;">
-        <label for="filterArchivedTitle" class="sr-only">Filter archived bhajans by title or ID</label>
-        <span class="search-icon" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        </span>
-        <input
-          type="search"
-          id="filterArchivedTitle"
-          name="q"
-          value="<%= typeof query !== 'undefined' ? query : '' %>"
-          onkeyup="filterArchivedTable()"
-          placeholder="Search archived by title, deity, or ID…"
-          autocomplete="off"
-        >
+  <section class="sd-admin-list__section" aria-labelledby="archivedTitle">
+    <h2 class="sd-console__heading" id="archivedTitle"><%= q ? `${total} archived ${total === 1 ? "bhajan matches" : "bhajans match"} “${q}”` : `${total} archived ${total === 1 ? "bhajan" : "bhajans"}` %></h2>
+    <form method="GET" action="/admin/archived-master-bhajans" class="sd-singers__tools">
+      <div class="sd-search sd-singers__search" role="search">
+        <%- icon("search") %>
+        <label for="filterArchivedTitle" class="sd-visually-hidden">Find archived bhajans by title, deity or number</label>
+        <input type="search" id="filterArchivedTitle" name="q" value="<%= q %>" placeholder="A title, a deity or a number" autocomplete="off">
       </div>
-      <button type="submit" class="button secondary">Search All</button>
-      <% if (typeof query !== 'undefined' && query) { %>
-        <a href="/admin/archived-master-bhajans" class="button secondary">Clear</a>
-      <% } %>
+      <button type="submit" class="sd-btn">Search all</button>
+      <% if (q) { %><a class="sd-btn sd-btn--ghost" href="/admin/archived-master-bhajans"><%- icon("x", { size: 16 }) %>Clear</a><% } %>
     </form>
-
-    <div class="table-container bank-table adm-table-mt">
-      <table id="archivedTable" data-mobile-cards>
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Title</th>
-            <th>Deity</th>
-            <th>Status</th>
-            <th>Historical References</th>
-            <th>Tempo</th>
-            <th>Scale</th>
-            <% if (isSuperAdmin) { %><th>Actions</th><% } %>
-          </tr>
-        </thead>
-        <tbody>
-          <% if (bhajans.length > 0) { %>
-            <% bhajans.forEach(b => { %>
-              <tr class="archived-row" data-bhajan-id="<%= b.id %>">
-                <td data-label="ID" class="adm-archived-id"><%= b.id %></td>
-                <td data-label="Title" class="adm-archived-title"><%= b.title %></td>
-                <td data-label="Deity"><span class="deity-pill"><%= b.deity || '-' %></span></td>
-                <td data-label="Status">
-                  <span class="adm-badge-archived">Archived (Inactive)</span>
-                </td>
-                <td data-label="Historical References">
-                  <% if (b.refCount > 0) { %>
-                    <span class="adm-badge-ref"><%= b.refCount %> Active Reference(s)</span>
-                  <% } else { %>
-                    <span class="adm-muted-note">0 (Unreferenced)</span>
-                  <% } %>
-                </td>
-                <td data-label="Tempo"><%= b.tempo || '-' %></td>
-                <td data-label="Scale"><%= b.shruti || '-' %></td>
-                <% if (isSuperAdmin) { %>
-                  <td data-label="Actions"><button type="button" class="button secondary restore-bhajan-btn" data-id="<%= b.id %>" data-title="<%= b.title %>">Restore</button></td>
-                <% } %>
-              </tr>
-            <% }) %>
-          <% } else { %>
-            <tr><td colspan="<%= isSuperAdmin ? 8 : 7 %>" class="adm-empty-cell">No archived bhajans found.</td></tr>
-          <% } %>
-        </tbody>
-      </table>
-    </div>
-
-    <% const curPg = typeof pageNum !== 'undefined' ? pageNum : 1; %>
-    <% const maxPg = typeof totalPages !== 'undefined' ? totalPages : 1; %>
-    <% const qEnc = encodeURIComponent(typeof query !== 'undefined' ? query : ''); %>
-    <% if (maxPg > 1) { %>
-      <nav class="adm-pagination-bar" aria-label="Archived Master Bhajans Pagination">
-        <span class="adm-pagination-info">Page <%= curPg %> of <%= maxPg %> (<%= typeof totalCount !== 'undefined' ? totalCount : bhajans.length %> total)</span>
-        <div class="adm-pagination-links">
-          <% if (curPg > 1) { %>
-            <a class="button secondary" href="/admin/archived-master-bhajans?page=<%= curPg - 1 %><%= qEnc ? '&q=' + qEnc : '' %>">&larr; Previous</a>
-          <% } %>
-          <% if (curPg < maxPg) { %>
-            <a class="button secondary" href="/admin/archived-master-bhajans?page=<%= curPg + 1 %><%= qEnc ? '&q=' + qEnc : '' %>">Next &rarr;</a>
+    <% if (list.length) { %>
+    <ol class="sd-card sd-list" id="archivedTable">
+      <% list.forEach((b) => { %>
+      <li class="sd-row archived-row" data-bhajan-id="<%= b.id %>" data-search="<%= [b.id, b.title, b.deity, b.tempo, b.shruti].join(' ').toLowerCase() %>">
+        <div class="sd-row__main sd-admin-list__row">
+          <div class="sd-row__body sd-archived__body">
+            <span class="sd-missing__title"><%= b.title %></span>
+            <span class="sd-caption sd-num">No. <%= b.id %><%= b.deity ? ` · ${b.deity}` : "" %><%= b.tempo ? ` · ${b.tempo}` : "" %><%= b.shruti ? ` · Pitch ${b.shruti}` : "" %></span>
+          </div>
+          <% if (b.refCount > 0) { %><span class="sd-status">In <%= b.refCount %> Diwali <%= b.refCount === 1 ? "entry" : "entries" %></span><% } %>
+          <% if (isSuper) { %>
+          <div class="sd-admin-list__actions">
+            <button type="button" class="sd-btn sd-btn--sm restore-bhajan-btn" data-action="archived-restore" data-id="<%= b.id %>" data-title="<%= b.title %>"><%- icon("refresh", { size: 16 }) %>Restore<span class="sd-visually-hidden">: <%= b.title %></span></button>
+          </div>
           <% } %>
         </div>
-      </nav>
+      </li>
+      <% }) %>
+    </ol>
+    <div class="sd-card sd-empty" id="archivedNoMatch" hidden><p class="sd-subheading">Nothing on this page matches</p><p class="sd-meta">Search all to look through every page.</p></div>
+    <% } else { %>
+    <div class="sd-card sd-empty"><span class="sd-empty__icon"><%- icon("archive") %></span><p class="sd-subheading"><%= q ? "No archived bhajan matches" : "No archived bhajans" %></p><p class="sd-meta"><%= q ? "Try other words, or clear the search." : "A bhajan taken out of the Songbook shows here." %></p></div>
     <% } %>
-  </div>
+    <% if (pages > 1) { %>
+    <nav class="sd-admin-list__pages" aria-label="Pages of archived bhajans">
+      <% if (here > 1) { %><a class="sd-btn sd-btn--sm" href="<%= pageLink(here - 1) %>"><%- icon("chevron-left", { size: 16 }) %>Previous 50</a><% } %>
+      <span class="sd-caption">Page <%= here %> of <%= pages %></span>
+      <% if (here < pages) { %><a class="sd-btn sd-btn--sm" href="<%= pageLink(here + 1) %>">Next 50<%- icon("chevron-right", { size: 16 }) %></a><% } %>
+    </nav>
+    <% } %>
+  </section>
 </div>
-
-<script>
-function filterArchivedTable() {
-  const query = (document.getElementById('filterArchivedTitle')?.value || '').trim().toLowerCase();
-  const rows = document.querySelectorAll('#archivedTable tbody tr.archived-row');
-  rows.forEach(row => {
-    const text = row.innerText.toLowerCase();
-    row.style.display = (!query || text.includes(query)) ? '' : 'none';
-  });
-}
-document.querySelectorAll(".restore-bhajan-btn").forEach(button => {
-  button.addEventListener("click", async () => {
-    const id = button.dataset.id;
-    const title = button.dataset.title || "this bhajan";
-    if (!confirm("Restore “" + title + "” to the active bhajan catalog?")) return;
-    button.disabled = true;
-    button.textContent = "Restoring...";
-    try {
-      const response = await fetch("/api/admin/restore-master-bhajan/" + encodeURIComponent(id), {
-        method: "POST",
-        headers: { "Accept": "application/json" }
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.success) throw new Error(result.error || "Restore failed.");
-      button.closest("tr")?.remove();
-      const remaining = document.querySelectorAll("#archivedTable tbody tr.archived-row").length;
-      if (!remaining) {
-        const tbody = document.querySelector("#archivedTable tbody");
-        if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="adm-empty-cell">No archived bhajans found.</td></tr>';
-      }
-      alert(result.message || "Bhajan restored successfully.");
-    } catch (error) {
-      alert(error.message || "Unable to restore bhajan.");
-      button.disabled = false;
-      button.textContent = "Restore";
-    }
-  });
-});
-</script>
+<script src="/js/admin-archived.js?v=1"></script>

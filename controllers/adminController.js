@@ -1113,7 +1113,7 @@ exports.showMissingBhajans = async (req, res) => {
 
     res.render("admin-missing-bhajans", {
       page: "missing-bhajans",
-      pageTitle: "Missing Bhajan Catcher",
+      pageTitle: "Missing bhajans",
       isSuperAdmin,
       missingBhajans,
       totalMissing,
