@@ -333,3 +333,41 @@ test("R7.8: the app shell brings each page under the veil, and sends a whole pag
   assert.match(veil, /var SHOW_AFTER = 400;/);
   assert.match(veil, /var MIN_SHOWN = 550;/);
 });
+
+// The user (2026-12-01): on the admin sign-in at night, Google's button sat in a white box. Its frame keeps the light
+// colour scheme (no white canvas), and the button is Google's dark one by night and light one by day, redrawn when the
+// theme turns.
+test("Google's sign-in button matches the page: no white box, dark by night, light by day", () => {
+  assert.match(read("public/css/sandhya/pages/singer.css").replace(/\r\n/g, "\n"), /\.sd-auth__google \{\n  display: flex;\n  justify-content: center;\n  min-height: 44px;\n  color-scheme: light;\n\}/);
+  for (const [file, id, text] of [
+    ["public/js/admin-login.js", "adminGoogleButton", "signin_with"],
+    ["public/js/password-recovery.js", "recoveryGoogleButton", "continue_with"]
+  ]) {
+    let theme = "dark";
+    const drawn = [];
+    const listeners = {};
+    const place = { clientWidth: 312, textContent: "", hidden: false, getAttribute: (n) => (n === "data-client-id" ? "client-1" : null) };
+    const document = {
+      readyState: "complete",
+      documentElement: { getAttribute: (n) => (n === "data-theme" ? theme : null) },
+      getElementById: (i) => (i === id ? place : null),
+      querySelector: () => null,
+      addEventListener: () => {}
+    };
+    const window = {
+      document,
+      location: {},
+      addEventListener: (type, fn) => (listeners[type] = listeners[type] || []).push(fn),
+      google: { accounts: { id: { initialize: () => {}, renderButton: (el, options) => drawn.push({ el, options }) } } }
+    };
+    vm.runInNewContext(read(file), { window, document, console });
+    assert.equal(drawn.length, 1, file + ": drawn once");
+    assert.deepEqual(drawn[0].options, { type: "standard", theme: "filled_black", size: "large", text, shape: "pill", width: 312 }, file + ": by night");
+    theme = "light";
+    for (const fn of listeners["bp:themechange"] || []) fn();
+    assert.equal(drawn.length, 2, file + ": drawn again at sunrise");
+    assert.equal(drawn[1].options.theme, "outline", file + ": by day");
+    for (const fn of listeners["bp:themechange"] || []) fn();
+    assert.equal(drawn.length, 2, file + ": not again while the theme stays");
+  }
+});

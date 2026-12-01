@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.94";
+const CACHE_VERSION = "v6.95";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -39,7 +39,7 @@ const PRECACHE_URLS = [
   "/css/sandhya/base.css?v=4",
   "/css/sandhya/components.css?v=7",
   "/css/sandhya/shell.css?v=7",
-  "/css/sandhya/pages/singer.css?v=19",
+  "/css/sandhya/pages/singer.css?v=20",
   "/css/print.css?v=2",
   "/images/icons.svg?v=8",
   "/images/deities/ganesha.webp?v=1",

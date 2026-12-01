@@ -2846,11 +2846,14 @@ a.sd-reports__ticket-title[href] {
   font-weight: 650;
 }
 
-/* Google's own button, centred in the card. */
+/* Google's own button, centred in the card. Google draws it in a frame whose page is light: on a dark page the
+   browser would paint that frame's background white (a white box round the button, 2026-12-01), unless the frame
+   keeps the light colour scheme too. Its dark or light look follows the page (public/js/admin-login.js). */
 .sd-auth__google {
   display: flex;
   justify-content: center;
   min-height: 44px;
+  color-scheme: light;
 }
 
 .sd-auth__back {

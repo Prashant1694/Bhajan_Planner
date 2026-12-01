@@ -41,6 +41,26 @@
     }
   }
 
+  // Google's button matches the page: its dark button by night, its light one by day, drawn again when the theme
+  // turns at sunrise or sunset (bp:themechange, public/js/ui/theme-init.js). Google draws it in a frame of its own;
+  // the frame keeps a light colour scheme (pages/singer.css), so no white box shows around it on a dark page. As wide
+  // as the card allows (Google's most is 400 px), in line with the Sign in button.
+  let drawnTheme = "";
+  function draw(place) {
+    const theme = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+    if (theme === drawnTheme) return;
+    drawnTheme = theme;
+    place.textContent = "";
+    window.google.accounts.id.renderButton(place, {
+      type: "standard",
+      theme: theme === "dark" ? "filled_black" : "outline",
+      size: "large",
+      text: "continue_with",
+      shape: "pill",
+      width: Math.min(400, Math.max(200, place.clientWidth || 320))
+    });
+  }
+
   function start() {
     const place = document.getElementById("recoveryGoogleButton");
     const google = window.google;
@@ -53,14 +73,8 @@
       return;
     }
     google.accounts.id.initialize({ client_id: clientId, callback: check, auto_select: false });
-    google.accounts.id.renderButton(place, {
-      type: "standard",
-      theme: "outline",
-      size: "large",
-      text: "continue_with",
-      shape: "pill",
-      width: Math.min(320, Math.max(200, place.clientWidth || 320))
-    });
+    draw(place);
+    window.addEventListener("bp:themechange", () => draw(place));
   }
 
   // Google's library calls this when it has loaded; it may also have loaded first.
