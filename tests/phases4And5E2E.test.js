@@ -185,7 +185,7 @@ test("FEAT-01 & FEAT-02 & DEBT-02: Plan View partials, accompanist print cue, .i
 
   const notFoundBulletin = await request(app).get("/bulletins/999999");
   assert.strictEqual(notFoundBulletin.status, 404);
-  assert.ok(notFoundBulletin.text.includes("Bulletin Not Found"));
+  assert.ok(notFoundBulletin.text.includes("Bulletin not found"));
 });
 
 test("FEAT-03: Singer Thursday availability toggle surfaces Traveling & Cooldown warnings in Admin Sequencer", async () => {

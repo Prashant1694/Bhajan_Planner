@@ -369,6 +369,7 @@ exports.logout = async (req, res) => {
 
 exports.showForgotPassword = (req, res) => {
   res.render("forgot-password", {
+    pageTitle: "Forgotten password",
     error: null
   });
 };
@@ -400,6 +401,7 @@ exports.showGoogleRecovery = async (req, res) => {
   }
 
   res.render("forgot-password-google", {
+    pageTitle: "Continue with Google",
     recoveryUsername: req.session.recoveryUsername || "",
     googleClientId: process.env.GOOGLE_CLIENT_ID
   });
@@ -462,6 +464,7 @@ exports.showPasswordReset = (req, res) => {
   }
 
   res.render("forgot-password-reset", {
+    pageTitle: "A new password",
     error: null
   });
 };
@@ -475,7 +478,8 @@ exports.resetForgotPassword = async (req, res) => {
   const { password, confirmPassword } = req.body;
   if (password !== confirmPassword) {
     return res.render("forgot-password-reset", {
-      error: "Passwords do not match."
+      pageTitle: "A new password",
+      error: "The two passwords are not the same."
     });
   }
 
@@ -487,6 +491,7 @@ exports.resetForgotPassword = async (req, res) => {
   const policyCheck = validatePasswordPolicy(password, admin.username);
   if (!policyCheck.isValid) {
     return res.render("forgot-password-reset", {
+      pageTitle: "A new password",
       error: policyCheck.message
     });
   }

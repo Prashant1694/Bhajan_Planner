@@ -262,7 +262,7 @@ test("P3.7: an expired form token shows the app's page with a way back to the fo
   assert.match(page.headers["content-type"], /text\/html/);
   assert.match(page.text, /This page has expired/);
   assert.match(page.text, /Nothing was saved/);
-  assert.match(page.text, /<a href="\/admin-login" data-no-shell="1" class="btn btn-primary" data-role="error-retry"[^>]*>Open the page again<\/a>/);
+  assert.match(page.text, /<a href="\/admin-login" data-no-shell="1" class="sd-btn sd-btn--primary" data-role="error-retry"[^>]*>Open the page again<\/a>/);
   assert.match(page.text, /<html/i, "a whole app page, not a line of text");
   const script = await agent.post("/api/singer/login").set("X-CSRF-Token", "expired").send({ singer_id: 1, pin: "1234" });
   assert.equal(script.status, 403);
@@ -316,7 +316,7 @@ test("P3.7: a page that fails shows what failed and a reference, never the raw e
   assert.match(res.text, /Could not load the bulletins/);
   assert.match(res.text, /reference [0-9a-f]{8}/);
   assert.doesNotMatch(res.text, /onerror|SQLITE_IOERR|bhajans\.db/, "the error itself stays in the log");
-  assert.match(res.text, /<a href="\/bulletins" data-no-shell="1" class="btn btn-primary" data-role="error-retry"[^>]*>Try again<\/a>/);
+  assert.match(res.text, /<a href="\/bulletins" data-no-shell="1" class="sd-btn sd-btn--primary" data-role="error-retry"[^>]*>Try again<\/a>/);
   const json = await request(app).get("/bulletins").set("Accept", "application/json").set("X-Forwarded-For", "10.37.0.4");
   assert.equal(json.status, 500);
   assert.match(json.body.ref, /^[0-9a-f]{8}$/);
@@ -347,7 +347,7 @@ test("P3.7: a missing page is the app's page; a missing API is JSON", async () =
   const page = await request(app).get("/no-such-page-p37").set("Host", "bp.test").set("Referer", "http://bp.test/bulletins");
   assert.equal(page.status, 404);
   assert.match(page.text, /Page not found/);
-  assert.match(page.text, /<a href="\/bulletins" data-no-shell="1" class="btn btn-secondary" data-role="error-back"/);
+  assert.match(page.text, /<a href="\/bulletins" data-no-shell="1" class="sd-btn" data-role="error-back"/);
   assert.match(page.text, /data-role="error-home"/);
   const errorPage = page.text.slice(page.text.indexOf("bp-error-page"));
   assert.doesNotMatch(errorPage.slice(0, 4000), /onclick=/, "no inline handlers on the error page");

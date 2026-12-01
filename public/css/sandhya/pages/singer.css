@@ -2822,3 +2822,159 @@ a.sd-reports__ticket-title[href] {
   line-height: 1.5;
   white-space: pre-wrap;
 }
+
+/* ---------- My activity (views/my-activity.ejs, R3.4) ---------- */
+.sd-activity {
+  display: grid;
+  gap: var(--sd-space-4);
+  max-width: 720px;
+}
+
+.sd-activity__head {
+  display: grid;
+  gap: var(--sd-space-1);
+  padding: var(--sd-space-2) var(--sd-space-1) 0;
+}
+
+.sd-activity__who {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+}
+
+.sd-activity__who-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sd-activity__day {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-activity__day-name {
+  padding: 0 var(--sd-space-1);
+}
+
+/* A step's words can be long (a bhajan's title): two lines before they end. */
+.sd-activity__text {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* ---------- Not there, an error, offline (views/not-found.ejs, views/error.ejs, public/offline.html; R3.4) ---------- */
+.sd-state {
+  display: grid;
+  place-items: center;
+  min-height: 60vh;
+}
+
+/* The offline page is a page of its own: the whole screen. */
+.sd-state--whole {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.sd-state__card {
+  width: 100%;
+  max-width: 480px;
+}
+
+.sd-state__card .sd-title-3 {
+  color: var(--sd-ink);
+  overflow-wrap: anywhere;
+}
+
+.sd-state__message {
+  max-width: 42ch;
+  color: var(--sd-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.sd-state__icon--warn {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+.sd-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sd-space-2);
+  margin-top: var(--sd-space-3);
+}
+
+.sd-state__actions + .sd-caption {
+  margin-top: var(--sd-space-2);
+}
+
+/* ---------- A forgotten admin password (views/forgot-password*.ejs, R3.5) ---------- */
+.sd-auth {
+  display: grid;
+  place-items: start center;
+  padding-top: var(--sd-space-8);
+}
+
+.sd-auth__card {
+  display: grid;
+  gap: var(--sd-space-4);
+  width: 100%;
+  max-width: 440px;
+}
+
+.sd-auth__head {
+  display: grid;
+  justify-items: start;
+  gap: var(--sd-space-1);
+}
+
+.sd-auth__head .sd-tile-icon {
+  margin-bottom: var(--sd-space-2);
+}
+
+.sd-auth__form {
+  display: grid;
+  gap: var(--sd-space-4);
+}
+
+.sd-auth__text {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  line-height: 1.55;
+}
+
+.sd-auth__error {
+  margin: 0;
+  padding: var(--sd-space-2) var(--sd-space-3);
+  border-radius: var(--sd-radius-sm);
+  background: var(--sd-danger-bg);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+}
+
+/* Google's own button, centred in the card. */
+.sd-auth__google {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.sd-auth__back {
+  justify-self: start;
+}
+
+/* ---------- A Sandhya page in the old frame (layouts/main.ejs: the error page, the recovery steps; R3.4-R3.5) ---------- */
+/* The old frame's paper and its warm wash give way to Sandhya's background, until R6 retires the old frame. */
+body:not(.shell-body):has(.sd-state, .sd-auth) {
+  background: var(--sd-bg);
+  color: var(--sd-ink);
+}
+
+body:not(.shell-body):has(.sd-state, .sd-auth)::before {
+  display: none;
+}

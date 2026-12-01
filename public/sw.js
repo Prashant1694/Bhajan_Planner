@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.54";
+const CACHE_VERSION = "v6.55";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -37,7 +37,7 @@ const PRECACHE_URLS = [
   "/css/sandhya/base.css?v=2",
   "/css/sandhya/components.css?v=2",
   "/css/sandhya/shell.css?v=5",
-  "/css/sandhya/pages/singer.css?v=11",
+  "/css/sandhya/pages/singer.css?v=12",
   "/css/legacy-bridge.css?v=6",
   "/css/print.css?v=1",
   "/images/icons.svg?v=2",
@@ -293,7 +293,8 @@ self.addEventListener("fetch", (event) => {
           if (cachedFallback) return cachedFallback;
         } catch (_) {}
         return new Response(
-          '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bhajan Planner - Offline</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:56px 20px;background:#faf7f2;color:#1c1917;}button{padding:12px 24px;border:none;border-radius:999px;background:#c85a17;color:#fff;font-weight:700;font-size:15px;cursor:pointer;margin-top:20px;}</style></head><body><h2>Prashanti Satsang</h2><p>You appear to be offline. Please check your connection and try again.</p><button onclick="location.reload()">Retry Connection</button></body></html>',
+          // (Only when the offline page itself was not kept: the same words, no handler; the link reloads.)
+          '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Bhajan Planner</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:56px 20px;background:#f7f3fe;color:#24163f;}a{display:inline-block;padding:12px 24px;border-radius:999px;background:#5b2ea6;color:#fff;font-weight:700;text-decoration:none;margin-top:20px;}</style></head><body><h1>You are offline</h1><p>This page needs the internet. Check the connection, then try again.</p><a href="">Try again</a></body></html>',
           {
             status: 200,
             headers: { "Content-Type": "text/html; charset=utf-8" }

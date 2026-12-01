@@ -5,6 +5,7 @@ const { Sequelize, Op } = require("sequelize");
 const { flushActivityBuffer } = require("../middleware/activityTracker");
 const { recordAudit, recentAudit } = require("../services/auditLog");
 const { sendError, serverFailed } = require("../services/errorResponse");
+const { activityDays } = require("../services/activityWords");
 
 // Online: seen within the last 90 s. Pages send a heartbeat every 60 s and it is written within 5 s, so a 30 s
 // window showed an open page as offline half the time (audit P6.5).
@@ -242,17 +243,21 @@ exports.showMyActivity = async (req, res) => {
       return res.redirect(`/singer/login?redirect=${encodeURIComponent("/my-activity")}${embedParam}`);
     }
 
+    // The last steps, without the app's own data calls (they are not steps: redesign R3.4).
     const logs = await ActivityLog.findAll({
-      where: { username },
+      where: {
+        username,
+        [Op.not]: { method: "GET", page_url: { [Op.like]: "/api/%" } }
+      },
       order: [["created_at", "DESC"]],
-      limit: 50
+      limit: 60
     });
 
     res.render("my-activity", {
       username,
       singer: currentSinger,
       admin: currentAdmin,
-      logs,
+      days: activityDays(logs),
       page: "my-activity",
       // The detail sheet's title (redesign R1.3) and the tab's title.
       pageTitle: "My activity"

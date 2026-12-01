@@ -545,7 +545,7 @@ exports.showBhajanDetails = async (req, res) => {
     const rawId = req.params.id;
     if (!rawId || rawId === "null" || rawId === "undefined") {
       return res.status(404).render("not-found", {
-        pageTitle: "Bhajan Not Found",
+        pageTitle: "Bhajan not found",
         message: "The requested bhajan could not be identified or found in the catalog.",
         pageCSS: null
       });
@@ -577,7 +577,7 @@ exports.showBhajanDetails = async (req, res) => {
 
     if (!bhajan || !bhajan.is_active) {
       return res.status(404).render("not-found", {
-        pageTitle: "Bhajan Not Found",
+        pageTitle: "Bhajan not found",
         message: "The requested bhajan could not be found or has been archived.",
         pageCSS: null
       });
@@ -600,7 +600,7 @@ exports.showBhajanDetails = async (req, res) => {
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error in showBhajanDetails:`, error);
     res.status(404).render("not-found", {
-      pageTitle: "Bhajan Not Found",
+      pageTitle: "Bhajan not found",
       message: "The requested bhajan could not be retrieved at this time.",
       pageCSS: null
     });
