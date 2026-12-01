@@ -539,6 +539,27 @@ async function singerJourney(browser, data) {
     }
   }
   record("singer", "the bhajan Report dialog ends with a ticket code", /^REP-/.test(ticket) && ticket !== "REP-XXXX", { ticket, dialogs: page.__dialogs.slice(-2) });
+
+  // Redesign R2.7: My Hub. A Thursday marked away is saved (and unmarked again); About opens in the detail sheet.
+  await page.goto(E.BASE + "/my-hub", { waitUntil: "load" });
+  const awayBtn = await page.waitForSelector(`${tid("hub-away")} [data-action="hub-away"]`, { timeout: 10000 }).catch(() => null);
+  const hub = {};
+  if (awayBtn) {
+    hub.before = await awayBtn.evaluate((b) => b.getAttribute("aria-pressed"));
+    await awayBtn.tap();
+    await page.waitForFunction((b) => document.querySelector('[data-testid="hub-away"] [data-action="hub-away"]').getAttribute("aria-pressed") !== b, { timeout: 8000 }, hub.before).catch(() => {});
+    hub.after = await awayBtn.evaluate((b) => b.getAttribute("aria-pressed"));
+    await awayBtn.tap();
+    await page.waitForFunction((b) => document.querySelector('[data-testid="hub-away"] [data-action="hub-away"]').getAttribute("aria-pressed") === b, { timeout: 8000 }, hub.before).catch(() => {});
+    hub.restored = await awayBtn.evaluate((b) => b.getAttribute("aria-pressed"));
+  }
+  const about = await page.$(tid("hub-about"));
+  if (about) {
+    await about.evaluate((a) => a.scrollIntoView({ block: "center" }));
+    await about.tap();
+    hub.about = Boolean(await page.waitForSelector(`${tid("detail-body")} ${tid("about-credits")}`, { visible: true, timeout: 10000 }).catch(() => null));
+  }
+  record("singer", "My Hub saves a Thursday away and opens About in the sheet", hub.before !== hub.after && hub.restored === hub.before && hub.about, hub);
   return { page, sessionDate };
 }
 

@@ -101,14 +101,14 @@ test("P5.8: dialogs that open by display move to <body> when they open, and coun
   assert.match(nativeUi, /!m\._bpHomeMarker\.isConnected && !isOpenOverlay\(m\)/);
   // The Mark page's dialogs are <dialog> sheets since redesign R2.3, the Songbook's and a bhajan page's since R2.5:
   // the top layer, nothing to move.
-  for (const rel of ["views/submit-form.ejs", "views/master-bank.ejs", "views/bhajan-details.ejs"]) {
+  // My Hub's since R2.7.
+  for (const rel of ["views/submit-form.ejs", "views/master-bank.ejs", "views/bhajan-details.ejs", "views/singer-hub.ejs"]) {
     assert.doesNotMatch(read(rel), /window\.BPModal\.teleport\(/, rel);
   }
   assert.match(read("views/bhajan-details.ejs"), /<dialog class="sd-sheet sd-chrome sd-bhajan-sheet" id="reportModal"/);
   const hub = read("views/singer-hub.ejs");
-  assert.match(hub, /function showHubDialog\(id\)/);
-  for (const id of ["changePinModal", "editSongbookModal", "preferredScaleModal", "adminSwitchModal"]) {
-    assert.ok(hub.includes(`showHubDialog('${id}')`), `${id} opens through showHubDialog`);
+  for (const id of ["hubScaleSheet", "hubPinSheet", "hubSongbookSheet", "hubSwitchSheet"]) {
+    assert.match(hub, new RegExp(`<dialog class="sd-sheet sd-chrome sd-hub-sheet" id="${id}"`), id);
   }
   const notifications = read("public/css/notifications.css");
   assert.match(notifications, /\.notif-panel \{[\s\S]*?z-index: 9996;/);

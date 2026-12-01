@@ -139,6 +139,8 @@ app.locals.icon = require("./services/icons").icon;
   const { deityTone, deityInitial } = require("./services/deityTone");
   app.locals.deityTone = deityTone;
   app.locals.deityInitial = deityInitial;
+  // A pitch's key, "5P" -> "G" (linear on any input: audit P2.5).
+  app.locals.westernKey = require("./services/helpers").getWesternScale;
 }
 // Swami's photo on the evening sky (the welcome screen and Home: views/partials/sd-hero-art.ejs), with its alt text
 // and a srcset per format; its credits are in public/images/swami/credits.json (services/photoCredits.js).
@@ -459,6 +461,7 @@ const SHELL_TAB_MAP = {
   "/singers": "hub",
   "/singer-dictionary": "hub",
   "/my-activity": "hub",
+  "/about": "hub",
   "/my-reports": "home",
   "/notification-settings": "home"
 };

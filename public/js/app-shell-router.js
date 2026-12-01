@@ -151,6 +151,7 @@
       p.startsWith("/bulletins/") ||
       p === "/my-reports" ||
       p === "/my-activity" ||
+      p === "/about" ||
       p === "/notification-settings" ||
       p === "/singer-dictionary"
     );
@@ -174,7 +175,8 @@
     if (
       p.startsWith("/my-hub") ||
       p.startsWith("/singer/") ||
-      p === "/my-activity"
+      p === "/my-activity" ||
+      p === "/about"
     ) {
       return "hub";
     }

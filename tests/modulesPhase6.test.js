@@ -400,10 +400,13 @@ test("P6.0: a heartbeat waits for the next flush, which writes the batch in one 
   await flushActivityBuffer();
   await UserPresence.destroy({ where: {} });
 
+  // Counted from before the heartbeat: the 5-second timer may run the flush first (a slow CI runner), and the flush
+  // below then waits for it; either way the batch is one transaction.
+  const transactions = t.mock.method(sequelize, "transaction");
   const beat = await visitor.post("/api/activity/heartbeat").set("X-CSRF-Token", csrf).send({ page: "/plan-view" });
   assert.equal(beat.status, 200);
-  assert.equal(await UserPresence.count(), 0, "not written by the heartbeat itself");
-  const transactions = t.mock.method(sequelize, "transaction");
+  const before = transactions.mock.callCount();
+  if (before === 0) assert.equal(await UserPresence.count(), 0, "not written by the heartbeat itself");
   await flushActivityBuffer();
   assert.equal(transactions.mock.callCount(), 1, "one transaction for the batch");
   transactions.mock.restore();

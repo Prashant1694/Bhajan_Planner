@@ -201,15 +201,11 @@ test("FEAT-03: Singer Thursday availability toggle surfaces Traveling & Cooldown
 
   const hubGet = await singerAgent.get("/my-hub");
   assert.strictEqual(hubGet.status, 200);
-  assert.ok(hubGet.text.includes("Upcoming Thursday Availability"));
-  assert.ok(
-    !hubGet.text.includes("var csrfToken = &#34;"),
-    "Singer Hub inline script must not HTML-escape csrfToken JSON"
-  );
-  assert.ok(
-    hubGet.text.includes('var csrfToken = "'),
-    "Singer Hub inline script must emit valid JS string literal for csrfToken"
-  );
+  // My Hub (redesign R2.7): the away-on-Thursday section, with no inline script (public/js/hub.js sends the page's
+  // CSRF token from its meta tag).
+  assert.ok(hubGet.text.includes('data-testid="hub-away"') && hubGet.text.includes("Away on a Thursday?"));
+  assert.ok(!hubGet.text.includes("var csrfToken"), "no inline script carries the token");
+  assert.ok(hubGet.text.includes('<script src="/js/hub.js?v='));
   const hubCsrf = extractCsrf(hubGet.text);
 
   // The next Thursday (a past date is dropped from availability since audit P6.5).

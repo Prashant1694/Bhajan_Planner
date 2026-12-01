@@ -1,0 +1,45 @@
+<%
+  // About Bhajan Planner (redesign R2.7, opened from My Hub in the detail sheet): what the app is for, and the credits
+  // of Swami's photos (public/images/swami/credits.json: author, licence, source, what was edited) and of the fonts.
+  const photos = locals.photos || [];
+  const plain = (text) => String(text || "").replace(/\s*\((from R\d|scripts\/)[^)]*\)/g, "");
+%>
+<div class="sd-chrome sd-page sd-about" data-testid="about-page">
+  <header class="sd-about__head">
+    <img class="sd-about__icon" src="/images/icons/icon-192x192.png" width="72" height="72" alt="">
+    <div>
+      <h1 class="sd-title-2">Bhajan Planner</h1>
+      <p class="sd-meta">For the Thursday bhajans of the Sri Sathya Sai Seva Organisation, Gandhinagar.</p>
+    </div>
+  </header>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="aboutWhatTitle">
+    <h2 class="sd-heading" id="aboutWhatTitle">What it does</h2>
+    <p>Singers mark the bhajan they will sing, see the lineup with every pitch, keep their repertoire and practise with
+      the tanpura. The coordinators arrange the session, publish it and stream it live.</p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="aboutPhotosTitle" data-testid="about-credits">
+    <h2 class="sd-heading" id="aboutPhotosTitle">Swami's photos</h2>
+    <% photos.forEach((p) => { const small = (p.files || []).find((f) => /-320\.webp$/.test(f)); %>
+    <figure class="sd-about__photo">
+      <% if (small) { %><img src="/images/swami/<%= small %>" width="96" height="98" alt="<%= p.alt %>" loading="lazy" decoding="async"><% } %>
+      <figcaption>
+        <p class="sd-subheading"><%= p.title %></p>
+        <p class="sd-meta">By <%= p.author %>. <% if (p.licenceUrl) { %><a href="<%= p.licenceUrl %>" target="_blank" rel="noopener noreferrer"><%= p.licence %></a><% } else { %><%= p.licence %><% } %>.</p>
+        <% if (p.edited) { %><p class="sd-caption">Changed for the app: <%= plain(p.edited) %></p><% } %>
+        <% if ((p.usedOn || []).length) { %><p class="sd-caption">Seen on: <%= p.usedOn.map((u, i) => (i ? plain(u).replace(/^The /, "the ") : plain(u))).join(", ") %>.</p><% } %>
+        <p class="sd-caption"><a href="<%= p.source %>" target="_blank" rel="noopener noreferrer">Source</a><% if (p.original) { %> · <a href="<%= p.original %>" target="_blank" rel="noopener noreferrer">Original</a><% } %></p>
+      </figcaption>
+    </figure>
+    <% }) %>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="aboutFontsTitle">
+    <h2 class="sd-heading" id="aboutFontsTitle">Fonts and icons</h2>
+    <p>Cormorant Garamond and Plus Jakarta Sans, both under the SIL Open Font License, served from this site. The icons
+      are drawn for the app.</p>
+  </section>
+
+  <p class="sd-caption sd-about__end">Om Sri Sai Ram</p>
+</div>

@@ -219,3 +219,10 @@ exports.home = async (req, res) => {
     isAdminVisitor: Boolean(admin)
   });
 };
+
+// About Bhajan Planner (redesign R2.7, from My Hub): what the app is for, and the credits of Swami's photos (from
+// public/images/swami/credits.json) and of the fonts.
+exports.about = (req, res) => {
+  const { CREDITS } = require("../services/photoCredits");
+  res.render("about", { pageTitle: "About Bhajan Planner", photos: CREDITS.photos, pageCSS: null });
+};

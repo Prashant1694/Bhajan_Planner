@@ -541,3 +541,70 @@ test("R2.6: the engine moves a half step, names its change-over speeds and gives
   assert.equal(t.getState().isPlaying, false);
   assert.equal(session.playbackState, "paused");
 });
+
+test("R2.7: My Hub: the singer, three counts, away on a Thursday, next bhajans, repertoire, history, reports, settings", async () => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const SingerBookmark = require("../models/SingerBookmark");
+  const MasterBhajan = require("../models/MasterBhajan");
+  const { addDays } = require("../services/sessionTimes");
+  const { getLocalDateStr } = require("../services/helpers");
+  const today = getLocalDateStr();
+  const b = await MasterBhajan.create({ title: "R27 Saved Bhajan", deity: "Rama", shruti: "4P", shruti_female: "1P", is_active: true });
+  await SingerBookmark.destroy({ where: { singer_id: 1 } });
+  await SingerBookmark.create({ singer_id: 1, master_id: b.id, custom_scale: "4.5", notes: "Slow start" });
+  await BhajanSubmission.bulkCreate([
+    { session_date: addDays(today, 10), singer_name: "Test Singer", gender: "Male", title: "R27 Next One", deity: "Sai", scale: "5", speed: "Fast" },
+    { session_date: addDays(today, -21), singer_name: "Test Singer", gender: "Male", title: "R27 Sung Before", deity: "Shiva", scale: "4", speed: "Slow" }
+  ]);
+  const agent = await signedInSinger();
+  const page = pageOf((await agent.get("/my-hub")).text);
+  assert.match(page, /<div class="sd-chrome sd-page sd-hub" data-hub-root data-testid="hub-page">/);
+  assert.match(page, /<h1 class="sd-title-2">Test Singer<\/h1>/);
+  assert.match(page, /<ul class="sd-hub__stats" aria-label="Your counts">/);
+  assert.match(page, /<span class="sd-stat__value sd-num" id="hubRepertoireCount">1<\/span><span class="sd-caption">in your repertoire<\/span>/);
+  assert.equal((page.match(/data-action="hub-away" data-date="\d{4}-\d{2}-\d{2}" aria-pressed="(true|false)"/g) || []).length, 4);
+  const next = page.slice(page.indexOf('id="hubNextTitle"'), page.indexOf('id="hubRepertoireTitle"'));
+  assert.match(next, /<span class="sd-row__title">R27 Next One<\/span>/);
+  assert.match(next, /<span class="sd-key sd-key--soft">5 · G<\/span>/);
+  const rep = page.slice(page.indexOf('id="hubRepertoireTitle"'), page.indexOf('id="hubHistoryTitle"'));
+  assert.match(rep, /href="\/bhajan\/\d+" data-title="R27 Saved Bhajan"/);
+  assert.match(rep, /<span class="sd-row__meta">“Slow start”<\/span>/);
+  assert.match(rep, /<span class="sd-key sd-key--soft">4\.5 · F#<\/span>/);
+  assert.match(rep, /data-action="hub-edit" data-id="\d+" data-title="R27 Saved Bhajan" data-scale="4\.5" data-notes="Slow start"/);
+  assert.match(rep, /data-action="hub-unsave"/);
+  const hist = page.slice(page.indexOf('id="hubHistoryTitle"'), page.indexOf('id="hubReportsTitle"'));
+  assert.match(hist, /<span class="sd-row__title">R27 Sung Before<\/span>/);
+  assert.match(page, /href="\/my-reports\?new=1&amp;from=\/singer-hub"/);
+  for (const row of ["Usual pitch", "Change PIN", "Reminders", "Help and feedback", "About Bhajan Planner"]) {
+    assert.ok(page.includes(`<span class="sd-row__title">${row}</span>`), row);
+  }
+  assert.match(page, /<a class="sd-row__main sd-hub__menu-item" href="\/notification-settings">/);
+  assert.match(page, /<a class="sd-row__main sd-hub__menu-item" href="\/about" data-testid="hub-about">/);
+  assert.match(page, /<form class="sd-hub__signout" id="hubSignOut" method="POST" action="\/singer\/logout" target="_top" data-admin="0">/);
+  for (const id of ["hubScaleSheet", "hubPinSheet", "hubSongbookSheet"]) assert.ok(page.includes(`id="${id}"`), id);
+  assert.doesNotMatch(page, /id="hubSwitchSheet"/, "switching singer is for admins");
+  assert.match(page, /<script src="\/js\/hub\.js\?v=\d+"><\/script>/);
+  const markup = markupOf(page);
+  assert.doesNotMatch(markup, /\son[a-z]+=/, "no inline handlers");
+  assert.doesNotMatch(markup, /\sstyle="/, "no inline styles");
+  await BhajanSubmission.destroy({ where: { title: ["R27 Next One", "R27 Sung Before"] } });
+  await SingerBookmark.destroy({ where: { singer_id: 1 } });
+  await MasterBhajan.destroy({ where: { id: b.id } });
+});
+
+test("R2.7: About Bhajan Planner opens as a detail page with the photos' credits in plain words", async () => {
+  const res = await request(app).get("/about").set("X-App-Shell", "1");
+  assert.equal(res.status, 200);
+  assert.match(res.text, /data-page-title="About Bhajan Planner"/);
+  assert.match(res.text, /<h1 class="sd-title-2">Bhajan Planner<\/h1>/);
+  const { photo } = require("../services/photoCredits");
+  const p = photo("brindavan");
+  assert.ok(res.text.includes(`<p class="sd-subheading">${p.title}</p>`));
+  assert.ok(res.text.includes(`By ${p.author}.`));
+  assert.match(res.text, /<a href="https:\/\/creativecommons\.org\/publicdomain\/mark\/1\.0\/" target="_blank" rel="noopener noreferrer">/);
+  assert.match(res.text, /Changed for the app: Cut out from its background/);
+  assert.doesNotMatch(res.text, /scripts\/swami-art|\(from R\d\)/, "no developer words");
+  assert.match(res.text, /SIL Open Font License/);
+  const router = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "public", "js", "app-shell-router.js"), "utf8");
+  assert.match(router, /p === "\/about" \|\|/, "a detail page: it opens in the sheet");
+});

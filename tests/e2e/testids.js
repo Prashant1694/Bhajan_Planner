@@ -43,6 +43,9 @@ module.exports = {
   "bank-az": "views/master-bank.ejs",
   "tanpura-player": "views/partials/sd-tanpura.ejs",
   "tanpura-play": "views/partials/sd-tanpura.ejs",
+  "hub-away": "views/singer-hub.ejs",
+  "hub-about": "views/singer-hub.ejs",
+  "about-credits": "views/about.ejs",
   // The app shell's prompts (redesign R1.5).
   "prompt-install": "views/partials/shell-prompts.ejs",
   "prompt-reminders": "views/partials/shell-prompts.ejs",
