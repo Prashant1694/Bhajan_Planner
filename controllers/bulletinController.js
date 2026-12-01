@@ -25,12 +25,13 @@ function formatContent(content) {
   return sanitizeHtml(content).replace(/\n/g, "<br>");
 }
 
-// Category labels and styling
+// Category labels and styling: the icon and colour (a deity tone) the redesign shows (Home, the bulletins pages), the
+// colour the admin pages use until R4.
 const CATEGORY_INFO = {
-  update: { label: "Samiti Update", icon: "", color: "#0284c7" },
-  event: { label: "Event", icon: "", color: "#ea580c" },
-  announcement: { label: "Announcement", icon: "", color: "#4f46e5" },
-  bhajan_info: { label: "Bhajan Info", icon: "", color: "#16a34a" }
+  update: { label: "Samiti Update", icon: "megaphone", tone: "sai", color: "#0284c7" },
+  event: { label: "Event", icon: "calendar", tone: "devi", color: "#ea580c" },
+  announcement: { label: "Announcement", icon: "megaphone", tone: "krishna", color: "#4f46e5" },
+  bhajan_info: { label: "Bhajan Info", icon: "book", tone: "shiva", color: "#16a34a" }
 };
 
 // ── Public: List published bulletins ─────────────────────────
@@ -52,7 +53,7 @@ exports.listBulletins = async (req, res) => {
       bulletins,
       CATEGORY_INFO,
       formatContent,
-      pageTitle: "Latest Updates",
+      pageTitle: "Bulletins",
       showLoader: false
     });
   } catch (error) {

@@ -1,0 +1,23 @@
+<%
+  // One past session in the Archives (redesign R3.2): its date, how many bhajans, its recording and its lineup, then
+  // each bhajan as a row (partials/archive-row.ejs). With session null this is the empty card public/js/archives.js
+  // fills in for the sessions it adds.
+  const s = session || null;
+  const audio = s && s.sessionAudio && s.sessionAudio.audio_url ? s.sessionAudio : null;
+  const n = s ? s.bhajans.length : 0;
+%>
+<section class="sd-card sd-archive__session history-session"<% if (s) { %> data-date="<%= s.date %>"<% } %>>
+  <header class="sd-archive__session-head">
+    <div class="sd-archive__session-text">
+      <h2 class="sd-subheading" data-slot="heading"><%= s ? s.heading : "" %></h2>
+      <p class="sd-caption" data-slot="count"><%= s ? `${n} bhajan${n === 1 ? "" : "s"}` : "" %></p>
+    </div>
+    <div class="sd-archive__session-actions">
+      <button type="button" class="sd-btn sd-btn--sm" data-slot="recording" data-action="archive-play" data-start="0"<% if (audio) { %> data-title="<%= audio.title || 'Session recording' %>" data-singer="<%= s.heading %>" data-url="<%= audio.audio_url %>"<% } %><%= audio ? "" : " hidden" %>><%- icon("play", { size: 16 }) %>Recording</button>
+      <a class="sd-btn sd-btn--sm sd-btn--ghost" data-slot="plan"<% if (s) { %> href="/plan-view?session_date=<%= s.date %>"<% } %>>Lineup</a>
+    </div>
+  </header>
+  <ol class="sd-list sd-archive__bhajans" data-slot="rows">
+    <% if (s) { s.bhajans.forEach((b, i) => { %><%- include("archive-row", { b, i, audioUrl: audio ? audio.audio_url : "" }) %><% }) } %>
+  </ol>
+</section>

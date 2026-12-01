@@ -1,0 +1,25 @@
+<%
+  // One bhajan of a past session (redesign R3.2): its place, title (its page when the Songbook has it), singer, deity
+  // and tempo, its pitch, its sheet, and its recording from where it starts. With b null: the empty row archives.js
+  // fills in.
+  const row = b || {};
+  const ts = b && audioUrl && row.audioTimestamp ? row.audioTimestamp : null;
+  const at = ts ? `${Math.floor(ts.start_seconds / 60)}:${String(ts.start_seconds % 60).padStart(2, "0")}` : "";
+  const pitch = String(row.scale || "").trim();
+  const note = pitch ? westernKey(pitch) : "-";
+  const key = pitch && pitch !== "-" ? (note && note !== "-" ? `${pitch} · ${note}` : pitch) : "";
+%>
+<li class="sd-row archive-bhajan-row"<% if (b) { %> data-title="<%= String(row.title || '').toLowerCase() %>" data-singer="<%= String(row.singer_name || '').toLowerCase() %>" data-deity="<%= String(row.deity || '').toLowerCase() %>"<% } %>>
+  <div class="sd-row__main sd-archive__row">
+    <span class="sd-archive__num sd-num" data-slot="num"><%= b ? i + 1 : "" %></span>
+    <span class="sd-row__body">
+      <% if (!b || row.master_id) { %><a class="sd-row__title sd-archive__title" data-slot="title"<% if (b) { %> href="/bhajan/<%= row.master_id %>"<% } %>><%= row.title || "" %></a><% } else { %><span class="sd-row__title" data-slot="title"><%= row.title %></span><% } %>
+      <span class="sd-row__meta" data-slot="meta"><%= b ? [row.singer_name, row.deity, row.speed].filter(Boolean).join(" · ") : "" %></span>
+    </span>
+    <span class="sd-row__trail">
+      <span class="sd-key sd-key--soft" data-slot="key"<%= key ? "" : " hidden" %>><%= key %></span>
+      <a class="sd-icon-btn" data-slot="sheet" target="_blank" rel="noopener noreferrer"<% if (row.sheet_filename) { %> href="/sheets/<%= encodeURIComponent(row.sheet_filename) %>"<% } else { %> hidden<% } %>><%- icon("file", { size: 18, label: "Sheet" }) %></a>
+      <button type="button" class="sd-btn sd-btn--sm sd-archive__play" data-slot="play" data-action="archive-play"<% if (ts) { %> data-start="<%= ts.start_seconds %>" data-title="<%= row.title %>" data-singer="<%= row.singer_name %>" data-url="<%= audioUrl %>"<% } else { %> hidden<% } %>><%- icon("play", { size: 14 }) %><span data-slot="at"><%= at %></span></button>
+    </span>
+  </div>
+</li>

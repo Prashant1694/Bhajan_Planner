@@ -1,67 +1,24 @@
-<div class="prasanthi-border"></div>
-<div class="bulletin-detail-container">
-  <a href="/bulletins" class="bulletin-back-link" onclick="handleBulletinBack(event, '/bulletins')">&larr; Back to Updates</a>
-
-  <div class="bulletin-detail-card">
-    <div class="bulletin-detail-meta">
-      <% const catInfo = CATEGORY_INFO[bulletin.category] || CATEGORY_INFO.announcement; const isNew = bulletin.published_at
-        && (Date.now() - new Date(bulletin.published_at).getTime()) < 5 * 24 * 60 * 60 * 1000; %>
-        <span class="bulletin-category-badge" style="background:<%= catInfo.color %>">
-          <%= catInfo.label %>
-        </span>
-        <% if (isNew) { %><span class="bulletin-new-badge">NEW</span><% } %>
-        <% if (bulletin.is_pinned) { %><span class="bulletin-pin-badge">Pinned</span><% } %>
+<%
+  // A bulletin (redesign R3.1; a detail page from Home, the bulletins and the notifications): its category, title,
+  // date and words (escaped, with their line breaks: formatContent).
+  const info = CATEGORY_INFO[bulletin.category] || CATEGORY_INFO.announcement;
+  const isNew = bulletin.published_at && Date.now() - new Date(bulletin.published_at).getTime() < 5 * 24 * 60 * 60 * 1000;
+%>
+<article class="sd-chrome sd-page sd-news sd-news--one" data-testid="bulletin-page">
+  <header class="sd-news__head sd-news__head--one">
+    <span class="sd-tile-icon sd-tile-icon--lg sd-tone-<%= info.tone || 'other' %>" aria-hidden="true"><%- icon(info.icon || "megaphone", { size: 28 }) %></span>
+    <div class="sd-news__head-text">
+      <span class="sd-news__tags">
+        <span class="sd-label"><%= info.label %></span>
+        <% if (bulletin.is_pinned) { %><span class="sd-status sd-status--locked"><%- icon("pin", { size: 14 }) %>Pinned</span><% } %>
+        <% if (isNew) { %><span class="sd-status sd-status--open">New</span><% } %>
+      </span>
+      <h1 class="sd-title-2 sd-news__headline"><%= bulletin.title %></h1>
+      <% if (bulletin.published_at) { %><p class="sd-meta"><%= new Date(bulletin.published_at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }) %></p><% } %>
     </div>
+  </header>
 
-    <h1>
-      <%= bulletin.title %>
-    </h1>
+  <div class="sd-card sd-card--pad sd-news__body"><%- formatContent(bulletin.content) %></div>
 
-    <div class="bulletin-card-date" style="margin-bottom: 20px;">
-      <% if (bulletin.published_at) { %>
-        Published <%= new Date(bulletin.published_at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric',
-          month: 'long', year: 'numeric' }) %>
-      <% } %>
-    </div>
-
-    <div class="bulletin-detail-content">
-      <%- formatContent(bulletin.content) %>
-    </div>
-  </div>
-
-  <div style="text-align: center; margin-top: 24px;">
-    <a href="/" class="bulletin-back-link" onclick="handleHomeDirect(event)">Back to Home</a>
-  </div>
-</div>
-
-<script>
-  function handleBulletinBack(event, fallbackUrl) {
-    if (event) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-    if (window.triggerHaptic) window.triggerHaptic('light');
-    if (window.AppShell) {
-      window.AppShell.back(fallbackUrl || '/bulletins');
-      return;
-    }
-    if (window.history && window.history.length > 1) {
-      window.history.back();
-    } else {
-      window.location.href = fallbackUrl || '/bulletins';
-    }
-  }
-
-  function handleHomeDirect(event) {
-    if (event) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-    if (window.triggerHaptic) window.triggerHaptic('light');
-    if (window.AppShell) {
-      window.AppShell.switchTab('home');
-      return;
-    }
-    window.location.href = '/';
-  }
-</script>
+  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-news__all" href="/bulletins"><%- icon("chevron-left", { size: 18 }) %>All bulletins</a>
+</article>

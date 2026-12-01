@@ -210,7 +210,8 @@ function initModalEnhancements(root) {
 
 // url: the page's own address when the app shell mounts it. The rebuilt pages' own behaviour is in their own files,
 // which those pages load: the Mark page's public/js/mark.js (redesign R2.3), the Songbook's public/js/songbook.js,
-// a bhajan's page's public/js/bhajan-page.js (R2.5), My Hub's public/js/hub.js and the reminders' reminders.js (R2.7).
+// a bhajan's page's public/js/bhajan-page.js (R2.5), My Hub's public/js/hub.js and the reminders' reminders.js (R2.7),
+// the Archives' public/js/archives.js (R3.2).
 function initPageEnhancements(root, url) {
   initModalEnhancements(root);
   if (window.BPMark && typeof window.BPMark.init === "function") window.BPMark.init(root, url);
@@ -218,6 +219,7 @@ function initPageEnhancements(root, url) {
   if (window.BPBhajanPage && typeof window.BPBhajanPage.init === "function") window.BPBhajanPage.init(root);
   if (window.BPHub && typeof window.BPHub.init === "function") window.BPHub.init(root);
   if (window.BPReminders && typeof window.BPReminders.init === "function") window.BPReminders.init(root);
+  if (window.BPArchives && typeof window.BPArchives.init === "function") window.BPArchives.init(root);
 }
 window.initPageEnhancements = initPageEnhancements;
 

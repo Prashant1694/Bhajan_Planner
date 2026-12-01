@@ -29,12 +29,8 @@
     else if (s.state === "opens") pill = "Marking opens tonight at 8 PM";
     else if (s.state === "live") pill = "Bhajans are on now";
   }
-  const NEWS = {
-    update: ["megaphone", "sd-tone-sai"],
-    event: ["calendar", "sd-tone-devi"],
-    announcement: ["megaphone", "sd-tone-krishna"],
-    bhajan_info: ["book", "sd-tone-shiva"]
-  };
+  // Each category's icon and colour (controllers/bulletinController.js CATEGORY_INFO, shared with the bulletins pages).
+  const NEWS = Object.fromEntries(Object.entries(locals.CATEGORY_INFO || {}).map(([k, v]) => [k, [v.icon || "megaphone", "sd-tone-" + (v.tone || "other")]]));
   const sessionTitle = (x) => (x.special ? x.label : "Thursday bhajans");
 %>
 <div class="sd-chrome sd-page sd-home" data-home-root>

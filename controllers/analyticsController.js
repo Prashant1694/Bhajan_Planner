@@ -165,15 +165,6 @@ exports.showDatabase = async (req, res) => {
       });
     });
 
-    const DAY_NAMES = [
-      "Sunday",
-      "Monday",
-      "Tuesday",
-      "Wednesday",
-      "Thursday",
-      "Friday",
-      "Saturday"
-    ];
     const sessions = [];
 
     for (const [dateStr, bhajans] of sessionsMap) {
@@ -194,10 +185,15 @@ exports.showDatabase = async (req, res) => {
           .localeCompare((b.singer_name || "").toLowerCase());
       });
 
+      // "Thursday 26 November 2026" (redesign R3.2: the Archives' session cards).
       const [y, m, d] = dateStr.split("-").map(Number);
-      const dateObj = new Date(y, m - 1, d);
-      const dayName = DAY_NAMES[dateObj.getDay()];
-      const heading = `${String(d).padStart(2, "0")}-${String(m).padStart(2, "0")}-${y} - ${dayName}`;
+      const heading = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC"
+      });
 
       const sessionAudio = audioByDate.get(dateStr) || null;
       if (sessionAudio && sessionAudio.timestamps) {
