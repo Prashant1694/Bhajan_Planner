@@ -268,3 +268,29 @@ html body .sd-row .sd-row__link:focus-visible {
     padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
+
+/* Sandhya's tables on admin pages (redesign R4): admin.css styles every table on an admin page with !important;
+   a .sd-table keeps its own look (components.css). */
+html body.admin-page table.sd-table {
+  font-size: inherit !important;
+}
+
+html body.admin-page table.sd-table thead th {
+  background: transparent !important;
+  color: var(--sd-ink-2) !important;
+  font-size: var(--sd-text-label) !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.1em !important;
+  padding: var(--sd-space-3) var(--sd-space-2) !important;
+  border-bottom: 1px solid var(--sd-line-strong) !important;
+}
+
+html body.admin-page table.sd-table tbody td {
+  padding: var(--sd-space-3) var(--sd-space-2) !important;
+  border-bottom: 1px solid var(--sd-line) !important;
+  color: var(--sd-ink) !important;
+}
+
+html body.admin-page table.sd-table tbody tr:hover td {
+  background: var(--sd-surface-2) !important;
+}

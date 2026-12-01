@@ -1,44 +1,35 @@
-<div class="page-header" style="display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
-  <div>
-    <h1 style="margin:0 0 4px; font-size:24px;">Audit Log</h1>
-    <p class="page-subtitle" style="margin:0;">
-      Sensitive admin actions: PINs and setup codes, admin accounts, notifications to every device, published
-      recordings, deletions, imports, backups and purges. Newest first; nothing in the app deletes these entries.
-    </p>
-  </div>
+<%
+  // The audit log (redesign R4.4; /admin/audit-log, super admins): the sensitive things admins did (PINs and setup
+  // codes, admin accounts, notifications to everyone, published recordings, deletions, imports, backups, purges),
+  // newest first; nothing in the app deletes them. Every value is shown as text. No script, inline handler or style.
+  const list = locals.entries || [];
+  const when = (d) => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+%>
+<div class="sd-chrome sd-page sd-admin-list" data-testid="admin-audit-log">
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Audit log</h1>
+      <p class="sd-meta">The sensitive things admins did: PINs and setup codes, admin accounts, notifications to everyone, published recordings, deletions, imports, backups and purges. Newest first; nothing in the app deletes these entries.</p>
+    </div>
+  </header>
+  <% if (list.length) { %>
+  <ol class="sd-card sd-list" data-role="audit-log">
+    <% list.forEach((e) => { %>
+    <li class="sd-row">
+      <div class="sd-row__main sd-admin-list__row sd-activity-admin__row">
+        <span class="sd-tile-icon sd-tone-<%= e.admin_role === 'super_admin' ? 'ganesha' : 'krishna' %>" aria-hidden="true"><%- icon("shield", { size: 20 }) %></span>
+        <div class="sd-row__body">
+          <span class="sd-news__tags"><span class="sd-status sd-num"><%= e.action %></span><strong><%= e.admin_name %></strong><% if (e.admin_role) { %><span class="sd-caption"><%= e.admin_role === "super_admin" ? "Super admin" : "Admin" %></span><% } %></span>
+          <% if (e.target) { %><span class="sd-activity-admin__what"><%= e.target %></span><% } %>
+          <% if (e.details) { %><span class="sd-news__text"><%= e.details %></span><% } %>
+        </div>
+        <span class="sd-caption sd-num sd-activity-admin__when"><%= when(e.created_at) %></span>
+      </div>
+    </li>
+    <% }) %>
+  </ol>
+  <p class="sd-caption">The latest <%= list.length %> entries.</p>
+  <% } else { %>
+  <div class="sd-card sd-empty"><span class="sd-empty__icon"><%- icon("shield") %></span><p class="sd-subheading">Nothing recorded yet</p><p class="sd-meta">Sensitive actions show here as they happen.</p></div>
+  <% } %>
 </div>
-
-<% if (entries && entries.length > 0) { %>
-<div class="table-container">
-  <table class="admin-bulletin-table" data-mobile-cards data-role="audit-log">
-    <thead>
-      <tr>
-        <th>When</th>
-        <th>Who</th>
-        <th>Action</th>
-        <th>On</th>
-        <th>Details</th>
-      </tr>
-    </thead>
-    <tbody>
-      <% entries.forEach(function(e) { %>
-        <tr>
-          <td data-label="When" style="white-space:nowrap;">
-            <%= new Date(e.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) %>
-          </td>
-          <td data-label="Who">
-            <strong><%= e.admin_name %></strong>
-            <% if (e.admin_role) { %><div style="font-size:11px; color:var(--muted);"><%= e.admin_role === 'super_admin' ? 'Super admin' : 'Admin' %></div><% } %>
-          </td>
-          <td data-label="Action" style="font-family:monospace; font-size:12px;"><%= e.action %></td>
-          <td data-label="On"><%= e.target || '' %></td>
-          <td data-label="Details" style="max-width:420px; overflow-wrap:anywhere; font-size:12.5px; color:var(--ink-soft);"><%= e.details || '' %></td>
-        </tr>
-      <% }); %>
-    </tbody>
-  </table>
-</div>
-<p style="font-size:12px; color:var(--muted); margin-top:10px;">Showing the latest <%= entries.length %> entries.</p>
-<% } else { %>
-<div class="card" style="padding:24px; text-align:center; color:var(--muted);">No sensitive actions recorded yet.</div>
-<% } %>

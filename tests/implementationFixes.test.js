@@ -205,7 +205,7 @@ test("QW-04, QW-06, POL-01..03: Activity Presence, Missing Catcher Parity, Sessi
   // POL-03b: Analytics tempo counts & percentages sum cleanly to totalSung and 100%
   const analyticsRes = await agent.get("/admin/analytics");
   assert.strictEqual(analyticsRes.status, 200);
-  assert.ok(analyticsRes.text.includes("hero-btn-ghost"), "Hero uses fixed high-contrast ghost buttons");
+  assert.ok(analyticsRes.text.includes('data-testid="admin-analytics"'), "the analytics page (redesign R4.4)");
   assert.ok(analyticsRes.text.includes("Med Slow"), "Medium Slow speed tracked explicitly");
   assert.ok(analyticsRes.text.includes("Med Fast"), "Medium Fast speed tracked explicitly");
   assert.ok(analyticsRes.text.includes("Unspecified"), "Unspecified speed tracked explicitly");
@@ -213,7 +213,7 @@ test("QW-04, QW-06, POL-01..03: Activity Presence, Missing Catcher Parity, Sessi
   // Extract tempo counts and pcts from rendered stat boxes and verify totals = 5 and 100%
   const boxMatches = [
     ...analyticsRes.text.matchAll(
-      /<strong[^>]*>(\d+)<\/strong>\s*<span[^>]*>[A-Za-z ]+\((\d+)%\)<\/span>/g
+      /<strong[^>]*>(\d+)<\/strong>\s*<span[^>]*>\((\d+)%\)<\/span>/g
     )
   ];
   assert.ok(boxMatches.length >= 3, "Analytics tempo boxes rendered");

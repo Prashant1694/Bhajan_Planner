@@ -383,7 +383,7 @@ exports.showAnalytics = async (req, res) => {
 
     res.render("analytics", {
       ...analyticsCache,
-      pageTitle: "Mandir Bhajan Analytics",
+      pageTitle: "Analytics",
       isAdminPage: true,
       pageCSS: "admin.css",
       page: "analytics"

@@ -1,341 +1,98 @@
-<div class="session-unified-page session-padded-page" style="background: var(--bg-app); min-height: 100vh;">
+<%
+  // Activity (redesign R4.4; /admin/activity-logs, super admins): who is here now, every account with its count of
+  // steps (a tap shows only theirs), and the steps themselves, newest first: who, what, on which page, when and from
+  // where. A search, filters by kind of visitor, pages of steps, and (super admins) clearing steps over 30 days old.
+  // The behaviour is public/js/admin-activity.js; no inline handler or style.
+  const people = locals.userSummaries || [];
+  const steps = locals.logs || [];
+  const isSuper = Boolean(currentAdmin && (currentAdmin.role === "super_admin" || currentAdmin.role === "SUPER_ADMIN"));
+  const kindOf = (type) => (type === "singer" ? "singer" : type === "super_admin" || type === "admin" ? "admin" : "guest");
+  const KIND = { singer: ["Singer", "devi"], admin: ["Admin", "krishna"], guest: ["Visitor", "other"] };
+  const roleWord = (type) => (type === "super_admin" ? "Super admin" : KIND[kindOf(type)][0]);
+  const when = (d) => new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Kolkata" });
+  const ago = (d) => (d ? new Date(d).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "Recently");
+  const typeLink = (t) => `/admin/activity-logs${t && t !== "all" ? `?user_type=${t}` : ""}`;
+  const pageLink = (n) => {
+    const p = new URLSearchParams();
+    p.set("page", String(n));
+    if (filterType && filterType !== "all") p.set("user_type", filterType);
+    if (filterUser) p.set("user", filterUser);
+    return `/admin/activity-logs?${p.toString()}`;
+  };
+%>
+<div class="sd-chrome sd-page sd-admin-list sd-activity-admin" data-activity-admin-root data-testid="admin-activity">
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Activity</h1>
+      <p class="sd-meta">Who is here now, and every step in the app, newest first. Steps are kept for 30 days.</p>
+    </div>
+    <% if (isSuper) { %><button type="button" class="sd-btn sd-btn--ghost" data-action="activity-purge"><%- icon("trash", { size: 18 }) %>Clear steps over 30 days old</button><% } %>
+  </header>
 
-  <!-- Featured Banner Header -->
-  <div class="hero-dark-banner">
-    <div>
-      <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; letter-spacing: 1px; color: #a5b4fc; margin-bottom: 6px;">
-        Audit &amp; Telemetry
+  <ul class="sd-console__stats" role="list">
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("shield") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num" id="cardOnlineAdmins"><%= onlineAdminsCount %></span><span class="sd-console__stat-label">admins here now</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-devi" aria-hidden="true"><%- icon("mic") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num" id="cardOnlineSingers"><%= onlineSingersCount %></span><span class="sd-console__stat-label">singers here now</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-other" aria-hidden="true"><%- icon("users") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num" id="cardOnlineUsers"><%= onlineUsersCount %></span><span class="sd-console__stat-label">visitors here now</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("clock") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num" id="cardTotalLogs"><%= totalLogs %></span><span class="sd-console__stat-label">steps kept</span></span></li>
+  </ul>
+
+  <section class="sd-admin-list__section" aria-labelledby="peopleTitle">
+    <div class="sd-activity-admin__people-head">
+      <h2 class="sd-console__heading" id="peopleTitle">Accounts</h2>
+      <% if (filterUser) { %><a class="sd-btn sd-btn--sm sd-btn--ghost" href="/admin/activity-logs"><%- icon("x", { size: 16 }) %>Everyone, not only <%= filterUser %></a><% } %>
+    </div>
+    <% if (people.length) { %>
+    <ul class="sd-activity-admin__people" role="list">
+      <% people.forEach((u) => { const k = kindOf(u.user_type); const on = filterUser === u.username; %>
+      <li><a class="sd-card sd-activity-admin__person<%= on ? ' is-on' : '' %>" href="/admin/activity-logs?user=<%= encodeURIComponent(u.username) %>"<%- on ? ' aria-current="true"' : "" %>>
+        <span class="sd-avatar sd-avatar--sm sd-tone-<%= KIND[k][1] %>" aria-hidden="true"><%= String(u.username || "?").charAt(0).toUpperCase() %></span>
+        <span class="sd-activity-admin__person-text"><span class="sd-activity-admin__person-name"><%= u.username %></span><span class="sd-caption"><%= roleWord(u.user_type) %> · <%= u.action_count %> steps · last at <%= ago(u.last_active) %></span></span>
+      </a></li>
+      <% }) %>
+    </ul>
+    <% } else { %><p class="sd-meta">No account has been active yet.</p><% } %>
+  </section>
+
+  <section class="sd-admin-list__section" aria-labelledby="stepsTitle">
+    <h2 class="sd-console__heading" id="stepsTitle">Steps<%= filterUser ? ` of ${filterUser}` : "" %></h2>
+    <div class="sd-singers__tools">
+      <div class="sd-search sd-singers__search" role="search">
+        <%- icon("search") %>
+        <label for="activitySearchInput" class="sd-visually-hidden">Find in these steps</label>
+        <input type="search" id="activitySearchInput" placeholder="A name, a page or words" autocomplete="off">
       </div>
-      <h1 style="margin: 0 0 6px 0; font-size: 24px; font-weight: 800; color: #ffffff;">
-        Activity Monitor &amp; User Audit
-      </h1>
-      <p style="margin: 0; font-size: 13px; color: #c7d2fe;">
-        Real-time telemetry, singer submissions, admin revisions, and system security logs.
-      </p>
-    </div>
-
-    <!-- Quick Navigation -->
-    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-      <% if (currentAdmin && (currentAdmin.role === 'super_admin' || currentAdmin.role === 'SUPER_ADMIN')) { %>
-        <button type="button" onclick="purgeOldActivityLogs()" class="hero-btn-danger">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          Purge (&gt;30d)
-        </button>
-      <% } %>
-      <a href="/admin" class="hero-btn-ghost">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-        Dashboard
-      </a>
-    </div>
-  </div>
-
-  <!-- KPI Overview Cards -->
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;">
-    <!-- Online Admins -->
-    <div class="kpi-card" style="--accent: #4f46e5;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span class="kpi-label">Online Admins</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      </div>
-      <div class="kpi-value" id="cardOnlineAdmins"><%= onlineAdminsCount %></div>
-      <div class="kpi-subtext">Active dashboard administrators</div>
-    </div>
-
-    <!-- Online Singers -->
-    <div class="kpi-card" style="--accent: #ec4899;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span class="kpi-label">Online Singers</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ec4899" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-      </div>
-      <div class="kpi-value" id="cardOnlineSingers"><%= onlineSingersCount %></div>
-      <div class="kpi-subtext">Active singer portals</div>
-    </div>
-
-    <!-- Devotees -->
-    <div class="kpi-card" style="--accent: #0ea5e9;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span class="kpi-label">Guest Devotees</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0ea5e9" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      </div>
-      <div class="kpi-value" id="cardOnlineUsers"><%= onlineUsersCount %></div>
-      <div class="kpi-subtext">Public viewers active</div>
-    </div>
-
-    <!-- Total Actions -->
-    <div class="kpi-card" style="--accent: #10b981;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span class="kpi-label">Total Actions</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-      </div>
-      <div class="kpi-value" id="cardTotalLogs"><%= totalLogs %></div>
-      <div class="kpi-subtext">Tracked system events</div>
-    </div>
-  </div>
-
-  <!-- User Accounts Hub -->
-  <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 24px; box-shadow: var(--shadow-sm);">
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
-      <div>
-        <h2 style="margin: 0 0 4px 0; font-size: 15px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          User Accounts Activity Hub
-        </h2>
-        <p style="margin: 0; font-size: 12.5px; color: var(--text-secondary);">
-          Select any user account to filter their specific activity audit trail.
-        </p>
-      </div>
-
-      <% if (filterUser) { %>
-        <a href="/admin/activity-logs" style="background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; text-decoration: none; display: flex; align-items: center; gap: 6px;">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          Clear Filter: <strong><%= filterUser %></strong>
-        </a>
-      <% } %>
-    </div>
-
-    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px;">
-      <% if (userSummaries && userSummaries.length > 0) { %>
-        <% userSummaries.forEach(user => { 
-          const isSelected = filterUser === user.username;
-          let roleBadge = 'Guest';
-          let roleBg = '#f1f5f9';
-          let roleColor = '#475569';
-          let avatarBg = '#64748b';
-
-          if (user.user_type === 'singer') {
-            roleBadge = 'Singer';
-            roleBg = '#fdf2f8';
-            roleColor = '#be185d';
-            avatarBg = '#ec4899';
-          } else if (user.user_type === 'super_admin' || user.user_type === 'admin') {
-            roleBadge = user.user_type === 'super_admin' ? 'Super Admin' : 'Admin';
-            roleBg = '#eef2ff';
-            roleColor = '#4338ca';
-            avatarBg = '#4f46e5';
-          }
-
-          const lastActiveStr = user.last_active ? new Date(user.last_active).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recently';
-        %>
-          <%# A plain link: a name inside an inline handler could break out of its quotes (audit P2.1). %>
-          <a
-            href="/admin/activity-logs?user=<%= encodeURIComponent(user.username) %>"
-            class="adm-act-account<%= isSelected ? ' is-selected' : '' %>"
-            style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid <%= isSelected ? 'var(--primary)' : 'var(--border)' %>; cursor: pointer; transition: all 0.15s ease; color: inherit; text-decoration: none;"
-          >
-            <div style="width: 32px; height: 32px; border-radius: 8px; background: <%= avatarBg %>; color: #fff; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-              <%= user.username.charAt(0).toUpperCase() %>
-            </div>
-            <div style="flex: 1; min-width: 0;">
-              <div style="font-weight: 700; font-size: 13px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                <%= user.username %>
-              </div>
-              <div style="display: flex; align-items: center; gap: 6px; margin-top: 2px;">
-                <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; background: <%= roleBg %>; color: <%= roleColor %>; padding: 1px 6px; border-radius: 4px;">
-                  <%= roleBadge %>
-                </span>
-                <span style="font-size: 11px; color: var(--text-muted);"><%= user.action_count %> acts</span>
-              </div>
-            </div>
-            <div style="font-size: 10.5px; color: var(--text-muted); text-align: right; flex-shrink: 0;">
-              <%= lastActiveStr %>
-            </div>
-          </a>
-        <% }) %>
-      <% } else { %>
-        <p style="color: var(--text-muted); font-size: 13px; margin: 0;">No active user accounts recorded yet.</p>
-      <% } %>
-    </div>
-  </div>
-
-  <!-- Main Table Container -->
-  <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-sm);">
-
-    <!-- Header & Controls -->
-    <div style="padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
-      
-      <!-- Inset Search Bar -->
-      <div style="position: relative; flex: 1; max-width: 380px;">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" style="position: absolute; left: 12px; top: 12px;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input 
-          type="text" 
-          id="activitySearchInput" 
-          placeholder="Search user, action, section, or details..." 
-          oninput="filterActivityRows()" 
-          aria-label="Filter activity records"
-          style="width: 100%; height: 38px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; padding: 8px 14px 8px 34px; background: var(--surface); color: var(--text-primary); outline: none;"
-        />
-      </div>
-
-      <!-- Segmented Capsule Pills -->
-      <div class="segmented-control" role="group" aria-label="Event Type Filter">
-        <button type="button" class="segmented-pill <%= filterType === 'all' && !filterUser ? 'active' : '' %>" onclick="setActivityTypeFilter('all')">
-          All Events
-        </button>
-        <button type="button" class="segmented-pill <%= filterType === 'singer' ? 'active' : '' %>" onclick="setActivityTypeFilter('singer')">
-          Singers
-        </button>
-        <button type="button" class="segmented-pill <%= filterType === 'admin' ? 'active' : '' %>" onclick="setActivityTypeFilter('admin')">
-          Admins
-        </button>
-        <button type="button" class="segmented-pill <%= filterType === 'guest' ? 'active' : '' %>" onclick="setActivityTypeFilter('guest')">
-          Guests
-        </button>
-      </div>
-
-      <span id="activityCountDisplay" style="font-size: 12px; font-weight: 600; color: var(--text-muted);">
-        Showing <%= logs.length %> Records
-      </span>
-    </div>
-
-    <!-- Table -->
-    <div style="overflow-x: auto;">
-      <table id="activityLogsTable" data-mobile-cards style="width: 100%; border-collapse: collapse; font-size: 13px;">
-        <thead>
-          <tr style="background: var(--paper); border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: 11px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">
-            <th style="padding: 11px 16px; text-align: center; width: 45px;">#</th>
-            <th style="padding: 11px 16px; text-align: left; width: 22%;">User Account</th>
-            <th style="padding: 11px 16px; text-align: left; width: 34%;">Action &amp; Details</th>
-            <th style="padding: 11px 16px; text-align: left; width: 16%;">Section</th>
-            <th style="padding: 11px 16px; text-align: left; width: 14%;">Timestamp</th>
-            <th style="padding: 11px 16px; text-align: right; width: 14%;">Method &amp; IP</th>
-          </tr>
-        </thead>
-        <tbody id="activityTableBody">
-          <% if (logs.length > 0) { %>
-            <% logs.forEach((log, idx) => { 
-              const isSinger = log.user_type === 'singer';
-              const isAdmin = log.user_type === 'super_admin' || log.user_type === 'admin';
-              let roleBadge = isSinger ? 'Singer' : (isAdmin ? 'Admin' : 'Guest');
-              let roleBg = isSinger ? '#fdf2f8' : (isAdmin ? '#eef2ff' : '#f1f5f9');
-              let roleColor = isSinger ? '#be185d' : (isAdmin ? '#4338ca' : '#475569');
-              let userInitial = log.username ? log.username.charAt(0).toUpperCase() : 'G';
-              let avatarBg = isSinger ? '#ec4899' : (isAdmin ? '#4f46e5' : '#64748b');
-
-              const dateObj = new Date(log.created_at);
-              const timeStr = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-              const dateStr = dateObj.toLocaleDateString([], { month: 'short', day: 'numeric' });
-            %>
-            <tr
-              class="activity-row"
-              data-search="<%= ((log.username||'') + ' ' + (log.action||'') + ' ' + (log.details||'') + ' ' + (log.section||'')).toLowerCase() %>"
-            >
-              <td data-label="#" class="adm-act-idx"><%= idx + 1 %></td>
-              <td data-label="User">
-                <div class="adm-act-user-wrap">
-                  <div class="adm-act-avatar adm-role-<%= isSinger ? 'singer' : (isAdmin ? 'admin' : 'guest') %>">
-                    <%= userInitial %>
-                  </div>
-                  <div>
-                    <div class="adm-act-username"><%= log.username %></div>
-                    <span class="adm-act-role-pill adm-role-pill-<%= isSinger ? 'singer' : (isAdmin ? 'admin' : 'guest') %>">
-                      <%= roleBadge %>
-                    </span>
-                  </div>
-                </div>
-              </td>
-              <td data-label="Action">
-                <div class="adm-act-detail"><%= log.details || log.action %></div>
-                <div class="adm-act-action-code"><%= log.action %></div>
-              </td>
-              <td data-label="Section">
-                <span class="adm-act-section-badge"><%= log.section %></span>
-              </td>
-              <td data-label="Timestamp">
-                <div class="adm-act-time"><%= timeStr %></div>
-                <div class="adm-act-date"><%= dateStr %></div>
-              </td>
-              <td data-label="Method &amp; IP" class="adm-act-ip-col">
-                <span class="adm-act-method adm-act-method-<%= log.method === 'POST' ? 'post' : 'get' %>"><%= log.method %></span>
-                <div class="adm-act-ip"><%= log.ip_address || 'Local' %></div>
-              </td>
-            </tr>
-            <% }) %>
-          <% } else { %>
-            <tr>
-              <td colspan="6" class="adm-empty-cell">
-                No activity records found.
-              </td>
-            </tr>
-          <% } %>
-        </tbody>
-      </table>
-    </div>
-
-    <% if (typeof totalPages !== 'undefined' && totalPages > 1) { %>
-      <% const typeParam = filterType ? '&user_type=' + encodeURIComponent(filterType) : ''; %>
-      <% const userParam = filterUser ? '&user=' + encodeURIComponent(filterUser) : ''; %>
-      <nav class="adm-pagination-bar" aria-label="Activity Logs Pagination">
-        <span class="adm-pagination-info">Page <%= currentPage %> of <%= totalPages %> (<%= totalLogs %> total events)</span>
-        <div class="adm-pagination-links">
-          <% if (currentPage > 1) { %>
-            <a class="button secondary" href="/admin/activity-logs?page=<%= currentPage - 1 %><%= typeParam %><%= userParam %>">&larr; Previous</a>
-          <% } %>
-          <% if (currentPage < totalPages) { %>
-            <a class="button secondary" href="/admin/activity-logs?page=<%= currentPage + 1 %><%= typeParam %><%= userParam %>">Next &rarr;</a>
-          <% } %>
-        </div>
+      <nav class="sd-singers__filters" aria-label="By kind of visitor">
+        <% [["all", "Everyone"], ["singer", "Singers"], ["admin", "Admins"], ["guest", "Visitors"]].forEach(([t, label]) => { const on = (filterType || "all") === t && !filterUser; %><a class="sd-chip<%= on ? ' sd-chip--on' : '' %>" href="<%= typeLink(t) %>"<%- on ? ' aria-current="page"' : "" %>><%= label %></a><% }) %>
       </nav>
-    <% } %>
-
-    <!-- Empty State -->
-    <div id="activityEmptyState" style="display: none; text-align: center; padding: 40px 20px;">
-      <div style="width: 48px; height: 48px; margin: 0 auto 12px; background: var(--border-subtle); color: var(--text-muted); border-radius: 12px; display: flex; align-items: center; justify-content: center;">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      </div>
-      <h3 style="margin: 0 0 4px 0; font-size: 15px; font-weight: 700; color: var(--text-primary);">No activities found</h3>
-      <p style="margin: 0; font-size: 12.5px; color: var(--text-muted);">No actions match your search query.</p>
     </div>
-  </div>
-
+    <p class="sd-caption" id="activityCountDisplay" aria-live="polite"><%= steps.length %> steps on this page</p>
+    <% if (steps.length) { %>
+    <ol class="sd-card sd-list" id="activityTableBody">
+      <% steps.forEach((log) => { const k = kindOf(log.user_type); %>
+      <li class="sd-row activity-row" data-search="<%= [log.username, log.action, log.details, log.section].join(' ').toLowerCase() %>">
+        <div class="sd-row__main sd-admin-list__row sd-activity-admin__row">
+          <span class="sd-avatar sd-avatar--sm sd-tone-<%= KIND[k][1] %>" aria-hidden="true"><%= String(log.username || "G").charAt(0).toUpperCase() %></span>
+          <div class="sd-row__body">
+            <span class="sd-news__tags"><strong><%= log.username %></strong><span class="sd-caption"><%= roleWord(log.user_type) %></span><span class="sd-status"><%= log.section %></span></span>
+            <span class="sd-activity-admin__what"><%= log.details || log.action %></span>
+            <span class="sd-caption sd-num"><%= log.action %> · <%= log.method %> <%= log.page_url || "" %> · <%= log.ip_address || "local" %></span>
+          </div>
+          <span class="sd-caption sd-num sd-activity-admin__when"><%= when(log.created_at) %></span>
+        </div>
+      </li>
+      <% }) %>
+    </ol>
+    <div class="sd-card sd-empty" id="activityEmptyState" hidden><p class="sd-subheading">No step matches</p></div>
+    <% } else { %>
+    <div class="sd-card sd-empty"><p class="sd-subheading">No steps</p><p class="sd-meta">Nothing was recorded for this choice.</p></div>
+    <% } %>
+    <% if (typeof totalPages !== "undefined" && totalPages > 1) { %>
+    <nav class="sd-activity-admin__pages" aria-label="Pages of steps">
+      <% if (currentPage > 1) { %><a class="sd-btn sd-btn--sm" href="<%= pageLink(currentPage - 1) %>"><%- icon("chevron-left", { size: 16 }) %>Newer</a><% } %>
+      <span class="sd-caption">Page <%= currentPage %> of <%= totalPages %> (<%= totalLogs %> steps)</span>
+      <% if (currentPage < totalPages) { %><a class="sd-btn sd-btn--sm" href="<%= pageLink(currentPage + 1) %>">Older<%- icon("chevron-right", { size: 16 }) %></a><% } %>
+    </nav>
+    <% } %>
+  </section>
 </div>
-
-<script>
-function setActivityTypeFilter(type) {
-  window.location.href = `/admin/activity-logs?user_type=${type}`;
-}
-
-function filterActivityRows() {
-  const query = (document.getElementById('activitySearchInput')?.value || '').trim().toLowerCase();
-  const rows = document.querySelectorAll('#activityTableBody tr.activity-row');
-  let visibleCount = 0;
-
-  rows.forEach(row => {
-    const haystack = row.getAttribute('data-search') || '';
-    if (!query || haystack.includes(query)) {
-      row.style.display = '';
-      visibleCount++;
-    } else {
-      row.style.display = 'none';
-    }
-  });
-
-  const emptyState = document.getElementById('activityEmptyState');
-  if (emptyState) {
-    emptyState.style.display = visibleCount === 0 ? 'block' : 'none';
-  }
-
-  const countDisplay = document.getElementById('activityCountDisplay');
-  if (countDisplay) {
-    countDisplay.textContent = `Showing ${visibleCount} Record${visibleCount === 1 ? '' : 's'}`;
-  }
-}
-
-async function purgeOldActivityLogs() {
-  const ok = window.BPSheet
-    ? await window.BPSheet.confirm("Are you sure you want to purge activity logs older than 30 days?", { isDestructive: true })
-    : confirm("Are you sure you want to purge activity logs older than 30 days?");
-  if (!ok) return;
-  try {
-    const res = await fetch("/admin/activity-logs/purge", { method: "POST" });
-    const data = await res.json();
-    if (data.success) {
-      alert(data.message);
-      window.location.reload();
-    } else {
-      alert("Error: " + (data.error || "Purge failed"));
-    }
-  } catch (err) {
-    alert("Purge failed: " + err.message);
-  }
-}
-</script>
+<script src="/js/admin-activity.js?v=1"></script>

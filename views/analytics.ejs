@@ -1,263 +1,97 @@
-<div class="session-unified-page session-padded-page" style="background: var(--bg-app); min-height: 100vh;">
-
-  <!-- Featured Banner Header -->
-  <div class="hero-dark-banner">
-    <div>
-      <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; letter-spacing: 1px; color: #a5b4fc; margin-bottom: 6px;">
-        Analytics &amp; Intelligence
-      </div>
-      <h1 style="margin: 0 0 6px 0; font-size: 24px; font-weight: 800; color: #ffffff;">
-        Mandir Bhajan Analytics
-      </h1>
-      <p style="margin: 0; font-size: 13px; color: #c7d2fe;">
-        Performance history, deity distribution, rhythm flow, and devotion statistics.
-      </p>
+<%
+  // Analytics (redesign R4.4; /admin/analytics): the totals as stat tiles; how the bhajans sung split by deity (ranked
+  // bars, largest first) and by tempo (bars in tempo's own order, slow to fast); the most sung bhajans and the singers
+  // who sang most, as tables. One hue for every bar (the reader compares sizes, not kinds), each row with its name and
+  // figures in text, so the page needs no legend and reads the same without its colours. The bars' lengths are set
+  // from each row's data-share by public/js/admin-analytics.js (no inline style); the figures are text either way.
+  const k = locals.kpis || {};
+  const deities = locals.deityStats || [];
+  const t = locals.tempoStats || {};
+  const buckets = (t.buckets || []).filter((b) => b.count > 0 || ["slow", "medium", "fast"].includes(b.key));
+  const maxDeity = Math.max(1, ...deities.map((d) => d.count));
+  const maxTempo = Math.max(1, ...buckets.map((b) => b.count));
+  const songs = locals.topBhajans || [];
+  const singers = locals.topSingers || [];
+  const fmt = (n) => Number(n || 0).toLocaleString("en-IN");
+%>
+<div class="sd-chrome sd-page sd-admin-list sd-analytics" data-analytics-root data-testid="admin-analytics">
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Analytics</h1>
+      <p class="sd-meta">Every bhajan sung in the archived sessions: how they split, and who sang most.</p>
     </div>
+  </header>
 
-    <!-- Quick Navigation -->
-    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-      <a href="/admin/singers" class="hero-btn-ghost">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        Singers
-      </a>
-      <a href="/admin" class="hero-btn-ghost">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-        Dashboard
-      </a>
-    </div>
-  </div>
+  <ul class="sd-console__stats sd-analytics__stats" role="list">
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("mic") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= fmt(k.totalSung) %></span><span class="sd-console__stat-label">bhajans sung</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-shiva" aria-hidden="true"><%- icon("book") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= fmt(k.uniqueSongsCount) %></span><span class="sd-console__stat-label">different bhajans</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("calendar") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= fmt(k.totalSessions) %></span><span class="sd-console__stat-label">sessions</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-devi" aria-hidden="true"><%- icon("users") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= fmt(k.uniqueSingers) %></span><span class="sd-console__stat-label">singers</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-other" aria-hidden="true"><%- icon("chart") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= k.avgPerSession || 0 %></span><span class="sd-console__stat-label">bhajans a session, on average</span></span></li>
+  </ul>
 
-  <!-- KPI Overview Cards (4px Top Colored Accent Lines) -->
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;">
-    <!-- Card 1 -->
-    <div class="kpi-card" style="--accent: #4f46e5;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span class="kpi-label">Bhajans Sung</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-      </div>
-      <div class="kpi-value"><%= kpis.totalSung %></div>
-      <div class="kpi-subtext">Total recorded performances</div>
-    </div>
-
-    <!-- Card 2 -->
-    <div class="kpi-card" style="--accent: #0ea5e9;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span class="kpi-label">Unique Titles</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0ea5e9" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-      </div>
-      <div class="kpi-value"><%= kpis.uniqueSongsCount %></div>
-      <div class="kpi-subtext">Master repository titles</div>
-    </div>
-
-    <!-- Card 3 -->
-    <div class="kpi-card" style="--accent: #10b981;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span class="kpi-label">Sessions Held</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-      </div>
-      <div class="kpi-value"><%= kpis.totalSessions %></div>
-      <div class="kpi-subtext">Archived Mandir sessions</div>
-    </div>
-
-    <!-- Card 4 -->
-    <div class="kpi-card" style="--accent: #f59e0b;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span class="kpi-label">Active Singers</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      </div>
-      <div class="kpi-value"><%= kpis.uniqueSingers %></div>
-      <div class="kpi-subtext">Devotee contributors</div>
-    </div>
-
-    <!-- Card 5 -->
-    <div class="kpi-card" style="--accent: #8b5cf6;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span class="kpi-label">Avg / Session</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-      </div>
-      <div class="kpi-value"><%= kpis.avgPerSession %></div>
-      <div class="kpi-subtext">Bhajans per gathering</div>
-    </div>
-  </div>
-
-  <!-- Visual Breakdowns: Deity Flow & Tempo Distribution -->
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; margin-bottom: 24px;">
-
-    <!-- Deity Breakdown Card -->
-    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; box-shadow: var(--shadow-sm);">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-          Deity Flow Breakdown
-        </h3>
-        <span style="font-size: 12px; font-weight: 600; color: var(--text-muted);"><%= deityStats.length %> Deities</span>
-      </div>
-
-      <div style="display: flex; flex-direction: column; gap: 10px;">
-        <% deityStats.forEach(d => { %>
-          <div style="display: flex; flex-direction: column; gap: 4px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px;">
-              <span style="font-weight: 600; color: var(--text-primary);">
-                <%= d.name %>
-              </span>
-              <span style="font-weight: 700; color: var(--text-secondary); font-size: 12px;">
-                <%= d.count %> <span style="font-weight: 500; color: var(--text-muted);">(<%= d.pct %>%)</span>
-              </span>
-            </div>
-            <div style="width: 100%; height: 6px; background: var(--border-subtle); border-radius: 6px; overflow: hidden;">
-              <div style="width: <%= Math.max(d.pct, 4) %>%; height: 100%; background: linear-gradient(90deg, #4f46e5, #7c3aed); border-radius: 6px;"></div>
-            </div>
-          </div>
+  <div class="sd-analytics__pair">
+    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="byDeityTitle">
+      <h2 class="sd-console__heading" id="byDeityTitle">By deity</h2>
+      <p class="sd-meta"><%= deities.length %> <%= deities.length === 1 ? "deity" : "deities" %>, largest first. A bhajan for two deities counts for both.</p>
+      <% if (deities.length) { %>
+      <ul class="sd-bars" role="list">
+        <% deities.forEach((d) => { %>
+        <li class="sd-bars__row" data-share="<%= Math.round((d.count / maxDeity) * 1000) / 10 %>">
+          <span class="sd-bars__name"><%= d.name %></span>
+          <span class="sd-bars__track" aria-hidden="true"><span class="sd-bars__fill"></span></span>
+          <span class="sd-bars__figure"><span class="sd-num"><%= fmt(d.count) %></span> <span class="sd-caption">(<%= d.pct %>%)</span></span>
+        </li>
         <% }) %>
-      </div>
-    </div>
+      </ul>
+      <% } else { %><p class="sd-meta">Nothing sung yet.</p><% } %>
+    </section>
 
-    <!-- Tempo & Rhythm Energy Flow -->
-    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; justify-content: space-between;">
-      <div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-          <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            Tempo &amp; Energy Distribution
-          </h3>
-          <span style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Session Balance</span>
-        </div>
-
-        <%
-          const displayTempoBuckets = (tempoStats.buckets || [
-            { key: 'slow', label: 'Slow', count: tempoStats.slow, pct: tempoStats.slowPct, color: '#10b981', bg: '#f0fdf4', border: '#bbf7d0', text: '#166534', subText: '#15803d' },
-            { key: 'medium', label: 'Medium', count: tempoStats.medium, pct: tempoStats.medPct, color: '#4f46e5', bg: '#eef2ff', border: '#c7d2fe', text: '#3730a3', subText: '#4338ca' },
-            { key: 'fast', label: 'Fast', count: tempoStats.fast, pct: tempoStats.fastPct, color: '#f59e0b', bg: '#fffbeb', border: '#fde68a', text: '#92400e', subText: '#b45309' }
-          ]).filter(b => b.count > 0 || b.key === 'slow' || b.key === 'medium' || b.key === 'fast');
-        %>
-
-        <!-- Segmented Bar -->
-        <div style="width: 100%; height: 14px; background: #e2e8f0; border-radius: 8px; overflow: hidden; display: flex; margin-bottom: 16px;">
-          <% displayTempoBuckets.forEach(b => { if (b.pct > 0) { %>
-            <div style="width: <%= b.pct %>%; background: <%= b.color %>;" title="<%= b.label %>: <%= b.count %> (<%= b.pct %>%)"></div>
-          <% } }); %>
-        </div>
-
-        <!-- Tempo Stat Boxes -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px;">
-          <% displayTempoBuckets.forEach(b => { %>
-            <div style="background: <%= b.bg %>; border: 1px solid <%= b.border %>; border-radius: 8px; padding: 12px; text-align: center;">
-              <strong style="color: <%= b.text %>; font-size: 18px; display: block; font-weight: 800;"><%= b.count %></strong>
-              <span style="font-size: 11px; color: <%= b.subText %>; font-weight: 700; text-transform: uppercase;"><%= b.label %> (<%= b.pct %>%)</span>
-            </div>
-          <% }); %>
-        </div>
-      </div>
-
-      <div style="margin-top: 20px; padding: 12px 14px; background: var(--paper); border-radius: 8px; border: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); line-height: 1.5;">
-        A balanced Bhajan session maintains <strong>~10% Slow opening, ~75% Medium devotional flow, and ~15% Fast ecstatic bhajans</strong>.
-      </div>
-    </div>
-
+    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="byTempoTitle">
+      <h2 class="sd-console__heading" id="byTempoTitle">By tempo</h2>
+      <p class="sd-meta">Slow to fast. A balanced session is mostly medium, with a slow opening and a few fast ones.</p>
+      <ul class="sd-bars" role="list">
+        <% buckets.forEach((b) => { %>
+        <li class="sd-bars__row" data-share="<%= Math.round((b.count / maxTempo) * 1000) / 10 %>">
+          <span class="sd-bars__name"><%= b.label %></span>
+          <span class="sd-bars__track" aria-hidden="true"><span class="sd-bars__fill"></span></span>
+          <span class="sd-bars__figure"><strong class="sd-num"><%= b.count %></strong> <span class="sd-caption">(<%= b.pct %>%)</span></span>
+        </li>
+        <% }) %>
+      </ul>
+    </section>
   </div>
 
-  <!-- Leaderboards: Top 15 Bhajans & Top Singers -->
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px;">
+  <div class="sd-analytics__pair">
+    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="topSongsTitle">
+      <h2 class="sd-console__heading" id="topSongsTitle">The most sung bhajans</h2>
+      <% if (songs.length) { %>
+      <table class="sd-table sd-analytics__table">
+        <caption class="sd-visually-hidden">The most sung bhajans, with how many times</caption>
+        <thead><tr><th scope="col">No.</th><th scope="col">Bhajan</th><th scope="col">Deity</th><th scope="col" class="sd-analytics__num">Times</th></tr></thead>
+        <tbody>
+          <% songs.forEach((b, i) => { %>
+          <tr><td data-label="No." class="sd-num"><%= i + 1 %></td><td data-label="Bhajan"><%= b.title %></td><td data-label="Deity"><%= b.deity || "–" %></td><td data-label="Times" class="sd-num sd-analytics__num"><%= b.count %></td></tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <% } else { %><p class="sd-meta">Nothing sung yet.</p><% } %>
+    </section>
 
-    <!-- Top 15 Bhajans -->
-    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-sm);">
-      <div style="padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
-        <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.45 1-1 1H7v4h10v-4h-2c-.55 0-1-.45-1-1v-2.34"/><path d="M18 9a6 6 0 0 0-12 0v2c0 2.21 1.79 4 4 4h4c2.21 0 4-1.79 4-4V9z"/></svg>
-          Top 15 Most Sung Bhajans
-        </h3>
-        <span style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-muted); letter-spacing: 0.5px;">Repertoire</span>
-      </div>
-
-      <div style="overflow-x: auto;">
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-          <thead>
-            <tr style="background: var(--paper); border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: 11px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">
-              <th style="padding: 10px 16px; text-align: center; width: 50px;">Rank</th>
-              <th style="padding: 10px 16px; text-align: left;">Bhajan Title</th>
-              <th style="padding: 10px 16px; text-align: left;">Deity</th>
-              <th style="padding: 10px 16px; text-align: center; width: 70px;">Times</th>
-            </tr>
-          </thead>
-          <tbody>
-            <% topBhajans.forEach((b, i) => { %>
-              <tr style="border-bottom: 1px solid var(--border-subtle); background: <%= i % 2 === 1 ? '#fafbfc' : '#ffffff' %>;">
-                <td style="padding: 10px 16px; text-align: center;">
-                  <span style="display: inline-block; width: 24px; height: 24px; line-height: 24px; border-radius: 6px; font-weight: 800; font-size: 11px; text-align: center; background: <%= i === 0 ? '#fef3c7; color: #92400e;' : i === 1 ? '#e2e8f0; color: #334155;' : i === 2 ? '#ffedd5; color: #9a3412;' : '#f1f5f9; color: #64748b;' %>">
-                    <%= i + 1 %>
-                  </span>
-                </td>
-                <td style="padding: 10px 16px;">
-                  <span style="font-weight: 600; color: var(--text-primary);"><%= b.title %></span>
-                </td>
-                <td style="padding: 10px 16px;">
-                  <span class="badge" style="background: var(--border-subtle); color: var(--text-secondary); border: 1px solid var(--border); font-size: 11px; padding: 2px 8px; border-radius: 9999px;">
-                    <%= b.deity || 'Devotional' %>
-                  </span>
-                </td>
-                <td style="padding: 10px 16px; text-align: center;">
-                  <span style="font-weight: 700; color: var(--primary); background: #eef2ff; padding: 2px 8px; border-radius: 6px;">
-                    <%= b.count %>
-                  </span>
-                </td>
-              </tr>
-            <% }) %>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- Top Singers Leaderboard -->
-    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-sm);">
-      <div style="padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
-        <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          Singer Participation Leaderboard
-        </h3>
-        <span style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-muted); letter-spacing: 0.5px;">Devotees</span>
-      </div>
-
-      <div style="overflow-x: auto;">
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-          <thead>
-            <tr style="background: var(--paper); border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: 11px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">
-              <th style="padding: 10px 16px; text-align: center; width: 50px;">Rank</th>
-              <th style="padding: 10px 16px; text-align: left;">Devotee</th>
-              <th style="padding: 10px 16px; text-align: center; width: 90px;">Sung</th>
-              <th style="padding: 10px 16px; text-align: left; width: 110px;">Last Active</th>
-            </tr>
-          </thead>
-          <tbody>
-            <% topSingers.forEach((s, i) => { %>
-              <tr style="border-bottom: 1px solid var(--border-subtle); background: <%= i % 2 === 1 ? '#fafbfc' : '#ffffff' %>;">
-                <td style="padding: 10px 16px; text-align: center;">
-                  <span style="display: inline-block; width: 24px; height: 24px; line-height: 24px; border-radius: 6px; font-weight: 800; font-size: 11px; text-align: center; background: <%= i === 0 ? '#fef3c7; color: #92400e;' : i === 1 ? '#e2e8f0; color: #334155;' : i === 2 ? '#ffedd5; color: #9a3412;' : '#f1f5f9; color: #64748b;' %>">
-                    <%= i + 1 %>
-                  </span>
-                </td>
-                <td style="padding: 10px 16px;">
-                  <div style="display: flex; align-items: center; gap: 8px;">
-                    <div style="width: 26px; height: 26px; border-radius: 6px; background: #e0e7ff; color: var(--primary); font-weight: 700; font-size: 11px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                      <%= (s.singer_name || 'S').charAt(0).toUpperCase() %>
-                    </div>
-                    <strong style="color: var(--text-primary); font-size: 13px;"><%= s.singer_name %></strong>
-                  </div>
-                </td>
-                <td style="padding: 10px 16px; text-align: center;">
-                  <span style="font-weight: 700; color: #059669; background: #ecfdf5; padding: 2px 8px; border-radius: 6px;">
-                    <%= s.count %>
-                  </span>
-                </td>
-                <td style="padding: 10px 16px;">
-                  <span style="font-size: 12px; color: var(--text-secondary); font-weight: 500;"><%= s.last_sung || '—' %></span>
-                </td>
-              </tr>
-            <% }) %>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
+    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="topSingersTitle">
+      <h2 class="sd-console__heading" id="topSingersTitle">The singers who sang most</h2>
+      <% if (singers.length) { %>
+      <table class="sd-table sd-analytics__table">
+        <caption class="sd-visually-hidden">The singers who sang most, with how many bhajans and when they last sang</caption>
+        <thead><tr><th scope="col">No.</th><th scope="col">Singer</th><th scope="col" class="sd-analytics__num">Bhajans</th><th scope="col">Last sang</th></tr></thead>
+        <tbody>
+          <% singers.forEach((s, i) => { %>
+          <tr><td data-label="No." class="sd-num"><%= i + 1 %></td><td data-label="Singer"><%= s.singer_name %></td><td data-label="Bhajans" class="sd-num sd-analytics__num"><%= s.count %></td><td data-label="Last sang" class="sd-num"><%= s.last_sung || "–" %></td></tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <% } else { %><p class="sd-meta">Nobody has sung yet.</p><% } %>
+    </section>
   </div>
-
 </div>
+<script src="/js/admin-analytics.js?v=1"></script>

@@ -499,3 +499,40 @@ test("R4.4: the reports for the admins: by state, kind and category; a ticket's 
   assert.match(page, /data-action="report-quick" data-quick="missing_bhajan">The bhajan added<\/button>/);
   await report.destroy();
 });
+
+test("R4.4: analytics, activity and the audit log: stat tiles, one-hue bars with their figures in text, plain lists", async () => {
+  const agent = await superAdmin();
+  const analytics = await agent.get("/admin/analytics");
+  assert.equal(analytics.status, 200);
+  const a = partOf(analytics.text, '<div class="sd-chrome sd-page sd-admin-list sd-analytics" data-analytics-root data-testid="admin-analytics">');
+  noInline(a.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/analytics");
+  assert.match(a, /<script src="\/js\/admin-analytics\.js\?v=\d+"><\/script>/);
+  assert.match(a, /<span class="sd-console__stat-label">bhajans sung<\/span>/);
+  assert.match(a, /<h2 class="sd-console__heading" id="byDeityTitle">By deity<\/h2>/);
+  assert.match(a, /<h2 class="sd-console__heading" id="byTempoTitle">By tempo<\/h2>/);
+  // Every bar has its share for the script, and its figures as text beside it.
+  const bars = [...a.matchAll(/<li class="sd-bars__row" data-share="([\d.]+)">[\s\S]*?<span class="sd-bars__figure">([\s\S]*?)<\/span>\s*<\/li>/g)];
+  assert.ok(bars.length >= 3, "the tempo bars at least");
+  for (const [, share, figure] of bars) {
+    assert.ok(Number(share) >= 0 && Number(share) <= 100, share);
+    assert.match(figure, /\d/, "a figure in text");
+  }
+  const tempo = a.slice(a.indexOf('id="byTempoTitle"'));
+  assert.ok(tempo.indexOf(">Slow<") < tempo.indexOf(">Medium<") && tempo.indexOf(">Medium<") < tempo.indexOf(">Fast<"), "tempo keeps its own order");
+
+  const activity = await agent.get("/admin/activity-logs");
+  assert.equal(activity.status, 200);
+  const act = partOf(activity.text, '<div class="sd-chrome sd-page sd-admin-list sd-activity-admin" data-activity-admin-root data-testid="admin-activity">');
+  noInline(act.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/activity-logs");
+  assert.match(act, /<span class="sd-console__stat-value sd-num" id="cardOnlineAdmins">\d+<\/span>/);
+  assert.match(act, /data-action="activity-purge"/, "a super admin can clear old steps");
+  for (const t of ["singer", "admin", "guest"]) assert.ok(act.includes(`href="/admin/activity-logs?user_type=${t}"`), t);
+  assert.match(act, /<label for="activitySearchInput" class="sd-visually-hidden">Find in these steps<\/label>/);
+
+  const audit = await agent.get("/admin/audit-log");
+  assert.equal(audit.status, 200);
+  const au = partOf(audit.text, '<div class="sd-chrome sd-page sd-admin-list" data-testid="admin-audit-log">');
+  noInline(au, "/admin/audit-log");
+  assert.doesNotMatch(au, /<script/);
+  assert.match(au, /<h1 class="sd-title-2">Audit log<\/h1>/);
+});

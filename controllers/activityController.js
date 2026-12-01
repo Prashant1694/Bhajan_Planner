@@ -126,7 +126,7 @@ exports.showActivityLogs = async (req, res) => {
       currentPage: pageNum,
       totalPages: Math.max(1, Math.ceil(count / limit)),
       currentAdmin: req.session.admin,
-      pageTitle: "Activity Monitor & User Audit",
+      pageTitle: "Activity",
       isAdminPage: true,
       pageCSS: "admin.css",
       page: "activity"
@@ -174,7 +174,7 @@ exports.showAuditLog = async (req, res) => {
     res.render("admin-audit-log", {
       entries,
       page: "audit",
-      pageTitle: "Audit Log",
+      pageTitle: "Audit log",
       isAdminPage: true,
       pageCSS: "admin.css"
     });

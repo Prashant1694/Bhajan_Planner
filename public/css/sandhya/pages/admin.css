@@ -1754,3 +1754,184 @@ a.sd-console__title:hover {
 a.sd-chip {
   text-decoration: none;
 }
+
+/* ---------- Analytics (views/analytics.ejs, public/js/admin-analytics.js; R4.4) ---------- */
+.sd-analytics__stats {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.sd-analytics__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--sd-space-5);
+}
+
+.sd-analytics__card {
+  display: grid;
+  gap: var(--sd-space-3);
+  min-width: 0;
+}
+
+.sd-analytics__num {
+  text-align: right;
+}
+
+/* Bars: one hue, thin (10px), the data end rounded and the baseline square; the name and figures in text. */
+.sd-bars {
+  display: grid;
+  gap: var(--sd-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-bars__row {
+  display: grid;
+  grid-template-columns: minmax(80px, 9rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sd-space-3);
+}
+
+.sd-bars__name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-bars__track {
+  display: block;
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+  background: var(--sd-primary-soft);
+}
+
+.sd-bars__fill {
+  display: block;
+  width: var(--sd-share, 0%);
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--sd-primary);
+}
+
+.sd-bars__figure {
+  min-width: 7.5rem;
+  color: var(--sd-ink);
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 1180px) {
+  .sd-analytics__stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sd-analytics__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A narrow screen: the bar goes under its name. */
+@media (max-width: 600px) {
+  .sd-analytics__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sd-bars__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name figure"
+      "bar bar";
+    row-gap: var(--sd-space-1);
+  }
+
+  .sd-bars__name {
+    grid-area: name;
+  }
+
+  .sd-bars__track {
+    grid-area: bar;
+  }
+
+  .sd-bars__figure {
+    grid-area: figure;
+    min-width: 0;
+  }
+}
+
+/* ---------- Activity and the audit log (views/activity-logs.ejs, views/admin-audit-log.ejs; R4.4) ---------- */
+.sd-activity-admin__people-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-activity-admin__people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--sd-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-activity-admin__person {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  min-height: 56px;
+  padding: var(--sd-space-2) var(--sd-space-3);
+  color: inherit;
+  text-decoration: none;
+}
+
+.sd-activity-admin__person.is-on {
+  outline: 2px solid var(--sd-primary);
+  outline-offset: -2px;
+}
+
+.sd-activity-admin__person-text {
+  display: grid;
+  min-width: 0;
+}
+
+.sd-activity-admin__person-name {
+  overflow: hidden;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-activity-admin__row {
+  align-items: flex-start;
+}
+
+.sd-activity-admin__row .sd-row__body {
+  display: grid;
+  gap: 2px;
+}
+
+.sd-activity-admin__what {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.sd-activity-admin__row .sd-caption.sd-num {
+  overflow-wrap: anywhere;
+}
+
+.sd-activity-admin__when {
+  flex: none;
+  white-space: nowrap;
+}
+
+.sd-activity-admin__pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sd-space-3);
+}
