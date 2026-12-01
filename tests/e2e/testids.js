@@ -14,11 +14,13 @@ module.exports = {
   "now-playing": "views/app-shell.ejs",
   "now-playing-toggle": "views/app-shell.ejs",
   // The dock's tabs are built from one list in the template: their hooks are written as "<%= t.testid %>" there.
-  "nav-home": "views/app-shell.ejs",
-  "nav-songbook": "views/app-shell.ejs",
+  "nav-home": "services/appTabs.js",
+  "nav-songbook": "services/appTabs.js",
   "nav-mark": "views/app-shell.ejs",
-  "nav-plan": "views/app-shell.ejs",
-  "nav-hub": "views/app-shell.ejs",
+  "nav-plan": "services/appTabs.js",
+  "nav-hub": "services/appTabs.js",
+  // The app's tabs at the foot of the admin pages on phones (2026-12-01).
+  "admin-dock": "views/partials/admin-dock.ejs",
   "nav-admin": "views/app-shell.ejs",
   "deity-card": "views/partials/deity-cards-grid.ejs",
   "bhajan-title": "views/submit-form.ejs",

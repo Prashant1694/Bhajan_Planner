@@ -149,6 +149,8 @@ app.locals.icon = require("./services/icons").icon;
     return icon("deity-" + key);
   };
   app.locals.deityInitial = deityInitial;
+  // The app's four tabs: the app shell's tab bar and the admin pages' dock (services/appTabs.js).
+  app.locals.appTabs = require("./services/appTabs").APP_TABS;
   // A pitch's key, "5P" -> "G" (linear on any input: audit P2.5).
   app.locals.westernKey = require("./services/helpers").getWesternScale;
 }

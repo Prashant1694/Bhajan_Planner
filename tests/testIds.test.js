@@ -12,8 +12,8 @@ test("R0.7: each browser-check hook is in the file that renders it", () => {
   const missing = [];
   for (const [id, file] of Object.entries(TEST_IDS)) {
     const text = fs.readFileSync(path.join(ROOT, file), "utf8");
-    // Written out, set by a script, or (the app shell's tabs) given in the list the template builds them from.
-    const forms = [`data-testid="${id}"`, `dataset.testid = "${id}"`, `testid: '${id}'`];
+    // Written out, set by a script, or (the app's tabs, services/appTabs.js) given in the list a template builds them from.
+    const forms = [`data-testid="${id}"`, `dataset.testid = "${id}"`, `testid: '${id}'`, `testid: "${id}"`];
     if (!forms.some((form) => text.includes(form))) missing.push(`${id} (${file})`);
   }
   assert.deepEqual(missing, []);

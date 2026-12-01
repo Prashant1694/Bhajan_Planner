@@ -20,12 +20,8 @@
     appleTitle: isDevPwa ? 'Bhajan DEV' : 'Bhajan Planner',
     appName: isDevPwa ? 'Bhajan Planner DEV' : 'Bhajan Planner'
   };
-  const tabs = [
-    { key: 'home', href: '/', label: 'Home', icon: 'home', testid: 'nav-home' },
-    { key: 'bank', href: '/master-bank', label: 'Songbook', icon: 'book', testid: 'nav-songbook' },
-    { key: 'plan', href: '/plan-view', label: 'Live Plan', icon: 'plan', testid: 'nav-plan' },
-    { key: 'hub', href: '/singer/hub', label: 'My Hub', icon: 'user', testid: 'nav-hub' }
-  ];
+  // The four tabs (services/appTabs.js), the same list as the admin pages' dock.
+  const tabs = appTabs;
   const tabLabel = { home: 'Home', bank: 'Songbook', singer: 'Mark a bhajan', plan: 'Live Plan', hub: 'My Hub' };
   const initPath = String(initRoute).split('?')[0].split('#')[0].toLowerCase();
   const onRoute = (r) => initPath === r || initPath.startsWith(r + '/');

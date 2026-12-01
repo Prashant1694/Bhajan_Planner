@@ -949,6 +949,42 @@ async function adminJourney(adminPage, singerPage, sessionDate) {
   record("admin", "Back after logout shows no admin page", !/E2E Super Admin/.test(back), adminPage.url().replace(E.BASE, ""));
 }
 
+// ---------------------------------------------------------------- admin dock
+// The user (2026-12-01): on a phone the admin pages lost the app's tab bar, and going anywhere meant opening the menu.
+// The app's tabs stay at the foot of the admin pages on phones (not on a desktop, where the sidebar is), the page has
+// room below its end, and a tap on a tab goes to its page.
+async function adminDock(browser, adminPage) {
+  const page = await newPage(browser, MOBILE);
+  try {
+    await page.goto(E.BASE + "/admin/singers", { waitUntil: "load", timeout: 60000 });
+    const dock = await page.evaluate((sel) => {
+      const d = document.querySelector(sel);
+      if (!d) return null;
+      const r = d.getBoundingClientRect();
+      const body = document.getElementById("adminPage");
+      return {
+        display: getComputedStyle(d).display,
+        gap: Math.round(innerHeight - r.bottom),
+        height: Math.round(r.height),
+        tabs: [...d.querySelectorAll(".sd-tab")].map((a) => a.getAttribute("href")).join(" "),
+        room: body ? parseFloat(getComputedStyle(body).paddingBottom) : 0
+      };
+    }, tid("admin-dock"));
+    const ok = Boolean(dock && dock.display === "flex" && dock.gap >= 0 && dock.gap < 40 && dock.room >= dock.height);
+    record("admin", "on a phone the app's tabs stay at the foot of the admin pages", ok && dock.tabs === "/ /master-bank /plan-view /singer/hub", dock);
+    const songbook = await page.$(tid("admin-dock") + ' .sd-tab[href="/master-bank"]');
+    if (songbook) await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60000 }).catch(() => {}), songbook.tap()]);
+    record("admin", "a tap on the dock's Songbook opens the Songbook", new URL(page.url()).pathname === "/master-bank", page.url().replace(E.BASE, ""));
+    const desk = await adminPage.evaluate((sel) => {
+      const d = document.querySelector(sel);
+      return d ? getComputedStyle(d).display : "missing";
+    }, tid("admin-dock"));
+    record("admin", "on a desktop the sidebar is there and the dock is not", desk === "none", desk);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- dock
 // Redesign R1.1: on every singer tab nothing but the dock is fixed to the bottom of the screen, and the now-playing
 // bar plays and pauses what plays from any tab (the tanpura here; the live stream in liveStream()).
@@ -1478,6 +1514,7 @@ async function designGuide(browser) {
     if (await portOpen(BRIDGE_PORT)) record("crawl", `admin ${pages.studio} skipped: a real audio bridge is running`, true);
     else adminRoutes.push(pages.studio);
     await crawl(adminPage, "admin", adminRoutes);
+    await adminDock(browser, adminPage);
     await designGuide(browser);
     await dockChecks(browser);
     await promptChecks(browser);

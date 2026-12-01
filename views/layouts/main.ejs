@@ -79,7 +79,7 @@
   <link rel="stylesheet" href="/css/sandhya/components.css?v=7">
   <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=19">
   <% if (isAuthAdmin) { %>
-  <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=13">
+  <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=14">
   <% } %>
   <link rel="stylesheet" href="/css/print.css?v=2" media="print">
 
@@ -137,6 +137,7 @@
         <%- include('../partials/topbar') %>
         <div class="page-body sd-skip-target" id="adminPage" tabindex="-1"><%- body %></div>
       </main>
+      <%- include('../partials/admin-dock') %>
     </div>
   <% } else { %>
     <%# A page opened on its own (a sign-in, a recovery step, an error page): its content is the page's main landmark,

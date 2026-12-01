@@ -2209,3 +2209,45 @@ a.sd-chip {
   padding-left: var(--sd-space-5);
   font-weight: 650;
 }
+
+/* ---------- The dock (phones and tablets) ----------
+   The app's tab bar at the foot of the admin pages wherever the sidebar is a drawer (views/partials/admin-dock.ejs;
+   the user, 2026-12-01: in the admin pages the tab bar vanished, and going anywhere meant opening the menu): Home,
+   the Songbook, the Live Plan and My Hub one tap away, and + for a new entry. The page scrolls clear of it, the
+   session console's save bar stays above it, and the Live Studio, which fills the window, goes without it. */
+.sd-admin-dock {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .sd-admin {
+    --sd-admin-dock-room: calc(66px + var(--sd-space-3) + var(--sd-space-5) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .sd-admin-dock {
+    display: flex;
+    align-items: center;
+    bottom: calc(var(--sd-space-3) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .sd-admin-dock .sd-tab .sd-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .sd-admin__main {
+    scroll-padding-bottom: var(--sd-admin-dock-room);
+  }
+
+  .sd-admin__main .page-body {
+    padding-bottom: var(--sd-admin-dock-room);
+  }
+
+  .sd-console__savebar {
+    bottom: calc(var(--sd-admin-dock-room) - var(--sd-space-2));
+  }
+
+  .admin-layout:has(.ls-studio-wrap) > .sd-admin-dock {
+    display: none;
+  }
+}

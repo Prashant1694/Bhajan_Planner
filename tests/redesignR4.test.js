@@ -729,3 +729,44 @@ test("R4.8: no admin page has an inline script, handler or style attribute (the 
   await bulletin.destroy();
   assert.deepEqual(problems, []);
 });
+
+test("R7 follow-up: on phones and tablets the admin pages keep the app's tab bar at their foot, with + for a new entry", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { APP_TABS } = require("../services/appTabs");
+  const agent = await superAdmin();
+  for (const url of ["/admin", "/admin/singers", "/admin/bulletins"]) {
+    const page = (await agent.get(url)).text;
+    const at = page.indexOf('<div class="sd-dock sd-admin-dock sd-chrome" id="adminDock" data-testid="admin-dock">');
+    assert.ok(at > page.indexOf("</main>"), url + ": the dock, after the page");
+    const dock = page.slice(at, page.indexOf("</div>", at) + "</div>".length);
+    noInline(dock, url + ": the dock");
+    assert.match(dock, /<nav class="sd-tabbar bp-blur" aria-label="The singers' app">/);
+    const tabs = [...dock.matchAll(/<a class="sd-tab" href="([^"]+)" data-tab="([a-z]+)"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg><span>([^<]+)<\/span><\/a>/g)];
+    assert.deepEqual(tabs.map((m) => [m[1], m[2], m[3]]), APP_TABS.map((t) => [t.href, t.key, t.label]), url + ": the app's four tabs");
+    assert.match(dock, /<a class="sd-fab" href="\/submit-form\?admin=true" data-tab="new"><svg [^>]*role="img" aria-label="New entry"/);
+  }
+
+  // The app's own tab bar is built from the same list (the shell, as the app serves it: BP_TEST_SHELL).
+  const before = process.env.BP_TEST_SHELL;
+  process.env.BP_TEST_SHELL = "1";
+  let shell;
+  try {
+    shell = (await request(app).get("/master-bank")).text;
+  } finally {
+    if (before === undefined) delete process.env.BP_TEST_SHELL;
+    else process.env.BP_TEST_SHELL = before;
+  }
+  for (const t of APP_TABS) assert.ok(shell.includes(`<a class="sd-tab" href="${t.href}" id="tab-btn-${t.key}" data-nav-tab="${t.key}" data-testid="${t.testid}"`), t.key);
+
+  // Phones and tablets only (the desktop has the sidebar), above nothing it would hide, never over the Live Studio.
+  const css = fs.readFileSync(path.join(__dirname, "..", "public", "css", "sandhya", "pages", "admin.css"), "utf8").replace(/\r\n/g, "\n");
+  const dockCss = css.slice(css.indexOf("/* ---------- The dock (phones and tablets) ----------"));
+  assert.match(dockCss, /\n\.sd-admin-dock \{\n  display: none;\n\}/);
+  const phones = dockCss.slice(dockCss.indexOf("@media (max-width: 1024px) {"));
+  assert.match(phones, /\.sd-admin-dock \{\n    display: flex;/);
+  assert.match(phones, /\.sd-admin__main \.page-body \{\n    padding-bottom: var\(--sd-admin-dock-room\);/, "the page scrolls clear of it");
+  assert.match(phones, /\.sd-console__savebar \{\n    bottom: calc\(var\(--sd-admin-dock-room\) - var\(--sd-space-2\)\);/, "the save bar above it");
+  assert.match(phones, /\.admin-layout:has\(\.ls-studio-wrap\) > \.sd-admin-dock \{\n    display: none;/, "not in the Live Studio");
+  assert.match(css, /@media \(max-width: 1024px\) \{\n  \.sd-admin-side \{/, "where the sidebar is a drawer");
+});

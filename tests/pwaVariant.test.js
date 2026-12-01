@@ -12,8 +12,10 @@ test.before(async () => {
 
 const { app } = require("../app");
 const { isDevelopmentPwa, getPwaMetadata } = require("../services/pwaConfig");
-// The app shell's frame draws its icons with the view helper the app gives every view (app.locals.icon).
+// The app shell's frame draws its icons and its tabs with what the app gives every view (app.locals.icon,
+// app.locals.appTabs).
 const { icon } = require("../services/icons");
+const { APP_TABS: appTabs } = require("../services/appTabs");
 
 function withEnv(vars, fn) {
   const previous = {};
@@ -110,6 +112,7 @@ test("PWA Templates: app-shell.ejs and main.ejs switch manifest and icons for de
   const appShellPath = path.join(__dirname, "../views/app-shell.ejs");
   const appShellDevHtml = await ejs.renderFile(appShellPath, {
     icon,
+    appTabs,
     pageTitle: "Bhajan Planner DEV",
     initialTab: "home",
     initialRoute: "/",
@@ -131,6 +134,7 @@ test("PWA Templates: app-shell.ejs and main.ejs switch manifest and icons for de
 
   const appShellProdHtml = await ejs.renderFile(appShellPath, {
     icon,
+    appTabs,
     pageTitle: "Bhajan Planner",
     initialTab: "home",
     initialRoute: "/",

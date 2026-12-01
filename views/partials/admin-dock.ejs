@@ -1,0 +1,15 @@
+<%
+  // The app's tab bar at the foot of the admin pages on phones and tablets, where the sidebar is a drawer (the user,
+  // 2026-12-01: in the admin pages the tab bar vanished, and going anywhere meant opening the menu). The same four
+  // tabs as the app (services/appTabs.js) and the round + for a new entry. Hidden on a desktop, where the sidebar is
+  // always there, and in the Live Studio, which fills the window and has its own way out (pages/admin.css, "The
+  // dock"). No inline handler or style.
+%>
+<div class="sd-dock sd-admin-dock sd-chrome" id="adminDock" data-testid="admin-dock">
+  <nav class="sd-tabbar bp-blur" aria-label="The singers' app">
+    <% appTabs.forEach(function (t) { %>
+    <a class="sd-tab" href="<%= t.href %>" data-tab="<%= t.key %>"><%- icon(t.icon) %><span><%= t.label %></span></a>
+    <% }) %>
+  </nav>
+  <a class="sd-fab" href="/submit-form?admin=true" data-tab="new"><%- icon("plus", { size: 30, label: "New entry" }) %></a>
+</div>
