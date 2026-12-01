@@ -208,10 +208,11 @@ test("Route Audit: /singers and /singer-dictionary safely redirect without 404/5
     assert.ok(!appShell.includes("shellThemeToggle"));
     assert.ok(appShell.includes("<meta name=\"bp-theme-switch\" content=\"1\">"));
 
-    // 4. The admin top bar's toggle still calls the module (shown only where testers may switch).
+    // 4. The admin top bar has the testing switch (Day / Night / Auto), shown only where testers may switch
+    //    (redesign R4.1: public/js/ui/ui.js shows it when BPTheme.switchOn).
     const topbar = fs.readFileSync(path.join(__dirname, "../views/partials/topbar.ejs"), "utf8");
-    assert.ok(topbar.includes("id=\"topbarThemeToggle\""));
-    assert.ok(topbar.includes("toggleTheme(event)"));
+    assert.ok(topbar.includes("data-theme-switch hidden"));
+    assert.ok(!topbar.includes("onclick="), "no inline handler");
     assert.ok(read("public/css/legacy-bridge.css").includes("html[data-theme-switch=\"off\"] #topbarThemeToggle"));
   });
 

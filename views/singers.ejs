@@ -176,6 +176,7 @@
     <div class="workspace-header-bar">
       <div class="workspace-filter-box">
         <input type="text" id="singerSearchInput" class="workspace-search-input" 
+               value="<%= locals.initialSearch || '' %>"
                placeholder="Search singer name, gender, or status (e.g. pin, unset)..." 
                oninput="filterSingersTable(this.value)" 
                aria-label="Filter singers">
@@ -601,4 +602,10 @@
       }
     });
   });
+
+  // A name from the admin search (/admin/singers?search=...): the list opens filtered to it (redesign R4.1).
+  (function () {
+    const input = document.getElementById('singerSearchInput');
+    if (input && input.value) filterSingersTable(input.value);
+  })();
 </script>

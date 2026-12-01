@@ -1,0 +1,527 @@
+/* The admin side on Sandhya (redesign R4): the frame first (R4.1: views/partials/sidebar.ejs, views/partials/topbar.ejs,
+   public/js/ui/admin-shell.js), then the admin pages as they are rebuilt. Linked after the other Sandhya sheets on
+   admin pages only. The same rules as the other Sandhya sheets: colours from tokens.css, no font shorthand, layers
+   from the scale, !important only in reduced motion (tests/sandhyaTokens.test.js). */
+
+/* ---------- The frame ---------- */
+/* The page area takes Sandhya's background; the pages not yet rebuilt keep their own cards inside it. */
+.sd-admin__main {
+  background: var(--sd-bg);
+  color: var(--sd-ink);
+}
+
+/* The Live Studio fills the whole window: the frame steps aside (as the old frame did, live-stream-studio.css). */
+.admin-layout:has(.ls-studio-wrap) > .sd-admin-side,
+.admin-layout:has(.ls-studio-wrap) > .sd-admin__scrim,
+.sd-admin__main:has(.ls-studio-wrap) > .sd-admin-top {
+  display: none;
+}
+
+/* ---------- The sidebar ---------- */
+.sd-admin-side {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 272px;
+  height: 100vh;
+  height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--sd-space-5) var(--sd-space-3) var(--sd-space-4);
+  background: var(--sd-side);
+  color: var(--sd-side-ink);
+  scrollbar-width: thin;
+}
+
+.sd-admin-side__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  padding: 0 var(--sd-space-2) var(--sd-space-4);
+}
+
+.sd-admin-side__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.sd-admin-side__logo {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.sd-admin-side__brand-text {
+  display: grid;
+  min-width: 0;
+}
+
+.sd-admin-side__name {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-lg);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.sd-admin-side__sub {
+  overflow: hidden;
+  color: var(--sd-side-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The fold button (desktop) and the close button (drawer). */
+.sd-admin-side__fold,
+.sd-admin-side .sd-admin-side__close {
+  flex: none;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sd-side-ink-2);
+  cursor: pointer;
+}
+
+.sd-admin-side__fold {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--sd-radius-sm);
+}
+
+.sd-admin-side__fold:hover,
+.sd-admin-side .sd-admin-side__close:hover {
+  background: var(--sd-side-hover);
+  color: var(--sd-side-ink);
+}
+
+.sd-admin-side__fold[aria-pressed="true"] .sd-icon {
+  transform: rotate(180deg);
+}
+
+.sd-admin-side .sd-admin-side__close {
+  display: none;
+}
+
+.sd-admin-side__nav {
+  display: grid;
+  gap: 2px;
+  padding-top: var(--sd-space-2);
+}
+
+.sd-admin-side__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-admin-side__item {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--sd-space-3);
+  border: 0;
+  border-radius: var(--sd-radius-md);
+  background: transparent;
+  color: var(--sd-side-ink);
+  font-family: inherit;
+  font-size: var(--sd-text-md);
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sd-admin-side__item .sd-icon {
+  flex: none;
+  color: var(--sd-side-ink-2);
+}
+
+.sd-admin-side__item:hover {
+  background: var(--sd-side-hover);
+}
+
+.sd-admin-side__item[aria-current="page"] {
+  background: var(--sd-side-active);
+  color: var(--sd-side-active-ink);
+  font-weight: 750;
+}
+
+.sd-admin-side__item[aria-current="page"] .sd-icon {
+  color: inherit;
+}
+
+.sd-admin-side__item:focus-visible {
+  outline: 3px solid var(--sd-on-sky-accent);
+  outline-offset: -3px;
+}
+
+.sd-admin-side__label {
+  min-width: 0;
+}
+
+.sd-admin-side__item > .sd-admin-side__label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-admin-side__count {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-live-fill);
+  color: var(--sd-on-live);
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+}
+
+/* "More": the system pages, folded unless one of them is open. */
+.sd-admin-side__more > summary {
+  list-style: none;
+}
+
+.sd-admin-side__more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sd-admin-side__chev {
+  display: grid;
+  margin-left: auto;
+  transition: transform var(--sd-dur-1) var(--sd-ease);
+}
+
+.sd-admin-side__more[open] .sd-admin-side__chev {
+  transform: rotate(180deg);
+}
+
+.sd-admin-side__more .sd-admin-side__list {
+  padding-left: var(--sd-space-3);
+}
+
+.sd-admin-side__item--danger .sd-icon {
+  color: var(--sd-on-sky-accent);
+}
+
+/* The next session: a card at the foot of the list. */
+.sd-admin-side__next {
+  display: grid;
+  gap: 2px;
+  margin: var(--sd-space-5) 0 var(--sd-space-3);
+  padding: var(--sd-space-3) var(--sd-space-4);
+  border: 1px solid var(--sd-side-line);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-side-card);
+  color: var(--sd-side-ink);
+  text-decoration: none;
+}
+
+.sd-admin-side__next:hover {
+  background: var(--sd-side-hover);
+}
+
+.sd-admin-side__next-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  color: var(--sd-side-ink-2);
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.sd-admin-side__next-when {
+  font-size: var(--sd-text-md);
+  font-weight: 800;
+}
+
+.sd-admin-side__next-state {
+  color: var(--sd-side-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 600;
+}
+
+/* Who is signed in, the singers' app and Sign out: one row at the foot. */
+.sd-admin-side__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  margin-top: auto;
+  padding: var(--sd-space-3) var(--sd-space-2) 0;
+  border-top: 1px solid var(--sd-side-line);
+}
+
+.sd-admin-side__me-text {
+  display: grid;
+  flex: 1;
+  margin-left: var(--sd-space-1);
+}
+
+.sd-admin-side__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--sd-radius-sm);
+  background: transparent;
+  color: var(--sd-side-ink-2);
+  cursor: pointer;
+}
+
+.sd-admin-side__icon:hover {
+  background: var(--sd-side-hover);
+  color: var(--sd-side-ink);
+}
+
+.sd-admin-side__icon:focus-visible {
+  outline: 3px solid var(--sd-on-sky-accent);
+  outline-offset: -3px;
+}
+
+.sd-admin-side__me-name {
+  overflow: hidden;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-admin-side__me-role {
+  color: var(--sd-side-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 650;
+}
+
+.sd-admin-side__signout {
+  margin: 0;
+}
+
+/* Folded on a desktop: a rail of icons that opens over the page while hovered or focused. Hidden words stay for
+   screen readers (each link keeps its name). */
+@media (min-width: 1025px) {
+  .sd-admin-folded .sd-admin-side {
+    position: relative;
+    z-index: var(--sd-z-dock);
+    width: 76px;
+    transition: width var(--sd-dur-2) var(--sd-ease), margin var(--sd-dur-2) var(--sd-ease);
+  }
+
+  .sd-admin-folded .sd-admin-side:hover,
+  .sd-admin-folded .sd-admin-side:focus-within {
+    width: 272px;
+    margin-right: -196px;
+    box-shadow: var(--sd-shadow-3);
+  }
+
+  .sd-admin-folded .sd-admin-side:not(:hover):not(:focus-within) .sd-admin-side__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .sd-admin-folded .sd-admin-side:not(:hover):not(:focus-within) .sd-admin-side__count {
+    position: absolute;
+    margin: -18px 0 0 18px;
+    min-width: 18px;
+    height: 18px;
+  }
+
+  .sd-admin-folded .sd-admin-side:not(:hover):not(:focus-within) .sd-admin-side__head {
+    flex-direction: column;
+  }
+
+  .sd-admin-folded .sd-admin-side:not(:hover):not(:focus-within) .sd-admin-side__chev {
+    display: none;
+  }
+
+  .sd-admin-folded .sd-admin-side:not(:hover):not(:focus-within) .sd-admin-side__more .sd-admin-side__list {
+    padding-left: 0;
+  }
+
+  .sd-admin-folded .sd-admin-side:not(:hover):not(:focus-within) .sd-admin-side__next {
+    padding: var(--sd-space-3) var(--sd-space-2);
+    justify-items: center;
+  }
+
+  .sd-admin-folded .sd-admin-side:not(:hover):not(:focus-within) .sd-admin-side__foot {
+    flex-direction: column;
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
+
+/* ---------- The top bar ---------- */
+.sd-admin-top {
+  position: sticky;
+  top: 0;
+  z-index: var(--sd-z-sticky);
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 72px;
+  padding: var(--sd-space-3) var(--sd-space-6);
+  border-bottom: 1px solid var(--sd-line);
+  background: var(--sd-glass);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.sd-admin-top__menu {
+  display: none;
+  flex: none;
+}
+
+.sd-admin-top__search {
+  flex: 1;
+  max-width: 560px;
+  min-height: 48px;
+}
+
+.sd-admin-top__key {
+  flex: none;
+  padding: 2px var(--sd-space-2);
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-xs);
+  color: var(--sd-ink-2);
+  font-family: var(--sd-font-ui);
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+}
+
+.sd-admin-top__end {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  margin-left: auto;
+}
+
+.sd-admin-top__theme {
+  min-width: 0;
+}
+
+.sd-admin-top__me {
+  flex: none;
+}
+
+/* ---------- Search (views/admin-search.ejs) ---------- */
+.sd-admin-search {
+  display: grid;
+  gap: var(--sd-space-5);
+  max-width: 880px;
+}
+
+.sd-admin-search__head {
+  display: grid;
+  gap: var(--sd-space-1);
+  padding: var(--sd-space-2) var(--sd-space-1) 0;
+  overflow-wrap: anywhere;
+}
+
+.sd-admin-search__group {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-admin-search__group > .sd-label,
+.sd-admin-search__group > .sd-caption {
+  padding: 0 var(--sd-space-1);
+}
+
+/* ---------- Up to a tablet: the sidebar is a drawer ---------- */
+@media (max-width: 1024px) {
+  .sd-admin-side {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: var(--sd-z-sheet);
+    width: min(320px, 86vw);
+    transform: translateX(-104%);
+    visibility: hidden;
+    transition: transform var(--sd-dur-2) var(--sd-ease), visibility 0s linear var(--sd-dur-2);
+    box-shadow: var(--sd-shadow-3);
+  }
+
+  .sd-admin-open .sd-admin-side {
+    transform: none;
+    visibility: visible;
+    transition: transform var(--sd-dur-2) var(--sd-ease), visibility 0s;
+  }
+
+  .sd-admin-side__fold {
+    display: none;
+  }
+
+  .sd-admin-side .sd-admin-side__close {
+    display: grid;
+  }
+
+  .sd-admin__scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--sd-z-scrim);
+    background: var(--sd-dim);
+  }
+
+  .sd-admin-top {
+    padding: var(--sd-space-2) var(--sd-space-4);
+    min-height: 64px;
+  }
+
+  .sd-admin-top__menu {
+    display: grid;
+  }
+}
+
+@media (max-width: 600px) {
+  .sd-admin-top__key,
+  .sd-admin-top__app {
+    display: none;
+  }
+
+  .sd-admin-top__search {
+    min-height: 44px;
+  }
+
+  .sd-admin-top__theme {
+    display: none;
+  }
+}
+
+/* (Outside the media queries, so the drawer's scrim never shows on a desktop.) */
+@media (min-width: 1025px) {
+  .sd-admin__scrim {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sd-admin-side,
+  .sd-admin-open .sd-admin-side,
+  .sd-admin-folded .sd-admin-side {
+    transition: none !important;
+  }
+}

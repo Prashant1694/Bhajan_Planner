@@ -396,6 +396,7 @@ app.use((req, res, next) => {
 const BhajanReport = require("./models/BhajanReport");
 
 const { getCachedMissingCount } = require("./services/helpers");
+const { nextSessionCard } = require("./services/nextSession");
 const { applyBaseLocals } = require("./services/viewLocals");
 const { wantsJson } = require("./services/errorResponse");
 
@@ -415,19 +416,24 @@ app.use(async (req, res, next) => {
   // post too), the pending reports kept for 30 s (audit P4.9).
   if (res.locals.isAdminPage && req.session && req.session.admin && req.method === "GET" && !wantsJson(req)) {
     try {
-      const [missingCount, pendingReportCount] = await Promise.all([
+      const [missingCount, pendingReportCount, adminNextSession] = await Promise.all([
         getCachedMissingCount(),
-        cachedPendingReportCount()
+        cachedPendingReportCount(),
+        // The sidebar's "Next session" card (redesign R4.1), kept for 30 s.
+        nextSessionCard()
       ]);
       res.locals.missingCount = missingCount;
       res.locals.pendingReportCount = pendingReportCount;
+      res.locals.adminNextSession = adminNextSession;
     } catch (_) {
       res.locals.missingCount = 0;
       res.locals.pendingReportCount = 0;
+      res.locals.adminNextSession = null;
     }
   } else {
     res.locals.missingCount = 0;
     res.locals.pendingReportCount = 0;
+    res.locals.adminNextSession = null;
   }
   next();
 });

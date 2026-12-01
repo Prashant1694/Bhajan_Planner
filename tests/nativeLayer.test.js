@@ -25,7 +25,8 @@ test("Native Layer: native.css comes after today's sheets in both layouts; only 
     return cssLinks.slice(nativeAt + 1).map((l) => (l.match(/href="([^"?]+)/) || [])[1]);
   }
 
-  // Redesign R2: pages rebuilt on Sandhya also render here (a page opened on its own, the tests).
+  // Redesign R2: pages rebuilt on Sandhya also render here (a page opened on its own, the tests); R4.1: the admin
+  // pages' own Sandhya sheet (admin pages only).
   assert.deepStrictEqual(sheetsAfterNative(mainLayout, "views/layouts/main.ejs"), [
     "/css/legacy-bridge.css",
     "/css/sandhya/fonts.css",
@@ -33,6 +34,7 @@ test("Native Layer: native.css comes after today's sheets in both layouts; only 
     "/css/sandhya/base.css",
     "/css/sandhya/components.css",
     "/css/sandhya/pages/singer.css",
+    "/css/sandhya/pages/admin.css",
     "/css/print.css"
   ]);
   assert.deepStrictEqual(sheetsAfterNative(appShell, "views/app-shell.ejs"), [
@@ -316,45 +318,21 @@ test("Native Layer: the router closes open sheets when it navigates or opens the
   );
 });
 
-test("Native Layer: Admin panel maintains persistent mobile capsule navbar and desktop navigation", () => {
+test("Native Layer: the admin frame (redesign R4.1): a sidebar drawer on phones and tablets instead of the old capsule", () => {
   const mainLayout = fs.readFileSync(path.join(__dirname, "../views/layouts/main.ejs"), "utf8");
   const topbarPartial = fs.readFileSync(path.join(__dirname, "../views/partials/topbar.ejs"), "utf8");
-  const capsulePartial = fs.readFileSync(path.join(__dirname, "../views/partials/mobile-capsule-nav.ejs"), "utf8");
-  const nativeCss = fs.readFileSync(path.join(__dirname, "../public/css/native.css"), "utf8");
+  const sidebarPartial = fs.readFileSync(path.join(__dirname, "../views/partials/sidebar.ejs"), "utf8");
 
-  // Admin layout in main.ejs must include mobile capsule navbar
-  assert.ok(
-    mainLayout.includes("mobile-capsule-nav"),
-    "main.ejs must include mobile-capsule-nav in admin layout"
-  );
+  // The admin layout: the sidebar, the top bar and the page; no bottom capsule.
+  assert.match(mainLayout, /<%- include\('\.\.\/partials\/sidebar'\) %>/);
+  assert.match(mainLayout, /<%- include\('\.\.\/partials\/topbar'\) %>/);
+  assert.ok(!mainLayout.includes("mobile-capsule-nav"), "the old capsule is gone from the admin layout");
+  assert.ok(!fs.existsSync(path.join(__dirname, "../views/partials/mobile-capsule-nav.ejs")), "and its partial");
 
-  // Desktop topbar in admin must include desktop navigation
-  assert.ok(
-    topbarPartial.includes("adminDesktopNav") || topbarPartial.includes("desktop-nav"),
-    "topbar.ejs must include desktop primary navigation"
-  );
-
-  // Capsule partial contains all 6 navigation tabs including admin
-  assert.ok(
-    capsulePartial.includes('id="tab-btn-home"') &&
-    capsulePartial.includes('id="tab-btn-bank"') &&
-    capsulePartial.includes('id="tab-btn-admin"'),
-    "mobile-capsule-nav must contain home, bank, and admin tabs"
-  );
-
-  // CSS ensures capsule nav is fixed, responsive, and has admin page padding
-  assert.ok(
-    nativeCss.includes(".mobile-bottom-capsule") &&
-    nativeCss.includes(".admin-desktop-nav") &&
-    nativeCss.includes("body.admin-page"),
-    "native.css must style mobile capsule nav, admin desktop nav, and admin page bottom padding"
-  );
-
-  assert.ok(
-    nativeCss.includes("body.admin-page #mobileBottomCapsule.native-bottom-nav") &&
-    nativeCss.includes("#capsuleTrack.native-nav-inner") &&
-    nativeCss.includes("flex: 0 0 auto !important") &&
-    nativeCss.includes("overflow-x: auto !important"),
-    "Admin mobile capsule must reuse the public app's horizontally scrollable pill navigation"
-  );
+  // On a phone the top bar's menu button opens the sidebar; the singers' app is one link away in both.
+  assert.ok(topbarPartial.includes('data-action="admin-side-open"'), "the top bar opens the sidebar");
+  assert.ok(topbarPartial.includes('href="/" target="_top"') && sidebarPartial.includes('href="/" target="_top"'), "the singers' app");
+  for (const href of ["/admin", "/master-bank", "/admin/singers", "/admin/bulletins", "/admin/reports", "/admin/live-stream"]) {
+    assert.ok(sidebarPartial.includes(`item("${href}"`), `the sidebar links ${href}`);
+  }
 });

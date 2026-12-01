@@ -252,3 +252,19 @@ html.sd-shell body > .sticky-live-bar {
 html body .sd-row .sd-row__link:focus-visible {
   outline: none !important;
 }
+
+/* The admin frame (redesign R4.1) has no bottom bar on a phone: the room the old sheets kept for one, and the
+   body's side padding, go (style.css and native.css set them with !important). */
+@media screen and (max-width: 1024px) {
+  html body.admin-page:has(.sd-admin) {
+    padding: 0 !important;
+  }
+
+  html body.admin-page .admin-layout .main-content.sd-admin__main {
+    padding-bottom: 0 !important;
+  }
+
+  html body.admin-page .admin-layout .sd-admin__main .page-body {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}

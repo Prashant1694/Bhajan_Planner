@@ -1,0 +1,68 @@
+<%
+  // The admin search (redesign R4.1; the top bar's search goes here): sessions, singers and bhajans that match, each
+  // a row that opens it. No inline handler or style.
+  const r = locals.result || { singers: [], bhajans: [], sessions: [], more: {} };
+  const more = (n, what) => (n > 0 ? `${n} more ${what}: add a word to narrow it down.` : "");
+%>
+<div class="sd-chrome sd-page sd-admin-search" data-testid="admin-search-page">
+  <header class="sd-admin-search__head">
+    <h1 class="sd-title-2"><%= q ? `“${q}”` : "Search" %></h1>
+    <p class="sd-meta"><%= !q ? "Search singers, bhajans and sessions from the bar above (Ctrl+K)." : found ? `${found} found` : "Nothing matches. Try part of a name, a title, or a date such as 3 Dec." %></p>
+  </header>
+
+  <% if (r.sessions.length) { %>
+  <section class="sd-admin-search__group" aria-labelledby="searchSessions">
+    <h2 class="sd-label" id="searchSessions">Sessions</h2>
+    <ul class="sd-card sd-list" role="list">
+      <% r.sessions.forEach((s) => { %>
+      <li class="sd-row"><a class="sd-row__main sd-row__link" href="/admin/date/<%= s.date %>">
+        <span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("calendar") %></span>
+        <span class="sd-row__body"><span class="sd-row__title"><%= s.label %></span><span class="sd-row__meta"><%= s.count %> <%= s.count === 1 ? "bhajan" : "bhajans" %><%= s.special ? ` · ${s.special}` : "" %></span></span>
+        <%- icon("chevron-right", { size: 18 }) %>
+      </a></li>
+      <% }) %>
+    </ul>
+    <% if (more(r.more.sessions, "sessions")) { %><p class="sd-caption"><%= more(r.more.sessions, "sessions") %></p><% } %>
+  </section>
+  <% } %>
+
+  <% if (r.singers.length) { %>
+  <section class="sd-admin-search__group" aria-labelledby="searchSingers">
+    <h2 class="sd-label" id="searchSingers">Singers</h2>
+    <ul class="sd-card sd-list" role="list">
+      <% r.singers.forEach((s) => { %>
+      <li class="sd-row"><a class="sd-row__main sd-row__link" href="/admin/singers?search=<%= encodeURIComponent(s.name) %>">
+        <span class="sd-avatar sd-tone-<%= s.voice === 'Ladies' ? 'devi' : 'krishna' %>" aria-hidden="true"><%= String(s.name || "?").trim().charAt(0).toUpperCase() %></span>
+        <span class="sd-row__body"><span class="sd-row__title"><%= s.name %></span><span class="sd-row__meta"><%= [s.voice, s.scale ? `usual pitch ${s.scale}` : ""].filter(Boolean).join(" · ") || "Singer" %></span></span>
+        <%- icon("chevron-right", { size: 18 }) %>
+      </a></li>
+      <% }) %>
+    </ul>
+    <% if (more(r.more.singers, "singers")) { %><p class="sd-caption"><%= more(r.more.singers, "singers") %></p><% } %>
+  </section>
+  <% } %>
+
+  <% if (r.bhajans.length) { %>
+  <section class="sd-admin-search__group" aria-labelledby="searchBhajans">
+    <h2 class="sd-label" id="searchBhajans">Bhajans</h2>
+    <ul class="sd-card sd-list" role="list">
+      <% r.bhajans.forEach((b) => { %>
+      <li class="sd-row"><a class="sd-row__main sd-row__link" href="/bhajan/<%= b.id %>">
+        <span class="sd-tile-icon sd-tone-<%= b.tone %>" aria-hidden="true"><%= b.initial %></span>
+        <span class="sd-row__body"><span class="sd-row__title"><%= b.title %></span><span class="sd-row__meta"><%= [b.deity, b.raga].filter(Boolean).join(" · ") %></span></span>
+        <%- icon("chevron-right", { size: 18 }) %>
+      </a></li>
+      <% }) %>
+    </ul>
+    <% if (more(r.more.bhajans, "bhajans")) { %><p class="sd-caption"><%= more(r.more.bhajans, "bhajans") %></p><% } %>
+  </section>
+  <% } %>
+
+  <% if (q && !found) { %>
+  <div class="sd-card sd-empty">
+    <span class="sd-empty__icon"><%- icon("search") %></span>
+    <p class="sd-subheading">Nothing found</p>
+    <p class="sd-meta">A singer's name, part of a bhajan's title, or a session's date ("3 Dec", "December 2026").</p>
+  </div>
+  <% } %>
+</div>

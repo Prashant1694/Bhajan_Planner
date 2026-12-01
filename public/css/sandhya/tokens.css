@@ -132,6 +132,15 @@
   --sd-you-shadow: 0 14px 28px -14px rgba(142, 47, 126, 0.6);
   --sd-skeleton: linear-gradient(90deg, #ebe4f9 25%, #f6f2fd 45%, #ebe4f9 65%);
   --sd-theme-color: #f7f3fe;
+  /* The admin sidebar (R4.1): deep violet with light words, as in the approved admin design */
+  --sd-side: linear-gradient(180deg, #2a1559 0%, #3a1d78 60%, #43208a 100%);
+  --sd-side-ink: #f6f1ff;
+  --sd-side-ink-2: #c9bde6;
+  --sd-side-line: rgba(255, 255, 255, 0.12);
+  --sd-side-hover: rgba(255, 255, 255, 0.08);
+  --sd-side-active: rgba(255, 255, 255, 0.16);
+  --sd-side-active-ink: #ffffff;
+  --sd-side-card: rgba(255, 255, 255, 0.08);
   /* The evening sky's drawn lotus (views/partials/sd-hero-art.ejs) */
   --sd-lotus: #f9c2d6;
   --sd-lotus-deep: #e783aa;
@@ -181,6 +190,14 @@
   --sd-you-shadow: 0 14px 28px -14px rgba(194, 65, 106, 0.55);
   --sd-skeleton: linear-gradient(90deg, #1a1d40 25%, #252a55 45%, #1a1d40 65%);
   --sd-theme-color: #0b0c1d;
+  --sd-side: linear-gradient(180deg, #101128 0%, #13152f 100%);
+  --sd-side-ink: #ece6f6;
+  --sd-side-ink-2: #a6a9c8;
+  --sd-side-line: rgba(255, 255, 255, 0.08);
+  --sd-side-hover: rgba(255, 255, 255, 0.05);
+  --sd-side-active: rgba(245, 185, 66, 0.14);
+  --sd-side-active-ink: #f5b942;
+  --sd-side-card: rgba(255, 255, 255, 0.05);
   --sd-lotus: #e9a6c6;
   --sd-lotus-deep: #b9628f;
   --sd-lotus-heart: #f5b942;

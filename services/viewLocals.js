@@ -79,6 +79,7 @@ function ensureViewLocals(req, res) {
   if (res.locals.auth === undefined) applyAuthLocals(req, res);
   if (res.locals.missingCount === undefined) res.locals.missingCount = 0;
   if (res.locals.pendingReportCount === undefined) res.locals.pendingReportCount = 0;
+  if (res.locals.adminNextSession === undefined) res.locals.adminNextSession = null;
 }
 
 module.exports = { applyBaseLocals, applyAuthLocals, ensureViewLocals, isAdminPath, ADMIN_PATH_PREFIXES };

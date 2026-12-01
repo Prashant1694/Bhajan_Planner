@@ -198,7 +198,7 @@ test("QW-04, QW-06, POL-01..03: Activity Presence, Missing Catcher Parity, Sessi
   const badgeCount = await helpers.getCachedMissingCount(true);
   const missingPage = await agent.get("/admin/missing-bhajans");
   assert.strictEqual(missingPage.status, 200);
-  const pageCountMatch = missingPage.text.match(/class="sidebar-badge-count[^"]*">(\d+)</);
+  const pageCountMatch = missingPage.text.match(/class="sd-admin-side__count">(\d+)</);
   assert.ok(pageCountMatch, "Sidebar badge should render on missing-bhajans page");
   assert.strictEqual(Number(pageCountMatch[1]), badgeCount);
 

@@ -1,76 +1,26 @@
-<header class="native-top-bar admin-topbar" id="adminTopBar" role="banner">
-
-    <div class="native-top-left" style="display:flex; align-items:center; gap:8px;">
-        <button type="button" id="mobileSidebarToggle" class="native-action-btn admin-sidebar-toggle-btn mobile-menu-btn" aria-label="Open Admin Menu" title="Admin Navigation Menu" style="margin-right:2px;">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="3" y1="12" x2="21" y2="12"></line>
-                <line x1="3" y1="6" x2="21" y2="6"></line>
-                <line x1="3" y1="18" x2="21" y2="18"></line>
-            </svg>
-        </button>
-
-        <a href="/admin" class="native-top-brand-link" style="display:flex; align-items:center; gap:10px; text-decoration:none; color:inherit;">
-            <div class="native-top-logo-wrap" style="width:32px; height:32px; min-width:32px; flex-shrink:0; display:flex; align-items:center; justify-content:center;">
-                <img src="/images/logo.png" alt="Sri Sathya Sai Emblem" class="native-top-logo" style="width:32px; height:32px; max-width:32px; max-height:32px; object-fit:contain; display:block;">
-            </div>
-            <div class="native-top-brand">
-                <div class="native-top-title-row">
-                    <span class="native-top-title">Bhajan Planner</span>
-                </div>
-                <span class="native-top-subtitle">SSSSO - GANDHINAGAR</span>
-            </div>
-        </a>
+<%
+  // The admin top bar (redesign R4.1): the menu button (up to a tablet's width), one search for singers, bhajans and
+  // sessions (Ctrl+K), the Day / Night / Auto switch (shown on the development site only, section 3.9), the singers'
+  // app and who is signed in. No inline handler or style.
+  const admin = locals.currentAdmin || null;
+  const who = String((admin && (admin.displayName || admin.display_name || admin.username)) || "Admin").trim();
+  const initials = who.split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "A";
+%>
+<header class="sd-chrome sd-admin-top" id="adminTop" data-testid="admin-top">
+  <button type="button" class="sd-icon-btn sd-admin-top__menu" data-action="admin-side-open" aria-controls="adminSide" aria-expanded="false"><%- icon("menu", { label: "Open the menu" }) %></button>
+  <form class="sd-search sd-admin-top__search" role="search" action="/admin/search" method="get">
+    <%- icon("search") %>
+    <label for="adminSearchInput" class="sd-visually-hidden">Search singers, bhajans and sessions</label>
+    <input type="search" id="adminSearchInput" name="q" placeholder="Search singers, bhajans, sessions" value="<%= locals.adminSearchQuery || '' %>" autocomplete="off" enterkeyhint="search" maxlength="80">
+    <kbd class="sd-admin-top__key" aria-hidden="true">Ctrl K</kbd>
+  </form>
+  <div class="sd-admin-top__end">
+    <div class="sd-segmented sd-admin-top__theme" role="radiogroup" aria-label="Day or Night (testing only)" data-theme-switch hidden>
+      <input type="radio" id="adminThemeAuto" name="admin-theme" value="auto"><label for="adminThemeAuto">Auto</label>
+      <input type="radio" id="adminThemeDay" name="admin-theme" value="day"><label for="adminThemeDay">Day</label>
+      <input type="radio" id="adminThemeNight" name="admin-theme" value="night"><label for="adminThemeNight">Night</label>
     </div>
-
-    <!-- Desktop Primary Navigation Bar -->
-    <nav class="desktop-nav admin-desktop-nav" id="adminDesktopNav" aria-label="Desktop Primary Navigation">
-        <a href="/" class="nav-link" id="admin-tab-home">Home</a>
-        <a href="/master-bank" class="nav-link" id="admin-tab-bank">Songbook</a>
-        <a href="/submit-form" class="nav-link" id="admin-tab-singer">Mark Bhajan</a>
-        <a href="/plan-view" class="nav-link" id="admin-tab-plan">Live Plan</a>
-        <a href="/singer/hub" class="nav-link" id="admin-tab-hub">Singer Hub</a>
-        <a href="/admin" class="nav-link active" id="admin-tab-admin">Admin</a>
-    </nav>
-
-    <div class="native-top-actions">
-        <!-- Quick Public Devotee View Link -->
-        <a href="/?tab=home" target="_top" class="topbar-quick-link" title="Open Public Devotee Portal" onclick="if(window.top && window.top !== window && typeof window.top.switchTab === 'function'){ window.top.switchTab('home'); return false; }">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-            <span class="quick-link-text">Public App</span>
-            <span class="quick-link-arrow">&rarr;</span>
-        </a>
-
-        <!-- Topbar Theme Toggle Button -->
-        <button
-            type="button"
-            class="native-action-btn header-icon-btn admin-theme-toggle-btn theme-toggle"
-            id="topbarThemeToggle"
-            aria-label="Toggle dark mode"
-            title="Toggle dark / light mode"
-            onclick="if(typeof window.toggleTheme==='function'){window.toggleTheme(event);}else if(window.top&&typeof window.top.toggleTheme==='function'){window.top.toggleTheme(event);}"
-        >
-            <span class="icon-moon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-            </span>
-            <span class="icon-sun" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-            </span>
-        </button>
-
-        <!-- Admin Profile Badge -->
-        <% if (typeof currentAdmin !== 'undefined' && currentAdmin) { %>
-        <div class="admin-profile-badge">
-            <div class="admin-avatar-bubble" title="<%= currentAdmin.displayName || currentAdmin.username %>">
-                <%= (currentAdmin.displayName || currentAdmin.username || "A").charAt(0).toUpperCase() %>
-            </div>
-            <div class="admin-profile-info">
-                <span class="admin-name"><%= currentAdmin.displayName || currentAdmin.username %></span>
-                <span class="role-badge <%= currentAdmin.role === 'super_admin' ? 'role-super' : 'role-admin' %>">
-                    <%= currentAdmin.role === "super_admin" ? "Super Admin" : "Admin" %>
-                </span>
-            </div>
-        </div>
-        <% } %>
-    </div>
-
+    <a class="sd-icon-btn sd-admin-top__app" href="/" target="_top" title="The singers' app"><%- icon("home", { label: "The singers' app" }) %></a>
+    <span class="sd-avatar sd-avatar--sm sd-tone-other sd-admin-top__me" title="<%= who %>" aria-hidden="true"><%= initials %></span>
+  </div>
 </header>

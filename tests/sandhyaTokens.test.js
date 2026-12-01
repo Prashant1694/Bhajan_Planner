@@ -86,6 +86,13 @@ for (const [mode, t] of Object.entries(MODES)) {
       check(`text on the sky ${stop}`, one("--sd-on-sky"), stop, 4.5);
       check(`accent text on the sky ${stop}`, one("--sd-on-sky-accent"), stop, 4.5);
     }
+    // The admin sidebar (R4.1): its words on each of its stops, the current page's words on its highlight.
+    for (const stop of hexes(t["--sd-side"])) {
+      check(`sidebar words on ${stop}`, one("--sd-side-ink"), stop, 4.5);
+      check(`sidebar secondary words on ${stop}`, one("--sd-side-ink-2"), stop, 4.5);
+      check(`current page's words on its highlight over ${stop}`, one("--sd-side-active-ink"), over(t["--sd-side-active"], stop), 4.5);
+      check(`a card's secondary words in the sidebar over ${stop}`, one("--sd-side-ink-2"), over(t["--sd-side-card"], stop), 4.5);
+    }
     // Only icons and large letters (19 px bold and up: tile letters, avatar initials) sit on the deity colours.
     for (const deity of ["sai", "krishna", "shiva", "devi", "rama", "ganesha", "other"]) {
       for (const stop of hexes(t[`--sd-deity-${deity}`])) check(`white icon on the ${deity} tile ${stop}`, one("--sd-on-tile"), stop, 3);

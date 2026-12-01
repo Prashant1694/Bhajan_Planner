@@ -4,6 +4,7 @@ const router = express.Router();
 const adminController = require("../controllers/adminController");
 const activityController = require("../controllers/activityController");
 const designController = require("../controllers/designController");
+const adminSearchController = require("../controllers/adminSearchController");
 const { backupDownloadLimit } = require("../middleware/security");
 const {
   requireLogin,
@@ -13,6 +14,8 @@ const {
 } = require("../middleware/auth");
 
 router.get("/admin", requireLogin, adminController.dashboard);
+// The top bar's search: singers, bhajans and sessions (redesign R4.1).
+router.get("/admin/search", requireLogin, adminSearchController.search);
 router.get("/admin/missing-bhajans", requireLogin, adminController.showMissingBhajans);
 router.get("/admin/activity-logs", requireLogin, activityController.showActivityLogs);
 router.get("/api/admin/activity-feed", requireLogin, activityController.getActivityFeedJson);

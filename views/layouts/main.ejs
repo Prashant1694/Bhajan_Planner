@@ -82,65 +82,18 @@
 
   <!-- Native Polish Layer (Loaded Last) -->
   <link rel="stylesheet" href="/css/native.css?v=6.10">
-  <link rel="stylesheet" href="/css/legacy-bridge.css?v=6">
+  <link rel="stylesheet" href="/css/legacy-bridge.css?v=7">
   <!-- Sandhya (the redesign): pages rebuilt on it look the same here as in the app (a page opened on its own, tests) -->
   <link rel="stylesheet" href="/css/sandhya/fonts.css?v=1">
-  <link rel="stylesheet" href="/css/sandhya/tokens.css?v=3">
+  <link rel="stylesheet" href="/css/sandhya/tokens.css?v=4">
   <link rel="stylesheet" href="/css/sandhya/base.css?v=2">
   <link rel="stylesheet" href="/css/sandhya/components.css?v=2">
   <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=12">
+  <% if (isAuthAdmin) { %>
+  <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=1">
+  <% } %>
   <link rel="stylesheet" href="/css/print.css?v=1" media="print">
 
-  <script>
-    window.toggleAdminSidebar = function (e) {
-      if (e && e.preventDefault) e.preventDefault();
-      if (window.innerWidth <= 1024) {
-        window.closeMobileSidebar(e);
-        return;
-      }
-      document.body.classList.toggle('sidebar-collapsed');
-      try {
-        localStorage.setItem('admin_sidebar_collapsed', String(document.body.classList.contains('sidebar-collapsed')));
-      } catch (_) {}
-    };
-
-    window.toggleMobileSidebar = function (e) {
-      if (e) {
-        if (e.preventDefault) e.preventDefault();
-        if (e.stopPropagation) e.stopPropagation();
-      }
-      var now = Date.now();
-      if (window._lastMobileSidebarToggle && (now - window._lastMobileSidebarToggle < 250)) {
-        return;
-      }
-      window._lastMobileSidebarToggle = now;
-      document.body.classList.toggle('mobile-sidebar-open');
-    };
-
-    window.closeMobileSidebar = function (e) {
-      if (e && e.preventDefault) e.preventDefault();
-      document.body.classList.remove('mobile-sidebar-open');
-    };
-
-    window._adminGlobalHandlersBound = true;
-
-    // Single delegated click handler on document for theme toggle & sidebar toggles
-    document.addEventListener('click', function (e) {
-      // (Theme toggles are handled in public/js/ui/theme-init.js.)
-      if (e.target && e.target.closest && e.target.closest('#topbarThemeToggle, #shellThemeToggle, #themeToggle, #themeToggleBtn, .theme-toggle, .admin-theme-toggle-btn')) {
-        return;
-      }
-      var sidebarCollapseBtn = e.target && e.target.closest ? e.target.closest('#sidebarToggle') : null;
-      if (sidebarCollapseBtn) {
-        window.toggleAdminSidebar(e);
-        return;
-      }
-      var mobileSidebarBtn = e.target && e.target.closest ? e.target.closest('#mobileSidebarToggle, .admin-sidebar-toggle-btn, .mobile-menu-btn') : null;
-      if (mobileSidebarBtn) {
-        window.toggleMobileSidebar(e);
-      }
-    });
-  </script>
 </head>
 
 <body class="<%= isAuthAdmin ? 'admin-page' : '' %> <%= isEmbed ? 'embed-page' : '' %>">
@@ -205,15 +158,15 @@
   <% } %>
 
   <% if (!isEmbed && isAuthAdmin) { %>
-    <div class="admin-layout">
+    <%# The admin frame (redesign R4.1): the sidebar (a drawer up to a tablet's width), the top bar, the page. %>
+    <div class="admin-layout sd-admin">
       <%- include('../partials/sidebar') %>
-      <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeMobileSidebar()"></div>
-      <main class="main-content">
+      <div class="sd-chrome sd-admin__scrim" id="adminScrim" data-action="admin-side-close" hidden></div>
+      <main class="main-content sd-admin__main" id="adminMain">
         <%- include('../partials/topbar') %>
         <div class="page-body"><%- body %></div>
       </main>
     </div>
-    <%- include('../partials/mobile-capsule-nav') %>
   <% } else { %>
     <%- body %>
   <% } %>
@@ -223,8 +176,12 @@
 
   <!-- Global JS (v6.6) -->
   <script src="/js/haptics.js?v=6.6"></script>
-  <script src="/js/script.js?v=6.20"></script>
+  <script src="/js/script.js?v=6.21"></script>
   <script src="/js/native-ui.js?v=6.10"></script>
+  <% if (!isEmbed && isAuthAdmin) { %>
+    <script src="/js/ui/ui.js?v=2"></script>
+    <script src="/js/ui/admin-shell.js?v=1"></script>
+  <% } %>
   <% if (!isEmbed) { %>
     <script src="/js/pwa.js?v=6.10"></script>
     <script src="/js/notifications.js?v=6.14"></script>

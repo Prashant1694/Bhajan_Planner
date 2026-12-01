@@ -125,6 +125,7 @@ exports.showSingers = async (req, res) => {
         active: activeSingersCount
       },
       pageTitle: "Singers Directory",
+      initialSearch: String(req.query.search || "").trim().slice(0, 80),
       isAdminPage: true,
       pageCSS: "admin.css",
       page: "singers",
