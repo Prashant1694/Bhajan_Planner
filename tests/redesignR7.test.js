@@ -78,3 +78,133 @@ test("R7.4: the old splash is gone (photo, quote, timer), and nothing loads it",
   }
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.sd-launch__halo,[\s\S]*?animation: none !important;/);
 });
+
+// R7.5: on a phone the tanpura sounds through an <audio> element (a WAV of its loop, half a minute), so the lock
+// screen shows it; computers keep Web Audio. A browser stand-in: two elements, a decoder, the lock screen's session.
+function tanpuraOnAPhone({ playFails = false } = {}) {
+  const handlers = {};
+  const session = { metadata: null, playbackState: "none", setActionHandler: (name, fn) => (handlers[name] = fn) };
+  const players = [];
+  const blobs = new Map();
+  const fetched = [];
+  class FakeAudio {
+    constructor() {
+      this.paused = true;
+      this.volume = 1;
+      this.src = "";
+      this.listeners = {};
+      players.push(this);
+    }
+    addEventListener(type, fn) {
+      (this.listeners[type] = this.listeners[type] || []).push(fn);
+    }
+    play() {
+      if (playFails && /^blob:wav/.test(this.src)) return Promise.reject(new Error("NotAllowedError"));
+      this.paused = false;
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+      for (const fn of this.listeners.pause || []) fn({ target: this });
+    }
+  }
+  const buffer = (ch, length, rate) => {
+    const data = Array.from({ length: ch }, () => new Float32Array(length).fill(0.25));
+    return { numberOfChannels: ch, length, sampleRate: rate, duration: length / rate, getChannelData: (c) => data[c] };
+  };
+  class FakeOffline {
+    createBuffer(ch, length, rate) {
+      return buffer(ch, length, rate);
+    }
+    decodeAudioData(raw, ok) {
+      const b = buffer(1, Math.round(24000 * 4.2), 24000);
+      ok(b);
+      return Promise.resolve(b);
+    }
+  }
+  let n = 0;
+  const sandbox = {
+    console: { warn() {}, error() {}, log() {} },
+    navigator: { mediaSession: session },
+    localStorage: { getItem: (k) => (k === "bp_tanpura_element" ? "1" : null), setItem: () => {} },
+    document: { readyState: "complete", querySelectorAll: () => [], querySelector: () => null, getElementById: () => null, addEventListener: () => {} },
+    CustomEvent: function (type, init) {
+      this.type = type;
+      this.detail = init && init.detail;
+    },
+    Audio: FakeAudio,
+    Blob,
+    URL: {
+      createObjectURL: (blob) => {
+        const url = (blob.size > 200000 ? "blob:wav" : "blob:silent") + ++n;
+        blobs.set(url, blob);
+        return url;
+      },
+      revokeObjectURL: () => {}
+    },
+    fetch: (url) => {
+      fetched.push(url);
+      return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+    },
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    window: {
+      dispatchEvent: () => {},
+      MediaMetadata: function (meta) {
+        Object.assign(this, meta);
+      },
+      OfflineAudioContext: FakeOffline
+    }
+  };
+  sandbox.window.URL = sandbox.URL;
+  vm.runInNewContext(read("public/js/tanpura.js"), sandbox);
+  return { t: sandbox.window.BhajanTanpura, handlers, session, players, blobs, fetched };
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("R7.5: on a phone the tanpura plays through an element, half a minute of its loop, with the lock screen's controls", async () => {
+  const { t, handlers, session, players, blobs, fetched } = tanpuraOnAPhone();
+  assert.equal(t.playsThrough(), "element");
+  await t.start();
+  assert.equal(t.getState().isPlaying, true);
+  const live = players.find((p) => !p.paused);
+  assert.ok(live, "an element sounds");
+  assert.match(live.src, /^blob:wav/);
+  assert.ok(fetched.includes("/audio/tanpura/cs.wav"), "the recorded strings for C#");
+  const wav = blobs.get(live.src);
+  const seconds = (wav.size - 44) / 2 / 24000;
+  assert.ok(seconds >= 30, `the WAV lasts ${seconds.toFixed(1)} s: more than a phone's five-second short sound`);
+  assert.equal(live.loop, true);
+  assert.equal(session.metadata.title, "Tanpura · Sa = C#");
+  assert.equal(session.playbackState, "playing");
+  assert.deepEqual(Object.keys(handlers).sort(), ["nexttrack", "pause", "play", "previoustrack", "stop"]);
+
+  // The track buttons move a half step: the other element takes over, crossfading.
+  handlers.nexttrack();
+  await wait(1700);
+  assert.ok(fetched.includes("/audio/tanpura/d.wav"));
+  const now = players.filter((p) => !p.paused);
+  assert.equal(now.length, 1, "one element after the crossfade");
+  assert.notEqual(now[0], live);
+  assert.equal(session.metadata.title, "Tanpura · Sa = D");
+
+  handlers.pause();
+  await wait(600);
+  assert.equal(t.getState().isPlaying, false);
+  assert.ok(players.every((p) => p.paused), "both elements quiet");
+  assert.equal(session.playbackState, "paused");
+});
+
+test("R7.5: a pause by the phone itself (a call) shows as paused; an element that cannot play falls back to Web Audio", async () => {
+  const phone = tanpuraOnAPhone();
+  await phone.t.start();
+  const live = phone.players.find((p) => !p.paused);
+  live.pause(); // not the tanpura's own button: the phone took the sound
+  assert.equal(phone.t.getState().isPlaying, false);
+
+  const stuck = tanpuraOnAPhone({ playFails: true });
+  await stuck.t.start();
+  assert.equal(stuck.t.playsThrough(), "webaudio", "Web Audio from then on");
+});

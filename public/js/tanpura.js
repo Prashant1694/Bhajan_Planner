@@ -138,6 +138,227 @@
 
   restorePrefs();
 
+  // ---------- On phones: through an audio element (redesign R7.5) ----------
+  // A phone shows its lock-screen controls, and keeps playing with the screen off, for a media element that sounds;
+  // Web Audio alone shows nothing, and the silent element played beside it did not help on the user's phone
+  // (2026-12-01). So on a touch screen the tanpura's own loop (the same recorded strings, made seamless) is written
+  // out as half a minute of WAV (a phone treats anything under five seconds as a short sound) and played by two
+  // <audio> elements in turn, crossfading on a change. Computers keep Web Audio; so does a phone where the element
+  // cannot play. localStorage "bp_tanpura_element" = "1" or "0" chooses by hand (for testing).
+  var useElement = (function () {
+    try {
+      var chosen = localStorage.getItem("bp_tanpura_element");
+      if (chosen === "1") return true;
+      if (chosen === "0") return false;
+      return typeof Audio === "function" && Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    } catch (_) {
+      return false;
+    }
+  })();
+  var LOOP_SECONDS = 30;
+  var players = [];
+  var livePlayer = null;
+  var unlocked = false;
+  var canFade = true;
+  var elementSeq = 0;
+  var wavUrls = new Map();
+
+  function makePlayers() {
+    if (players.length) return;
+    for (var i = 0; i < 2; i++) {
+      var el = new Audio();
+      el.loop = true;
+      el.preload = "auto";
+      el.addEventListener("pause", onPlayerPause);
+      players.push(el);
+    }
+    // iPhones keep an element's volume at 1 (the phone's buttons set it): then a change switches at once.
+    try {
+      players[0].volume = 0.5;
+      canFade = Math.abs(players[0].volume - 0.5) < 0.01;
+      players[0].volume = 1;
+    } catch (_) {
+      canFade = false;
+    }
+  }
+
+  // In the tap that started the tanpura: an iPhone lets an element play later only if it played in a tap once.
+  function unlockPlayers() {
+    makePlayers();
+    if (unlocked) return;
+    unlocked = true;
+    var silent = silentLoopUrl();
+    players.forEach(function (el) {
+      el.src = silent;
+      el._ours = false;
+      try {
+        var p = el.play();
+        if (p && typeof p.then === "function") {
+          p.then(function () {
+            if (el.src === silent && el !== livePlayer) {
+              el._ours = true;
+              el.pause();
+            }
+          }).catch(function () {});
+        }
+      } catch (_) {}
+    });
+  }
+
+  // Paused by the phone (a call, another app's sound) rather than by the tanpura's own buttons: say so everywhere.
+  function onPlayerPause(e) {
+    var el = e.target;
+    if (el._ours) {
+      el._ours = false;
+      return;
+    }
+    if (el === livePlayer && state.isPlaying) {
+      livePlayer = null;
+      state.isPlaying = false;
+      updateWidgetUiState();
+      if (window.AppShell && typeof window.AppShell.syncContextualWidgets === "function") {
+        window.AppShell.syncContextualWidgets();
+      }
+    }
+  }
+
+  function quiet(el) {
+    if (!el) return;
+    clearInterval(el._fade);
+    if (!el.paused) {
+      el._ours = true;
+      try {
+        el.pause();
+      } catch (_) {}
+    }
+  }
+
+  // A volume ramp in small steps (an element has no ramp of its own); then pause it if asked.
+  function fadeTo(el, target, seconds, thenQuiet) {
+    clearInterval(el._fade);
+    var from = el.volume;
+    var steps = Math.max(1, Math.round((seconds * 1000) / 40));
+    var n = 0;
+    el._fade = setInterval(function () {
+      n += 1;
+      try {
+        el.volume = Math.max(0, Math.min(1, from + ((target - from) * n) / steps));
+      } catch (_) {}
+      if (n >= steps) {
+        clearInterval(el._fade);
+        if (thenQuiet) quiet(el);
+      }
+    }, 40);
+  }
+
+  // The tanpura's seamless loop as a WAV of half a minute (16-bit, at the recording's own rate), once per file.
+  function loopWavUrl(buffer) {
+    var unit = buffer.getChannelData(0);
+    var rate = buffer.sampleRate;
+    var reps = Math.max(1, Math.ceil((LOOP_SECONDS * rate) / unit.length));
+    var samples = unit.length * reps;
+    var out = new ArrayBuffer(44 + samples * 2);
+    var view = new DataView(out);
+    var text = function (at, str) {
+      for (var i = 0; i < str.length; i++) view.setUint8(at + i, str.charCodeAt(i));
+    };
+    text(0, "RIFF");
+    view.setUint32(4, 36 + samples * 2, true);
+    text(8, "WAVE");
+    text(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    text(36, "data");
+    view.setUint32(40, samples * 2, true);
+    var one = new Int16Array(unit.length);
+    for (var i = 0; i < unit.length; i++) {
+      var v = Math.max(-1, Math.min(1, unit[i]));
+      one[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    var pcm = new Int16Array(out, 44, samples);
+    for (var r = 0; r < reps; r++) pcm.set(one, r * unit.length);
+    return URL.createObjectURL(new Blob([out], { type: "audio/wav" }));
+  }
+
+  function wavFor(filename) {
+    if (wavUrls.has(filename)) return wavUrls.get(filename);
+    var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    var made = fetch("/audio/tanpura/" + filename + ".wav")
+      .then(function (res) {
+        if (!res.ok) throw new Error("Failed to load tanpura audio: " + filename);
+        return res.arrayBuffer();
+      })
+      .then(function (raw) {
+        if (!Offline) throw new Error("No OfflineAudioContext");
+        var ctx = new Offline(1, 1, 24000);
+        return new Promise(function (resolve, reject) {
+          var p = ctx.decodeAudioData(raw, resolve, reject);
+          if (p && typeof p.then === "function") p.then(resolve, reject);
+        }).then(function (decoded) {
+          return loopWavUrl(createSeamlessLoopBuffer(ctx, decoded, 1.2));
+        });
+      });
+    made.catch(function () {
+      wavUrls.delete(filename);
+    });
+    wavUrls.set(filename, made);
+    // The last four kept; an older one let go of once no element plays it.
+    if (wavUrls.size > 4) {
+      var oldest = wavUrls.keys().next().value;
+      var gone = wavUrls.get(oldest);
+      wavUrls.delete(oldest);
+      gone
+        .then(function (url) {
+          if (!players.some(function (el) { return el.src === url; })) URL.revokeObjectURL(url);
+        })
+        .catch(function () {});
+    }
+    return made;
+  }
+
+  function elementTransition(filename) {
+    var seq = ++elementSeq;
+    makePlayers();
+    return wavFor(filename).then(function (url) {
+      if (!state.isPlaying || seq !== elementSeq) return;
+      var prev = livePlayer;
+      var next = players[0] === prev ? players[1] : players[0];
+      clearInterval(next._fade);
+      next._ours = false;
+      if (next.src !== url) next.src = url;
+      next.loop = true;
+      next.volume = canFade ? 0 : state.volume;
+      return Promise.resolve(next.play()).then(function () {
+        if (seq !== elementSeq) return;
+        livePlayer = next;
+        var fade = prev ? state.transitionSec || 1.3 : 0.4;
+        if (canFade) fadeTo(next, state.volume, fade, false);
+        if (prev && prev !== next) {
+          if (canFade) fadeTo(prev, 0, fade, true);
+          else quiet(prev);
+        }
+      });
+    });
+  }
+
+  function stopElement() {
+    elementSeq += 1;
+    var el = livePlayer;
+    livePlayer = null;
+    players.forEach(function (p) {
+      if (p !== el) quiet(p);
+    });
+    if (el) {
+      if (canFade) fadeTo(el, 0, 0.35, true);
+      else quiet(el);
+    }
+  }
+
   function getPrimaryWidget() {
     var allWidgets = document.querySelectorAll("#tanpuraFloatingWidget");
     if (allWidgets.length > 1) {
@@ -355,6 +576,18 @@
   }
 
   async function transitionToSample(newFilename) {
+    if (useElement) {
+      try {
+        await elementTransition(newFilename);
+        return;
+      } catch (err) {
+        // The element could not play here: Web Audio from now on.
+        console.warn("Tanpura: playing through Web Audio:", err && err.message);
+        useElement = false;
+        stopElement();
+        mediaOn();
+      }
+    }
     var seq = ++transitionSeq;
     var ctx = getAudioContext();
     if (!ctx) return;
@@ -431,8 +664,9 @@
   }
 
   async function startTanpura() {
-    var ctx = getAudioContext();
-    mediaOn(); // in the tap that started it: a phone allows the silent element to play then
+    if (useElement) unlockPlayers(); // in the tap that started it
+    var ctx = useElement ? null : getAudioContext();
+    mediaOn(); // in the tap that started it: a phone allows an element to play then
     if (ctx && ctx.state === "suspended") {
       try {
         await ctx.resume();
@@ -452,6 +686,7 @@
     transitionSeq += 1;
     state.isPlaying = false;
     stopActiveSource();
+    stopElement();
     mediaOff();
     updateWidgetUiState();
     if (window.AppShell && typeof window.AppShell.syncContextualWidgets === "function") {
@@ -633,7 +868,8 @@
   function mediaOn() {
     if (!("mediaSession" in navigator)) return;
     try {
-      if (!keepAlive && typeof Audio === "function" && typeof Blob === "function" && window.URL && URL.createObjectURL) {
+      // With the tanpura in an element (phones, R7.5) that element is the media; the silent one is only for Web Audio.
+      if (!useElement && !keepAlive && typeof Audio === "function" && typeof Blob === "function" && window.URL && URL.createObjectURL) {
         keepAlive = new Audio(silentLoopUrl());
         keepAlive.loop = true;
       }
@@ -715,6 +951,14 @@
       if (masterGain && audioCtx) {
         masterGain.gain.setValueAtTime(state.volume, audioCtx.currentTime);
       }
+      if (livePlayer && canFade) {
+        clearInterval(livePlayer._fade);
+        livePlayer.volume = state.volume;
+      }
+    },
+    // How it sounds here: "element" (phones, R7.5) or "webaudio".
+    playsThrough: function () {
+      return useElement ? "element" : "webaudio";
     }
   };
 
