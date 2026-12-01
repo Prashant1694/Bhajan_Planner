@@ -1932,6 +1932,18 @@
         </div>
 
         <div class="ls-daw-dock-pane" id="lsDawMasterExportDockWrap">
+          <%# The finishing row (redesign R7.6): a guide to the steps below and to Upload in the console's R2 panel. A tap
+              takes you to a step's own control and points at it; it presses none (public/js/live-stream-finish-row.js). %>
+          <nav class="ls-finish" aria-label="Finishing the session">
+            <ol class="ls-finish-row" id="lsFinishRow">
+              <li><button type="button" class="ls-finish-step" data-finish-step="verify"><span class="ls-finish-num" aria-hidden="true">1</span><span class="ls-finish-name">Verify</span><span class="ls-finish-state" data-finish-state>not yet</span></button></li>
+              <li><button type="button" class="ls-finish-step" data-finish-step="mix"><span class="ls-finish-num" aria-hidden="true">2</span><span class="ls-finish-name">Mix</span><span class="ls-finish-state" data-finish-state>not yet</span></button></li>
+              <li><button type="button" class="ls-finish-step" data-finish-step="render"><span class="ls-finish-num" aria-hidden="true">3</span><span class="ls-finish-name">Render</span><span class="ls-finish-state" data-finish-state>not yet</span></button></li>
+              <li><button type="button" class="ls-finish-step" data-finish-step="preview"><span class="ls-finish-num" aria-hidden="true">4</span><span class="ls-finish-name">Preview</span><span class="ls-finish-state" data-finish-state>not yet</span></button></li>
+              <li><button type="button" class="ls-finish-step" data-finish-step="upload"><span class="ls-finish-num" aria-hidden="true">5</span><span class="ls-finish-name">Upload</span><span class="ls-finish-state" data-finish-state>not yet</span></button></li>
+            </ol>
+            <p class="ls-finish-armed" id="lsFinishArmed" aria-live="polite"></p>
+          </nav>
           <div class="ls-card-header" style="margin-bottom:8px;padding-bottom:6px;">
             <span class="ls-card-title">Master Export &amp; Cloudflare R2 Delivery</span>
             <div class="ls-btn-row" style="gap:6px;">
@@ -2135,4 +2147,5 @@
 <script src="/js/live-stream-finish-session.js?v=1.1"></script>
 <script src="/js/live-stream-export-sinks.js?v=1.0"></script>
 <script src="/js/live-stream-daw-ui.js?v=11.1"></script>
-<script src="/js/live-stream-studio.js?v=11.1"></script>
+<script src="/js/live-stream-studio.js?v=11.2"></script>
+<script src="/js/live-stream-finish-row.js?v=1"></script>

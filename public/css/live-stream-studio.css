@@ -5737,3 +5737,110 @@ details[open] > summary .ls-io-chevron {
 .ls-studio-wrap .ls-au-left-pane.ls-is-hidden {
   display: none;
 }
+
+/* The finishing row (redesign R7.6): five steps above the master export, Verify to Upload. Done ones take the
+   studio's success colour, the next one gold, the rest stay quiet; the step a tap points at glows a moment. */
+.ls-finish {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ls-finish-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ls-finish-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--studio-border);
+  border-radius: 12px;
+  background: var(--studio-surface-subtle);
+  color: var(--studio-text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ls-finish-num {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--studio-border);
+  color: var(--studio-text);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ls-finish-name {
+  overflow: hidden;
+  color: var(--studio-text);
+  font-weight: 800;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ls-finish-state {
+  grid-column: 2;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.ls-finish-step.is-done {
+  border-color: var(--studio-success-border);
+  background: var(--studio-success-soft);
+}
+
+.ls-finish-step.is-done .ls-finish-num {
+  background: var(--studio-success);
+  color: var(--studio-panel);
+}
+
+.ls-finish-step[aria-current="step"] {
+  border-color: var(--studio-gold-border);
+  background: var(--studio-gold-soft);
+}
+
+.ls-finish-step[aria-current="step"] .ls-finish-num {
+  background: var(--studio-gold-bright);
+  color: var(--studio-text-on-gold);
+}
+
+.ls-finish-step:focus-visible {
+  outline: 2px solid var(--studio-gold-bright);
+  outline-offset: 2px;
+}
+
+.ls-finish-armed {
+  margin: 0;
+  color: var(--studio-text-secondary);
+  font-size: 12px;
+}
+
+.ls-finish-pointed {
+  box-shadow: 0 0 0 3px var(--studio-gold-glow);
+  transition: box-shadow 0.3s ease;
+}
+
+@media (max-width: 760px) {
+  .ls-finish-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

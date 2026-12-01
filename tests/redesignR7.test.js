@@ -183,7 +183,9 @@ test("R7.5: on a phone the tanpura plays through an element, half a minute of it
 
   // The track buttons move a half step: the other element takes over, crossfading.
   handlers.nexttrack();
-  await wait(1700);
+  // The crossfade takes the change-over time (1.3 s): wait for it, however busy the machine.
+  const crossed = () => live.paused && players.some((p) => p !== live && !p.paused);
+  for (let i = 0; i < 80 && !crossed(); i++) await wait(100);
   assert.ok(fetched.includes("/audio/tanpura/d.wav"));
   const now = players.filter((p) => !p.paused);
   assert.equal(now.length, 1, "one element after the crossfade");
@@ -207,4 +209,28 @@ test("R7.5: a pause by the phone itself (a call) shows as paused; an element tha
   const stuck = tanpuraOnAPhone({ playFails: true });
   await stuck.t.start();
   assert.equal(stuck.t.playsThrough(), "webaudio", "Web Audio from then on");
+});
+
+test("R7.6: the studio's finishing row guides through Verify, Mix, Render, Preview, Upload and presses nothing", () => {
+  const view = read("views/admin-live-stream.ejs");
+  const at = view.indexOf('<ol class="ls-finish-row" id="lsFinishRow">');
+  assert.ok(at > view.indexOf('id="lsDawMasterExportDockWrap"'), "in the DAW's master export dock");
+  const steps = [...view.slice(at, view.indexOf("</ol>", at)).matchAll(/data-finish-step="([a-z]+)"><span class="ls-finish-num" aria-hidden="true">(\d)<\/span><span class="ls-finish-name">([A-Za-z]+)<\/span>/g)];
+  assert.deepEqual(steps.map((m) => m[3]), ["Verify", "Mix", "Render", "Preview", "Upload"]);
+  assert.match(view, /<nav class="ls-finish" aria-label="Finishing the session">/);
+  assert.match(view, /<p class="ls-finish-armed" id="lsFinishArmed" aria-live="polite"><\/p>/);
+  assert.match(view, /<script src="\/js\/live-stream-finish-row\.js\?v=\d+"><\/script>/);
+
+  // A guide only: the two taps it makes are on tabs (the console, then its R2 panel); never Upload or any step's own
+  // control, and no network.
+  const src = read("public/js/live-stream-finish-row.js");
+  const clicks = [...src.matchAll(/(\w+)\.click\(\)/g)].map((m) => m[1]);
+  assert.deepEqual(clicks, ["live", "r2"]);
+  assert.match(src, /var live = \$\("lsTabLiveBtn"\);/);
+  assert.match(src, /var r2 = document\.querySelector\('\[data-rec-tab-btn="r2"\]'\);/);
+  assert.doesNotMatch(src, /fetch\(|XMLHttpRequest|sendBeacon|dispatchEvent|\.onclick|publish\(/);
+  // The studio tells it when the final mix has gone up, after its own success steps.
+  const studio = read("public/js/live-stream-studio.js");
+  assert.match(studio, /markExportedClean\(\);\s*\}\s*\/\/[^\n]*\n\s*window\.dispatchEvent\(new CustomEvent\("ls:final-mix-published"\)\);/);
+  assert.doesNotMatch(read("public/css/live-stream-studio.css"), /!important/);
 });

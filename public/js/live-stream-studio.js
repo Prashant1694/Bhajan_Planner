@@ -5345,6 +5345,8 @@
           if (window.LiveStudioDaw && typeof window.LiveStudioDaw.markExportedClean === "function") {
             window.LiveStudioDaw.markExportedClean();
           }
+          // The finishing row (R7.6) marks Upload done; nothing listens to it but that guide.
+          window.dispatchEvent(new CustomEvent("ls:final-mix-published"));
         } catch (err) {
           if (journalStore) await journalStore.flush().catch(() => { });
           if (statusText) statusText.textContent = err.message;

@@ -147,6 +147,8 @@ async function crawl(page, group, routes) {
       if (m.type() !== "error") return;
       const text = m.text();
       if (/^Failed to load resource/.test(text)) return; // reported with its URL under http
+      // The studio looks for the audio bridge on this computer when it opens; none runs during the test.
+      if (text.includes(`ws://127.0.0.1:${BRIDGE_PORT}/`)) return;
       seen.console.push(text.slice(0, 200));
     };
     const onPageError = (e) => seen.pageErrors.push(String((e && e.message) || e).slice(0, 200));
