@@ -1,89 +1,55 @@
-<div class="page-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; flex-wrap:wrap; gap:12px;">
-  <h1 style="margin:0; font-size:24px;">Manage Bulletins</h1>
-  <a href="/admin/bulletins/new" class="admin-bulletin-form btn-save" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px; padding:8px 18px; font-size:13px;">
-    + New Bulletin
-  </a>
-</div>
+<%
+  // The bulletins for the admins (redesign R4.3; /admin/bulletins): every bulletin with its category, where it stands
+  // and its date; pin it, publish or unpublish it, archive it; a tap opens the editor. The behaviour is
+  // public/js/admin-bulletins.js; no inline handler or style.
+  const list = locals.bulletins || [];
+  const STATE = { published: ["sd-status--published", "Published"], draft: ["sd-status--locked", "Draft"], archived: ["", "Archived"] };
+  const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+%>
+<div class="sd-chrome sd-page sd-admin-list" data-bulletins-root data-testid="admin-bulletins">
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Bulletins</h1>
+      <p class="sd-meta">News for everyone, on Home and the bulletins page. Pinned ones come first.</p>
+    </div>
+    <a class="sd-btn sd-btn--primary" href="/admin/bulletins/new"><%- icon("plus", { size: 18 }) %>New bulletin</a>
+  </header>
 
-<% if (bulletins && bulletins.length > 0) { %>
-<div class="table-container">
-  <table class="admin-bulletin-table" data-mobile-cards>
-    <thead>
-      <tr>
-        <th>Title</th>
-        <th>Status</th>
-        <th>Category</th>
-        <th>Published</th>
-        <th>Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      <% bulletins.forEach(function(b) { %>
-        <% const catInfo = CATEGORY_INFO[b.category] || CATEGORY_INFO.announcement; %>
-        <tr>
-          <td>
-            <strong><%= b.title %></strong>
-            <% if (b.is_pinned) { %><span class="bulletin-pin-badge" style="font-size:11px; margin-left:6px;">Pinned</span><% } %>
-          </td>
-          <td>
-            <span class="admin-bulletin-status <%= b.status %>"><%= b.status %></span>
-          </td>
-          <td>
-            <span class="bulletin-category-badge" style="background:<%= catInfo.color %>; font-size:10px;"><%= catInfo.label %></span>
-          </td>
-          <td style="font-size:12px; color:#888;">
-            <% if (b.published_at) { %>
-              <%= new Date(b.published_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) %>
-            <% } else { %>
-              —
-            <% } %>
-          </td>
-          <td>
-            <div class="admin-bulletin-actions">
-              <a href="/admin/bulletins/<%= b.id %>/edit">Edit</a>
-              <button onclick="togglePin(<%= b.id %>)" title="<%= b.is_pinned ? 'Unpin' : 'Pin' %>"><%= b.is_pinned ? 'Unpin' : 'Pin' %></button>
-              <button onclick="togglePublish(<%= b.id %>)"><%= b.status === 'published' ? 'Unpublish' : 'Publish' %></button>
-              <% if (b.status !== 'archived') { %>
-              <button onclick="archiveBulletin(<%= b.id %>)" class="btn-delete">Archive</button>
-              <% } %>
-            </div>
-          </td>
-        </tr>
-      <% }); %>
-    </tbody>
-  </table>
-</div>
-<% } else { %>
-<div class="bulletin-empty">
-  <div class="bulletin-empty-icon" style="display:flex;align-items:center;justify-content:center;margin:0 auto 10px auto;color:#64748b;">
-    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+  <% if (list.length) { %>
+  <ul class="sd-card sd-list" role="list">
+    <% list.forEach((b) => { const info = CATEGORY_INFO[b.category] || CATEGORY_INFO.announcement; const st = STATE[b.status] || STATE.draft; %>
+    <li class="sd-row">
+      <div class="sd-row__main sd-admin-list__row">
+        <span class="sd-tile-icon sd-tone-<%= info.tone || 'other' %>" aria-hidden="true"><%- icon(info.icon || "megaphone") %></span>
+        <a class="sd-row__body sd-row__link" href="/admin/bulletins/<%= b.id %>/edit">
+          <span class="sd-news__tags">
+            <span class="sd-status <%= st[0] %>"><%= st[1] %></span>
+            <% if (b.is_pinned) { %><span class="sd-status sd-status--locked"><%- icon("pin", { size: 14 }) %>Pinned</span><% } %>
+            <span class="sd-caption"><%= info.label %><%= b.published_at ? ` · ${day(b.published_at)}` : "" %></span>
+          </span>
+          <span class="sd-news__title"><%= b.title %></span>
+        </a>
+        <div class="sd-admin-list__actions">
+          <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="bulletin-pin" data-id="<%= b.id %>" aria-pressed="<%= b.is_pinned ? 'true' : 'false' %>"><%- icon("pin", { size: 16 }) %><%= b.is_pinned ? "Unpin" : "Pin" %></button>
+          <% if (b.status !== "archived") { %>
+          <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="bulletin-publish" data-id="<%= b.id %>"><%= b.status === "published" ? "Unpublish" : "Publish" %></button>
+          <form method="POST" action="/admin/bulletins/<%= b.id %>/delete" data-confirm="Archive this bulletin? It goes from Home and the bulletins page.">
+            <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+            <button type="submit" class="sd-btn sd-btn--sm sd-btn--ghost"><%- icon("archive", { size: 16 }) %>Archive</button>
+          </form>
+          <% } %>
+        </div>
+      </div>
+    </li>
+    <% }) %>
+  </ul>
+  <% } else { %>
+  <div class="sd-card sd-empty">
+    <span class="sd-empty__icon"><%- icon("megaphone") %></span>
+    <p class="sd-subheading">No bulletins yet</p>
+    <p class="sd-meta">A bulletin shows on everyone's Home: news, an event, a change of time.</p>
+    <a class="sd-btn sd-btn--sm sd-btn--primary" href="/admin/bulletins/new">Write the first</a>
   </div>
-  <p>No bulletins yet. Create your first one!</p>
+  <% } %>
 </div>
-<% } %>
-
-<script>
-function togglePin(id) {
-  fetch(`/admin/bulletins/${id}/toggle-pin`, { method: 'POST' })
-    .then(r => r.json())
-    .then(() => location.reload())
-    .catch(err => alert('Error: ' + err.message));
-}
-function togglePublish(id) {
-  fetch(`/admin/bulletins/${id}/toggle-publish`, { method: 'POST' })
-    .then(r => r.json())
-    .then(() => location.reload())
-    .catch(err => alert('Error: ' + err.message));
-}
-async function archiveBulletin(id) {
-  const ok = window.BPSheet
-    ? await window.BPSheet.confirm('Archive this bulletin?', { isDestructive: true })
-    : confirm('Archive this bulletin?');
-  if (!ok) return;
-  const form = document.createElement('form');
-  form.method = 'POST';
-  form.action = `/admin/bulletins/${id}/delete`;
-  document.body.appendChild(form);
-  form.submit();
-}
-</script>
+<script src="/js/admin-bulletins.js?v=1"></script>

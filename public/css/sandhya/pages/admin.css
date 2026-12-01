@@ -10,6 +10,11 @@
   color: var(--sd-ink);
 }
 
+/* (admin.css paints the page area in Night with its old colour: the frame's shows through.) */
+.sd-admin__main .page-body {
+  background: transparent;
+}
+
 /* The Live Studio fills the whole window: the frame steps aside (as the old frame did, live-stream-studio.css). */
 .admin-layout:has(.ls-studio-wrap) > .sd-admin-side,
 .admin-layout:has(.ls-studio-wrap) > .sd-admin__scrim,
@@ -1185,5 +1190,365 @@ a.sd-console__title:hover {
   .sd-admin-open .sd-admin-side,
   .sd-admin-folded .sd-admin-side {
     transition: none !important;
+  }
+}
+
+/* ---------- Sessions: the month's calendar (views/admin-dashboard.ejs, public/js/admin-dashboard.js; R4.3) ---------- */
+.sd-page.sd-dash {
+  display: grid;
+  gap: var(--sd-space-5);
+  max-width: 1320px;
+}
+
+.sd-dash__calendar {
+  display: grid;
+  gap: var(--sd-space-4);
+  padding: var(--sd-space-5);
+}
+
+.sd-dash__cal-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+}
+
+.sd-dash__cal-head .sd-console__heading {
+  flex: 1;
+  text-align: center;
+}
+
+.sd-dash__grid {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-dash__week,
+.sd-dash__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--sd-space-2);
+}
+
+.sd-dash__wd {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* A day: its number, then what it holds. */
+.sd-dash__day {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sd-space-1);
+  min-width: 0;
+  min-height: 92px;
+  padding: var(--sd-space-2);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sd-dash__day:hover {
+  border-color: var(--sd-line-strong);
+}
+
+.sd-dash__day--empty {
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.sd-dash__num {
+  font-size: var(--sd-text-md);
+  font-weight: 800;
+}
+
+.sd-dash__pill {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px var(--sd-space-2);
+  border-radius: var(--sd-radius-pill);
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-dash__pill--word {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.sd-dash__day--marked {
+  border-color: transparent;
+  background: var(--sd-primary-soft);
+}
+
+.sd-dash__day--marked .sd-dash__pill:not(.sd-dash__pill--word) {
+  background: var(--sd-primary);
+  color: var(--sd-on-primary);
+}
+
+.sd-dash__day--thursday {
+  border-style: dashed;
+  border-color: var(--sd-line-strong);
+}
+
+.sd-dash__day--thursday .sd-dash__pill,
+.sd-dash__day--missed .sd-dash__pill,
+.sd-dash__day--missed .sd-dash__num {
+  color: var(--sd-ink-2);
+}
+
+.sd-dash__day--special {
+  border-color: transparent;
+  background: var(--sd-warn-bg);
+}
+
+.sd-dash__day--special .sd-dash__pill--word {
+  color: var(--sd-warn);
+}
+
+.sd-dash__day--festival {
+  border-color: transparent;
+  background: var(--sd-you-grad);
+  color: var(--sd-on-you);
+}
+
+.sd-dash__day.is-today {
+  box-shadow: inset 0 0 0 2px var(--sd-primary);
+}
+
+.sd-dash__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2) var(--sd-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+}
+
+.sd-dash__legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-dash__swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-xs);
+}
+
+.sd-dash__swatch--marked {
+  border-color: transparent;
+  background: var(--sd-primary);
+}
+
+.sd-dash__swatch--thursday {
+  border-style: dashed;
+}
+
+.sd-dash__swatch--special {
+  border-color: var(--sd-warn);
+  background: var(--sd-warn-bg);
+}
+
+.sd-dash__swatch--festival {
+  border-color: transparent;
+  background: var(--sd-you-grad);
+}
+
+.sd-dash__kinds {
+  display: grid;
+  gap: var(--sd-space-2);
+  margin: var(--sd-space-3) 0;
+}
+
+/* A phone: small squares, the day and its count; the colour says the rest (each day's button names it all). */
+@media (max-width: 600px) {
+  .sd-dash__calendar {
+    padding: var(--sd-space-4) var(--sd-space-3);
+  }
+
+  .sd-dash__week,
+  .sd-dash__days {
+    gap: var(--sd-space-1);
+  }
+
+  .sd-dash__wd {
+    letter-spacing: 0.04em;
+  }
+
+  .sd-dash__day {
+    align-items: center;
+    justify-content: center;
+    min-height: 54px;
+    padding: var(--sd-space-1) 2px;
+  }
+
+  /* (Hidden from sight only: each day's name keeps them.) */
+  .sd-dash__pill-word,
+  .sd-dash__pill--word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .sd-dash__pill {
+    padding: 0 6px;
+  }
+}
+
+/* ---------- A list page and a form page (bulletins, notifications; R4.3. The other admin lists follow them.) ---------- */
+.sd-page.sd-admin-list {
+  display: grid;
+  gap: var(--sd-space-5);
+  max-width: 1040px;
+}
+
+.sd-page.sd-admin-form {
+  display: grid;
+  gap: var(--sd-space-4);
+  max-width: 760px;
+}
+
+.sd-admin-list__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-2) var(--sd-space-1) 0;
+}
+
+.sd-admin-list__title {
+  display: grid;
+  gap: var(--sd-space-1);
+}
+
+.sd-admin-list__section {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-admin-list__row {
+  flex-wrap: wrap;
+}
+
+.sd-admin-list__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-1);
+  margin-left: auto;
+}
+
+.sd-admin-list__actions form {
+  margin: 0;
+}
+
+.sd-admin-form__back {
+  justify-self: start;
+}
+
+.sd-admin-form__card {
+  display: grid;
+  gap: var(--sd-space-4);
+}
+
+.sd-admin-form__text {
+  min-height: 160px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.sd-admin-form__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sd-space-3);
+}
+
+.sd-admin-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sd-space-2);
+}
+
+/* Notifications: the two ways to send, the devices table, the audience. */
+.sd-notify__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+}
+
+.sd-notify__delivery {
+  display: block;
+  margin-top: 2px;
+}
+
+.sd-notify__devices {
+  overflow-x: auto;
+  padding: var(--sd-space-2) var(--sd-space-4);
+}
+
+.sd-notify__device {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+}
+
+.sd-notify__audience {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2) var(--sd-space-5);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sd-notify__audience legend {
+  margin-bottom: var(--sd-space-2);
+  padding: 0;
+}
+
+.sd-notify__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  min-height: 44px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.sd-notify__choice input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--sd-primary);
+}
+
+@media (max-width: 600px) {
+  .sd-admin-form__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sd-admin-list__actions {
+    width: 100%;
+    margin-left: 0;
   }
 }

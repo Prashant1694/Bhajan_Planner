@@ -606,7 +606,7 @@ test("P2.8: only super admins delete singers, notify every device, replace or re
   assert.equal((await superAdmin.postJson("/admin/notifications/send-custom", everyone)).status, 200);
   const notifPage = await regular.agent.get("/admin/notifications");
   assert.ok(!notifPage.text.includes('value="all"'), "not offered");
-  assert.ok(notifPage.text.includes("Send Quick Test (this device)"), "a test to the admin's own device is");
+  assert.ok(notifPage.text.includes("Send a test to this device"), "a test to the admin's own device is");
 
   // A session's published recording: editing it is open, replacing or removing it is not. (The bucket
   // settings are a test's: signing an upload URL needs no request to R2.)

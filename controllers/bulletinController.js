@@ -101,7 +101,7 @@ exports.adminListBulletins = async (req, res) => {
       bulletins,
       CATEGORY_INFO,
       page: "bulletins",
-      pageTitle: "Manage Bulletins"
+      pageTitle: "Bulletins"
     });
   } catch (error) {
     serverFailed(req, res, error, "load the bulletins");
@@ -114,7 +114,7 @@ exports.adminNewBulletin = (req, res) => {
     bulletin: null,
     CATEGORY_INFO,
     page: "bulletins",
-    pageTitle: "New Bulletin"
+    pageTitle: "A new bulletin"
   });
 };
 
@@ -165,7 +165,7 @@ exports.adminEditBulletin = async (req, res) => {
       bulletin,
       CATEGORY_INFO,
       page: "bulletins",
-      pageTitle: "Edit Bulletin"
+      pageTitle: "Edit the bulletin"
     });
   } catch (error) {
     serverFailed(req, res, error, "open the bulletin for editing");

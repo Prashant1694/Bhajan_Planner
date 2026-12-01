@@ -1,315 +1,141 @@
-<div class="container container-xl admin-dashboard-container">
-
-    <!-- ADMIN PAGE HERO -->
-    <div class="admin-page-hero">
-        <div class="admin-hero-content">
-            <div class="admin-hero-title-group">
-                <div class="admin-hero-icon-bubble" style="display:flex;align-items:center;justify-content:center;">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                </div>
-                <div>
-                    <h1>Session Calendar</h1>
-                    <p>Schedule devotional sessions, set festival bhajans, and manage singer line-ups</p>
-                </div>
-            </div>
-            <div class="admin-hero-actions">
-                <a href="/submit-form?admin=true" class="button primary admin-hero-btn" style="display:inline-flex;align-items:center;gap:6px;">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    New Entry
-                </a>
-                <a href="/plan-view" class="button secondary admin-hero-btn" style="display:inline-flex;align-items:center;gap:6px;">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-                    Live Plan
-                </a>
-                <% if (typeof openSlotSummary !== 'undefined' && openSlotSummary) { %>
-                    <a
-                        href="https://wa.me/?text=<%= openSlotSummary.openSlotWhatsappEncoded %>"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="button secondary admin-hero-btn"
-                        title="Share open slots for <%= openSlotSummary.targetDate %> to Samiti WhatsApp Group"
-                        style="display:inline-flex;align-items:center;gap:6px;"
-                    >
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                        Open-Slot Reminder (<%= openSlotSummary.totalBooked %>)
-                    </a>
-                <% } %>
-            </div>
-        </div>
+<%
+  // The admins' Sessions page (redesign R4.3; /admin): the month's calendar of sessions, the next session, a few
+  // numbers, and the ways to start (a new entry, the Live Plan, the open-slot reminder, copying a session). A day
+  // opens a sheet to make it a special or festival session, or to open its console. The behaviour is
+  // public/js/admin-dashboard.js; no inline handler or style.
+  const cal = locals.calendarData || { weekdays: [], leadingEmptyCount: 0, days: [] };
+  const next = locals.adminNextSession || null;
+  const counts = locals.eventCounts || {};
+  const monthSessions = Object.keys(counts).length;
+  const monthBhajans = Object.values(counts).reduce((n, c) => n + c, 0);
+  const st = locals.stats || {};
+  const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const dayLabel = (dateStr) => {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    return `${WEEKDAY[new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay()]} ${d} ${MONTH[m - 1]} ${y}`;
+  };
+  // What a day is, in words and in a style.
+  const kindOf = (cell) => {
+    if (cell.perm === "special") return { cls: "special", text: "Special" };
+    if (cell.perm === "festival") return { cls: "festival", text: "Festival" };
+    const count = counts[cell.dateStr] || 0;
+    if (count) return { cls: "marked", text: `${count} ${count === 1 ? "bhajan" : "bhajans"}` };
+    if (cell.colorClass === "day-thursday-upcoming") return { cls: "thursday", text: "Thursday" };
+    if (cell.colorClass === "day-thursday-missed") return { cls: "missed", text: "No session" };
+    return { cls: "", text: "" };
+  };
+%>
+<div class="sd-chrome sd-page sd-dash" data-dashboard-root data-testid="admin-dashboard">
+  <section class="sd-sky sd-banner sd-console__banner sd-dash__banner" aria-labelledby="dashTitle">
+    <div class="sd-console__banner-text">
+      <p class="sd-console__kind">Sessions</p>
+      <h1 class="sd-console__date" id="dashTitle"><%= currentMonthName %> <%= year %></h1>
+      <% if (next) { %>
+      <p class="sd-console__when">
+        <span class="sd-console__time"><%- icon("calendar", { size: 18 }) %>Next: <%= next.day %><%= next.time ? ` · ${next.time}` : "" %></span>
+        <span class="sd-status"><%= next.stateWords %> · <%= next.count %> marked</span>
+      </p>
+      <% } %>
+      <div class="sd-console__actions">
+        <% if (next) { %><a class="sd-btn sd-btn--gold sd-btn--sm" href="<%= next.href %>"><%- icon("plan", { size: 18 }) %>Open the next session</a><% } %>
+        <a class="sd-btn sd-btn--glass sd-btn--sm" href="/submit-form?admin=true"><%- icon("plus", { size: 18 }) %>New entry</a>
+        <a class="sd-btn sd-btn--glass sd-btn--sm" href="/plan-view"><%- icon("share", { size: 18 }) %>Live Plan</a>
+        <% if (locals.openSlotSummary) { %>
+        <a class="sd-btn sd-btn--glass sd-btn--sm" href="https://wa.me/?text=<%= openSlotSummary.openSlotWhatsappEncoded %>" target="_blank" rel="noopener noreferrer" title="Share the open places for <%= openSlotSummary.targetDate %> with the WhatsApp group"><%- icon("megaphone", { size: 18 }) %>Open-Slot Reminder (<%= openSlotSummary.totalBooked %>)</a>
+        <% } %>
+        <button type="button" class="sd-btn sd-btn--glass sd-btn--sm" data-action="dash-copy"><%- icon("file", { size: 18 }) %>Copy a session</button>
+      </div>
     </div>
+    <%- include("partials/sd-hero-art", { heroClass: "sd-console__art", heroSizes: "(min-width: 1100px) 240px, 1px" }) %>
+  </section>
 
-    <!-- CALENDAR WRAPPER -->
-    <div class="calendar-wrapper">
-        <div class="calendar-header">
-            <a
-                href="/admin?month=<%= prevMonth %>&year=<%= prevYear %>"
-                class="calendar-nav-btn"
-                aria-label="Previous month"
-                title="Previous month"
-            >
-                &lsaquo;
-            </a>
+  <ul class="sd-console__stats" role="list">
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("calendar") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= monthSessions %></span><span class="sd-console__stat-label"><%= monthSessions === 1 ? "session" : "sessions" %> this month</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-devi" aria-hidden="true"><%- icon("mic") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= monthBhajans %></span><span class="sd-console__stat-label">bhajans marked this month</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-shiva" aria-hidden="true"><%- icon("book") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= st.totalBhajans || 0 %></span><span class="sd-console__stat-label">bhajans in the Songbook</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("users") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= st.totalSingers || 0 %></span><span class="sd-console__stat-label">singers have sung</span></span></li>
+  </ul>
 
-            <div class="calendar-title-wrap">
-                <h2 class="calendar-title"><%= currentMonthName %> <%= year %></h2>
-                <a href="/admin" class="calendar-today-btn" title="Jump to current month">Today</a>
-            </div>
-
-            <a
-                href="/admin?month=<%= nextMonth %>&year=<%= nextYear %>"
-                class="calendar-nav-btn"
-                aria-label="Next month"
-                title="Next month"
-            >
-                &rsaquo;
-            </a>
-        </div>
-
-        <%- include('partials/admin-calendar-grid', { calendarData }) %>
-
-        <!-- CALENDAR LEGEND -->
-        <div class="calendar-legend">
-            <div class="legend-item">
-                <span class="legend-color day-thursday"></span> Regular Thursday
-            </div>
-            <div class="legend-item">
-                <span class="legend-color day-special"></span> Special Bhajan
-            </div>
-            <div class="legend-item">
-                <span class="legend-color day-festival"></span> Festival Session
-            </div>
-            <div class="legend-item">
-                <span class="legend-color day-today"></span> Today
-            </div>
-        </div>
-
-        <div class="calendar-hint">
-            Tap any date cell to configure session type, view scheduled line-ups, or add Special/Festival status.
-        </div>
+  <section class="sd-card sd-dash__calendar" aria-labelledby="calTitle">
+    <header class="sd-dash__cal-head">
+      <a class="sd-icon-btn" href="/admin?month=<%= prevMonth %>&amp;year=<%= prevYear %>"><%- icon("chevron-left", { label: "The month before" }) %></a>
+      <h2 class="sd-console__heading" id="calTitle"><%= currentMonthName %> <%= year %></h2>
+      <a class="sd-btn sd-btn--sm sd-btn--ghost" href="/admin">Today</a>
+      <a class="sd-icon-btn" href="/admin?month=<%= nextMonth %>&amp;year=<%= nextYear %>"><%- icon("chevron-right", { label: "The month after" }) %></a>
+    </header>
+    <div class="sd-dash__grid">
+      <%# The weekdays are for the eye: each day's button names its whole date. %>
+      <div class="sd-dash__week" aria-hidden="true">
+        <% (cal.weekdays || []).forEach((wd) => { %><span class="sd-dash__wd"><%= wd %></span><% }) %>
+      </div>
+      <div class="sd-dash__days">
+        <% for (let i = 0; i < (cal.leadingEmptyCount || 0); i++) { %><span class="sd-dash__day sd-dash__day--empty" aria-hidden="true"></span><% } %>
+        <% (cal.days || []).forEach((cell) => { const k = kindOf(cell); const label = dayLabel(cell.dateStr); const parts = label.split(" "); const n = counts[cell.dateStr] || 0; %>
+        <%# A day's name is its visible words with the rest of its date, unseen: "Thursday 4 March 2027: 2 bhajans". %>
+        <button type="button" class="sd-dash__day<%= k.cls ? ` sd-dash__day--${k.cls}` : "" %><%= cell.isToday ? " is-today" : "" %>" data-action="dash-day" data-date="<%= cell.dateStr %>" data-perm="<%= cell.perm || '' %>" data-desc="<%= cell.desc || '' %>" data-count="<%= n %>" data-label="<%= label %>"<%- cell.isToday ? ' aria-current="date"' : "" %>>
+          <%- "" %><span class="sd-dash__num"><span class="sd-visually-hidden"><%= parts[0] %> </span><span class="sd-num"><%= cell.day %></span><span class="sd-visually-hidden"> <%= parts.slice(2).join(" ") %><%= n || cell.perm || k.text ? ":" : "" %></span></span><% if (n) { %><span class="sd-dash__pill"><span class="sd-visually-hidden"> </span><%= n %><span class="sd-dash__pill-word"> <%= n === 1 ? "bhajan" : "bhajans" %></span></span><% } %><% if (cell.perm || (!n && k.text)) { %><span class="sd-dash__pill sd-dash__pill--word"><span class="sd-visually-hidden"><%= n ? ", " : " " %></span><%= cell.perm ? (cell.perm === "special" ? "Special" : "Festival") : k.text %><% if (cell.desc) { %><span class="sd-visually-hidden"> (<%= cell.desc %>)</span><% } %></span><% } %>
+        </button>
+        <% }) %>
+      </div>
     </div>
+    <ul class="sd-dash__legend" role="list" aria-label="What the colours say">
+      <li><span class="sd-dash__swatch sd-dash__swatch--marked" aria-hidden="true"></span>Bhajans marked</li>
+      <li><span class="sd-dash__swatch sd-dash__swatch--thursday" aria-hidden="true"></span>A coming Thursday</li>
+      <li><span class="sd-dash__swatch sd-dash__swatch--special" aria-hidden="true"></span>Special</li>
+      <li><span class="sd-dash__swatch sd-dash__swatch--festival" aria-hidden="true"></span>Festival</li>
+    </ul>
+    <p class="sd-caption">Choose a day to make it a special or festival session, or to open its session.</p>
+  </section>
+
+  <!-- A day: what it is for, and its session. -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="daySheet" aria-labelledby="daySheetTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <h2 class="sd-title-3" id="daySheetTitle" tabindex="-1">The day</h2>
+        <p class="sd-meta" id="daySheetNow"></p>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="permDescription">What it is for</label>
+      <input type="text" class="sd-input" id="permDescription" maxlength="100" placeholder="Mahashivratri, New Year, Akhanda bhajan" aria-describedby="permDescriptionHint">
+      <p class="sd-field__hint" id="permDescriptionHint">Needed for a special or a festival session; singers see it.</p>
+    </div>
+    <div class="sd-dash__kinds">
+      <button type="button" class="sd-btn" data-action="dash-kind" data-kind="special"><%- icon("sparkle", { size: 18 }) %>Make it a special session</button>
+      <button type="button" class="sd-btn" data-action="dash-kind" data-kind="festival"><%- icon("diya", { size: 18 }) %>Make it a festival session</button>
+      <button type="button" class="sd-btn sd-btn--ghost" data-action="dash-kind" data-kind="clear" id="daySheetClear"><%- icon("x", { size: 18 }) %>Make it an ordinary day</button>
+    </div>
+    <a class="sd-btn sd-btn--primary sd-btn--block" id="daySheetOpen" href="/admin"><%- icon("plan", { size: 18 }) %>Open its session</a>
+  </dialog>
+
+  <!-- Copy one date's lineup to another. -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="copySheet" aria-labelledby="copySheetTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <h2 class="sd-title-3" id="copySheetTitle" tabindex="-1">Copy a session</h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form class="sd-console__copy-form" method="POST" action="/admin/copy-session" data-confirm="Copy every bhajan from the first date into the second?">
+      <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+      <p class="sd-meta">Its singers and bhajans are added to the second date, after the ones already there.</p>
+      <div class="sd-console__pair">
+        <div class="sd-field">
+          <label class="sd-field__label" for="copySourceDate">From</label>
+          <input type="date" class="sd-input" id="copySourceDate" name="source_date" required>
+        </div>
+        <div class="sd-field">
+          <label class="sd-field__label" for="copyTargetDate">To</label>
+          <input type="date" class="sd-input" id="copyTargetDate" name="target_date" required>
+        </div>
+      </div>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--primary">Copy the bhajans</button>
+      </div>
+    </form>
+  </dialog>
 </div>
-
-<!-- ===========================
-     ADMIN DATE MODAL
-=========================== -->
-<div id="adminDateModal" class="modal">
-    <div class="modal-content admin-modal-card" style="max-width:380px;">
-        <div class="modal-header">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                <h3 id="adminModalDate" style="margin:0; font-size:17px; font-weight:700;">Manage Date</h3>
-            </div>
-            <button class="close-btn" onclick="closeAdminModal()" aria-label="Close modal">&times;</button>
-        </div>
-
-        <div class="modal-body" style="padding:16px 0 0 0;">
-            <div class="modal-field" style="margin-bottom:16px;">
-                <label for="permDescription" style="display:block; margin-bottom:6px; font-size:12.5px; font-weight:600; color:var(--text);">
-                    Session Description / Occasion <span style="color:var(--danger, #ef4444);">*</span>
-                </label>
-                <input
-                    type="text"
-                    id="permDescription"
-                    placeholder="e.g. Mahashivratri, New Year, Akhand Bhajan"
-                    maxlength="100"
-                    style="width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-input, var(--surface)); color:var(--text); font-family:inherit; font-size:13.5px;"
-                >
-            </div>
-
-            <div class="admin-modal-action-grid" style="display:grid; gap:10px;">
-                <button
-                    onclick="updatePermission('special')"
-                    class="button adm-btn-special"
-                >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="12 6 12 18 18 12"/></svg>
-                    Mark Special Bhajan
-                </button>
-
-                <button
-                    onclick="updatePermission('festival')"
-                    class="button adm-btn-festival"
-                >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2c1 3 4 5 4 9a4 4 0 0 1-8 0c0-4 3-6 4-9z"/><path d="M6 18c0 3 3 4 6 4s6-1 6-4H6z"/></svg>
-                    Mark Festival Session
-                </button>
-
-                <button
-                    onclick="updatePermission('clear')"
-                    class="button secondary"
-                    style="display:flex; align-items:center; justify-content:center; gap:8px; padding:10px;"
-                >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                    Clear Special Status
-                </button>
-
-                <div style="border-top:1px solid var(--border-soft); margin:6px 0;"></div>
-
-                <button
-                    onclick="viewAdminDate()"
-                    class="button primary"
-                    style="display:flex; align-items:center; justify-content:center; gap:8px; padding:11px; font-weight:700;"
-                >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                    View &amp; Edit Session Plan
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- ===========================
-     MISSING BHAJAN MODAL (Super Admin Only)
-=========================== -->
-<% if (locals.isSuperAdmin) { %>
-<div id="missingBhajanModal" class="modal">
-    <div class="modal-content admin-modal-card" style="max-width:440px;">
-        <div class="modal-header">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                <h3 style="margin:0; font-size:17px; font-weight:700;">Add to Master Database</h3>
-            </div>
-            <button class="close-btn" onclick="closeMissingBhajanModal()" aria-label="Close modal">&times;</button>
-        </div>
-
-        <div style="display:flex; flex-direction:column; gap:14px; margin-top:16px;">
-            <div>
-                <label for="mbTitle" style="font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase;">
-                    Bhajan Title
-                </label>
-                <input
-                    type="text"
-                    id="mbTitle"
-                    readonly
-                    style="width:100%; padding:9px 12px; border:1px solid var(--border); background:var(--bg); color:var(--text); border-radius:8px; font-weight:600;"
-                >
-            </div>
-
-            <div>
-                <label for="mbDeity" style="font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase;">
-                    Deity
-                </label>
-                <select
-                    id="mbDeity"
-                    style="width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-input, var(--surface)); color:var(--text);"
-                >
-                    <option value="Ganesha">Ganesha</option>
-                    <option value="Guru">Guru</option>
-                    <option value="Mata">Mata</option>
-                    <option value="SarvaDharma">SarvaDharma</option>
-                    <option value="Sai">Sai</option>
-                    <option value="Shiva">Shiva</option>
-                    <option value="Krishna">Krishna</option>
-                    <option value="Rama">Rama</option>
-                    <option value="Narayana">Narayana</option>
-                    <option value="Vitthala">Vitthala</option>
-                    <option value="Hanuman">Hanuman</option>
-                </select>
-            </div>
-
-            <div>
-                <label for="mbTempo" style="font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase;">
-                    Tempo (Speed)
-                </label>
-                <select
-                    id="mbTempo"
-                    style="width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-input, var(--surface)); color:var(--text);"
-                >
-                    <option value="Slow">Slow</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Fast">Fast</option>
-                </select>
-            </div>
-
-            <div>
-                <label for="mbRaga" style="font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase;">
-                    Raga
-                </label>
-                <input
-                    type="text"
-                    id="mbRaga"
-                    placeholder="e.g. Yaman Kalyani, Bhairavi"
-                    style="width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-input, var(--surface)); color:var(--text);"
-                >
-            </div>
-
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
-                <div>
-                    <label for="mbShrutiMale" style="font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase;">
-                        Shruti (Male)
-                    </label>
-                    <input
-                        type="text"
-                        id="mbShrutiMale"
-                        placeholder="e.g. C#"
-                        style="width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-input, var(--surface)); color:var(--text);"
-                    >
-                </div>
-
-                <div>
-                    <label for="mbShrutiFemale" style="font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase;">
-                        Shruti (Female)
-                    </label>
-                    <input
-                        type="text"
-                        id="mbShrutiFemale"
-                        placeholder="e.g. G#"
-                        style="width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-input, var(--surface)); color:var(--text);"
-                    >
-                </div>
-            </div>
-
-            <div>
-                <label for="mbLevel" style="font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase;">
-                    Level
-                </label>
-                <select
-                    id="mbLevel"
-                    style="width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-input, var(--surface)); color:var(--text);"
-                >
-                    <option value="">Unknown</option>
-                    <option value="Easy">Easy</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Advanced">Advanced</option>
-                </select>
-            </div>
-
-            <button
-                class="button primary"
-                onclick="saveMissingBhajan()"
-                style="margin-top:6px; padding:11px; font-weight:700;"
-            >
-                Save to Master DB
-            </button>
-        </div>
-    </div>
-</div>
-<% } %>
-
-<!-- ===========================
-     COPY SESSION MODAL
-=========================== -->
-<div id="copySessionModal" class="modal">
-    <div class="modal-content admin-modal-card" style="max-width:400px;">
-        <div class="modal-header">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                <h3 style="margin:0; font-size:17px; font-weight:700;">Copy Session Plan</h3>
-            </div>
-            <button class="close-btn" onclick="closeCopySessionModal()" aria-label="Close modal">&times;</button>
-        </div>
-        <div class="modal-body" style="padding:16px 0 0 0; display:flex; flex-direction:column; gap:14px;">
-            <div class="modal-field">
-                <label for="copySourceDate" style="display:block; margin-bottom:6px; font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase;">Copy FROM Date</label>
-                <input type="date" id="copySourceDate" style="width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-input, var(--surface)); color:var(--text);">
-            </div>
-            <div class="modal-field">
-                <label for="copyTargetDate" style="display:block; margin-bottom:6px; font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase;">Copy TO Date</label>
-                <input type="date" id="copyTargetDate" style="width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-input, var(--surface)); color:var(--text);">
-            </div>
-            <div class="modal-actions" style="display:flex; gap:10px; margin-top:8px;">
-                <button class="button primary" onclick="submitCopySession()" style="flex:1; padding:10px; font-weight:600;">Copy Bhajans</button>
-                <button class="button secondary" onclick="closeCopySessionModal()" style="padding:10px;">Cancel</button>
-            </div>
-        </div>
-    </div>
-</div>
+<script src="/js/admin-dashboard.js?v=1"></script>

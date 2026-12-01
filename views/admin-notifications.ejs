@@ -1,344 +1,146 @@
-<div class="page-header">
-  <div>
-    <h1 style="margin:0 0 4px; font-size:24px;">Notification Management</h1>
-    <p class="page-subtitle">View notification history and broadcast announcements to devotees.</p>
-  </div>
-</div>
-
-<% /* A notification to every device (custom or test) is for super admins: audit P2.8. */ %>
-<% const canBroadcast = typeof isSuperAdmin !== 'undefined' && isSuperAdmin; %>
-<!-- Quick Actions -->
-<div style="display:flex; gap:12px; margin-bottom:20px; flex-wrap:wrap; align-items:center;">
-  <button type="button" id="btnToggleCustomNotif" onclick="toggleCustomForm()"
-    style="padding:9px 18px; border:none; border-radius:8px; background:var(--primary); color:#fff; font-weight:600; cursor:pointer; font-size:13.5px; display:inline-flex; align-items:center; gap:6px;">
-    Send Custom Notification
-  </button>
-  <%# A test goes to this device only (audit P3.8), so every admin can send one. %>
-  <button type="button" id="btnQuickTest" onclick="sendTestNotification()" class="button secondary"
-    style="padding:9px 16px; font-size:13px;" title="Sends a test push to this device only">
-    Send Quick Test (this device)
-  </button>
-  <% const isVapidActive = typeof vapidConfigured !== 'undefined' ? vapidConfigured : false; %>
-  <span class="admin-bulletin-status <%= isVapidActive ? 'published' : 'draft' %>" style="font-size:12px;">
-    <%= isVapidActive ? 'Web Push Active' : 'VAPID Keys Not Configured' %>
-  </span>
-</div>
-
-<!-- Custom Notification Form Card (Collapsible) -->
-<div id="customNotifCard" class="card" style="display:none; padding:20px 24px; margin-bottom:28px; max-width:640px;">
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-    <h3 style="margin:0; font-size:16px; color:var(--ink); display:flex; align-items:center; gap:8px;">
-      New Custom Notification
-    </h3>
-    <button type="button" onclick="toggleCustomForm()"
-      style="background:none; border:none; font-size:18px; color:var(--muted); cursor:pointer;">✕</button>
-  </div>
-
-  <form id="customNotifForm" onsubmit="handleSendCustom(event)">
-    <div style="margin-bottom:14px;">
-      <label for="custTitle"
-        style="display:block; font-size:13px; font-weight:600; color:var(--ink-soft); margin-bottom:6px;">Notification
-        Title
-        *</label>
-      <input type="text" id="custTitle" required maxlength="150" placeholder="e.g. Special Bhajan Practice at 6 PM"
-        class="filter-input" style="width:100%; box-sizing:border-box;">
-    </div>
-
-    <div style="margin-bottom:14px;">
-      <label for="custBody" style="display:block; font-size:13px; font-weight:600; color:var(--ink-soft); margin-bottom:6px;">Message /
-        Body
-        *</label>
-      <textarea id="custBody" required rows="3" maxlength="500" placeholder="Enter message for devotees..."
-        class="filter-input"
-        style="width:100%; font-family:inherit; resize:vertical; box-sizing:border-box;"></textarea>
-    </div>
-
-    <div style="margin-bottom:14px;">
-      <label for="custLink" style="display:block; font-size:13px; font-weight:600; color:var(--ink-soft); margin-bottom:6px;">Action
-        Link
-        (optional)</label>
-      <input type="text" id="custLink" placeholder="e.g. /submit-form or /plan-view" value="/" class="filter-input"
-        style="width:100%; box-sizing:border-box;">
-    </div>
-
-    <div style="margin-bottom:18px;">
-      <label style="display:block; font-size:13px; font-weight:600; color:var(--ink-soft); margin-bottom:8px;">Target
-        Audience</label>
-      <div style="display:flex; gap:18px; align-items:center; margin-bottom:10px;">
-        <% if (canBroadcast) { %>
-        <label style="display:inline-flex; align-items:center; gap:6px; font-size:13.5px; cursor:pointer;">
-          <input type="radio" name="custTarget" value="all" checked onchange="handleTargetChange()">
-          <span>All Devotees (Broadcast)</span>
-        </label>
-        <% } %>
-        <label style="display:inline-flex; align-items:center; gap:6px; font-size:13.5px; cursor:pointer;">
-          <input type="radio" name="custTarget" value="singer" <%= canBroadcast ? '' : 'checked' %> onchange="handleTargetChange()">
-          <span>Specific Singer</span>
-        </label>
-      </div>
-      <% if (!canBroadcast) { %>
-        <p style="margin:0 0 8px; font-size:12px; color:var(--muted);">A notification to every device is sent by a super admin.</p>
-      <% } %>
-
-      <div id="singerSelectWrap" style="display:<%= canBroadcast ? 'none' : 'block' %>; margin-top:8px;">
-        <label for="custSingerId" class="sr-only">Choose a Singer</label>
-        <select id="custSingerId" class="filter-input" style="width:100%; box-sizing:border-box;" <%= canBroadcast ? '' : 'required' %>>
-          <option value="">-- Choose a Singer --</option>
-          <% if (typeof allSingers !=='undefined' && allSingers) { %>
-            <% allSingers.forEach(function(s) { %>
-              <option value="<%= s.id %>">
-                <%= s.name %>
-              </option>
-              <% }); %>
-                <% } %>
-        </select>
-      </div>
-    </div>
-
-    <div id="custFormMsg"
-      style="display:none; padding:10px 14px; border-radius:8px; font-size:13px; margin-bottom:14px;"></div>
-
-    <div style="display:flex; gap:10px; justify-content:flex-end;">
-      <button type="button" onclick="toggleCustomForm()" class="button secondary">
-        Cancel
-      </button>
-      <button type="submit" id="custSubmitBtn" class="button"
-        style="background:var(--primary); border:none; color:#fff; font-weight:600;">
-        Send Notification Now
-      </button>
-    </div>
-  </form>
-</div>
-
-<!-- Subscriptions -->
-<div style="margin-bottom:32px;">
-  <% const nativeCount = typeof nativePushCount !== 'undefined' ? nativePushCount : 0; %>
-  <% const inAppCount = typeof inAppOnlyCount !== 'undefined' ? inAppOnlyCount : 0; %>
-  <h3 style="margin:0 0 12px; font-size:16px;">
-    Push Subscriptions (<%= subscriptions.length %>)
-    <span style="font-size:12px; font-weight:500; color:#888; margin-left:6px;">
-      (<%= nativeCount %> Native Push, <%= inAppCount %> In-App Only)
-    </span>
-  </h3>
-  <% if (subscriptions.length> 0) { %>
-    <div style="overflow-x:auto;">
-      <table class="admin-bulletin-table" data-mobile-cards>
-        <thead>
-          <tr>
-            <th>Singer</th>
-            <th>Device ID</th>
-            <th>Channel</th>
-            <th>Status</th>
-            <th>Registered</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% subscriptions.forEach(function(s) { %>
-            <% const isNative = Boolean(s.endpoint && !String(s.endpoint).startsWith('in_app_') && s.p256dh && s.auth); %>
-            <tr>
-              <td><strong>
-                  <%= singerMap[s.singer_id] || 'Unknown' %>
-                </strong></td>
-              <td style="font-size:11px; color:#888; font-family:monospace;">
-                <%= s.device_id.substring(0, 16) %>...
-              </td>
-              <td>
-                <span class="admin-bulletin-status <%= isNative ? 'published' : 'draft' %>">
-                  <%= isNative ? 'Native Push' : 'In-App Only' %>
-                </span>
-              </td>
-              <td>
-                <span class="admin-bulletin-status <%= s.enabled ? 'published' : 'draft' %>">
-                  <%= s.enabled ? 'Active' : 'Disabled' %>
-                </span>
-              </td>
-              <td style="font-size:12px; color:#888;">
-                <%= new Date(s.created_at).toLocaleDateString('en-GB', { day: 'numeric' , month: 'short' ,
-                  year: 'numeric' }) %>
-              </td>
-            </tr>
-            <% }); %>
-        </tbody>
-      </table>
-    </div>
-    <% } else { %>
-      <p style="color:#999; font-size:14px;">No push subscriptions registered yet.</p>
-      <% } %>
-</div>
-
-<!-- Notification History -->
-<div>
-  <h3 style="margin:0 0 12px; font-size:16px;">Notification History (<%= notifications.length %>)</h3>
-  <% if (notifications.length> 0) { %>
-    <div class="table-container">
-      <table class="admin-bulletin-table" data-mobile-cards>
-        <thead>
-          <tr>
-            <th>Type</th>
-            <th>Title</th>
-            <th>Event Key</th>
-            <th>Created</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% notifications.forEach(function(n) { %>
-            <tr>
-              <td>
-                <span class="admin-bulletin-status <%= n.type === 'test' ? 'draft' : 'published' %>"
-                  style="font-size:10px;">
-                  <%= n.type %>
-                </span>
-              </td>
-              <td>
-                <strong>
-                  <%= n.title %>
-                </strong>
-                <div style="font-size:11px; color:#888; margin-top:2px;">
-                  <%= (n.body || '' ).substring(0, 80) %>
-                    <%= n.body && n.body.length> 80 ? '...' : '' %>
-                </div>
-                <% const delivery = (function () { try { const m = JSON.parse(n.metadata || '{}'); return m && m.delivery; } catch (e) { return null; } })(); %>
-                <% if (delivery && delivery.total) { %>
-                  <div style="font-size:11px; color:#888; margin-top:2px;" data-role="push-delivery">
-                    <% if (delivery.finishedAt) { %>
-                      Push: <%= delivery.sent || 0 %> of <%= delivery.total %> sent<% if (delivery.failed) { %> · <%= delivery.failed %> failed<% } %><% if (delivery.gone) { %> · <%= delivery.gone %> expired (in the app only now)<% } %><% if (delivery.inAppOnly) { %> · <%= delivery.inAppOnly %> in the app only<% } %>
-                    <% } else { %>
-                      Push: sending to <%= delivery.total %> device(s)…
-                    <% } %>
-                  </div>
-                <% } %>
-              </td>
-              <td
-                style="font-size:10px; color:#aaa; font-family:monospace; max-width:200px; overflow:hidden; text-overflow:ellipsis;">
-                <%= n.event_key %>
-              </td>
-              <td style="font-size:12px; color:#888;">
-                <%= new Date(n.created_at).toLocaleDateString('en-GB', { day: 'numeric' , month: 'short' ,
-                  hour: '2-digit' , minute: '2-digit' }) %>
-              </td>
-              <td>
-                <div class="admin-bulletin-actions">
-                  <button onclick="deleteNotification(<%= n.id %>)" class="btn-delete">Delete</button>
-                </div>
-              </td>
-            </tr>
-            <% }); %>
-        </tbody>
-      </table>
-    </div>
-    <% } else { %>
-      <p style="color:#999; font-size:14px;">No notifications generated yet.</p>
-      <% } %>
-</div>
-
-<script>
-  function toggleCustomForm() {
-    const card = document.getElementById('customNotifCard');
-    if (card.style.display === 'none') {
-      card.style.display = 'block';
-      document.getElementById('custTitle').focus();
-    } else {
-      card.style.display = 'none';
-    }
-  }
-
-  function handleTargetChange() {
-    const isSinger = document.querySelector('input[name="custTarget"]:checked').value === 'singer';
-    const wrap = document.getElementById('singerSelectWrap');
-    wrap.style.display = isSinger ? 'block' : 'none';
-    const select = document.getElementById('custSingerId');
-    select.required = isSinger;
-  }
-
-  function handleSendCustom(e) {
-    e.preventDefault();
-    const btn = document.getElementById('custSubmitBtn');
-    const title = document.getElementById('custTitle').value.trim();
-    const body = document.getElementById('custBody').value.trim();
-    const link = document.getElementById('custLink').value.trim();
-    const targetType = document.querySelector('input[name="custTarget"]:checked').value;
-    const singerId = document.getElementById('custSingerId').value;
-
-    if (targetType === 'singer' && !singerId) {
-      alert('Please select a singer.');
-      return;
-    }
-
-    btn.disabled = true;
-    btn.textContent = 'Sending...';
-
-    fetch('/admin/notifications/send-custom', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: title,
-        body: body,
-        link: link || '/',
-        target_type: targetType,
-        singer_id: singerId || null
-      })
-    })
-      .then(r => r.json())
-      .then(data => {
-        if (data.success) {
-          alert(data.message || 'Custom notification sent!');
-          location.reload();
-        } else {
-          alert('Failed: ' + (data.error || 'Unknown error'));
-          btn.disabled = false;
-          btn.textContent = 'Send Notification';
-        }
-      })
-      .catch(err => {
-        alert('Error: ' + err.message);
-        btn.disabled = false;
-        btn.textContent = 'Send Notification';
-      });
-  }
-
-  // To this device only: its id and push address prove it is this browser (audit P2.12, P3.8).
-  async function currentPushEndpoint() {
+<%
+  // Notifications for the admins (redesign R4.3; /admin/notifications): send one (to everyone: super admins only,
+  // audit P2.8; to one singer: any admin), a test to this device, the devices that receive them, and what was sent
+  // with how it went. The behaviour is public/js/admin-notifications.js; no inline handler or style.
+  const canBroadcast = Boolean(locals.isSuperAdmin);
+  const vapid = Boolean(locals.vapidConfigured);
+  const subs = locals.subscriptions || [];
+  const sent = locals.notifications || [];
+  const nativeCount = locals.nativePushCount || 0;
+  const inAppCount = locals.inAppOnlyCount || 0;
+  const when = (d, withTime) =>
+    new Date(d).toLocaleString("en-GB", withTime ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" } : { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+  const deliveryOf = (n) => {
     try {
-      if (!('serviceWorker' in navigator)) return '';
-      const reg = await navigator.serviceWorker.getRegistration();
-      const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
-      return sub && sub.endpoint ? sub.endpoint : '';
+      const m = JSON.parse(n.metadata || "{}");
+      return m && m.delivery;
     } catch (_) {
-      return '';
+      return null;
     }
-  }
+  };
+  const excerpt = (t) => {
+    const s = String(t || "");
+    return s.length > 120 ? `${s.slice(0, 117).trimEnd()}…` : s;
+  };
+%>
+<div class="sd-chrome sd-page sd-admin-list sd-notify" data-notify-root data-testid="admin-notifications">
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Notifications</h1>
+      <p class="sd-meta">News sent to the singers' phones, and the devices that get it.</p>
+    </div>
+    <span class="sd-status <%= vapid ? 'sd-status--published' : 'sd-status--locked' %>"><%= vapid ? "Phone notifications are on" : "Phone notifications are not set up (VAPID keys)" %></span>
+  </header>
 
-  async function sendTestNotification() {
-    const btn = document.getElementById('btnQuickTest');
-    if (btn) btn.disabled = true;
-    try {
-      const res = await fetch('/api/notifications/test-device', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ device_id: window.BP_DEVICE_ID || '', endpoint: await currentPushEndpoint() })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success) {
-        alert('Test push sent to this device. Check its notification bar.');
-      } else {
-        alert((data.error || 'The test push could not be sent.') + (res.status === 403 ? ' (Turn notifications on for this device in Notification settings.)' : ''));
-      }
-    } catch (err) {
-      alert('Error: ' + err.message);
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
+  <div class="sd-notify__actions">
+    <button type="button" class="sd-btn sd-btn--primary" data-action="notify-new" id="btnToggleCustomNotif"><%- icon("bell", { size: 18 }) %>Send a notification</button>
+    <button type="button" class="sd-btn" data-action="notify-test" id="btnQuickTest" title="A test goes to this device only"><%- icon("phone", { size: 18 }) %>Send a test to this device</button>
+  </div>
 
-  async function deleteNotification(id) {
-    const ok = window.BPSheet
-      ? await window.BPSheet.confirm('Delete this notification?', { isDestructive: true })
-      : confirm('Delete this notification?');
-    if (!ok) return;
-    fetch(`/admin/notifications/${id}/delete`, { method: 'POST' })
-      .then(r => r.json())
-      .then(() => location.reload())
-      .catch(err => alert('Error: ' + err.message));
-  }
-</script>
+  <ul class="sd-console__stats sd-notify__stats" role="list">
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("phone") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= subs.length %></span><span class="sd-console__stat-label"><%= subs.length === 1 ? "device" : "devices" %> signed up</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-rama" aria-hidden="true"><%- icon("bell") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= nativeCount %></span><span class="sd-console__stat-label">get them on the phone</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-other" aria-hidden="true"><%- icon("home") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= inAppCount %></span><span class="sd-console__stat-label">only in the app</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("megaphone") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= sent.length %></span><span class="sd-console__stat-label">sent (the last 100)</span></span></li>
+  </ul>
+
+  <section class="sd-admin-list__section" aria-labelledby="sentTitle">
+    <h2 class="sd-console__heading" id="sentTitle">Sent</h2>
+    <% if (sent.length) { %>
+    <ul class="sd-card sd-list" role="list">
+      <% sent.forEach((n) => { const d = deliveryOf(n); %>
+      <li class="sd-row">
+        <div class="sd-row__main sd-admin-list__row">
+          <span class="sd-tile-icon sd-tone-<%= n.type === 'test' ? 'other' : 'sai' %>" aria-hidden="true"><%- icon(n.type === "test" ? "phone" : "bell") %></span>
+          <div class="sd-row__body">
+            <span class="sd-news__tags"><span class="sd-status <%= n.type === 'test' ? 'sd-status--locked' : 'sd-status--published' %>"><%= String(n.type || "").replace(/_/g, " ") %></span><span class="sd-caption"><%= when(n.created_at, true) %></span></span>
+            <span class="sd-news__title"><%= n.title %></span>
+            <% if (n.body) { %><span class="sd-news__text"><%= excerpt(n.body) %></span><% } %>
+            <% if (d && d.total) { %>
+            <span class="sd-caption sd-notify__delivery" data-role="push-delivery"><% if (d.finishedAt) { %>Push: <%= d.sent || 0 %> of <%= d.total %> sent<% if (d.failed) { %> · <%= d.failed %> failed<% } %><% if (d.gone) { %> · <%= d.gone %> expired (in the app only now)<% } %><% if (d.inAppOnly) { %> · <%= d.inAppOnly %> in the app only<% } %><% } else { %>Push: sending to <%= d.total %> device(s)…<% } %></span>
+            <% } %>
+          </div>
+          <div class="sd-admin-list__actions">
+            <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="notify-delete" data-id="<%= n.id %>"><%- icon("trash", { size: 16 }) %>Delete</button>
+          </div>
+        </div>
+      </li>
+      <% }) %>
+    </ul>
+    <% } else { %>
+    <div class="sd-card sd-empty"><p class="sd-subheading">Nothing sent yet</p></div>
+    <% } %>
+  </section>
+
+  <section class="sd-admin-list__section" aria-labelledby="devicesTitle">
+    <h2 class="sd-console__heading" id="devicesTitle">Devices</h2>
+    <% if (subs.length) { %>
+    <div class="sd-card sd-notify__devices">
+      <table class="sd-table">
+        <caption class="sd-visually-hidden">The devices that get notifications</caption>
+        <thead><tr><th scope="col">Singer</th><th scope="col">Device</th><th scope="col">How</th><th scope="col">State</th><th scope="col">Since</th></tr></thead>
+        <tbody>
+          <% subs.forEach((s) => { const isNative = Boolean(s.endpoint && !String(s.endpoint).startsWith("in_app_") && s.p256dh && s.auth); %>
+          <tr>
+            <td data-label="Singer"><strong><%= singerMap[s.singer_id] || "Unknown" %></strong></td>
+            <td data-label="Device"><span class="sd-num sd-notify__device"><%= String(s.device_id || "").slice(0, 16) %>…</span></td>
+            <td data-label="How"><span class="sd-status <%= isNative ? 'sd-status--published' : 'sd-status--locked' %>"><%= isNative ? "On the phone" : "In the app only" %></span></td>
+            <td data-label="State"><%= s.enabled ? "On" : "Off" %></td>
+            <td data-label="Since"><%= when(s.created_at, false) %></td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <% } else { %>
+    <div class="sd-card sd-empty"><p class="sd-subheading">No device has signed up yet</p><p class="sd-meta">A singer turns notifications on in Reminders.</p></div>
+    <% } %>
+  </section>
+
+  <!-- Send a notification. -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="customNotifSheet" aria-labelledby="customNotifTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <h2 class="sd-title-3" id="customNotifTitle" tabindex="-1">Send a notification</h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form class="sd-console__copy-form" id="customNotifForm">
+      <div class="sd-field">
+        <label class="sd-field__label" for="custTitle">Title</label>
+        <input type="text" class="sd-input" id="custTitle" required maxlength="150" placeholder="Practice at 6 PM on Wednesday">
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="custBody">The message</label>
+        <textarea class="sd-input sd-admin-form__text" id="custBody" required rows="3" maxlength="500"></textarea>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="custLink">Opens (optional)</label>
+        <input type="text" class="sd-input" id="custLink" value="/" placeholder="/plan-view" aria-describedby="custLinkHint">
+        <p class="sd-field__hint" id="custLinkHint">A page of the app, such as /plan-view or /submit-form.</p>
+      </div>
+      <fieldset class="sd-notify__audience">
+        <legend class="sd-field__label">To</legend>
+        <% if (canBroadcast) { %>
+        <label class="sd-notify__choice"><input type="radio" name="custTarget" value="all" checked><span>Everyone</span></label>
+        <% } %>
+        <label class="sd-notify__choice"><input type="radio" name="custTarget" value="singer"<%= canBroadcast ? "" : " checked" %>><span>One singer</span></label>
+        <% if (!canBroadcast) { %><p class="sd-field__hint">A notification to everyone is sent by a super admin.</p><% } %>
+      </fieldset>
+      <div class="sd-field" id="singerSelectWrap"<%= canBroadcast ? " hidden" : "" %>>
+        <label class="sd-field__label" for="custSingerId">Which singer</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="custSingerId"<%= canBroadcast ? "" : " required" %>>
+            <option value="">Choose a singer</option>
+            <% (locals.allSingers || []).forEach((s) => { %><option value="<%= s.id %>"><%= s.name %></option><% }) %>
+          </select>
+        </div>
+      </div>
+      <p class="sd-auth__error" id="custFormMsg" role="alert" hidden></p>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="custSubmitBtn">Send it now</button>
+      </div>
+    </form>
+  </dialog>
+</div>
+<script src="/js/admin-notifications.js?v=1"></script>

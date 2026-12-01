@@ -1,75 +1,59 @@
-<div style="margin-bottom: 24px;">
-  <a href="/admin/bulletins" style="color:#4f46e5; text-decoration:none; font-size:14px;">&larr; Back to Bulletins</a>
-</div>
+<%
+  // A bulletin's editor (redesign R4.3; /admin/bulletins/new and /admin/bulletins/:id/edit): its title and words,
+  // its category, whether it is out, until when, pinned or not, and (when publishing) a push to everyone. A plain
+  // form: no script, inline handler or style.
+  const b = locals.bulletin || null;
+  const cats = ["announcement", "update", "event", "bhajan_info"];
+  const status = b ? b.status : "draft";
+%>
+<div class="sd-chrome sd-page sd-admin-form" data-testid="admin-bulletin-form">
+  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-admin-form__back" href="/admin/bulletins"><%- icon("chevron-left", { size: 18 }) %>All bulletins</a>
+  <h1 class="sd-title-2"><%= b ? "Edit the bulletin" : "A new bulletin" %></h1>
 
-<h1 style="margin:0 0 20px; font-size:24px;">
-  <%= bulletin ? 'Edit Bulletin' : 'New Bulletin' %>
-</h1>
-
-<form class="admin-bulletin-form" method="POST"
-  action="<%= bulletin ? `/admin/bulletins/${bulletin.id}` : '/admin/bulletins' %>">
-  <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-  <div class="form-group">
-    <label for="bulletinTitle">Title *</label>
-    <input type="text" id="bulletinTitle" name="title" required maxlength="200"
-      value="<%= bulletin ? bulletin.title : '' %>" placeholder="Enter bulletin title">
-  </div>
-
-  <div class="form-group">
-    <label for="bulletinContent">Content *</label>
-    <textarea id="bulletinContent" name="content" required maxlength="5000"
-      placeholder="Enter the bulletin content. Use line breaks for formatting."><%= bulletin ? bulletin.content : '' %></textarea>
-  </div>
-
-  <div class="form-group">
-    <label for="bulletinCategory">Category</label>
-    <select id="bulletinCategory" name="category">
-      <% const cats=['announcement', 'update' , 'event' , 'bhajan_info' ]; %>
-        <% cats.forEach(function(c) { %>
-          <% const info=CATEGORY_INFO[c]; %>
-            <option value="<%= c %>" <%=(bulletin && bulletin.category===c) ? 'selected' : (!bulletin &&
-              c==='announcement' ? 'selected' : '' ) %>>
-                <%= info.label %>
-            </option>
-            <% }); %>
-    </select>
-  </div>
-
-  <div class="form-group">
-    <label for="bulletinStatus">Status</label>
-    <select id="bulletinStatus" name="status">
-      <option value="draft" <%=(bulletin && bulletin.status==='draft' ) ? 'selected' : (!bulletin ? 'selected' : '' ) %>>Draft</option>
-      <option value="published" <%=(bulletin && bulletin.status==='published' ) ? 'selected' : '' %>>Published</option>
-    </select>
-  </div>
-
-  <div class="form-group">
-    <label for="bulletinExpiry">Expiry Date (optional)</label>
-    <input type="datetime-local" id="bulletinExpiry" name="expires_at"
-      value="<%= bulletin && bulletin.expires_at ? toDateTimeInputValue(bulletin.expires_at) : '' %>">
-  </div>
-
-  <div class="form-group">
-    <div class="checkbox-group">
-      <input type="checkbox" id="bulletinPinned" name="is_pinned" <%=(bulletin && bulletin.is_pinned) ? 'checked' : ''
-        %>>
-      <label for="bulletinPinned" style="margin-bottom:0;">Pin this bulletin</label>
+  <form class="sd-card sd-card--pad sd-admin-form__card" method="POST" action="<%= b ? `/admin/bulletins/${b.id}` : '/admin/bulletins' %>">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+    <div class="sd-field">
+      <label class="sd-field__label" for="bulletinTitle">Title</label>
+      <input type="text" class="sd-input" id="bulletinTitle" name="title" required maxlength="200" value="<%= b ? b.title : '' %>">
     </div>
-  </div>
-
-  <% if (!bulletin || bulletin.status !=='published' ) { %>
-    <div class="form-group">
-      <div class="checkbox-group">
-        <input type="checkbox" id="bulletinNotify" name="send_notification">
-        <label for="bulletinNotify" style="margin-bottom:0;">Also send push notification when publishing</label>
+    <div class="sd-field">
+      <label class="sd-field__label" for="bulletinContent">The words</label>
+      <textarea class="sd-input sd-admin-form__text" id="bulletinContent" name="content" required maxlength="5000" rows="8" aria-describedby="bulletinContentHint"><%= b ? b.content : '' %></textarea>
+      <p class="sd-field__hint" id="bulletinContentHint">Line breaks show as they are typed.</p>
+    </div>
+    <div class="sd-admin-form__pair">
+      <div class="sd-field">
+        <label class="sd-field__label" for="bulletinCategory">Category</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="bulletinCategory" name="category">
+            <% cats.forEach((c) => { %>
+            <option value="<%= c %>"<%= (b ? b.category === c : c === "announcement") ? " selected" : "" %>><%= CATEGORY_INFO[c].label %></option>
+            <% }) %>
+          </select>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="bulletinStatus">Shown to everyone?</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="bulletinStatus" name="status">
+            <option value="draft"<%= status === "draft" ? " selected" : "" %>>Not yet (a draft)</option>
+            <option value="published"<%= status === "published" ? " selected" : "" %>>Yes, published</option>
+          </select>
+        </div>
       </div>
     </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="bulletinExpiry">Shown until (optional)</label>
+      <input type="datetime-local" class="sd-input" id="bulletinExpiry" name="expires_at" value="<%= b && b.expires_at ? toDateTimeInputValue(b.expires_at) : '' %>" aria-describedby="bulletinExpiryHint">
+      <p class="sd-field__hint" id="bulletinExpiryHint">India time. Empty: until it is archived.</p>
+    </div>
+    <label class="sd-toggle"><input type="checkbox" id="bulletinPinned" name="is_pinned"<%= b && b.is_pinned ? " checked" : "" %>><span>Pin it: first on Home and the bulletins page</span></label>
+    <% if (!b || b.status !== "published") { %>
+    <label class="sd-toggle"><input type="checkbox" id="bulletinNotify" name="send_notification"><span>Also send a notification to everyone when it is published</span></label>
     <% } %>
-
-      <div class="form-actions">
-        <button type="submit" class="btn-save">
-          <%= bulletin ? 'Update Bulletin' : 'Create Bulletin' %>
-        </button>
-        <a href="/admin/bulletins" class="btn-cancel">Cancel</a>
-      </div>
-</form>
+    <div class="sd-admin-form__actions">
+      <a class="sd-btn" href="/admin/bulletins">Cancel</a>
+      <button type="submit" class="sd-btn sd-btn--primary"><%= b ? "Save the bulletin" : "Create the bulletin" %></button>
+    </div>
+  </form>
+</div>

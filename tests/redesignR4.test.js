@@ -225,3 +225,132 @@ test("R4.2: the session console: banner, numbers, the lineup in order, the check
   await BhajanSubmission.destroy({ where: { id: rows.map((r) => r.id) } });
   await away.destroy();
 });
+
+test("R4.3: the Sessions page: the month's calendar, what each day holds, a day's sheet and the copy sheet", async () => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const SessionPermission = require("../models/SessionPermission");
+  const rows = await BhajanSubmission.bulkCreate([
+    { session_date: "2027-03-04", singer_name: "R43 One", gender: "Male", title: "R43 First", deity: "Ganesha", scale: "5", speed: "Medium" },
+    { session_date: "2027-03-04", singer_name: "R43 Two", gender: "Female", title: "R43 Second", deity: "Sai", scale: "5", speed: "Fast" }
+  ]);
+  const special = await SessionPermission.create({ date: "2027-03-13", type: "special", description: "R43 <Akhanda> bhajan" });
+  const agent = await superAdmin();
+  const res = await agent.get("/admin?month=3&year=2027");
+  assert.equal(res.status, 200);
+  const start = res.text.indexOf('<div class="sd-chrome sd-page sd-dash" data-dashboard-root data-testid="admin-dashboard">');
+  assert.ok(start > 0, "the Sessions page");
+  const page = res.text.slice(start, res.text.indexOf('<script src="/js/admin-dashboard.js', start));
+  noInline(page, "the Sessions page");
+  assert.match(res.text, /<script src="\/js\/admin-dashboard\.js\?v=\d+"><\/script>/);
+  assert.match(page, /<h1 class="sd-console__date" id="dashTitle">March 2027<\/h1>/);
+  assert.match(page, /Open-Slot Reminder \(\d+\)/);
+  assert.match(page, /<span class="sd-console__stat-value sd-num">1<\/span><span class="sd-console__stat-label">session this month<\/span>/);
+  assert.match(page, /<span class="sd-console__stat-value sd-num">2<\/span><span class="sd-console__stat-label">bhajans marked this month<\/span>/);
+  assert.match(page, /href="\/admin\?month=2&amp;year=2027">/, "the month before");
+  assert.match(page, /href="\/admin\?month=4&amp;year=2027">/, "the month after");
+
+  // Every day of March is a button naming its whole date and what it holds (its visible words, with the rest of
+  // the date unseen); the weekdays are for the eye.
+  assert.equal((page.match(/data-action="dash-day" data-date="2027-03-\d\d"/g) || []).length, 31);
+  assert.equal((page.match(/sd-dash__day--empty/g) || []).length, 1, "March 2027 starts on a Monday");
+  assert.match(page, /<div class="sd-dash__week" aria-hidden="true">/);
+  assert.doesNotMatch(page, /<button[^>]*aria-label=/, "no names that differ from the words shown");
+  const nameOf = (date) => {
+    const at = page.indexOf(`data-date="${date}"`);
+    const button = page.slice(page.lastIndexOf("<button", at), page.indexOf("</button>", at));
+    return button.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  };
+  assert.equal(nameOf("2027-03-04"), "Thursday 4 March 2027: 2 bhajans");
+  assert.equal(nameOf("2027-03-13"), "Saturday 13 March 2027: Special (R43 &lt;Akhanda&gt; bhajan)");
+  assert.equal(nameOf("2027-03-11"), "Thursday 11 March 2027: Thursday");
+  assert.equal(nameOf("2027-03-02"), "Tuesday 2 March 2027");
+  assert.match(page, /class="sd-dash__day sd-dash__day--marked" data-action="dash-day" data-date="2027-03-04" data-perm="" data-desc="" data-count="2" data-label="Thursday 4 March 2027">/);
+  assert.match(page, /class="sd-dash__day sd-dash__day--special" data-action="dash-day" data-date="2027-03-13" data-perm="special" data-desc="R43 &lt;Akhanda&gt; bhajan"/);
+  assert.match(page, /class="sd-dash__day sd-dash__day--thursday" data-action="dash-day" data-date="2027-03-11"/, "a coming Thursday");
+
+  // A day's sheet and the copy sheet (a real form, confirmed, with its token).
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-console-sheet" id="daySheet" aria-labelledby="daySheetTitle">/);
+  assert.match(page, /data-action="dash-kind" data-kind="special">/);
+  assert.match(page, /data-action="dash-kind" data-kind="festival">/);
+  assert.match(page, /data-action="dash-kind" data-kind="clear" id="daySheetClear">/);
+  assert.match(page, /<form class="sd-console__copy-form" method="POST" action="\/admin\/copy-session" data-confirm="[^"]+">\s*<input type="hidden" name="_csrf" value="[^"]+">/);
+  assert.match(page, /<input type="date" class="sd-input" id="copySourceDate" name="source_date" required>/);
+  assert.match(page, /<input type="date" class="sd-input" id="copyTargetDate" name="target_date" required>/);
+  assert.doesNotMatch(res.text, /missingBhajanModal|adminDateModal|copySessionModal/, "the old modals are gone");
+
+  await BhajanSubmission.destroy({ where: { id: rows.map((r) => r.id) } });
+  await special.destroy();
+});
+
+// A page's own part: from its root to the end of the page body (the frame and the layout around it are checked
+// elsewhere).
+function partOf(text, rootStart) {
+  const from = text.indexOf(rootStart);
+  assert.ok(from > 0, rootStart);
+  return text.slice(from, text.indexOf("</main>", from));
+}
+
+test("R4.3: the bulletins for the admins: each with its state, pin, publish and archive; the editor is a plain form", async () => {
+  const Bulletin = require("../models/Bulletin");
+  const [pinned, draft] = await Bulletin.bulkCreate([
+    { title: "R43 Pinned <News>", content: "Words", category: "event", status: "published", is_pinned: true, published_at: new Date() },
+    { title: "R43 A draft", content: "Later", category: "update", status: "draft", is_pinned: false }
+  ]);
+  const agent = await superAdmin();
+  const list = await agent.get("/admin/bulletins");
+  assert.equal(list.status, 200);
+  const page = partOf(list.text, '<div class="sd-chrome sd-page sd-admin-list" data-bulletins-root data-testid="admin-bulletins">');
+  noInline(page.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/bulletins");
+  assert.match(page, /<script src="\/js\/admin-bulletins\.js\?v=\d+"><\/script>/);
+  const rowOf = (b) => {
+    const at = page.indexOf(`href="/admin/bulletins/${b.id}/edit"`);
+    return page.slice(page.lastIndexOf("<li", at), page.indexOf("</li>", at));
+  };
+  const one = rowOf(pinned);
+  assert.match(one, /<span class="sd-tile-icon sd-tone-devi" aria-hidden="true">/);
+  assert.match(one, /<span class="sd-status sd-status--published">Published<\/span>/);
+  assert.match(one, /R43 Pinned &lt;News&gt;/);
+  assert.match(one, new RegExp(`data-action="bulletin-pin" data-id="${pinned.id}" aria-pressed="true">.*Unpin</button>`));
+  assert.match(one, new RegExp(`data-action="bulletin-publish" data-id="${pinned.id}">Unpublish</button>`));
+  assert.match(one, new RegExp(`<form method="POST" action="/admin/bulletins/${pinned.id}/delete" data-confirm="[^"]+">\\s*<input type="hidden" name="_csrf" value="[^"]+">`));
+  assert.match(rowOf(draft), /<span class="sd-status sd-status--locked">Draft<\/span>/);
+  assert.match(rowOf(draft), new RegExp(`data-action="bulletin-publish" data-id="${draft.id}">Publish</button>`));
+
+  for (const url of ["/admin/bulletins/new", `/admin/bulletins/${pinned.id}/edit`]) {
+    const form = await agent.get(url);
+    assert.equal(form.status, 200, url);
+    const part = partOf(form.text, '<div class="sd-chrome sd-page sd-admin-form" data-testid="admin-bulletin-form">');
+    noInline(part, url);
+    assert.doesNotMatch(part, /<script/, `${url}: no script`);
+    for (const [id, label] of [["bulletinTitle", "Title"], ["bulletinContent", "The words"], ["bulletinCategory", "Category"], ["bulletinStatus", "Shown to everyone?"], ["bulletinExpiry", "Shown until (optional)"]]) {
+      assert.ok(part.includes(`<label class="sd-field__label" for="${id}">${label}</label>`), `${url}: ${label}`);
+    }
+    assert.match(part, /<input type="hidden" name="_csrf" value="[^"]+">/);
+  }
+  await Bulletin.destroy({ where: { id: [pinned.id, draft.id] } });
+});
+
+test("R4.3: notifications for the admins: send (everyone for super admins only), a test to this device, sent and devices", async () => {
+  const agent = await superAdmin();
+  const res = await agent.get("/admin/notifications");
+  assert.equal(res.status, 200);
+  const page = partOf(res.text, '<div class="sd-chrome sd-page sd-admin-list sd-notify" data-notify-root data-testid="admin-notifications">');
+  noInline(page.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/notifications");
+  assert.match(page, /<script src="\/js\/admin-notifications\.js\?v=\d+"><\/script>/);
+  assert.match(page, /data-action="notify-new" id="btnToggleCustomNotif">/);
+  assert.match(page, /data-action="notify-test" id="btnQuickTest"/);
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-console-sheet" id="customNotifSheet" aria-labelledby="customNotifTitle">/);
+  assert.match(page, /<input type="radio" name="custTarget" value="all" checked><span>Everyone<\/span>/);
+  assert.match(page, /<div class="sd-field" id="singerSelectWrap" hidden>/);
+  assert.match(page, /<label class="sd-field__label" for="custSingerId">Which singer<\/label>/);
+  assert.match(page, /<h2 class="sd-console__heading" id="sentTitle">Sent<\/h2>/);
+  assert.match(page, /<h2 class="sd-console__heading" id="devicesTitle">Devices<\/h2>/);
+
+  const regular = await regularAdmin();
+  const theirs = await regular.get("/admin/notifications");
+  const theirPage = partOf(theirs.text, 'data-notify-root');
+  assert.doesNotMatch(theirPage, /value="all"/, "everyone is not offered");
+  assert.match(theirPage, /<input type="radio" name="custTarget" value="singer" checked><span>One singer<\/span>/);
+  assert.match(theirPage, /<div class="sd-field" id="singerSelectWrap">/);
+  assert.match(theirPage, /<select class="sd-select" id="custSingerId" required>/);
+});

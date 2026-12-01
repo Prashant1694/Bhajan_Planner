@@ -244,12 +244,6 @@ function initAdminPortal() {
     console.warn("initPageEnhancements error:", err);
   }
 
-  if (
-    new URLSearchParams(window.location.search).get("copy") === "true" &&
-    typeof openCopySessionModal === "function"
-  ) {
-    setTimeout(openCopySessionModal, 0);
-  }
 
   // Drag & Drop Sequence Reordering (Admin Date View)
   const sortableBody = document.getElementById("sortable-body");
@@ -366,58 +360,6 @@ function filterTable() {
   }, 200);
 }
 window.filterTable = filterTable;
-
-// Admin Calendar Modal Logic
-let currentAdminDate = null;
-
-function openAdminDateModal(date, type, description) {
-  currentAdminDate = date;
-  document.getElementById("adminModalDate").textContent = "Manage " + date;
-  document.getElementById("permDescription").value = description || "";
-  document.getElementById("adminDateModal").classList.add("show");
-}
-window.openAdminDateModal = openAdminDateModal;
-
-function closeAdminModal() {
-  document.getElementById("adminDateModal")?.classList.remove("show");
-}
-window.closeAdminModal = closeAdminModal;
-
-function viewAdminDate() {
-  if (currentAdminDate) window.location.href = "/admin/date/" + currentAdminDate;
-}
-window.viewAdminDate = viewAdminDate;
-
-function updatePermission(type) {
-  if (!currentAdminDate) return;
-  const description = document.getElementById("permDescription").value.trim();
-
-  if (type !== "clear" && !description) {
-    alert("Description is mandatory for Special/Festival sessions.");
-    return;
-  }
-
-  fetch("/admin/permission", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ date: currentAdminDate, type, description })
-  })
-    .then((res) => {
-      if (res.status === 401) {
-        alert("Your admin session has expired. Please log in again.");
-        window.location.href = "/admin-login";
-        return null;
-      }
-      return res.json();
-    })
-    .then((data) => {
-      if (!data) return;
-      if (data.success) location.reload();
-      else alert(data.error || "Error updating permission");
-    })
-    .catch((err) => alert("Network error updating permission: " + err.message));
-}
-window.updatePermission = updatePermission;
 
 // Missing Bhajan Catcher Modals
 function openMissingBhajanModal(title) {
@@ -760,40 +702,7 @@ function editSinger(id, currentName) {
 }
 window.editSinger = editSinger;
 
-function openCopySessionModal() {
-  document.getElementById("copySessionModal")?.classList.add("show");
-}
-window.openCopySessionModal = openCopySessionModal;
 
-function closeCopySessionModal() {
-  document.getElementById("copySessionModal")?.classList.remove("show");
-}
-window.closeCopySessionModal = closeCopySessionModal;
-
-function submitCopySession() {
-  const source_date = document.getElementById("copySourceDate")?.value;
-  const target_date = document.getElementById("copyTargetDate")?.value;
-  if (!source_date || !target_date) {
-    alert("Please choose both dates.");
-    return;
-  }
-  const form = document.createElement("form");
-  form.method = "POST";
-  form.action = "/admin/copy-session";
-  [
-    ["source_date", source_date],
-    ["target_date", target_date]
-  ].forEach(([name, value]) => {
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = name;
-    input.value = value;
-    form.appendChild(input);
-  });
-  document.body.appendChild(form);
-  form.submit();
-}
-window.submitCopySession = submitCopySession;
 
 // Real-time Activity & Presence Heartbeat (skips when tab is hidden)
 (function () {
