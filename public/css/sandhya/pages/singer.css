@@ -2968,6 +2968,32 @@ a.sd-reports__ticket-title[href] {
   justify-self: start;
 }
 
+/* Admin sign-in (views/admin-login.ejs, R4.7): the forgotten-password link and the line between the two ways in. */
+.sd-auth__link {
+  justify-self: start;
+  color: var(--sd-primary);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-auth__or {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  margin: 0;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-auth__or::before,
+.sd-auth__or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--sd-line);
+}
+
 /* ---------- A Sandhya page in the old frame (layouts/main.ejs: the error page, the recovery steps; R3.4-R3.5) ---------- */
 /* The old frame's paper and its warm wash give way to Sandhya's background, until R6 retires the old frame. */
 body:not(.shell-body):has(.sd-state, .sd-auth) {

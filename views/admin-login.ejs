@@ -1,142 +1,48 @@
-<%# Admin Login — vertically & horizontally centered with bokeh bg effect %>
-<%# All styles live in style.css (.login-fullscreen, .login-card, .bokeh-*) %>
+<%
+  // Admin sign-in (redesign R4.7; /admin-login): a username and password, or the Google account linked to the admin
+  // account. A forgotten password has its own steps (/forgot-password). The password form needs no script; Google's
+  // button is public/js/admin-login.js. No inline script, handler or style.
+  const nextPath = typeof next !== "undefined" && next ? next : "/admin";
+  const typed = locals.username || "";
+%>
+<div class="sd-chrome sd-page sd-auth" data-testid="admin-login">
+  <div class="sd-card sd-card--pad sd-auth__card">
+    <header class="sd-auth__head">
+      <span class="sd-tile-icon sd-tone-shiva" aria-hidden="true"><%- icon("shield") %></span>
+      <p class="sd-label">Admins</p>
+      <h1 class="sd-title-2">Sign in</h1>
+      <p class="sd-meta">To plan the sessions and look after the app.</p>
+    </header>
 
-<div class="login-fullscreen">
-
-  <%# Animated bokeh orbs (appear subtly; intensify on hover of the whole area) %>
-  <span class="bokeh bokeh-1" aria-hidden="true"></span>
-  <span class="bokeh bokeh-2" aria-hidden="true"></span>
-  <span class="bokeh bokeh-3" aria-hidden="true"></span>
-
-  <div class="container login-card">
-
-    <h2 class="login-heading">
-      Admin Login
-    </h2>
-
-    <% if (error) { %>
-      <div class="alert-error">
-        <%= error %>
-      </div>
+    <% if (locals.error) { %>
+    <p class="sd-auth__error" role="alert"><%= error %></p>
     <% } %>
 
-    <form method="post" action="/admin-login" target="_top">
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-      <input type="hidden" name="next" value="<%= typeof next !== 'undefined' && next ? next : '/admin' %>" />
-
-      <div class="form-group">
-        <label for="username">User ID</label>
-        <input
-          id="username"
-          type="text"
-          name="username"
-          value="<%= typeof username !== 'undefined' ? username : '' %>"
-          required
-          autocomplete="username"
-        />
+    <form class="sd-auth__form" id="adminLoginForm" method="post" action="/admin-login" target="_top">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="next" value="<%= nextPath %>">
+      <div class="sd-field">
+        <label class="sd-field__label" for="username">Username</label>
+        <input class="sd-input" id="username" type="text" name="username" value="<%= typed %>" required autocomplete="username" autocapitalize="none" spellcheck="false"<%= typed ? "" : " autofocus" %>>
       </div>
-
-      <div class="form-group">
-        <label for="password">Password</label>
-        <input
-          id="password"
-          type="password"
-          name="password"
-          required
-          autocomplete="current-password"
-        />
+      <div class="sd-field">
+        <label class="sd-field__label" for="password">Password</label>
+        <input class="sd-input" id="password" type="password" name="password" required autocomplete="current-password"<%= typed ? " autofocus" : "" %>>
       </div>
-
-      <button
-        type="submit"
-        class="submit-btn"
-        style="width:100%; margin-top:8px;">
-        Login
-      </button>
-
+      <button type="submit" class="sd-btn sd-btn--primary sd-btn--block">Sign in</button>
     </form>
+    <a class="sd-auth__link" href="/forgot-password">Forgotten your password?</a>
 
-    <div class="forgot-password">
-      <a href="/forgot-password">Forgot Password?</a>
-    </div>
-
-    <% if (googleClientId) { %>
-
-      <div class="login-divider">
-        <span>or</span>
-      </div>
-
-      <div id="google-signin-button"></div>
-
-      <p id="google-login-error" class="google-login-error"></p>
-
+    <% if (locals.googleClientId) { %>
+    <p class="sd-auth__or"><span>or</span></p>
+    <div class="sd-auth__google" id="adminGoogleButton" data-client-id="<%= googleClientId %>"></div>
+    <p class="sd-auth__error" id="adminGoogleError" role="alert" hidden></p>
     <% } %>
 
-    <div style="text-align:center; margin-top:20px;">
-      <a
-        href="/"
-        style="color:var(--muted); text-decoration:none; font-size:14px;">
-        ← Back to Home
-      </a>
-    </div>
-
-  </div><%# /.container.login-card %>
-
-</div><%# /.login-fullscreen %>
-
-
-<% if (googleClientId) { %>
-<script>
-
-async function handleGoogleCredential(response) {
-  const errorEl = document.getElementById('google-login-error');
-  errorEl.textContent = '';
-  try {
-    const result = await fetch('/auth/google', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-csrf-token': '<%= typeof csrfToken !== "undefined" ? csrfToken : "" %>'
-      },
-      body: JSON.stringify({ credential: response.credential })
-    });
-    const data = await result.json();
-    if (!result.ok || !data.success) {
-      errorEl.textContent = data.error || 'Google login failed.';
-      return;
-    }
-    try {
-      localStorage.setItem('bp_is_admin', 'true');
-      if (data.admin) {
-        if (data.admin.displayName) localStorage.setItem('bp_admin_name', data.admin.displayName);
-        if (data.admin.role) localStorage.setItem('bp_admin_role', data.admin.role);
-      }
-    } catch (_) {}
-    if (window.top && window.top !== window) {
-      window.top.location.href = data.redirect || '/admin';
-    } else {
-      window.location.href = data.redirect || '/admin';
-    }
-  } catch (err) {
-    console.error(err);
-    errorEl.textContent = 'Google login failed. Please try again.';
-  }
-}
-
-window.addEventListener('load', () => {
-  google.accounts.id.initialize({
-    client_id: <%- safeJson(googleClientId) %>,
-    callback: handleGoogleCredential,
-    auto_select: false
-  });
-  google.accounts.id.renderButton(
-    document.getElementById('google-signin-button'),
-    { type: 'standard', theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 320 }
-  );
-});
-
-</script>
-<% } %>
-
+    <a class="sd-btn sd-btn--ghost sd-btn--sm sd-auth__back" href="/"><%- icon("chevron-left", { size: 18 }) %>The singers' app</a>
+  </div>
+</div>
+<% if (locals.googleClientId) { %>
+<script src="/js/admin-login.js?v=1"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<% } %>

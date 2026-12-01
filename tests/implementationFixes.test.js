@@ -36,7 +36,7 @@ async function loginAsSuperAdmin() {
       _csrf: csrf
     });
   assert.strictEqual(postRes.status, 200);
-  assert.ok(postRes.text.includes("window.location.href = \"/admin\""), "Super admin login must succeed");
+  assert.ok(postRes.text.includes('data-handoff="in" data-target="/admin"'), "Super admin login must succeed (the hand-off page, redesign R4.7)");
   return agent;
 }
 

@@ -12,7 +12,7 @@ const { app } = require("../app");
 test("GET /admin-login returns 200 with login form", async () => {
   const res = await request(app).get("/admin-login");
   assert.strictEqual(res.status, 200);
-  assert.ok(res.text.includes("Admin Login"));
+  assert.ok(res.text.includes('<h1 class="sd-title-2">Sign in</h1>'), "the sign-in page (redesign R4.7)");
 });
 
 test("GET /admin without session redirects to login", async () => {
@@ -36,7 +36,7 @@ test("POST /logout clears session and redirects via script", async () => {
   const res = await agent.post("/logout").set("X-CSRF-Token", csrfToken);
 
   assert.strictEqual(res.status, 200);
-  assert.ok(res.text.includes("Logging out..."));
+  assert.ok(res.text.includes("<title>Signing out…</title>"), "the hand-off page (redesign R4.7)");
 });
 
 test("POST /admin-login with invalid credentials fails", async () => {

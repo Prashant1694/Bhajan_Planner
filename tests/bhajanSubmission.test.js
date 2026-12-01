@@ -230,7 +230,7 @@ test("Admin session view renders _csrf in delete forms and POST /admin/delete/:i
         password: process.env.SUPER_ADMIN_PASS || "TestAdmin#12345"
       });
     assert.strictEqual(loginRes.status, 200, "Admin login should succeed with 200 interstitial redirect");
-    assert.ok(loginRes.text.includes("Logging in..."), "Admin login response should confirm login");
+    assert.ok(loginRes.text.includes("<title>Signing in…</title>"), "Admin login response should confirm login (the hand-off page, redesign R4.7)");
 
     const sessionViewRes = await agent.get(`/admin/date/${sessionDate}`);
     assert.strictEqual(sessionViewRes.status, 200);

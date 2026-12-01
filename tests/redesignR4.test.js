@@ -661,3 +661,71 @@ test("R4: every select box on a Sandhya page carries its arrow (the select hides
   }
   assert.deepEqual(bare, [], "select boxes without their arrow");
 });
+
+test("R4.7: admin sign-in on Sandhya, Google's button only where it works, and no inline script signing in or out", async () => {
+  const page = await request(app).get("/admin-login");
+  assert.equal(page.status, 200);
+  // The card, up to its last link (the old frame around it has no <main>).
+  const from = page.text.indexOf('<div class="sd-chrome sd-page sd-auth" data-testid="admin-login">');
+  assert.ok(from > 0, "the sign-in card");
+  const login = page.text.slice(from, page.text.indexOf("The singers' app</a>", from));
+  noInline(login, "/admin-login");
+  assert.doesNotMatch(login, /<script>/);
+  assert.match(login, /<label class="sd-field__label" for="username">Username<\/label>/);
+  assert.match(login, /<input class="sd-input" id="password" type="password" name="password" required autocomplete="current-password">/);
+  assert.match(login, /<a class="sd-auth__link" href="\/forgot-password">Forgotten your password\?<\/a>/);
+
+  // Signing in: the hand-off page has no inline script; its script keeps the name and goes on to a page of this app.
+  const agent = request.agent(app).set("X-Forwarded-For", "10.41.0.7");
+  const form = await agent.get("/admin-login?next=/admin/bulletins");
+  const signedIn = await agent
+    .post("/admin-login")
+    .type("form")
+    .send({ username: process.env.SUPER_ADMIN_USER, password: process.env.SUPER_ADMIN_PASS, next: "/admin/bulletins", _csrf: csrfOf(form.text) });
+  assert.equal(signedIn.status, 200);
+  assert.match(signedIn.text, /<body data-handoff="in" data-target="\/admin\/bulletins" data-name="[^"]+" data-role="super_admin">/);
+  assert.match(signedIn.text, /<script src="\/js\/admin-handoff\.js\?v=\d+"><\/script>/);
+  assert.doesNotMatch(signedIn.text, /<script>/);
+  const csrf = csrfOf((await agent.get("/admin/bulletins")).text);
+  const out = await agent.post("/logout").set("X-CSRF-Token", csrf);
+  assert.equal(out.status, 200);
+  assert.match(out.text, /<body data-handoff="out" data-target="\/"/);
+  assert.doesNotMatch(out.text, /<script>/);
+  const handoff = require("fs").readFileSync(require("path").join(__dirname, "../public/js/admin-handoff.js"), "utf8");
+  assert.match(handoff, /if \(!target\.startsWith\("\/"\) \|\| target\.startsWith\("\/\/"\)\) target = "\/";/, "only a page of this app");
+});
+
+test("R4.8: no admin page has an inline script, handler or style attribute (the studio is R5's)", async () => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const Bulletin = require("../models/Bulletin");
+  const entry = await BhajanSubmission.create({ session_date: "2025-01-23", singer_name: "R48 Singer", gender: "Male", title: "R48 Bhajan", deity: "Sai", scale: "5", speed: "Medium" });
+  const bulletin = await Bulletin.create({ title: "R48 Bulletin", content: "Words", category: "event", status: "draft" });
+  const agent = await superAdmin();
+  const pages = [
+    "/admin", "/admin/date/2025-01-23", `/admin/edit/${entry.id}`, "/admin/missing-bhajans", "/admin/archived-master-bhajans",
+    "/admin/activity-logs", "/admin/audit-log", "/admin/rules", "/admin/import-sessions", "/admin/admin-users",
+    "/admin/admin-users/new", "/admin/analytics", "/admin/singers", "/admin/bulletins", "/admin/bulletins/new",
+    `/admin/bulletins/${bulletin.id}/edit`, "/admin/notifications", "/admin/reports", "/admin/search?q=sai",
+    "/admin/download-backup", "/admin/danger-reset-history", "/admin/diwali", "/admin/diwali/entry",
+    "/admin/diwali/import", "/admin/diwali/sequence/editor", "/admin/design", "/admin/date/2026-99-99"
+  ];
+  const problems = [];
+  for (const url of pages) {
+    const res = await agent.get(url);
+    if (![200, 400].includes(res.status)) {
+      problems.push(`${url}: ${res.status}`);
+      continue;
+    }
+    const html = res.text;
+    // Data blocks (type="application/json") are not scripts; every other script has a src.
+    const inlineScripts = [...html.matchAll(/<script\b([^>]*)>/g)].filter(([, attrs]) => !/\bsrc=/.test(attrs) && !/type="application\/(ld\+)?json"/.test(attrs));
+    if (inlineScripts.length) problems.push(`${url}: inline script ${inlineScripts[0][0]}`);
+    const handler = html.match(/<[a-z][^>]*\son[a-z]+=["'][^>]*>/i);
+    if (handler) problems.push(`${url}: handler ${handler[0].slice(0, 120)}`);
+    const style = html.match(/<[a-z][^>]*\sstyle=["'][^>]*>/i);
+    if (style) problems.push(`${url}: style ${style[0].slice(0, 120)}`);
+  }
+  await entry.destroy();
+  await bulletin.destroy();
+  assert.deepEqual(problems, []);
+});

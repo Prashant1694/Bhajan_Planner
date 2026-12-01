@@ -65,7 +65,7 @@ test("Admin auth: session cookie has ~90d validity and persists in SQLite Sessio
     .send({ username, password, _csrf: csrf });
 
   assert.strictEqual(loginRes.status, 200);
-  assert.ok(loginRes.text.includes("window.location.href = \"/admin\""));
+  assert.ok(loginRes.text.includes('data-handoff="in" data-target="/admin"'), "signed in (the hand-off page, redesign R4.7)");
 
   const setCookies = loginRes.headers["set-cookie"] || [];
   const sidCookie = setCookies.find((c) => c.startsWith("connect.sid="));
@@ -153,7 +153,7 @@ test("Admin auth: session cookie has ~90d validity and persists in SQLite Sessio
 
   const logoutRes = await agent2.post("/logout").set("X-CSRF-Token", logoutCsrf).send({});
   assert.strictEqual(logoutRes.status, 200);
-  assert.ok(logoutRes.text.includes("Logging out..."));
+  assert.ok(logoutRes.text.includes("<title>Signing out…</title>"), "the hand-off page (redesign R4.7)");
 
   const afterLogout = await agent2.get("/admin");
   assert.strictEqual(afterLogout.status, 302);

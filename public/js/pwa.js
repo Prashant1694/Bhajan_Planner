@@ -125,7 +125,7 @@
     const manualEl = document.getElementById("pwaManualInstructions");
     const manualText = document.getElementById("pwaManualInstructionsText");
     if (!manualEl) return;
-    manualEl.style.display = "block";
+    manualEl.hidden = false;
     const isInsecure =
       !window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
     if (isInsecure && manualText) {
@@ -149,7 +149,7 @@
     if (isIOS()) {
       const iosEl = document.getElementById("pwaIosInstructions");
       const installBtn = document.getElementById("pwaBtnInstall");
-      if (iosEl) iosEl.style.display = "block";
+      if (iosEl) iosEl.hidden = false;
       if (installBtn) installBtn.style.display = "none";
     } else if (!deferredPrompt) {
       showManualHow();

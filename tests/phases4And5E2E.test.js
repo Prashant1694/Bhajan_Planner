@@ -141,7 +141,9 @@ test("HARD-04: Legacy dev icon redirect & localhost Google OAuth guard", async (
       .get("/admin-login")
       .set("Host", "localhost:8000");
     assert.strictEqual(loginRes.status, 200);
-    assert.ok(!loginRes.text.includes('id="google-signin-button"'));
+    // No Google button where Google sign-in cannot work (redesign R4.7: the button's place is #adminGoogleButton).
+    assert.ok(!loginRes.text.includes('id="adminGoogleButton"'));
+    assert.ok(!loginRes.text.includes("accounts.google.com/gsi/client"), "nor Google's library");
   } finally {
     if (prevGoogleId === undefined) delete process.env.GOOGLE_CLIENT_ID;
     else process.env.GOOGLE_CLIENT_ID = prevGoogleId;

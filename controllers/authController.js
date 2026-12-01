@@ -4,11 +4,7 @@ const AdminUser = require("../models/AdminUser");
 const UserPresence = require("../models/UserPresence");
 const { Op } = require("sequelize");
 const { resolveSingerForAdmin } = require("../middleware/singerAuth");
-const {
-  safeJsonStringify,
-  validatePasswordPolicy,
-  DUMMY_ADMIN_BCRYPT_HASH
-} = require("../services/securityHelpers");
+const { validatePasswordPolicy, DUMMY_ADMIN_BCRYPT_HASH } = require("../services/securityHelpers");
 const { destroyAdminSessions } = require("../services/sessionManager");
 const { invalidateAdminCache, ADMIN_IDLE_MAX_MS } = require("../middleware/auth");
 
@@ -160,21 +156,15 @@ exports.login = async (req, res) => {
     }
 
     await createAdminSession(req, admin);
-    const target = safeJsonStringify(adminNextPath(req));
-
-    return res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Logging in...</title></head><body>
-      <script>
-        try {
-          localStorage.setItem('bp_is_admin', 'true');
-          localStorage.setItem('bp_admin_name', ${safeJsonStringify(admin.display_name || admin.username)});
-          localStorage.setItem('bp_admin_role', ${safeJsonStringify(admin.role || "admin")});
-        } catch(_) {}
-        if (window.top && window.top !== window.self) {
-          window.top.location.href = ${target};
-        } else {
-          window.location.href = ${target};
-        }
-      </script></body></html>`);
+    // The hand-off page keeps the admin's name and role for the app's frame and goes on (redesign R4.7: no inline
+    // script; views/admin-handoff.ejs, public/js/admin-handoff.js).
+    return res.render("admin-handoff", {
+      layout: false,
+      kind: "in",
+      target: adminNextPath(req),
+      name: admin.display_name || admin.username,
+      role: admin.role || "admin"
+    });
   } catch (error) {
     console.error("Admin login failed:", error);
     res.status(500).render("admin-login", {
@@ -317,22 +307,9 @@ exports.logout = async (req, res) => {
     console.error("Logout presence update failed:", err.message);
   }
 
-  const sendLogoutHtml = () => {
-    res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Logging out...</title></head><body>
-    <script>
-      try {
-        localStorage.removeItem('bp_is_admin');
-        localStorage.removeItem('bp_admin_name');
-        localStorage.removeItem('bp_admin_role');
-      } catch(_) {}
-      if (window.top && window.top !== window.self) {
-        window.top.location.href = '/?logged_out=' + Date.now();
-      } else {
-        window.location.href = '/?logged_out=' + Date.now();
-      }
-    </script>
-    </body></html>`);
-  };
+  // The hand-off page forgets the admin's name and role and opens the home page afresh (redesign R4.7: no inline
+  // script; views/admin-handoff.ejs, public/js/admin-handoff.js).
+  const sendLogoutHtml = () => res.render("admin-handoff", { layout: false, kind: "out", target: "/" });
 
   if (req.session) {
     // Preserve an independently PIN-verified 90-day devotee singer session if present

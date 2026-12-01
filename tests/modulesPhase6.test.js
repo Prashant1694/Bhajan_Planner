@@ -591,7 +591,8 @@ test("P6.11: after signing in, an admin lands on the admin page they asked for (
     next: "/admin/singers",
     _csrf: extractCsrf(form.text)
   });
-  assert.match(login.text, /location\.href = "\/admin\/singers"/);
+  // The hand-off page (redesign R4.7) goes on to the page named here.
+  assert.match(login.text, /data-handoff="in" data-target="\/admin\/singers"/);
 
   const other = request.agent(app).set("X-Forwarded-For", "10.61.14.2");
   const otherForm = await other.get("/admin-login?next=" + encodeURIComponent("https://evil.example/admin"));
@@ -601,7 +602,7 @@ test("P6.11: after signing in, an admin lands on the admin page they asked for (
     next: "https://evil.example/admin",
     _csrf: extractCsrf(otherForm.text)
   });
-  assert.match(offsite.text, /location\.href = "\/admin"/, "anything else goes to the dashboard");
+  assert.match(offsite.text, /data-handoff="in" data-target="\/admin"/, "anything else goes to the dashboard");
 });
 
 test("P6.5: a locked session is not offered to singers, and opening it says it is closed", async () => {

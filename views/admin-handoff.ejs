@@ -1,0 +1,18 @@
+<%#
+  The moment between signing in or out and the next page (redesign R4.7): the admin's name and role are kept for the
+  app's frame (or forgotten), then the whole window goes on, even from inside a frame. public/js/admin-handoff.js does
+  it; this page has no inline script, so it works under a strict script policy. Rendered without the layout.
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title><%= kind === "in" ? "Signing in…" : "Signing out…" %></title>
+</head>
+<body data-handoff="<%= kind %>" data-target="<%= target %>" data-name="<%= locals.name || '' %>" data-role="<%= locals.role || '' %>">
+  <p><a href="<%= target %>"><%= kind === "in" ? "Signing in… Continue to the admin pages" : "Signed out. Continue to the app" %></a></p>
+  <script src="/js/admin-handoff.js?v=1"></script>
+</body>
+</html>
