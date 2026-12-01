@@ -228,9 +228,9 @@ test("QW-04, QW-06, POL-01..03: Activity Presence, Missing Catcher Parity, Sessi
   assert.ok(sessRes.text.includes(">Past session</span>"), "a past session says so (redesign R4.2)");
   assert.ok(!sessRes.text.includes("(Thursday)"), "Must not duplicate weekday in header");
 
-  // POL-01 / POL-02: Admin user form renders balanced .admin-card wrappers
+  // POL-01 / POL-02: the administrator's form has its two parts, each a card (redesign R4.4)
   const userFormRes = await agent.get("/admin/admin-users/new");
   assert.strictEqual(userFormRes.status, 200);
-  const openCards = (userFormRes.text.match(/class="admin-card"/g) || []).length;
-  assert.strictEqual(openCards, 2, "Expected 2 .admin-card containers in admin-user-form");
+  const openCards = (userFormRes.text.match(/<section class="sd-card sd-card--pad sd-admin-form__card"/g) || []).length;
+  assert.strictEqual(openCards, 2, "Who they are, and Signing in");
 });

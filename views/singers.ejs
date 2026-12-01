@@ -1,611 +1,226 @@
-<div class="session-unified-page">
+<%
+  // The singers for the admins (redesign R4.4; /admin/singers): everyone who sings, with their voice, how often and
+  // when they last sang, and their PIN; add one, import or export the list, change a name or a voice; super admins
+  // set, change or reset a PIN or give a setup code; a name sung but not in the list can be added. The behaviour is
+  // public/js/admin-singers.js; no inline handler or style.
+  const list = locals.singers || [];
+  const m = locals.metrics || {};
+  const isSuper = Boolean(locals.isSuperAdmin);
+  const token = locals.csrfToken || "";
+  const voiceOf = (g) => (/^f/i.test(String(g || "").trim()) ? "ladies" : /^m/i.test(String(g || "").trim()) ? "gents" : "");
+  const voiceWord = { gents: "Gents", ladies: "Ladies" };
+  const initials = (name) => String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
+  const paused = (s) => Boolean(s.id && s.locked_until && new Date(s.locked_until).getTime() > Date.now());
+  const FILTERS = [
+    ["all", `All ${m.total || 0}`],
+    ["gents", `Gents ${m.male || 0}`],
+    ["ladies", `Ladies ${m.female || 0}`],
+    ["unset", `No voice ${m.missingGender || 0}`],
+    ["pin", `PIN set ${m.pinProtected || 0}`],
+    ["nopin", "No PIN"]
+  ];
+%>
+<div class="sd-chrome sd-page sd-admin-list sd-singers" data-singers-root data-testid="admin-singers">
+  <% if (locals.pinResetSuccess) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %>The singer's PIN was reset.</p><% } %>
+  <% if (locals.pinSetSuccess) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %>The singer's PIN was saved.</p><% } %>
+  <% if (locals.csvImportedMessage) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %>The list was imported: <%= csvImportedMessage %></p><% } %>
+  <% if (locals.errorMessage) { %><p class="sd-card sd-card--pad sd-notice sd-notice--error" role="alert"><%- icon("alert", { size: 18 }) %><%= errorMessage %></p><% } %>
+  <% if (locals.setupCodeNotice) { %>
+  <section class="sd-card sd-card--pad sd-notice sd-singers__code" role="status" aria-labelledby="setupCodeTitle">
+    <p class="sd-subheading" id="setupCodeTitle">A setup code for <%= setupCodeNotice.name %></p>
+    <p class="sd-singers__code-value sd-num" data-role="setup-code"><%= setupCodeNotice.code %></p>
+    <p class="sd-meta">Give it to the singer. On the sign-in page they choose <strong>First time here?</strong>, type it and make their own PIN. It works once, until <%= new Date(setupCodeNotice.expiresAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) %>, and is not shown again.</p>
+  </section>
+  <% } %>
 
-  <!-- ═══ EXECUTIVE HEADER ═══ -->
-  <header class="session-unified-header">
-    <% if (typeof pinResetSuccess !== 'undefined' && pinResetSuccess) { %>
-      <div style="margin-bottom:12px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); color:#065f46; padding:10px 16px; border-radius:8px; display:flex; align-items:center; justify-content:space-between; font-size:13.5px; font-weight:600;">
-        <span style="display:flex; align-items:center; gap:8px;">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-          Singer PIN has been reset successfully.
-        </span>
-        <button type="button" onclick="this.parentElement.remove()" style="background:none; border:none; color:inherit; font-size:18px; cursor:pointer; line-height:1;">&times;</button>
-      </div>
-    <% } %>
-    <% if (typeof pinSetSuccess !== 'undefined' && pinSetSuccess) { %>
-      <div style="margin-bottom:12px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); color:#065f46; padding:10px 16px; border-radius:8px; display:flex; align-items:center; justify-content:space-between; font-size:13.5px; font-weight:600;">
-        <span style="display:flex; align-items:center; gap:8px;">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-          Singer PIN has been saved successfully.
-        </span>
-        <button type="button" onclick="this.parentElement.remove()" style="background:none; border:none; color:inherit; font-size:18px; cursor:pointer; line-height:1;">&times;</button>
-      </div>
-    <% } %>
-    <% if (typeof csvImportedMessage !== 'undefined' && csvImportedMessage) { %>
-      <div style="margin-bottom:12px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); color:#065f46; padding:10px 16px; border-radius:8px; display:flex; align-items:center; justify-content:space-between; font-size:13.5px; font-weight:600;">
-        <span>CSV import complete: <%= csvImportedMessage %></span>
-        <button type="button" onclick="this.parentElement.remove()" style="background:none; border:none; color:inherit; font-size:18px; cursor:pointer; line-height:1;" aria-label="Dismiss">&times;</button>
-      </div>
-    <% } %>
-    <% if (typeof errorMessage !== 'undefined' && errorMessage) { %>
-      <div style="margin-bottom:12px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); color:#991b1b; padding:10px 16px; border-radius:8px; display:flex; align-items:center; justify-content:space-between; font-size:13.5px; font-weight:600;">
-        <span style="display:flex; align-items:center; gap:8px;">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-          <%= errorMessage %>
-        </span>
-        <button type="button" onclick="this.parentElement.remove()" style="background:none; border:none; color:inherit; font-size:18px; cursor:pointer; line-height:1;">&times;</button>
-      </div>
-    <% } %>
-
-    <% if (typeof setupCodeNotice !== 'undefined' && setupCodeNotice) { %>
-      <div role="status" style="margin-bottom:12px; background:rgba(234,88,12,0.10); border:1px solid rgba(234,88,12,0.35); color:var(--ink); padding:12px 16px; border-radius:8px; font-size:13.5px;">
-        <div style="font-weight:700; margin-bottom:6px;">Setup code for <%= setupCodeNotice.name %></div>
-        <div style="font-family:monospace; font-size:22px; font-weight:800; letter-spacing:3px; margin:4px 0;" data-role="setup-code"><%= setupCodeNotice.code %></div>
-        <div style="color:var(--ink-soft); line-height:1.5;">
-          Give this code to the singer. On the Singer sign-in page they choose <strong>First time here?</strong>, enter it and create their own PIN.
-          It works once, until <%= new Date(setupCodeNotice.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) %>, and is not shown again.
-        </div>
-      </div>
-    <% } %>
-
-    <div class="session-header-top-row">
-      <div class="session-header-identity">
-        <div class="session-date-tile" style="background: #eef2ff; border-color: #4f46e5; display:flex; align-items:center; justify-content:center; color: #4f46e5;">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        </div>
-        <div class="session-title-block">
-          <h1>Singers Directory</h1>
-          <div class="session-tags-row">
-            <span class="session-tag session-tag-regular">Community Portal</span>
-            <span class="session-tag session-tag-festival"><%= metrics.total %> Total Singers</span>
-            <span class="session-tag session-tag-special"><%= metrics.active %> Active Performers</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Quick Action Buttons -->
-      <div class="session-primary-actions" style="max-width:460px; flex-wrap:wrap;">
-        <button type="button" class="cmd-btn cmd-btn-add" onclick="toggleAddSingerDrawer()" title="Add a new singer to directory">
-          <span class="cmd-btn-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
-          <span class="cmd-btn-text">Add Singer</span>
-        </button>
-        <button type="button" class="sec-tool-btn" style="height:42px; min-height:42px; flex-direction:row; gap:6px;" onclick="toggleCsvImportDrawer()" title="Bulk import singer roster / genders via CSV">
-          <span>Import CSV</span>
-        </button>
-        <a href="/admin/singers/export.csv" class="sec-tool-btn" style="height:42px; min-height:42px; flex-direction:row; gap:6px;" title="Download singers roster CSV">
-          <span>Export CSV</span>
-        </a>
-        <a href="/admin" class="sec-tool-btn" style="height:42px; min-height:42px; flex-direction:row; gap:6px;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-          <span>Dashboard</span>
-        </a>
-      </div>
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Singers</h1>
+      <p class="sd-meta"><%= m.total || 0 %> in all · <%= m.active || 0 %> have sung · <%= m.pinProtected || 0 %> with a PIN</p>
     </div>
-
-    <!-- Executive Metrics Grid -->
-    <div class="session-metrics-deck" style="margin-top:14px;">
-      <div class="metrics-grid">
-        <div class="metric-card" onclick="setGenderFilter('all')" style="cursor:pointer;" title="View all singers">
-          <div class="metric-card-icon" style="color:#4f46e5;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          </div>
-          <div class="metric-card-data">
-            <span class="metric-card-val"><%= metrics.total %></span>
-            <span class="metric-card-lbl">Total Singers</span>
-          </div>
-        </div>
-        <div class="metric-card" onclick="setGenderFilter('male')" style="cursor:pointer;" title="Filter male singers">
-          <div class="metric-card-icon" style="color:#0284c7;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          </div>
-          <div class="metric-card-data">
-            <span class="metric-card-val"><%= metrics.male %></span>
-            <span class="metric-card-lbl">Male (<%= metrics.total ? Math.round((metrics.male / metrics.total) * 100) : 0 %>%)</span>
-          </div>
-        </div>
-        <div class="metric-card" onclick="setGenderFilter('female')" style="cursor:pointer;" title="Filter female singers">
-          <div class="metric-card-icon" style="color:#ec4899;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          </div>
-          <div class="metric-card-data">
-            <span class="metric-card-val"><%= metrics.female %></span>
-            <span class="metric-card-lbl">Female (<%= metrics.total ? Math.round((metrics.female / metrics.total) * 100) : 0 %>%)</span>
-          </div>
-        </div>
-        <div class="metric-card" onclick="filterByPinProtected()" style="cursor:pointer;" title="Filter singers with active PIN protection">
-          <div class="metric-card-icon" style="color:#10b981;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          </div>
-          <div class="metric-card-data">
-            <span class="metric-card-val"><%= metrics.pinProtected %></span>
-            <span class="metric-card-lbl">PIN Protected</span>
-          </div>
-        </div>
-      </div>
+    <div class="sd-admin-list__actions">
+      <button type="button" class="sd-btn sd-btn--primary" data-action="singer-add"><%- icon("plus", { size: 18 }) %>Add a singer</button>
+      <button type="button" class="sd-btn" data-action="singer-import"><%- icon("upload", { size: 18 }) %>Import</button>
+      <a class="sd-btn" href="/admin/singers/export.csv"><%- icon("download", { size: 18 }) %>Export</a>
     </div>
   </header>
 
-  <!-- ═══ ADD SINGER COLLAPSIBLE DRAWER ═══ -->
-  <div id="addSingerDrawer" class="session-unified-header" style="display:none; margin-bottom:14px; border:2px dashed var(--primary); background:var(--surface-raised);">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-      <h3 style="margin:0; font-size:16px; font-weight:700; display:flex; align-items:center; gap:8px;">
-        Register New Devotee Singer
-      </h3>
-      <button type="button" onclick="toggleAddSingerDrawer()" class="sec-tool-btn" aria-label="Close add singer drawer" style="width:32px; min-height:32px; padding:0; border-radius:50%;">&times;</button>
+  <div class="sd-singers__tools">
+    <div class="sd-search sd-singers__search" role="search">
+      <%- icon("search") %>
+      <label for="singerSearchInput" class="sd-visually-hidden">Find a singer</label>
+      <input type="search" id="singerSearchInput" value="<%= locals.initialSearch || '' %>" placeholder="A name" autocomplete="off">
     </div>
-    <form action="/api/admin/add-singer" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)) auto; gap:10px; align-items:end;">
-      <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-      <div>
-        <label for="addSingerName" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px; color:var(--text);">Singer Full Name</label>
-        <input type="text" id="addSingerName" name="name" required class="workspace-search-input" placeholder="Singer Full Name (e.g. Ramesh S.)" style="width:100%; max-width:none;">
-      </div>
-      <div>
-        <label for="addSingerGender" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px; color:var(--text);">Gender</label>
-        <select id="addSingerGender" name="gender" required class="workspace-search-input" style="width:100%; max-width:none;">
-          <option value="">-- Select Gender --</option>
-          <option value="Male">Male</option>
-          <option value="Female">Female</option>
-          <option value="Other">Other</option>
-        </select>
-      </div>
-      <button type="submit" class="cmd-btn cmd-btn-share" style="height:40px; padding:0 20px;">
-        Save Singer
-      </button>
-    </form>
-  </div>
-
-  <!-- ═══ BULK CSV IMPORT DRAWER (FEAT-04) ═══ -->
-  <div id="csvImportDrawer" class="session-unified-header" style="display:none; margin-bottom:14px; border:2px dashed #0284c7; background:var(--surface-raised);">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h3 style="margin:0; font-size:16px; font-weight:700;">Bulk Import Singers &amp; Missing Genders (CSV)</h3>
-      <button type="button" onclick="toggleCsvImportDrawer()" class="sec-tool-btn" aria-label="Close CSV import drawer" style="width:32px; min-height:32px; padding:0; border-radius:50%;">&times;</button>
+    <div class="sd-singers__filters" role="group" aria-label="Show">
+      <% FILTERS.forEach(([key, label], i) => { %><button type="button" class="sd-chip<%= i === 0 ? ' sd-chip--on' : '' %>" data-action="singer-filter" data-filter="<%= key %>" aria-pressed="<%= i === 0 ? 'true' : 'false' %>"><%= label %></button><% }) %>
     </div>
-    <form action="/api/admin/singers/import-csv" method="POST">
-      <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-      <label for="csvImportTextarea" style="display:block; font-size:12px; font-weight:700; margin-bottom:6px; color:var(--text);">Paste lines formatted as: Name,Gender,Preferred Scale</label>
-      <textarea id="csvImportTextarea" name="csv_text" rows="5" required class="workspace-search-input" style="width:100%; max-width:none; min-height:110px;" placeholder="Name,Gender,Preferred Scale&#10;Ramesh Patel,Male,C#&#10;Meera Shah,Female,G#"></textarea>
-      <div style="margin-top:10px; display:flex; justify-content:flex-end; gap:8px;">
-        <button type="submit" class="cmd-btn cmd-btn-share" style="height:38px; padding:0 18px;">Run Bulk Import</button>
-      </div>
-    </form>
   </div>
+  <p class="sd-caption" id="singerCountDisplay" aria-live="polite"><%= list.length %> <%= list.length === 1 ? "singer" : "singers" %></p>
 
-  <!-- ═══ MAIN DIRECTORY WORKSPACE ═══ -->
-  <main class="session-unified-workspace view-mode-table">
-
-    <!-- Workspace Controls Bar -->
-    <div class="workspace-header-bar">
-      <div class="workspace-filter-box">
-        <input type="text" id="singerSearchInput" class="workspace-search-input" 
-               value="<%= locals.initialSearch || '' %>"
-               placeholder="Search singer name, gender, or status (e.g. pin, unset)..." 
-               oninput="filterSingersTable(this.value)" 
-               aria-label="Filter singers">
-        
-        <span class="workspace-meta-text" id="singerCountDisplay">
-          Showing <%= singers.length %> Singers
-        </span>
-      </div>
-
-      <div class="workspace-view-controls">
-        <div class="view-switcher-pill" role="group" aria-label="Filter options">
-          <button type="button" class="view-switch-btn active" id="btnGenderAll" onclick="setGenderFilter('all')">All</button>
-          <button type="button" class="view-switch-btn" id="btnGenderMale" onclick="setGenderFilter('male')">Male</button>
-          <button type="button" class="view-switch-btn" id="btnGenderFemale" onclick="setGenderFilter('female')">Female</button>
-          <button type="button" class="view-switch-btn" id="btnGenderMissing" onclick="setGenderFilter('unset')" title="Show singers missing Gender">Missing Gender (<%= metrics.missingGender || 0 %>)</button>
-          <button type="button" class="view-switch-btn" id="btnPinProtected" onclick="setPinFilter('protected')" title="Show only PIN protected singers">
-            🔒 Protected (<%= metrics.pinProtected %>)
-          </button>
-          <button type="button" class="view-switch-btn" id="btnPinUnset" onclick="setPinFilter('unset')" title="Show singers without PIN">
-            🔓 Not Set
-          </button>
+  <% if (list.length) { %>
+  <ul class="sd-card sd-list" id="singersTableBody" role="list">
+    <% list.forEach((s) => { const voice = voiceOf(s.gender); %>
+    <li class="sd-row sd-singers__row" data-name="<%= String(s.name || '').toLowerCase() %>" data-gender="<%= String(s.gender || 'unset').toLowerCase() %>" data-voice="<%= voice || 'unset' %>" data-pin="<%= s.has_pin ? 'yes' : 'no' %>">
+      <div class="sd-row__main sd-admin-list__row">
+        <span class="sd-avatar sd-tone-<%= voice === 'ladies' ? 'devi' : voice === 'gents' ? 'krishna' : 'other' %>" aria-hidden="true"><%= initials(s.name) %></span>
+        <div class="sd-row__body">
+          <span class="sd-row__title sd-singers__name"><%= s.name %></span>
+          <span class="sd-row__meta"><span data-slot="voice"><%= voiceWord[voice] || "Voice not set" %></span> · <%= s.total_sung %> <%= s.total_sung === 1 ? "bhajan" : "bhajans" %><%= s.last_sung ? ` · last ${s.formattedDate} (${s.lastSungHuman})` : "" %></span>
+          <% if (s.is_unrecorded) { %><span class="sd-caption">Sang before, but is not in the list</span><% } %>
         </div>
-      </div>
-    </div>
-
-    <!-- Singers Table -->
-    <div class="workspace-table-scroll">
-      <table class="sequencer-studio-table" id="mainSingersTable" data-mobile-cards>
-        <thead>
-          <tr>
-            <th width="44" style="text-align:center;">#</th>
-            <th width="28%">Singer Devotee</th>
-            <th width="11%">Gender</th>
-            <th width="13%" style="text-align:center;">Bhajans Sung</th>
-            <th width="18%">Last Participation</th>
-            <th width="16%">Portal PIN</th>
-            <th width="14%" style="text-align:right;">Actions</th>
-          </tr>
-        </thead>
-        <tbody id="singersTableBody">
-          <% if (singers.length > 0) { %>
-            <% singers.forEach((s, idx) => { %>
-              <tr data-name="<%= (s.name || '').toLowerCase() %>" 
-                  data-gender="<%= (s.gender || 'unset').toLowerCase() %>"
-                  data-pin="<%= s.has_pin ? 'yes' : 'no' %>">
-                
-                <td data-label="#" class="adm-cell-idx">
-                  <%= idx + 1 %>
-                </td>
-
-                <td data-label="Singer Devotee">
-                  <div class="adm-singer-cell">
-                    <div class="adm-singer-avatar">
-                      <%= (s.name || 'S').charAt(0).toUpperCase() %>
-                    </div>
-                    <div>
-                      <strong class="adm-singer-name"><%= s.name %></strong>
-                      <% if (s.is_unrecorded) { %>
-                        <br><small class="adm-singer-unrec">Sung in past session, not in dictionary</small>
-                      <% } %>
-                    </div>
-                  </div>
-                </td>
-
-                <td data-label="Gender" class="singer-gender-cell">
-                  <% if (s.gender) { %>
-                    <span class="card-gender-chip adm-gender-chip">
-                      <%= s.gender %>
-                    </span>
-                  <% } else if (s.id) { %>
-                    <div class="adm-pin-group">
-                      <button type="button" class="sec-tool-btn adm-pin-action-btn" onclick="quickSetSingerGender(<%= s.id %>, 'Male', this)">M</button>
-                      <button type="button" class="sec-tool-btn adm-pin-action-btn" onclick="quickSetSingerGender(<%= s.id %>, 'Female', this)">F</button>
-                    </div>
-                  <% } else { %>
-                    <span class="adm-muted-note">—</span>
-                  <% } %>
-                </td>
-
-                <td data-label="Bhajans Sung" class="adm-cell-center">
-                  <span class="table-order-badge" style="cursor:default; min-width:32px; height:28px; display:inline-flex;">
-                    <%= s.total_sung %>
-                  </span>
-                </td>
-
-                <td data-label="Last Participation">
-                  <div style="line-height:1.2;">
-                    <span class="adm-singer-name"><%= s.formattedDate %></span>
-                    <% if (s.last_sung) { %>
-                      <br><small class="adm-muted-note"><%= s.lastSungHuman %></small>
-                    <% } %>
-                  </div>
-                </td>
-
-                <td data-label="Portal PIN">
-                  <% if (s.id && s.locked_until && new Date(s.locked_until).getTime() > Date.now()) { %>
-                    <div class="adm-pin-group" style="margin-bottom:4px;">
-                      <span class="diag-chip warn adm-pin-chip" title="Wrong PINs or setup codes paused sign-ins for this name">Paused</span>
-                      <form action="/api/admin/singer-unlock/<%= s.id %>" method="POST" style="display:inline; margin:0;" data-role="unlock-singer">
-                        <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-                        <button type="submit" class="sec-tool-btn adm-pin-action-btn" style="color:var(--primary);" title="Lift the pause (the PIN does not change)">Unlock</button>
-                      </form>
-                    </div>
-                  <% } %>
-                  <% if (s.has_pin) { %>
-                    <div class="adm-pin-group">
-                      <span class="diag-chip pass adm-pin-chip">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                        Protected
-                      </span>
-                      <% if (s.id && typeof isSuperAdmin !== 'undefined' && isSuperAdmin) { %>
-                        <button type="button" class="sec-tool-btn adm-pin-action-btn" style="color:var(--primary);" data-id="<%= s.id %>" data-name="<%= s.name %>" onclick="openPinModal(this.dataset.id, this.dataset.name, true)" title="Change 4-digit PIN">
-                          Change
-                        </button>
-                        <form action="/api/admin/reset-singer-pin/<%= s.id %>" method="POST" style="display:inline; margin:0;" data-name="<%= s.name %>" data-confirm="Reset the PIN of <%= s.name.replace(/"/g, '&quot;') %>? It stops working at once and their devices are signed out. You get a setup code to give them for their new PIN.">
-                          <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-                          <button type="submit" class="sec-tool-btn adm-pin-action-btn" style="color:var(--danger, #ef4444);" title="Reset / Clear PIN">
-                            Reset
-                          </button>
-                        </form>
-                      <% } %>
-                    </div>
-                  <% } else { %>
-                    <div class="adm-pin-group">
-                      <span class="diag-chip warn adm-pin-chip">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1"/></svg>
-                        Not set
-                      </span>
-                      <% if (s.id && typeof isSuperAdmin !== 'undefined' && isSuperAdmin) { %>
-                        <form action="/api/admin/singer-setup-code/<%= s.id %>" method="POST" style="display:inline; margin:0;">
-                          <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-                          <button type="submit" class="sec-tool-btn adm-pin-action-btn" style="color:var(--primary);" title="A one-time code the singer uses to create their own PIN">
-                            Setup code
-                          </button>
-                        </form>
-                        <button type="button" class="sec-tool-btn adm-pin-action-btn" style="color:var(--primary);" data-id="<%= s.id %>" data-name="<%= s.name %>" onclick="openPinModal(this.dataset.id, this.dataset.name, false)" title="Set initial 4-digit PIN">
-                          + Set PIN
-                        </button>
-                      <% } %>
-                    </div>
-                  <% } %>
-                </td>
-
-                <td data-label="Actions" class="adm-cell-right">
-                  <div class="adm-actions-group">
-                    <% if (s.id) { %>
-                      <button type="button" class="card-touch-btn btn-edit adm-icon-btn-sm" data-id="<%= s.id %>" data-name="<%= s.name %>" data-gender="<%= s.gender || '' %>" onclick="openEditModal(this.dataset.id, this.dataset.name, this.dataset.gender)" title="Edit singer details">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                      </button>
-                      <% if (typeof isSuperAdmin !== 'undefined' && isSuperAdmin) { %>
-                      <form action="/api/admin/delete-singer/<%= s.id %>" method="POST" data-confirm="Delete this singer from the directory? Their saved songbook is removed too; the bhajans they sang stay in the history." style="margin:0; display:inline;">
-                        <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-                        <button type="submit" class="card-touch-btn btn-delete adm-icon-btn-sm" title="Delete singer">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                        </button>
-                      </form>
-                      <% } %>
-                    <% } else { %>
-                      <!-- Unrecorded: quick add button -->
-                      <form action="/api/admin/add-singer" method="POST" style="margin:0; display:inline;">
-                        <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-                        <input type="hidden" name="name" value="<%= s.name %>">
-                        <button type="submit" class="card-touch-btn btn-edit adm-icon-btn-sm" title="Register into dictionary">
-                          + Register
-                        </button>
-                      </form>
-                    <% } %>
-                  </div>
-                </td>
-
-              </tr>
-            <% }) %>
+        <div class="sd-singers__state">
+          <% if (paused(s)) { %><span class="sd-status sd-status--locked" title="Wrong PINs or setup codes paused sign-ins for this name">Sign-in paused</span><% } %>
+          <% if (s.id) { %><span class="sd-status <%= s.has_pin ? 'sd-status--published' : '' %>"><%- icon(s.has_pin ? "lock" : "unlock", { size: 14 }) %><%= s.has_pin ? "PIN set" : "No PIN" %></span><% } %>
+        </div>
+        <div class="sd-admin-list__actions sd-singers__actions">
+          <% if (!s.id) { %>
+          <form method="POST" action="/api/admin/add-singer">
+            <input type="hidden" name="_csrf" value="<%= token %>">
+            <input type="hidden" name="name" value="<%= s.name %>">
+            <button type="submit" class="sd-btn sd-btn--sm"><%- icon("plus", { size: 16 }) %>Add to the list</button>
+          </form>
           <% } else { %>
-            <tr>
-              <td colspan="7" style="text-align:center; padding:36px; color:var(--text-light);">
-                No singers registered yet. Click "Add Singer" above to register a devotee!
-              </td>
-            </tr>
+            <% if (!s.gender) { %>
+            <span class="sd-singers__voice" data-slot="voice-pick">
+              <button type="button" class="sd-btn sd-btn--sm" data-action="singer-voice" data-id="<%= s.id %>" data-gender="Male">Gents</button>
+              <button type="button" class="sd-btn sd-btn--sm" data-action="singer-voice" data-id="<%= s.id %>" data-gender="Female">Ladies</button>
+            </span>
+            <% } %>
+            <% if (paused(s)) { %>
+            <form method="POST" action="/api/admin/singer-unlock/<%= s.id %>" data-role="unlock-singer">
+              <input type="hidden" name="_csrf" value="<%= token %>">
+              <button type="submit" class="sd-btn sd-btn--sm" title="Lift the pause (the PIN stays)"><%- icon("unlock", { size: 16 }) %>Unpause</button>
+            </form>
+            <% } %>
+            <% if (isSuper) { %>
+              <% if (s.has_pin) { %>
+              <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="singer-pin" data-id="<%= s.id %>" data-name="<%= s.name %>" data-change="1">Change PIN</button>
+              <form method="POST" action="/api/admin/reset-singer-pin/<%= s.id %>" data-confirm="Reset the PIN of <%= s.name %>? They are signed out everywhere and need a setup code to make a new one.">
+                <input type="hidden" name="_csrf" value="<%= token %>">
+                <button type="submit" class="sd-btn sd-btn--sm sd-btn--ghost">Reset PIN</button>
+              </form>
+              <% } else { %>
+              <form method="POST" action="/api/admin/singer-setup-code/<%= s.id %>">
+                <input type="hidden" name="_csrf" value="<%= token %>">
+                <button type="submit" class="sd-btn sd-btn--sm sd-btn--ghost" title="A one-time code the singer uses to make their own PIN">Setup code</button>
+              </form>
+              <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="singer-pin" data-id="<%= s.id %>" data-name="<%= s.name %>">Set a PIN</button>
+              <% } %>
+            <% } %>
+            <button type="button" class="sd-icon-btn sd-console__icon" data-action="singer-edit" data-id="<%= s.id %>" data-name="<%= s.name %>" data-gender="<%= s.gender || '' %>"><%- icon("edit", { size: 18, label: `Edit ${s.name}` }) %></button>
+            <% if (isSuper) { %>
+            <form method="POST" action="/api/admin/delete-singer/<%= s.id %>" data-confirm="Delete <%= s.name %> from the list? Their saved bhajans go too; the bhajans they sang stay in the history.">
+              <input type="hidden" name="_csrf" value="<%= token %>">
+              <button type="submit" class="sd-icon-btn sd-console__icon"><%- icon("trash", { size: 18, label: `Delete ${s.name}` }) %></button>
+            </form>
+            <% } %>
           <% } %>
-        </tbody>
-      </table>
-    </div>
-
-  </main>
-
-  <!-- ═══ EDIT SINGER MODAL ═══ -->
-  <div id="editSingerModal" class="session-modal-overlay">
-    <div class="session-modal-card">
-      <div class="session-modal-header">
-        <h3>Edit Singer Details</h3>
-        <button type="button" class="sec-tool-btn" aria-label="Close edit singer modal" style="width:30px; min-height:30px; padding:0; border-radius:50%;" onclick="closeEditModal()">&times;</button>
+        </div>
       </div>
-      <form id="editSingerForm" method="POST">
-        <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-        <div class="session-modal-body" style="display:flex; flex-direction:column; gap:12px;">
-          <div>
-            <label for="editModalName" style="display:block; font-size:12px; font-weight:700; margin-bottom:5px; color:var(--text);">Full Name</label>
-            <input type="text" name="name" id="editModalName" required class="workspace-search-input" style="width:100%; max-width:none;">
-          </div>
-          <div>
-            <label for="editModalGender" style="display:block; font-size:12px; font-weight:700; margin-bottom:5px; color:var(--text);">Gender</label>
-            <select name="gender" id="editModalGender" required class="workspace-search-input" style="width:100%; max-width:none;">
-              <option value="">-- Select Gender --</option>
-              <option value="Male">Male</option>
-              <option value="Female">Female</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-        </div>
-        <div class="session-modal-footer">
-          <button type="button" class="sec-tool-btn" style="width:auto; min-height:36px; padding:0 14px;" onclick="closeEditModal()">Cancel</button>
-          <button type="submit" class="cmd-btn cmd-btn-share" style="height:36px; padding:0 18px;">Save Changes</button>
-        </div>
-      </form>
-    </div>
-  </div>
+    </li>
+    <% }) %>
+  </ul>
+  <div class="sd-card sd-empty" id="singersNoMatch" hidden><p class="sd-subheading">Nobody matches</p><button type="button" class="sd-btn sd-btn--sm" data-action="singer-clear">Show everyone</button></div>
+  <% } else { %>
+  <div class="sd-card sd-empty"><span class="sd-empty__icon"><%- icon("users") %></span><p class="sd-subheading">No singers yet</p><p class="sd-meta">Add the first, or import a list.</p></div>
+  <% } %>
 
-  <!-- ═══ SET / CHANGE SINGER PIN MODAL ═══ -->
-  <div id="pinSingerModal" class="session-modal-overlay">
-    <div class="session-modal-card" style="max-width:420px;">
-      <div class="session-modal-header">
-        <h3 id="pinModalTitle" style="display:flex; align-items:center; gap:8px;">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          <span id="pinModalHeadingText">Set Portal PIN</span>
-        </h3>
-        <button type="button" class="sec-tool-btn" style="width:30px; min-height:30px; padding:0; border-radius:50%;" onclick="closePinModal()">&times;</button>
+  <!-- Add a singer. -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="addSingerSheet" aria-labelledby="addSingerTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <h2 class="sd-title-3" id="addSingerTitle" tabindex="-1">Add a singer</h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form class="sd-console__copy-form" method="POST" action="/api/admin/add-singer">
+      <input type="hidden" name="_csrf" value="<%= token %>">
+      <div class="sd-field">
+        <label class="sd-field__label" for="addSingerName">Name</label>
+        <input type="text" class="sd-input" id="addSingerName" name="name" required maxlength="100" autocomplete="off" placeholder="Ramesh S.">
       </div>
-      <form id="pinSingerForm" method="POST">
-        <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-        <div class="session-modal-body" style="display:flex; flex-direction:column; gap:14px;">
-          <div style="background:var(--surface-raised, #f8fafc); padding:10px 14px; border-radius:8px; border:1px solid var(--border-color, #e2e8f0);">
-            <div style="font-size:11px; text-transform:uppercase; color:var(--text-light); font-weight:700; letter-spacing:0.5px;">Devotee Singer</div>
-            <div id="pinModalSingerName" style="font-size:15px; font-weight:700; color:var(--text); margin-top:2px;"></div>
-          </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="addSingerGender">Voice</label>
+        <div class="sd-select-wrap"><select class="sd-select" id="addSingerGender" name="gender" required><option value="">Choose</option><option value="Male">Gents</option><option value="Female">Ladies</option><option value="Other">Other</option></select></div>
+      </div>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--primary">Add</button>
+      </div>
+    </form>
+  </dialog>
 
-          <div>
-            <label for="pinInput" style="display:block; font-size:12px; font-weight:700; margin-bottom:6px; color:var(--text);">
-              4-Digit Numeric PIN
-            </label>
-            <div style="position:relative; display:flex; align-items:center;">
-              <input type="password" 
-                     name="pin" 
-                     id="pinInput" 
-                     required 
-                     pattern="[0-9]{4}" 
-                     maxlength="4" 
-                     minlength="4" 
-                     inputmode="numeric" 
-                     placeholder="e.g. 1234" 
-                     class="workspace-search-input" 
-                     style="width:100%; max-width:none; letter-spacing:6px; font-size:18px; font-weight:700; text-align:center; padding-right:40px;">
-              <button type="button" onclick="togglePinVisibility()" style="position:absolute; right:10px; background:none; border:none; color:var(--text-light); cursor:pointer; padding:4px;" title="Show / Hide PIN">
-                <svg id="eyeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-            </div>
-            <small style="display:block; margin-top:6px; font-size:11.5px; color:var(--text-light); line-height:1.4;">
-              This 4-digit PIN allows the devotee to log into their personal Singer Portal and manage their preferences.
-            </small>
-          </div>
-        </div>
-        <div class="session-modal-footer">
-          <button type="button" class="sec-tool-btn" style="width:auto; min-height:36px; padding:0 14px;" onclick="closePinModal()">Cancel</button>
-          <button type="submit" class="cmd-btn cmd-btn-share" style="height:36px; padding:0 18px;" id="pinSubmitBtn">Save PIN</button>
-        </div>
-      </form>
+  <!-- Import a list. -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="importSheet" aria-labelledby="importTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <h2 class="sd-title-3" id="importTitle" tabindex="-1">Import a list</h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
     </div>
-  </div>
+    <form class="sd-console__copy-form" method="POST" action="/api/admin/singers/import-csv">
+      <input type="hidden" name="_csrf" value="<%= token %>">
+      <div class="sd-field">
+        <label class="sd-field__label" for="csvImportTextarea">One singer a line: name, voice, usual pitch</label>
+        <textarea class="sd-input sd-admin-form__text" id="csvImportTextarea" name="csv_text" rows="6" required aria-describedby="csvImportHint" placeholder="Name,Gender,Preferred Scale&#10;Ramesh Patel,Male,C#&#10;Meera Shah,Female,G#"></textarea>
+        <p class="sd-field__hint" id="csvImportHint">New names are added; a name already in the list gets its voice if it had none.</p>
+      </div>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--primary">Import</button>
+      </div>
+    </form>
+  </dialog>
 
+  <!-- Change a name or a voice (admin-singers.js sets the form's address). -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="editSingerSheet" aria-labelledby="editSingerTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <h2 class="sd-title-3" id="editSingerTitle" tabindex="-1">Edit the singer</h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form class="sd-console__copy-form" id="editSingerForm" method="POST" action="/admin/singers">
+      <input type="hidden" name="_csrf" value="<%= token %>">
+      <div class="sd-field">
+        <label class="sd-field__label" for="editModalName">Name</label>
+        <input type="text" class="sd-input" name="name" id="editModalName" required maxlength="100">
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editModalGender">Voice</label>
+        <div class="sd-select-wrap"><select class="sd-select" name="gender" id="editModalGender" required><option value="">Choose</option><option value="Male">Gents</option><option value="Female">Ladies</option><option value="Other">Other</option></select></div>
+      </div>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <% if (isSuper) { %>
+  <!-- Set or change a PIN (super admins; admin-singers.js sets the form's address). -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="pinSingerSheet" aria-labelledby="pinSheetTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <h2 class="sd-title-3" id="pinSheetTitle" tabindex="-1">Set a PIN</h2>
+        <p class="sd-meta" id="pinModalSingerName"></p>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form class="sd-console__copy-form" id="pinSingerForm" method="POST" action="/admin/singers">
+      <input type="hidden" name="_csrf" value="<%= token %>">
+      <div class="sd-field">
+        <label class="sd-field__label" for="pinInput">The new PIN (4 numbers)</label>
+        <div class="sd-singers__pin">
+          <input type="password" class="sd-input sd-num" name="pin" id="pinInput" required pattern="[0-9]{4}" minlength="4" maxlength="4" inputmode="numeric" autocomplete="off" aria-describedby="pinHint">
+          <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="singer-pin-show" aria-pressed="false">Show</button>
+        </div>
+        <p class="sd-field__hint" id="pinHint">The singer signs in with it; tell it to them in person. They can change it in My Hub.</p>
+      </div>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="pinSubmitBtn">Save the PIN</button>
+      </div>
+    </form>
+  </dialog>
+  <% } %>
 </div>
-
-<script>
-  let activeGender = 'all';
-  let activePinFilter = 'all';
-
-  function toggleAddSingerDrawer() {
-    const d = document.getElementById('addSingerDrawer');
-    if (d) d.style.display = (d.style.display === 'none' || !d.style.display) ? 'block' : 'none';
-  }
-
-  function toggleCsvImportDrawer() {
-    const d = document.getElementById('csvImportDrawer');
-    if (d) d.style.display = (d.style.display === 'none' || !d.style.display) ? 'block' : 'none';
-  }
-
-  async function quickSetSingerGender(id, gender, btnEl) {
-    const csrf = '<%= typeof csrfToken !== "undefined" ? csrfToken : "" %>';
-    try {
-      btnEl.disabled = true;
-      const res = await fetch('/api/admin/singers/quick-gender', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrf },
-        body: JSON.stringify({ id, gender })
-      });
-      const data = await res.json();
-      if (data && data.success) {
-        const cell = btnEl.closest('td');
-        const row = btnEl.closest('tr');
-        if (row) row.setAttribute('data-gender', gender.toLowerCase());
-        if (cell) cell.innerHTML = `<span class="card-gender-chip" style="font-size:11.5px; font-weight:600; padding:3px 9px;">${gender}</span>`;
-      }
-    } catch (_) {
-      btnEl.disabled = false;
-    }
-  }
-
-  function setGenderFilter(g) {
-    activeGender = g;
-    activePinFilter = 'all';
-    document.querySelectorAll('.view-switcher-pill .view-switch-btn').forEach(b => b.classList.remove('active'));
-    if (g === 'male') document.getElementById('btnGenderMale')?.classList.add('active');
-    else if (g === 'female') document.getElementById('btnGenderFemale')?.classList.add('active');
-    else if (g === 'unset') document.getElementById('btnGenderMissing')?.classList.add('active');
-    else document.getElementById('btnGenderAll')?.classList.add('active');
-    filterSingersTable(document.getElementById('singerSearchInput')?.value || '');
-  }
-
-  function setPinFilter(p) {
-    activePinFilter = p;
-    activeGender = 'all';
-    document.querySelectorAll('.view-switcher-pill .view-switch-btn').forEach(b => b.classList.remove('active'));
-    if (p === 'protected') document.getElementById('btnPinProtected')?.classList.add('active');
-    else if (p === 'unset') document.getElementById('btnPinUnset')?.classList.add('active');
-    else document.getElementById('btnGenderAll')?.classList.add('active');
-    filterSingersTable(document.getElementById('singerSearchInput')?.value || '');
-  }
-
-  function filterByPinProtected() {
-    setPinFilter('protected');
-  }
-
-  function filterSingersTable(query) {
-    const q = (query || '').toLowerCase().trim();
-    const rows = document.querySelectorAll('#singersTableBody tr[data-name]');
-    let count = 0;
-
-    rows.forEach(r => {
-      const name = r.getAttribute('data-name') || '';
-      const gender = r.getAttribute('data-gender') || '';
-      const pinStatus = r.getAttribute('data-pin') || 'no'; // 'yes' or 'no'
-
-      const matchesSearch = !q || 
-        name.includes(q) || 
-        gender.includes(q) || 
-        ((q === 'pin' || q === 'protected' || q === 'password') && pinStatus === 'yes') ||
-        ((q === 'unset' || q === 'not set' || q === 'unprotected') && pinStatus === 'no');
-
-      const matchesGender = (activeGender === 'all') || (gender === activeGender);
-      const matchesPin = (activePinFilter === 'all') || 
-        (activePinFilter === 'protected' && pinStatus === 'yes') ||
-        (activePinFilter === 'unset' && pinStatus === 'no');
-
-      const visible = matchesSearch && matchesGender && matchesPin;
-      r.style.display = visible ? '' : 'none';
-      if (visible) count++;
-    });
-
-    const display = document.getElementById('singerCountDisplay');
-    if (display) {
-      display.textContent = `Showing ${count} of ${rows.length} Singers`;
-    }
-  }
-
-  function openEditModal(id, name, gender) {
-    const modal = document.getElementById('editSingerModal');
-    const form = document.getElementById('editSingerForm');
-    const nameInput = document.getElementById('editModalName');
-    const genderSelect = document.getElementById('editModalGender');
-    if (form) form.action = `/api/admin/edit-singer/${id}`;
-    if (nameInput) nameInput.value = name;
-    if (genderSelect) genderSelect.value = gender;
-    if (modal) modal.classList.add('show');
-  }
-
-  function closeEditModal() {
-    const modal = document.getElementById('editSingerModal');
-    if (modal) modal.classList.remove('show');
-  }
-
-  function openPinModal(id, name, isChange) {
-    const modal = document.getElementById('pinSingerModal');
-    const form = document.getElementById('pinSingerForm');
-    const nameElem = document.getElementById('pinModalSingerName');
-    const headingText = document.getElementById('pinModalHeadingText');
-    const submitBtn = document.getElementById('pinSubmitBtn');
-    const pinInput = document.getElementById('pinInput');
-
-    if (form) form.action = `/api/admin/set-singer-pin/${id}`;
-    if (nameElem) nameElem.textContent = name;
-    if (headingText) headingText.textContent = isChange ? 'Change Portal PIN' : 'Set Initial Portal PIN';
-    if (submitBtn) submitBtn.textContent = isChange ? 'Update PIN' : 'Save PIN';
-    if (pinInput) {
-      pinInput.value = '';
-      pinInput.type = 'password';
-    }
-    if (modal) modal.classList.add('show');
-    setTimeout(() => pinInput?.focus(), 100);
-  }
-
-  function closePinModal() {
-    const modal = document.getElementById('pinSingerModal');
-    if (modal) modal.classList.remove('show');
-  }
-
-  function togglePinVisibility() {
-    const pinInput = document.getElementById('pinInput');
-    if (!pinInput) return;
-    pinInput.type = pinInput.type === 'password' ? 'text' : 'password';
-  }
-
-  // Handle ESC and overlay clicks for closing modals
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      closeEditModal();
-      closePinModal();
-    }
-  });
-
-  document.querySelectorAll('.session-modal-overlay').forEach(overlay => {
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) {
-        closeEditModal();
-        closePinModal();
-      }
-    });
-  });
-
-  // A name from the admin search (/admin/singers?search=...): the list opens filtered to it (redesign R4.1).
-  (function () {
-    const input = document.getElementById('singerSearchInput');
-    if (input && input.value) filterSingersTable(input.value);
-  })();
-</script>
+<script src="/js/admin-singers.js?v=1"></script>

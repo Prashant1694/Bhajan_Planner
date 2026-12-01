@@ -26,7 +26,7 @@ exports.listAdmins = async (req, res) => {
 
     res.render("admin-users", {
       admins,
-      pageTitle: "Admin Management",
+      pageTitle: "Administrators",
       currentAdmin: req.session.admin,
       isAdminPage: true,
       pageCSS: "admin.css",
@@ -40,7 +40,7 @@ exports.showCreateForm = async (req, res) => {
   try {
     const singers = await Singer.findAll({ order: [["name", "ASC"]] });
     res.render("admin-user-form", {
-      pageTitle: "Create Administrator",
+      pageTitle: "Add an administrator",
       admin: null,
       singers,
       error: null,
@@ -50,7 +50,7 @@ exports.showCreateForm = async (req, res) => {
     });
   } catch (err) {
     res.render("admin-user-form", {
-      pageTitle: "Create Administrator",
+      pageTitle: "Add an administrator",
       admin: null,
       singers: [],
       error: err.message,
@@ -68,7 +68,7 @@ exports.createAdmin = async (req, res) => {
   } catch (error) {
     const singers = await Singer.findAll({ order: [["name", "ASC"]] }).catch(() => []);
     res.render("admin-user-form", {
-      pageTitle: "Create Administrator",
+      pageTitle: "Add an administrator",
       admin: null,
       singers,
       error: error.message,
@@ -84,7 +84,7 @@ exports.showEditForm = async (req, res) => {
     const admin = await adminUserService.findById(req.params.id);
     const singers = await Singer.findAll({ order: [["name", "ASC"]] });
     res.render("admin-user-form", {
-      pageTitle: "Edit Administrator",
+      pageTitle: "Edit an administrator",
       admin,
       singers,
       error: null,
@@ -115,7 +115,7 @@ exports.updateAdmin = async (req, res) => {
       }
       if (typeof req.body.singer_id !== "undefined") shown.singer_id = req.body.singer_id ? Number(req.body.singer_id) : null;
       res.status(400).render("admin-user-form", {
-        pageTitle: "Edit Administrator",
+        pageTitle: "Edit an administrator",
         admin: shown,
         singers,
         error: error.message,
@@ -155,7 +155,7 @@ exports.showResetPasswordForm = async (req, res) => {
     const admin = await adminUserService.findById(req.params.id);
 
     res.render("admin-reset-password", {
-      pageTitle: "Reset Password",
+      pageTitle: "A new password",
       admin,
       error: null,
       isAdminPage: true,
@@ -175,7 +175,7 @@ exports.resetPassword = async (req, res) => {
     const admin = await adminUserService.findById(req.params.id);
 
     res.render("admin-reset-password", {
-      pageTitle: "Reset Password",
+      pageTitle: "A new password",
       admin,
       error: error.message,
       isAdminPage: true,

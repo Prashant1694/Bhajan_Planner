@@ -143,7 +143,7 @@ test("R4.1: the search finds sessions by their date's words, singers by name, bh
   // A singer's row opens the Singers page filtered to the name.
   const singers = await agent.get("/admin/singers?search=" + encodeURIComponent("R41 Zubin"));
   assert.equal(singers.status, 200);
-  assert.match(singers.text, /id="singerSearchInput" class="workspace-search-input"\s+value="R41 Zubin"/);
+  assert.match(singers.text, /<input type="search" id="singerSearchInput" value="R41 Zubin"/);
 
   await BhajanSubmission.destroy({ where: { title: "R41 Govinda Searchable" } });
   await bhajan.destroy();
@@ -353,4 +353,88 @@ test("R4.3: notifications for the admins: send (everyone for super admins only),
   assert.match(theirPage, /<input type="radio" name="custTarget" value="singer" checked><span>One singer<\/span>/);
   assert.match(theirPage, /<div class="sd-field" id="singerSelectWrap">/);
   assert.match(theirPage, /<select class="sd-select" id="custSingerId" required>/);
+});
+
+test("R4.4: the singers: voice, bhajans and PIN in plain words; what each kind of admin may do; sheets, no inline code", async () => {
+  const Singer = require("../models/Singer");
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const { invalidateSingerCache } = require("../services/catalogCache");
+  const noVoice = await Singer.create({ name: "R44 No <Voice>", gender: null });
+  const sung = await BhajanSubmission.create({ session_date: "2025-02-06", singer_name: "R44 Not Listed", gender: "Male", title: "R44 Bhajan", deity: "Sai", scale: "5", speed: "Medium" });
+  invalidateSingerCache();
+  const agent = await superAdmin();
+  const res = await agent.get("/admin/singers");
+  assert.equal(res.status, 200);
+  const page = partOf(res.text, '<div class="sd-chrome sd-page sd-admin-list sd-singers" data-singers-root data-testid="admin-singers">');
+  noInline(page.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/singers");
+  assert.doesNotMatch(page, /<script>/, "no inline script");
+  assert.match(page, /<script src="\/js\/admin-singers\.js\?v=\d+"><\/script>/);
+  assert.match(page, /<h1 class="sd-title-2">Singers<\/h1>/);
+  for (const f of ["all", "gents", "ladies", "unset", "pin", "nopin"]) assert.ok(page.includes(`data-action="singer-filter" data-filter="${f}"`), f);
+  assert.match(page, /<label for="singerSearchInput" class="sd-visually-hidden">Find a singer<\/label>/);
+
+  const rowOf = (name) => {
+    const at = page.indexOf(`data-name="${name}"`);
+    assert.ok(at > 0, name);
+    return page.slice(page.lastIndexOf("<li", at), page.indexOf("</li>", at));
+  };
+  const one = rowOf("r44 no &lt;voice&gt;");
+  assert.match(one, /<span class="sd-row__title sd-singers__name">R44 No &lt;Voice&gt;<\/span>/);
+  assert.match(one, /<span data-slot="voice">Voice not set<\/span> · 0 bhajans/);
+  assert.match(one, new RegExp(`data-action="singer-voice" data-id="${noVoice.id}" data-gender="Male">Gents</button>`));
+  assert.match(one, /No PIN<\/span>/);
+  assert.match(one, new RegExp(`action="/api/admin/singer-setup-code/${noVoice.id}"`), "a super admin can give a setup code");
+  assert.match(one, new RegExp(`data-action="singer-pin" data-id="${noVoice.id}"`));
+  assert.match(one, new RegExp(`action="/api/admin/delete-singer/${noVoice.id}" data-confirm="[^"]+"`));
+  const unlisted = rowOf("r44 not listed");
+  assert.match(unlisted, /Sang before, but is not in the list/);
+  assert.match(unlisted, /<form method="POST" action="\/api\/admin\/add-singer">[\s\S]*<input type="hidden" name="name" value="R44 Not Listed">/);
+  // The sheets.
+  for (const id of ["addSingerSheet", "importSheet", "editSingerSheet", "pinSingerSheet"]) assert.ok(page.includes(`id="${id}"`), id);
+  assert.match(page, /<form class="sd-console__copy-form" method="POST" action="\/api\/admin\/singers\/import-csv">/);
+
+  // A regular admin edits names and voices, but sees no PIN or delete actions.
+  const regular = await regularAdmin();
+  const theirs = partOf((await regular.get("/admin/singers")).text, "data-singers-root");
+  assert.doesNotMatch(theirs, /singer-setup-code|reset-singer-pin|delete-singer|data-action="singer-pin"|id="pinSingerSheet"/);
+  assert.match(theirs, new RegExp(`data-action="singer-edit" data-id="${noVoice.id}"`));
+
+  await sung.destroy();
+  await noVoice.destroy();
+  invalidateSingerCache();
+});
+
+test("R4.4: the administrators: role, sign-in and state in plain words; the form in two parts; a new password", async () => {
+  const AdminUser = require("../models/AdminUser");
+  const regularRow = await AdminUser.findOne({ where: { username: "regular_admin" } });
+  const agent = await superAdmin();
+  const res = await agent.get("/admin/admin-users");
+  assert.equal(res.status, 200);
+  const page = partOf(res.text, '<div class="sd-chrome sd-page sd-admin-list" data-admins-root data-testid="admin-users">');
+  noInline(page.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/admin-users");
+  assert.match(page, /<script src="\/js\/admin-users\.js\?v=\d+"><\/script>/);
+  assert.match(page, /<label for="adminsFilterInput" class="sd-visually-hidden">Find an administrator<\/label>/);
+  assert.equal((res.text.match(/id="adminSearchInput"/g) || []).length, 1, "the top bar's search keeps its id to itself");
+  const at = page.indexOf(`href="/admin/admin-users/${regularRow.id}/edit"`);
+  const row = page.slice(page.lastIndexOf("<li", at), page.indexOf("</li>", at));
+  assert.match(row, /data-role="standard" data-status="active" data-google="none"/);
+  assert.match(row, /<span class="sd-status sd-status--published">Admin<\/span>/);
+  assert.match(row, /Password<\/span>/);
+  assert.match(row, /<span class="sd-status sd-status--open">Can sign in<\/span>/);
+  assert.match(row, new RegExp(`<form method="POST" action="/admin/admin-users/${regularRow.id}/toggle-active" data-confirm="Switch off Regular Admin\\? They can no longer sign in\\.">`));
+
+  const form = await agent.get(`/admin/admin-users/${regularRow.id}/edit`);
+  const formPart = partOf(form.text, '<div class="sd-chrome sd-page sd-admin-form" data-testid="admin-user-form">');
+  noInline(formPart, "the administrator's form");
+  assert.doesNotMatch(formPart, /<script/);
+  for (const [id, label] of [["adminDisplayName", "Name"], ["adminUsername", "Username"], ["adminGoogleEmail", "Google account (optional)"], ["adminPassword", "A new password (optional)"], ["adminRole", "Role"]]) {
+    assert.ok(formPart.includes(`<label class="sd-field__label" for="${id}">${label}</label>`), label);
+  }
+  assert.match(formPart, /<select class="sd-select" id="adminRole" name="role">/, "another admin's role can change");
+
+  const reset = await agent.get(`/admin/admin-users/${regularRow.id}/reset-password`);
+  const resetPart = partOf(reset.text, '<div class="sd-chrome sd-page sd-admin-form" data-testid="admin-reset-password">');
+  assert.match(resetPart, /<h1 class="sd-title-2">A new password for Regular Admin<\/h1>/);
+  assert.match(resetPart, new RegExp(`<form class="sd-card sd-card--pad sd-admin-form__card" method="POST" action="/admin/admin-users/${regularRow.id}/reset-password">`));
+  noInline(resetPart, "a new password");
 });

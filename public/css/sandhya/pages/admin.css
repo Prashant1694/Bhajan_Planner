@@ -1481,6 +1481,7 @@ a.sd-console__title:hover {
 .sd-admin-form__pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: var(--sd-space-3);
 }
 
@@ -1551,4 +1552,103 @@ a.sd-console__title:hover {
     width: 100%;
     margin-left: 0;
   }
+
+  .sd-admin-list__row .sd-admin-list__actions .sd-btn--sm {
+    padding-left: var(--sd-space-2);
+    padding-right: var(--sd-space-2);
+  }
+}
+
+/* ---------- A notice at the top of an admin page (saved, imported, an error) ---------- */
+.sd-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-2);
+  margin: 0;
+  font-weight: 650;
+}
+
+.sd-notice--ok {
+  background: var(--sd-ok-bg);
+}
+
+.sd-notice--ok .sd-icon {
+  color: var(--sd-ok);
+}
+
+.sd-notice--error {
+  background: var(--sd-danger-bg);
+}
+
+.sd-notice--error .sd-icon {
+  color: var(--sd-danger);
+}
+
+/* ---------- Singers (views/singers.ejs, public/js/admin-singers.js; R4.4) ---------- */
+.sd-singers__code {
+  display: grid;
+  gap: var(--sd-space-2);
+  border: 2px solid var(--sd-warn);
+}
+
+.sd-singers__code-value {
+  font-size: var(--sd-text-3xl);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.sd-singers__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-3);
+}
+
+.sd-singers__search {
+  flex: 1;
+  min-width: 220px;
+  max-width: 420px;
+  min-height: 44px;
+}
+
+.sd-singers__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+}
+
+.sd-singers__row .sd-row__title,
+.sd-singers__row .sd-row__meta {
+  white-space: normal;
+}
+
+.sd-singers__state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-1);
+}
+
+.sd-singers__voice {
+  display: inline-flex;
+  gap: var(--sd-space-1);
+}
+
+.sd-singers__pin {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-singers__pin .sd-input {
+  max-width: 180px;
+  font-size: var(--sd-text-xl);
+  font-weight: 800;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+/* A form in several cards (an administrator's). */
+.sd-admin-form__stack {
+  display: grid;
+  gap: var(--sd-space-4);
 }
