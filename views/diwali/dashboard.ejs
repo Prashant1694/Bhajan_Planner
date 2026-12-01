@@ -8,7 +8,7 @@
   const STATE = { "Not Generated": "Not made yet", Draft: "Draft", Finalized: "Finalized" };
   const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 %>
-<link rel="stylesheet" href="/css/sandhya/pages/diwali.css?v=1">
+<link rel="stylesheet" href="/css/sandhya/pages/diwali.css?v=2">
 <div class="sd-chrome sd-page sd-admin-list sd-diwali" data-diwali-root data-testid="diwali-dashboard">
   <%# Tells diwali.js which year this page shows; every change sends it. %>
   <div hidden
@@ -211,117 +211,7 @@
   </section>
 
   <%# ---------- Sheets ---------- %>
-  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="modalExportYearly" aria-labelledby="exportYearlyTitle">
-    <div class="sd-sheet__grab" aria-hidden="true"></div>
-    <div class="sd-sheet__head">
-      <div><p class="sd-label"><%= selectedEvent.name %></p><h2 class="sd-title-3" id="exportYearlyTitle" tabindex="-1">Download the year</h2></div>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
-    </div>
-    <div class="sd-console__copy-form">
-      <p class="sd-meta">Every chosen bhajan of the year, whether or not sequences are made.</p>
-      <fieldset class="sd-diwali__choices">
-        <legend class="sd-field__label">As</legend>
-        <label class="sd-diwali__choice"><input type="radio" name="exportFormat" value="excel" checked>Excel (.xlsx)</label>
-        <label class="sd-diwali__choice"><input type="radio" name="exportFormat" value="pdf">PDF, to print</label>
-        <label class="sd-diwali__choice"><input type="radio" name="exportFormat" value="both">Both</label>
-      </fieldset>
-      <fieldset class="sd-diwali__choices">
-        <legend class="sd-field__label">Which bhajans</legend>
-        <label class="sd-diwali__choice"><input type="radio" name="exportCategory" value="Both" checked>Gents and ladies</label>
-        <label class="sd-diwali__choice"><input type="radio" name="exportCategory" value="Gents">Gents only</label>
-        <label class="sd-diwali__choice"><input type="radio" name="exportCategory" value="Ladies">Ladies only</label>
-      </fieldset>
-      <div class="sd-console__sheet-actions">
-        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
-        <button type="button" class="sd-btn sd-btn--primary" data-diwali-action="export-yearly"><%- icon("download", { size: 18 }) %>Download</button>
-      </div>
-    </div>
-  </dialog>
-
-  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="modalMakeSequence" aria-labelledby="makeSequenceTitle">
-    <div class="sd-sheet__grab" aria-hidden="true"></div>
-    <div class="sd-sheet__head">
-      <div><p class="sd-label"><%= selectedEvent.name %></p><h2 class="sd-title-3" id="makeSequenceTitle" tabindex="-1">Make sequences</h2></div>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
-    </div>
-    <div class="sd-console__copy-form">
-      <p class="sd-meta">Every chosen bhajan is shared fairly among the sessions. Dates can be set later.</p>
-      <div class="sd-field">
-        <label class="sd-field__label" for="numSequencesInput">How many sessions</label>
-        <input class="sd-input" type="number" id="numSequencesInput" min="2" max="20" value="4" required aria-describedby="numSequencesHint">
-        <p class="sd-field__hint" id="numSequencesHint">From 2 to 20.</p>
-      </div>
-      <fieldset class="sd-diwali__choices">
-        <legend class="sd-field__label">Which bhajans</legend>
-        <label class="sd-diwali__choice"><input type="checkbox" id="chkCategoryGents" value="Gents" checked>Gents</label>
-        <label class="sd-diwali__choice"><input type="checkbox" id="chkCategoryLadies" value="Ladies" checked>Ladies</label>
-      </fieldset>
-      <ul class="sd-diwali__rules">
-        <li>Every chosen bhajan is sung once.</li>
-        <li>A pair's bhajans go to different sessions.</li>
-        <li>No pair sings twice in a row.</li>
-      </ul>
-      <div class="sd-console__sheet-actions">
-        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
-        <button type="button" id="btnConfirmGenerate" class="sd-btn sd-btn--primary" data-diwali-action="generate"><%- icon("sparkle", { size: 18 }) %>Make the sequences</button>
-      </div>
-    </div>
-  </dialog>
-
-  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="modalFairnessSummary" aria-labelledby="fairnessTitle">
-    <div class="sd-sheet__grab" aria-hidden="true"></div>
-    <div class="sd-sheet__head">
-      <div><p class="sd-label">Sequences made</p><h2 class="sd-title-3" id="fairnessTitle" tabindex="-1">How the bhajans were shared</h2></div>
-      <button type="button" class="sd-icon-btn" data-diwali-action="summary-done"><%- icon("x", { label: "Close" }) %></button>
-    </div>
-    <div class="sd-console__copy-form" id="fairnessSummaryContent"></div>
-    <div class="sd-console__sheet-actions">
-      <button type="button" class="sd-btn" data-diwali-action="summary-done">Done</button>
-      <a class="sd-btn sd-btn--primary" href="/admin/diwali/sequence/editor?year=<%= year %>"><%- icon("edit", { size: 18 }) %>Open the sequence editor</a>
-    </div>
-  </dialog>
-  <template id="diwaliFairnessTemplate">
-    <div class="sd-console__copy-form">
-      <p class="sd-notice sd-notice--ok"><%- icon("check", { size: 18 }) %><span>The fair spread was checked.</span></p>
-      <dl class="sd-diwali__facts">
-        <div><dt class="sd-caption">Bhajans shared out</dt><dd class="sd-num" data-slot="totalBhajans"></dd></div>
-        <div><dt class="sd-caption">Singer pairs</dt><dd class="sd-num" data-slot="totalPairs"></dd></div>
-        <div><dt class="sd-caption">Pairs with more than one bhajan</dt><dd class="sd-num" data-slot="multiBhajanPairs"></dd></div>
-        <div><dt class="sd-caption">Of them, spread over sessions</dt><dd class="sd-num" data-slot="successfullySpread"></dd></div>
-      </dl>
-      <p class="sd-caption" data-slot="concentration" hidden></p>
-      <table class="sd-table">
-        <thead><tr><th scope="col">Sequence</th><th scope="col">Gents</th><th scope="col">Ladies</th><th scope="col">In all</th></tr></thead>
-        <tbody data-slot="rows"></tbody>
-      </table>
-    </div>
-  </template>
-
-  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="modalExportSequence" aria-labelledby="exportSequenceTitle">
-    <div class="sd-sheet__grab" aria-hidden="true"></div>
-    <div class="sd-sheet__head">
-      <div><p class="sd-label"><%= selectedEvent.name %></p><h2 class="sd-title-3" id="exportSequenceTitle" tabindex="-1">Download the sequences</h2></div>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
-    </div>
-    <div class="sd-console__copy-form">
-      <p class="sd-meta">Every sequence in its edited order.</p>
-      <fieldset class="sd-diwali__choices">
-        <legend class="sd-field__label">As</legend>
-        <label class="sd-diwali__choice"><input type="radio" name="seqExportFormat" value="excel" checked>Excel (.xlsx)</label>
-        <label class="sd-diwali__choice"><input type="radio" name="seqExportFormat" value="pdf">PDF, to print</label>
-      </fieldset>
-      <fieldset class="sd-diwali__choices">
-        <legend class="sd-field__label">Which bhajans</legend>
-        <label class="sd-diwali__choice"><input type="radio" name="seqExportCategory" value="Both" checked>Gents and ladies</label>
-        <label class="sd-diwali__choice"><input type="radio" name="seqExportCategory" value="Gents">Gents only</label>
-        <label class="sd-diwali__choice"><input type="radio" name="seqExportCategory" value="Ladies">Ladies only</label>
-      </fieldset>
-      <div class="sd-console__sheet-actions">
-        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
-        <button type="button" class="sd-btn sd-btn--primary" data-diwali-action="export-sequence"><%- icon("download", { size: 18 }) %>Download</button>
-      </div>
-    </div>
-  </dialog>
+  <%- include("../partials/diwali-sheets", { which: ["yearly", "make", "sequences"], again: autoSequences.length > 0, count: autoSequences.length || 4 }) %>
 
   <dialog class="sd-sheet sd-chrome sd-console-sheet sd-console-sheet--wide" id="modalEditParticipant" aria-labelledby="editPairTitle">
     <div class="sd-sheet__grab" aria-hidden="true"></div>

@@ -1,843 +1,186 @@
-<link rel="stylesheet" href="/css/diwali.css?v=7.2">
-
-<div class="container container-xl" id="diwaliSequenceEditor" data-sequence-view="cards">
-  <h1 class="sr-only">Diwali Sequence Editor</h1>
-  <% const autoSequences = (sequences || []).filter((s) => s.sequence_type !== 'Manual'); %>
+<%
+  // The Diwali sequence editor (redesign R4.6; /admin/diwali/sequence/editor, super admins): every sequence with its
+  // date, session and musicians, its bhajans in order (cards, or a table on a wide screen), moved by their arrows, by
+  // "Move to" or by dragging their handle; manual sequences take bhajans from the pool; Finalize locks one. The
+  // behaviour is public/js/diwali-sequence.js (and the shared sheets, public/js/diwali.js); no inline handler or style.
+  const autoSequences = (sequences || []).filter((s) => s.sequence_type !== "Manual");
+  const year = selectedEvent.year;
+  const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  const genderTone = (g) => (g === "Ladies" ? "devi" : "sai");
+%>
+<link rel="stylesheet" href="/css/sandhya/pages/diwali.css?v=2">
+<div class="sd-chrome sd-page sd-admin-list sd-diwali" id="diwaliSequenceEditor" data-sequence-view="cards" data-testid="diwali-sequence-editor">
   <%# Tells diwali.js which year this page shows; every change sends it. %>
   <div hidden
     data-diwali-event-id="<%= selectedEvent.id %>"
     data-diwali-year="<%= selectedEvent.year %>"
     data-auto-sequences="<%= autoSequences.length %>"
     data-finalized-auto="<%= autoSequences.filter((s) => s.status === 'Finalized').map((s) => s.sequence_number).join(', ') %>"></div>
+  <datalist id="diwaliMusicianOptions">
+    <% (musicians || []).forEach((musician) => { %><option value="<%= musician.name %>"></option><% }) %>
+  </datalist>
 
-<datalist id="diwaliMusicianOptions">
-  <% (musicians || []).forEach(musician => { %>
-    <option value="<%= musician.name %>"></option>
-  <% }) %>
-</datalist>
-
-
-  <div class="diwali-manual-builder-toolbar">
-    <div>
-      <strong>Manual sequence builder</strong>
-      <p>Create a separate sequence and add bhajans directly from the available pool. Automatic sequences are preserved.</p>
+  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-admin-form__back" href="/admin/diwali?year=<%= year %>"><%- icon("chevron-left", { size: 18 }) %>Diwali</a>
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Sequence editor</h1>
+      <p class="sd-meta"><%= selectedEvent.name %>: drag a bhajan by its handle, or use its arrows and "Move to". Every change is saved at once and goes into the downloads.</p>
     </div>
-    <button type="button" class="btn-diwali btn-diwali-maroon" onclick="createManualDiwaliSequence()">
-      + Create Manual Sequence
-    </button>
+    <button type="button" class="sd-btn sd-btn--primary" data-diwali-seq-action="create-manual"><%- icon("plus", { size: 18 }) %>Make a manual sequence</button>
+  </header>
+
+  <nav class="sd-diwali__actions" aria-label="Downloads and making sequences">
+    <a class="sd-btn sd-btn--ghost" href="/admin/diwali/export/sequence?format=pdf&category=Both&year=<%= year %>"><%- icon("print", { size: 18 }) %>Print the sequences (PDF)</a>
+    <button type="button" class="sd-btn sd-btn--ghost" data-diwali-action="open" data-target="modalExportSequence"><%- icon("download", { size: 18 }) %>Download the sequences</button>
+    <a class="sd-btn sd-btn--ghost" href="/admin/diwali/export/yearly?format=excel&category=Both&year=<%= year %>"><%- icon("download", { size: 18 }) %>Download the year (.xlsx)</a>
+    <button type="button" class="sd-btn sd-btn--ghost" data-diwali-action="open" data-target="modalMakeSequence"><%- icon("sparkle", { size: 18 }) %>Make the sequences again</button>
+  </nav>
+
+  <% if (!sequences.length) { %>
+  <div class="sd-card sd-empty">
+    <span class="sd-empty__icon"><%- icon("diya") %></span>
+    <p class="sd-subheading">No sequences to edit yet</p>
+    <p class="sd-meta">Make the sequences first, or make a manual one and add bhajans to it.</p>
+    <button type="button" class="sd-btn sd-btn--primary" data-diwali-action="open" data-target="modalMakeSequence"><%- icon("sparkle", { size: 18 }) %>Make sequences</button>
   </div>
-
-  <div style="margin-bottom: 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-    <a href="/admin/diwali?year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-secondary">
-      Back to Diwali Dashboard
-    </a>
-    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-      <span class="badge-pill" style="font-size:13.5px; background:var(--diwali-gold-light); color:var(--diwali-amber); padding:6px 12px;">
-        Event: <strong><%= selectedEvent.name %></strong>
-      </span>
-      <a href="/admin/diwali/export/yearly?format=excel&category=Both&year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-secondary" title="Download Complete Yearly Audition Data in Excel (.xlsx)">
-        Download Yearly Data (.xlsx)
-      </a>
-      <a href="/admin/diwali/export/sequence?format=pdf&category=Both&year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-primary" style="background:var(--diwali-maroon); color:#fff;" title="Print Sequence PDF directly">
-        Print Sequence (PDF)
-      </a>
-      <button type="button" class="btn-diwali btn-diwali-secondary" onclick="diwaliOpenModal('modalExportSequence')">
-        Export Sequences
-      </button>
-      <button type="button" class="btn-diwali btn-diwali-secondary" onclick="diwaliOpenModal('modalMakeSequence')">
-        Regenerate Sequences
-      </button>
-    </div>
-  </div>
-
-  <% if (sequences.length === 0) { %>
-    <div class="card" style="text-align:center; padding:50px;">
-      <h3 style="color:var(--diwali-maroon);">No Sequences to Edit</h3>
-      <p style="color:var(--text-light); margin-bottom:20px;">
-        Sequences have not been generated yet. Please generate sequences first.
-      </p>
-      <button type="button" class="btn-diwali btn-diwali-maroon" onclick="diwaliOpenModal('modalMakeSequence')">
-        Make Sequence Now
-      </button>
-    </div>
   <% } else { %>
-    <div style="background:var(--diwali-gold-light); padding:14px 20px; border-radius:10px; margin-bottom:24px; display:flex; justify-content:space-between; align-items:center;">
-      <div>
-        <strong style="color:var(--diwali-maroon); font-size:15px;">Manual Sequence Editor</strong>
-        <p style="margin:2px 0 0 0; font-size:12.5px; color:var(--text-light);">
-          Drag the handle to reorder bhajans within a sequence or move them between sequences. You can also use the arrow and Move to controls. Changes save automatically and reflect in final exports.
-        </p>
+  <div class="sd-diwali__view" role="group" aria-label="Show the bhajans as">
+    <span class="sd-caption"><%= n(sequences.length, "sequence", "sequences") %>. Show the bhajans as</span>
+    <button type="button" class="sd-chip sd-chip--on" data-diwali-seq-action="view" data-sequence-view-button="cards" aria-pressed="true">Cards</button>
+    <button type="button" class="sd-chip sd-diwali__wide-only" data-diwali-seq-action="view" data-sequence-view-button="table" aria-pressed="false">A table</button>
+  </div>
+
+  <div class="sequences-board-grid sd-diwali__board" id="diwaliSequenceBoard">
+    <% sequences.forEach((seq) => { const locked = seq.status === "Finalized"; const manual = seq.sequence_type === "Manual"; const entries = seq.entries || []; %>
+    <section class="sd-card sd-card--pad sd-diwali__seq sequence-column-card" id="seq-col-<%= seq.id %>" data-finalized="<%= locked ? 'true' : 'false' %>" aria-labelledby="seqTitle-<%= seq.id %>">
+      <div class="sd-diwali__seq-head">
+        <h2 class="sd-subheading" id="seqTitle-<%= seq.id %>"><%= manual ? "Manual sequence" : "Sequence" %> <%= seq.sequence_number %></h2>
+        <span class="sd-diwali__tags">
+          <span class="sd-status"><%= manual ? "Manual" : "Automatic" %></span>
+          <span class="sd-status"><span id="seq-count-<%= seq.id %>"><%= entries.length %></span> bhajans</span>
+          <% if (locked) { %><span class="sd-status sd-status--locked">Finalized</span><% } %>
+        </span>
       </div>
-      <span class="badge-pill" style="font-weight:700;"><%= sequences.length %> Active Sequences</span>
-    </div>
+      <div class="sd-diwali__seq-actions">
+        <% if (locked) { %>
+        <p class="sd-caption">Finalized: it cannot be changed. Unfinalize it to change it again.</p>
+        <button type="button" class="sd-btn sd-btn--sm" data-diwali-seq-action="unfinalize" data-id="<%= seq.id %>" data-number="<%= seq.sequence_number %>"><%- icon("unlock", { size: 16 }) %>Unfinalize</button>
+        <% } else { %>
+        <button type="button" class="sd-btn sd-btn--sm" data-diwali-seq-action="finalize" data-id="<%= seq.id %>" data-number="<%= seq.sequence_number %>"><%- icon("lock", { size: 16 }) %>Finalize</button>
+        <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-diwali-action="delete-sequence" data-id="<%= seq.id %>" data-type="<%= manual ? 'Manual' : 'Auto' %>" data-number="<%= seq.sequence_number %>"><%- icon("trash", { size: 16 }) %>Delete</button>
+        <% } %>
+      </div>
 
-    <div class="diwali-sequence-view-toolbar" role="group" aria-label="Sequence display mode">
-      <span>View:</span>
-      <button type="button" class="btn-diwali btn-diwali-secondary is-active" data-sequence-view-button="cards" aria-pressed="true" onclick="setDiwaliSequenceView('cards')">Card view</button>
-      <button type="button" class="btn-diwali btn-diwali-secondary" data-sequence-view-button="table" aria-pressed="false" onclick="setDiwaliSequenceView('table')">Table view</button>
-    </div>
-
-    <!-- Sequence Columns Grid -->
-    <div class="sequences-board-grid" id="diwaliSequenceBoard">
-      <% sequences.forEach(seq => { %>
-        <% const locked = seq.status === 'Finalized'; %>
-        <div class="sequence-column-card" id="seq-col-<%= seq.id %>" data-finalized="<%= locked ? 'true' : 'false' %>">
-          <div class="sequence-col-header">
-            <div class="sequence-title-row">
-              <h3><%= seq.sequence_type === 'Manual' ? 'Manual Sequence' : 'Sequence' %> <%= seq.sequence_number %></h3>
-              <span class="badge-pill <%= seq.sequence_type === 'Manual' ? 'diwali-manual-badge' : '' %>"><%= seq.sequence_type === 'Manual' ? 'MANUAL' : 'AUTO-GENERATED' %></span>
-              <div style="display:flex; gap:6px; align-items:center;">
-                <span class="badge-pill" style="background:var(--surface); color:var(--diwali-amber); font-weight:700;">
-                  <span id="seq-count-<%= seq.id %>"><%= seq.entries ? seq.entries.length : 0 %></span> songs
-                </span>
-                <% if (!locked) { %>
-                <button type="button" class="btn-diwali btn-diwali-secondary diwali-delete-generated-btn" style="padding:2px 7px; font-size:11px;" onclick="deleteDiwaliSequence(<%= seq.id %>, '<%= seq.sequence_type === 'Manual' ? 'Manual' : 'Auto' %>', <%= seq.sequence_number %>)" title="Delete only this sequence">Delete</button>
-                <% } %>
-                <% if (locked) { %>
-                  <span class="badge-pill" style="background:#e8f1e9; color:#4f7a5b;">✓ Finalized</span>
-                  <button type="button" class="btn-diwali btn-diwali-secondary" style="padding:2px 6px; font-size:11px;" onclick="unfinalizeSeq(<%= seq.id %>, <%= seq.sequence_number %>)" title="Make this sequence editable again">
-                    Unfinalize
-                  </button>
-                <% } else { %>
-                  <button type="button" class="btn-diwali btn-diwali-secondary" style="padding:2px 6px; font-size:11px;" onclick="finalizeSeq(<%= seq.id %>)" title="Mark as Finalized">
-                    Finalize
-                  </button>
-                <% } %>
-              </div>
-            </div>
-            <% if (locked) { %>
-              <p class="diwali-finalized-note" style="margin:6px 0 0; font-size:12px; color:var(--text-light);">
-                Finalized: this sequence cannot be changed. Choose Unfinalize to edit it again.
-              </p>
-            <% } %>
-
-            <!-- Optional Date Assignment -->
-            <div class="sequence-date-wrap">
-              <label for="seqDate-<%= seq.id %>" style="font-size:12px; font-weight:600;">Optional Date:</label>
-              <input
-                type="date"
-                id="seqDate-<%= seq.id %>"
-                class="sequence-date-input"
-                data-saved-value="<%= seq.assigned_date || '' %>"
-                value="<%= seq.assigned_date || '' %>"
-                onchange="onDateChanged(<%= seq.id %>, this.value)"
-                <%= locked ? 'disabled' : '' %>
-              >
-              <small id="dateStatus-<%= seq.id %>" style="font-size:11px; color:var(--text-light);" aria-live="polite">Saved</small>
-            </div>
-
-            <!-- Morning / Evening assignment for this sequence -->
-            <div class="sequence-date-wrap" style="margin-top:8px;">
-              <label for="seqPeriod-<%= seq.id %>" style="font-size:12px; font-weight:600;">Session:</label>
-              <select
-                id="seqPeriod-<%= seq.id %>"
-                class="sequence-date-input"
-                data-saved-value="<%= seq.session_period || 'Morning' %>"
-                onchange="onSessionPeriodChanged(<%= seq.id %>, this.value)"
-                aria-label="Select morning or evening session"
-                <%= locked ? 'disabled' : '' %>
-              >
-                <option value="Morning" <%= (seq.session_period || 'Morning') === 'Morning' ? 'selected' : '' %>>Morning</option>
-                <option value="Evening" <%= seq.session_period === 'Evening' ? 'selected' : '' %>>Evening</option>
-              </select>
-              <small id="periodStatus-<%= seq.id %>" style="font-size:11px; color:var(--text-light);" aria-live="polite">Saved</small>
-            </div>
-
-            <!-- Required musician assignments for this session/day -->
-            <div class="diwali-musician-assignment">
-              <div class="diwali-musician-assignment-heading">
-                <strong>Session Musicians</strong>
-                <span class="diwali-musician-required">Both required</span>
-              </div>
-              <div class="diwali-musician-fields">
-                <label>
-                  <span>Harmonium Player <span class="req-star">*</span></span>
-                  <input
-                    type="text"
-                    id="harmoniumPlayer-<%= seq.id %>"
-                    class="diwali-input-text"
-                    list="diwaliMusicianOptions"
-                    maxlength="255"
-                    autocomplete="off"
-                    placeholder="Select or enter harmonium player"
-                    value="<%= seq.harmonium_player || '' %>"
-                    required
-                    <%= locked ? 'disabled' : '' %>
-                  >
-                </label>
-                <label>
-                  <span>Tabla Player <span class="req-star">*</span></span>
-                  <input
-                    type="text"
-                    id="tablaPlayer-<%= seq.id %>"
-                    class="diwali-input-text"
-                    list="diwaliMusicianOptions"
-                    maxlength="255"
-                    autocomplete="off"
-                    placeholder="Select or enter tabla player"
-                    value="<%= seq.tabla_player || '' %>"
-                    required
-                    <%= locked ? 'disabled' : '' %>
-                  >
-                </label>
-              </div>
-              <div class="diwali-musician-assignment-footer">
-                <small id="musicianStatus-<%= seq.id %>" aria-live="polite">
-                  <%= seq.harmonium_player && seq.tabla_player ? 'Assignments saved' : 'Assign both players before finalizing this session' %>
-                </small>
-                <button type="button" class="btn-diwali btn-diwali-secondary" onclick="saveSequenceMusicians(<%= seq.id %>)" <%= locked ? 'disabled' : '' %>>
-                  Save Players
-                </button>
-              </div>
-            </div>
+      <div class="sd-admin-form__pair">
+        <div class="sd-field">
+          <label class="sd-field__label" for="seqDate-<%= seq.id %>">Date (optional)</label>
+          <input class="sd-input sequence-date-input" type="date" id="seqDate-<%= seq.id %>" data-setting="date" data-id="<%= seq.id %>" data-saved-value="<%= seq.assigned_date || '' %>" value="<%= seq.assigned_date || '' %>" aria-describedby="dateStatus-<%= seq.id %>"<%= locked ? " disabled" : "" %>>
+          <p class="sd-field__hint" id="dateStatus-<%= seq.id %>" aria-live="polite">Saved</p>
+        </div>
+        <div class="sd-field">
+          <label class="sd-field__label" for="seqPeriod-<%= seq.id %>">Session</label>
+          <div class="sd-select-wrap">
+            <select class="sd-select sequence-date-input" id="seqPeriod-<%= seq.id %>" data-setting="period" data-id="<%= seq.id %>" data-saved-value="<%= seq.session_period || 'Morning' %>" aria-describedby="periodStatus-<%= seq.id %>"<%= locked ? " disabled" : "" %>>
+              <option value="Morning"<%= (seq.session_period || "Morning") === "Morning" ? " selected" : "" %>>Morning</option>
+              <option value="Evening"<%= seq.session_period === "Evening" ? " selected" : "" %>>Evening</option>
+            </select>
+            <%- icon("chevron-down", { size: 16 }) %>
           </div>
+          <p class="sd-field__hint" id="periodStatus-<%= seq.id %>" aria-live="polite">Saved</p>
+        </div>
+      </div>
 
-          <% if (seq.sequence_type === 'Manual' && !locked) { %>
-            <div class="diwali-manual-pool">
-              <label for="manualPool-<%= seq.id %>">Add bhajans from the available pool</label>
-              <select id="manualPool-<%= seq.id %>" multiple size="5" class="diwali-input-text">
-                <% (manualPool || []).forEach(bhajan => { const participant = bhajan.participant || {}; %>
-                  <option value="<%= bhajan.id %>">
-                    <%= bhajan.bhajan_title %> — <%= participant.lead_name || 'Unknown lead' %> / <%= participant.partner_name || 'Unknown partner' %> (<%= participant.gender || '-' %>)
-                  </option>
-                <% }) %>
-              </select>
-              <div class="diwali-manual-pool-footer">
-                <small><%= (manualPool || []).length %> bhajans available. Select one or more; Ctrl/Cmd allows multiple selections.</small>
-                <button type="button" class="btn-diwali btn-diwali-secondary" onclick="addBhajansToManualSequence(<%= seq.id %>)">Add Selected Bhajans</button>
-              </div>
-              <% if (!(manualPool || []).length) { %>
-                <small class="diwali-manual-pool-empty">All event bhajans are already assigned to a sequence.</small>
-              <% } %>
-            </div>
-          <% } %>
-
-          <!-- Card presentation (default on mobile and desktop) -->
-          <div class="sequence-view-cards">
-          <!-- Entries Container -->
-          <div class="sequence-entries-list" id="seq-list-<%= seq.id %>" data-seq-id="<%= seq.id %>">
-            <% (seq.entries || []).forEach((e, eIdx) => { %>
-              <% const pb = e.participantBhajan || {}; const p = pb.participant || {}; %>
-              <div class="sequence-entry-card" id="entry-card-<%= e.id %>" data-entry-id="<%= e.id %>" data-seq-id="<%= seq.id %>">
-                <div class="sequence-entry-top">
-                  <span class="sequence-entry-title">
-                    <% if (!locked) { %><button type="button" class="sequence-drag-handle" aria-label="Drag to reorder or move this bhajan" title="Drag to reorder or move" tabindex="0">⠿</button><% } %>
-                    <span class="order-badge" style="font-weight:800; color:var(--diwali-maroon);"><%= e.sequence_order %>.</span>
-                    <%= pb.bhajan_title || '-' %>
-                  </span>
-                  <span class="badge-gender <%= p.gender === 'Ladies' ? 'ladies' : 'gents' %>" style="font-size:10.5px;">
-                    <%= p.gender || '-' %>
-                  </span>
-                </div>
-
-                <div class="sequence-entry-pair">
-                  Lead: <strong><%= p.lead_name || '-' %></strong> &bull; Partner: <strong><%= p.partner_name || '-' %></strong>
-                </div>
-
-                <div class="sequence-entry-meta">
-                  <% if (pb.scale) { %><span class="badge-pill">Scale: <%= pb.scale %></span><% } %>
-                  <% if (pb.tabla) { %><span class="badge-pill">Tabla Shruti: <%= pb.tabla %></span><% } %>
-                  <% if (pb.deity) { %><span class="badge-pill"><%= pb.deity %></span><% } %>
-                </div>
-                <% if (seq.sequence_type === 'Manual' && !locked) { %>
-                  <button type="button" class="btn-diwali btn-diwali-secondary diwali-manual-remove" onclick="removeBhajanFromManualSequence(<%= seq.id %>, <%= e.id %>)">Remove from manual sequence</button>
-                <% } %>
-
-                <!-- Reordering & Moving Controls -->
-                <% if (!locked) { %>
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; padding-top:8px; border-top:1px dashed var(--diwali-border); font-size:12px;">
-                  <div style="display:flex; gap:4px;">
-                    <button type="button" class="btn-diwali btn-diwali-secondary" style="padding:2px 6px; font-size:11px;" onclick="moveItemOrder(<%= seq.id %>, <%= e.id %>, -1)" title="Move Up">
-                      ▲
-                    </button>
-                    <button type="button" class="btn-diwali btn-diwali-secondary" style="padding:2px 6px; font-size:11px;" onclick="moveItemOrder(<%= seq.id %>, <%= e.id %>, 1)" title="Move Down">
-                      ▼
-                    </button>
-                  </div>
-
-                  <div style="display:flex; align-items:center; gap:6px;">
-                    <span style="font-size:11px; color:var(--text-light);">Move to:</span>
-                    <select style="padding:2px 6px; font-size:11px; border-radius:4px; border:1px solid var(--diwali-border);" onchange="moveEntryToSeq(<%= e.id %>, this.value)">
-                      <option value="">Select...</option>
-                      <% sequences.forEach(otherSeq => { %>
-                        <% if (otherSeq.id !== seq.id && otherSeq.status !== 'Finalized') { %>
-                          <option value="<%= otherSeq.id %>">Seq <%= otherSeq.sequence_number %></option>
-                        <% } %>
-                      <% }) %>
-                    </select>
-                  </div>
-                </div>
-                <% } %>
-              </div>
-            <% }) %>
+      <fieldset class="sd-diwali__musicians">
+        <legend class="sd-field__label">Musicians (both are needed)</legend>
+        <div class="sd-admin-form__pair">
+          <div class="sd-field">
+            <label class="sd-field__label" for="harmoniumPlayer-<%= seq.id %>">Harmonium</label>
+            <input class="sd-input" type="text" id="harmoniumPlayer-<%= seq.id %>" list="diwaliMusicianOptions" maxlength="255" autocomplete="off" value="<%= seq.harmonium_player || '' %>" required<%= locked ? " disabled" : "" %>>
           </div>
-          </div>
-
-          <!-- Table presentation; shares the same entry IDs and drag/drop API. -->
-          <div class="sequence-view-table">
-            <div class="sequence-table-wrap">
-              <table class="sequence-entry-table">
-                <thead>
-                  <tr>
-                    <th scope="col">#</th>
-                    <th scope="col">Bhajan</th>
-                    <th scope="col">Lead</th>
-                    <th scope="col">Partner</th>
-                    <th scope="col">Gender</th>
-                    <th scope="col">Scale</th>
-                    <th scope="col">Tabla</th>
-                    <th scope="col">Deity</th>
-                  </tr>
-                </thead>
-                <tbody class="sequence-entries-list sequence-table-body" id="seq-table-list-<%= seq.id %>" data-seq-id="<%= seq.id %>">
-                  <% (seq.entries || []).forEach((e) => { %>
-                    <% const pb = e.participantBhajan || {}; const p = pb.participant || {}; %>
-                    <tr class="sequence-entry-card sequence-table-row" id="table-entry-<%= e.id %>" data-entry-id="<%= e.id %>" data-seq-id="<%= seq.id %>">
-                      <td class="sequence-table-order">
-                        <% if (!locked) { %><button type="button" class="sequence-drag-handle" aria-label="Drag to reorder or move this bhajan" title="Drag to reorder or move" tabindex="0">⠿</button><% } %>
-                        <span class="order-badge"><%= e.sequence_order %>.</span>
-                      </td>
-                      <td class="sequence-table-bhajan"><strong><%= pb.bhajan_title || '-' %></strong></td>
-                      <td><%= p.lead_name || '-' %></td>
-                      <td><%= p.partner_name || '-' %></td>
-                      <td><span class="badge-gender <%= p.gender === 'Ladies' ? 'ladies' : 'gents' %>"><%= p.gender || '-' %></span></td>
-                      <td><%= pb.scale || '-' %></td>
-                      <td><%= pb.tabla || '-' %></td>
-                      <td><%= pb.deity || '-' %></td>
-                    </tr>
-                  <% }) %>
-                  <tr class="sequence-table-drop-placeholder" aria-hidden="true"><td colspan="8">Drop a bhajan here to add it to this sequence</td></tr>
-                </tbody>
-              </table>
-            </div>
+          <div class="sd-field">
+            <label class="sd-field__label" for="tablaPlayer-<%= seq.id %>">Tabla</label>
+            <input class="sd-input" type="text" id="tablaPlayer-<%= seq.id %>" list="diwaliMusicianOptions" maxlength="255" autocomplete="off" value="<%= seq.tabla_player || '' %>" required<%= locked ? " disabled" : "" %>>
           </div>
         </div>
-      <% }) %>
-    </div>
+        <div class="sd-diwali__seq-actions">
+          <p class="sd-caption" id="musicianStatus-<%= seq.id %>" aria-live="polite"><%= seq.harmonium_player && seq.tabla_player ? "The players are saved." : "Give both players before finalizing." %></p>
+          <button type="button" class="sd-btn sd-btn--sm" data-diwali-seq-action="save-musicians" data-id="<%= seq.id %>"<%= locked ? " disabled" : "" %>>Save the players</button>
+        </div>
+      </fieldset>
+
+      <% if (manual && !locked) { %>
+      <div class="sd-field sd-diwali__pool">
+        <label class="sd-field__label" for="manualPool-<%= seq.id %>">Add bhajans not in any sequence yet</label>
+        <select class="sd-input sd-diwali__pool-list" id="manualPool-<%= seq.id %>" multiple size="5" aria-describedby="manualPoolHint-<%= seq.id %>">
+          <% (manualPool || []).forEach((bhajan) => { const participant = bhajan.participant || {}; %><option value="<%= bhajan.id %>"><%= bhajan.bhajan_title %> (<%= participant.lead_name || "?" %> with <%= participant.partner_name || "?" %>, <%= participant.gender || "-" %>)</option><% }) %>
+        </select>
+        <p class="sd-field__hint" id="manualPoolHint-<%= seq.id %>"><%= (manualPool || []).length ? `${n((manualPool || []).length, "bhajan", "bhajans")} to choose from; Ctrl or Cmd chooses more than one.` : "Every bhajan of the year is in a sequence already." %></p>
+        <div><button type="button" class="sd-btn sd-btn--sm" data-diwali-seq-action="add-manual" data-id="<%= seq.id %>"><%- icon("plus", { size: 16 }) %>Add the chosen bhajans</button></div>
+      </div>
+      <% } %>
+
+      <div class="sequence-view-cards">
+        <ol class="sequence-entries-list sd-diwali__entries" id="seq-list-<%= seq.id %>" data-seq-id="<%= seq.id %>" aria-label="Bhajans of <%= manual ? 'manual sequence' : 'sequence' %> <%= seq.sequence_number %>">
+          <% entries.forEach((e) => { const pb = e.participantBhajan || {}; const p = pb.participant || {}; %>
+          <li class="sequence-entry-card sd-diwali__entry" id="entry-card-<%= e.id %>" data-entry-id="<%= e.id %>" data-seq-id="<%= seq.id %>">
+            <div class="sd-diwali__entry-head">
+              <% if (!locked) { %><button type="button" class="sequence-drag-handle" aria-label="Drag to move: <%= pb.bhajan_title || 'this bhajan' %>"><%- icon("grip", { size: 18 }) %></button><% } %>
+              <span class="sd-diwali__entry-title"><span class="order-badge sd-num"><%= e.sequence_order %>.</span> <%= pb.bhajan_title || "-" %></span>
+              <span class="sd-status"><%= p.gender || "-" %></span>
+            </div>
+            <span class="sd-caption"><%= p.lead_name || "-" %> with <%= p.partner_name || "-" %></span>
+            <% if (pb.scale || pb.tabla || pb.deity) { %><span class="sd-diwali__tags"><% if (pb.scale) { %><span class="sd-status">Pitch <%= pb.scale %></span><% } %><% if (pb.tabla) { %><span class="sd-status">Tabla <%= pb.tabla %></span><% } %><% if (pb.deity) { %><span class="sd-status"><%= pb.deity %></span><% } %></span><% } %>
+            <% if (!locked) { %>
+            <div class="sd-diwali__entry-tools">
+              <button type="button" class="sd-icon-btn" data-diwali-seq-action="move-up" data-id="<%= seq.id %>" data-entry="<%= e.id %>"><%- icon("chevron-up", { size: 18, label: `Move up: ${pb.bhajan_title || "this bhajan"}` }) %></button>
+              <button type="button" class="sd-icon-btn" data-diwali-seq-action="move-down" data-id="<%= seq.id %>" data-entry="<%= e.id %>"><%- icon("chevron-down", { size: 18, label: `Move down: ${pb.bhajan_title || "this bhajan"}` }) %></button>
+              <% const others = sequences.filter((o) => o.id !== seq.id && o.status !== "Finalized"); %>
+              <% if (others.length) { %>
+              <label class="sd-visually-hidden" for="moveTo-<%= e.id %>">Move <%= pb.bhajan_title || "this bhajan" %> to</label>
+              <div class="sd-select-wrap sd-diwali__move">
+                <select class="sd-select" id="moveTo-<%= e.id %>" data-move-entry="<%= e.id %>">
+                  <option value="">Move to…</option>
+                  <% others.forEach((o) => { %><option value="<%= o.id %>"><%= o.sequence_type === "Manual" ? "Manual sequence" : "Sequence" %> <%= o.sequence_number %></option><% }) %>
+                </select>
+                <%- icon("chevron-down", { size: 16 }) %>
+              </div>
+              <% } %>
+              <% if (manual) { %><button type="button" class="sd-btn sd-btn--sm sd-btn--ghost diwali-manual-remove" data-diwali-seq-action="remove-manual" data-id="<%= seq.id %>" data-entry="<%= e.id %>">Take out</button><% } %>
+            </div>
+            <% } %>
+          </li>
+          <% }) %>
+        </ol>
+      </div>
+
+      <div class="sequence-view-table">
+        <div class="sd-diwali__table-card">
+          <table class="sd-table sequence-entry-table">
+            <thead><tr><th scope="col">No.</th><th scope="col">Bhajan</th><th scope="col">Lead</th><th scope="col">Partner</th><th scope="col">Category</th><th scope="col">Pitch</th><th scope="col">Tabla</th><th scope="col">Deity</th></tr></thead>
+            <tbody class="sequence-entries-list sequence-table-body" id="seq-table-list-<%= seq.id %>" data-seq-id="<%= seq.id %>">
+              <% entries.forEach((e) => { const pb = e.participantBhajan || {}; const p = pb.participant || {}; %>
+              <tr class="sequence-entry-card sequence-table-row" id="table-entry-<%= e.id %>" data-entry-id="<%= e.id %>" data-seq-id="<%= seq.id %>">
+                <td class="sequence-table-order"><% if (!locked) { %><button type="button" class="sequence-drag-handle" aria-label="Drag to move: <%= pb.bhajan_title || 'this bhajan' %>"><%- icon("grip", { size: 16 }) %></button><% } %><span class="order-badge sd-num"><%= e.sequence_order %>.</span></td>
+                <td><strong><%= pb.bhajan_title || "-" %></strong></td>
+                <td><%= p.lead_name || "-" %></td>
+                <td><%= p.partner_name || "-" %></td>
+                <td><%= p.gender || "-" %></td>
+                <td class="sd-num"><%= pb.scale || "-" %></td>
+                <td class="sd-num"><%= pb.tabla || "-" %></td>
+                <td><%= pb.deity || "-" %></td>
+              </tr>
+              <% }) %>
+              <tr class="sequence-table-drop-placeholder" aria-hidden="true"><td colspan="8">Drop a bhajan here to add it to this sequence</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    <% }) %>
+  </div>
   <% } %>
 
+  <%- include("../partials/diwali-sheets", { which: ["make", "sequences"], again: autoSequences.length > 0, count: autoSequences.length || 4 }) %>
 </div>
-
-<!-- Make Sequence Modal -->
-<div id="modalMakeSequence" class="diwali-modal-overlay" style="display:none;">
-  <div class="diwali-modal-box">
-    <div class="diwali-modal-header">
-      <h3>Regenerate Sequences</h3>
-      <button type="button" class="close-btn" onclick="diwaliCloseModal('modalMakeSequence')">&times;</button>
-    </div>
-    <div class="diwali-modal-body">
-      <p style="margin:0; font-size:13.5px; color:var(--text-light);">
-        Regenerating will recalculate the fair distribution across the specified number of sequences.
-      </p>
-
-      <div class="diwali-field-group">
-        <label class="diwali-field-label">Number of Sequences / Sessions: <span class="req-star">*</span></label>
-        <input type="number" id="numSequencesInput" min="2" max="20" value="<%= sequences.length || 4 %>" class="diwali-input-text" style="max-width:120px;">
-      </div>
-
-      <div class="diwali-field-group">
-        <label class="diwali-field-label">Categories:</label>
-        <div style="display:flex; gap:20px;">
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="chkCategoryGents" value="Gents" checked> Gents
-          </label>
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="chkCategoryLadies" value="Ladies" checked> Ladies
-          </label>
-        </div>
-      </div>
-    </div>
-    <div class="diwali-modal-footer">
-      <button type="button" class="btn-diwali btn-diwali-secondary" onclick="diwaliCloseModal('modalMakeSequence')">Cancel</button>
-      <button type="button" id="btnConfirmGenerate" class="btn-diwali btn-diwali-maroon" onclick="triggerGenerateSequences()">Generate</button>
-    </div>
-  </div>
-</div>
-
-<!-- Fairness Summary Modal -->
-<div id="modalFairnessSummary" class="diwali-modal-overlay" style="display:none;">
-  <div class="diwali-modal-box" style="max-width:560px;">
-    <div class="diwali-modal-header">
-      <h3>Sequence Fairness Summary</h3>
-      <button type="button" class="close-btn" onclick="diwaliCloseModal('modalFairnessSummary'); window.location.reload();">&times;</button>
-    </div>
-    <div class="diwali-modal-body" id="fairnessSummaryContent"></div>
-    <div class="diwali-modal-footer">
-      <button type="button" class="btn-diwali btn-diwali-primary" onclick="window.location.reload()">Refresh Editor</button>
-    </div>
-  </div>
-</div>
-
-<!-- Export Sequences Modal -->
-<div id="modalExportSequence" class="diwali-modal-overlay" style="display:none;">
-  <div class="diwali-modal-box">
-    <div class="diwali-modal-header">
-      <h3>Export Sequences</h3>
-      <button type="button" class="close-btn" onclick="diwaliCloseModal('modalExportSequence')">&times;</button>
-    </div>
-    <div class="diwali-modal-body">
-      <div class="diwali-field-group">
-        <label class="diwali-field-label">Format:</label>
-        <div style="display:flex; gap:16px;">
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="radio" name="seqExportFormat" value="excel" checked> Excel (.xlsx)
-          </label>
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="radio" name="seqExportFormat" value="pdf"> PDF (Printable)
-          </label>
-        </div>
-      </div>
-
-      <div class="diwali-field-group">
-        <label class="diwali-field-label">Scope:</label>
-        <div style="display:flex; gap:16px;">
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="radio" name="seqExportScope" value="all" checked> All Sequences
-          </label>
-        </div>
-      </div>
-
-      <div class="diwali-field-group">
-        <label class="diwali-field-label">Category:</label>
-        <div style="display:flex; gap:16px;">
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="radio" name="seqExportCategory" value="Both" checked> Gents + Ladies
-          </label>
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="radio" name="seqExportCategory" value="Gents"> Gents Only
-          </label>
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="radio" name="seqExportCategory" value="Ladies"> Ladies Only
-          </label>
-        </div>
-      </div>
-    </div>
-    <div class="diwali-modal-footer">
-      <button type="button" class="btn-diwali btn-diwali-secondary" onclick="diwaliCloseModal('modalExportSequence')">Cancel</button>
-      <button type="button" class="btn-diwali btn-diwali-primary" onclick="triggerSequenceExport()">Download</button>
-    </div>
-  </div>
-</div>
-
 <script src="/js/diwali.js?v=8"></script>
-<script>
-async function unfinalizeSeq(sequenceId, sequenceNumber) {
-  const message = `Unfinalize sequence ${sequenceNumber}? It becomes editable again; its bhajans, date and musicians stay as they are.`;
-  const ok = window.BPSheet ? await window.BPSheet.confirm(message) : confirm(message);
-  if (!ok) return;
-  try {
-    const res = await window.diwaliPost(`/admin/diwali/sequence/unfinalize/${sequenceId}`);
-    const data = await res.json();
-    if (data.success) window.location.reload();
-    else alert("Error: " + data.error);
-  } catch (err) {
-    alert("Error: " + err.message);
-  }
-}
-
-async function deleteDiwaliSequence(sequenceId, sequenceType, sequenceNumber) {
-  const label = sequenceType === "Manual" ? "manual" : "automatically generated";
-  if (!window.confirm(`Delete ${label} sequence ${sequenceNumber}? Its bhajan assignments and session musician/date settings will be removed. Original Diwali entries will remain.`)) return;
-  try {
-    const response = await window.diwaliPost(`/admin/diwali/sequence/delete/${sequenceId}`);
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || "Could not delete sequence.");
-    window.location.reload();
-  } catch (error) {
-    alert("Sequence deletion failed: " + error.message);
-  }
-}
-
-async function createManualDiwaliSequence() {
-  try {
-    const response = await window.diwaliPost("/admin/diwali/sequence/manual/create");
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || "Could not create manual sequence");
-    window.location.reload();
-  } catch (error) {
-    alert(error.message);
-  }
-}
-
-async function addBhajansToManualSequence(sequenceId) {
-  const select = document.getElementById(`manualPool-${sequenceId}`);
-  const participantBhajanIds = Array.from(select?.selectedOptions || []).map(option => Number(option.value));
-  if (!participantBhajanIds.length) {
-    alert("Select at least one bhajan from the available pool.");
-    return;
-  }
-  try {
-    const response = await window.diwaliPost("/admin/diwali/sequence/manual/add-bhajans", { sequenceId, participantBhajanIds });
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || "Could not add selected bhajans");
-    window.location.reload();
-  } catch (error) {
-    alert(error.message);
-  }
-}
-
-async function removeBhajanFromManualSequence(sequenceId, entryId) {
-  if (!confirm("Remove this bhajan from the manual sequence? It will return to the available pool.")) return;
-  try {
-    const response = await window.diwaliPost("/admin/diwali/sequence/manual/remove-bhajan", { sequenceId, entryId });
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || "Could not remove bhajan");
-    window.location.reload();
-  } catch (error) {
-    alert(error.message);
-  }
-}
-
-async function onDateChanged(sequenceId, dateVal) {
-  const input = document.getElementById(`seqDate-${sequenceId}`);
-  const status = document.getElementById(`dateStatus-${sequenceId}`);
-  const previousValue = input?.dataset.savedValue ?? "";
-  if (input?.dataset.saving === "true") return;
-  if (input) { input.dataset.saving = "true"; input.disabled = true; }
-  if (status) status.textContent = "Saving...";
-  try {
-    const response = await window.diwaliPost("/admin/diwali/sequence/assign-date", { sequenceId, assignedDate: dateVal });
-    const data = await response.json();
-    if (!response.ok || !data.success) throw new Error(data.error || "Could not save session date.");
-    if (input) input.dataset.savedValue = dateVal;
-    if (status) status.textContent = "Saved";
-  } catch (error) {
-    if (input) input.value = previousValue;
-    if (status) status.textContent = "Not saved";
-    alert("Failed to save date: " + error.message);
-  } finally {
-    if (input) { delete input.dataset.saving; input.disabled = false; }
-  }
-}
-
-async function onSessionPeriodChanged(sequenceId, sessionPeriod) {
-  const input = document.getElementById(`seqPeriod-${sequenceId}`);
-  const status = document.getElementById(`periodStatus-${sequenceId}`);
-  const previousValue = input?.dataset.savedValue || "Morning";
-  if (input?.dataset.saving === "true") return;
-  if (input) { input.dataset.saving = "true"; input.disabled = true; }
-  if (status) status.textContent = "Saving...";
-  try {
-    const response = await window.diwaliPost("/admin/diwali/sequence/assign-period", { sequenceId, sessionPeriod });
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || "Could not save session period.");
-    if (input) input.dataset.savedValue = sessionPeriod;
-    if (status) status.textContent = "Saved";
-  } catch (error) {
-    if (input) input.value = previousValue;
-    if (status) status.textContent = "Not saved";
-    alert("Failed to save session: " + error.message);
-  } finally {
-    if (input) { delete input.dataset.saving; input.disabled = false; }
-  }
-}
-
-async function saveSequenceMusicians(sequenceId) {
-  const harmoniumInput = document.getElementById(`harmoniumPlayer-${sequenceId}`);
-  const tablaInput = document.getElementById(`tablaPlayer-${sequenceId}`);
-  const status = document.getElementById(`musicianStatus-${sequenceId}`);
-  const harmoniumPlayer = harmoniumInput?.value.trim() || "";
-  const tablaPlayer = tablaInput?.value.trim() || "";
-
-  if (!harmoniumPlayer || !tablaPlayer) {
-    if (status) status.textContent = "Both harmonium and tabla players are required.";
-    (!harmoniumPlayer ? harmoniumInput : tablaInput)?.focus();
-    return;
-  }
-
-  const button = status?.parentElement.querySelector("button");
-  if (button) {
-    button.disabled = true;
-    button.textContent = "Saving...";
-  }
-
-  try {
-    const response = await window.diwaliPost("/admin/diwali/sequence/assign-musicians", { sequenceId, harmoniumPlayer, tablaPlayer });
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || "Could not save player assignments");
-    if (status) status.textContent = "✓ Players saved";
-    if (button) button.textContent = "Saved";
-  } catch (error) {
-    if (status) status.textContent = error.message;
-    if (button) button.textContent = "Save Players";
-    alert(error.message);
-  } finally {
-    if (button) button.disabled = false;
-  }
-}
-
-async function finalizeSeq(sequenceId) {
-  const ok = window.BPSheet
-    ? await window.BPSheet.confirm("Finalize this sequence?")
-    : confirm("Finalize this sequence?");
-  if (!ok) return;
-  try {
-    const res = await window.diwaliPost(`/admin/diwali/sequence/finalize/${sequenceId}`);
-    const data = await res.json();
-    if (data.success) window.location.reload();
-    else alert("Error: " + data.error);
-  } catch (err) {
-    alert("Error: " + err.message);
-  }
-}
-
-async function moveItemOrder(sequenceId, entryId, delta) {
-  const container = document.getElementById(`seq-list-${sequenceId}`);
-  if (!container) return;
-
-  if (container.dataset.saving === "true") return;
-  const originalOrder = Array.from(container.querySelectorAll(".sequence-entry-card"));
-  const cards = [...originalOrder];
-  const idx = cards.findIndex(c => c.dataset.entryId === String(entryId));
-  if (idx === -1) return;
-
-  const targetIdx = idx + delta;
-  if (targetIdx < 0 || targetIdx >= cards.length) return; // boundary
-
-  // Swap elements
-  const currentCard = cards[idx];
-  const targetCard = cards[targetIdx];
-  if (delta === -1) {
-    container.insertBefore(currentCard, targetCard);
-  } else {
-    container.insertBefore(targetCard, currentCard);
-  }
-
-  // Collect ordered entry ids
-  const newCards = Array.from(container.querySelectorAll(".sequence-entry-card"));
-  newCards.forEach((c, i) => {
-    const badge = c.querySelector(".order-badge");
-    if (badge) badge.textContent = `${i + 1}.`;
-  });
-
-  const orderedIds = newCards.map(c => c.dataset.entryId);
-
-  // Persist once; restore the original order if the server rejects the save.
-  container.dataset.saving = "true";
-  const buttons = container.closest(".sequence-column-card")?.querySelectorAll("button") || [];
-  buttons.forEach(button => { button.disabled = true; });
-  try {
-    const response = await window.diwaliPost("/admin/diwali/sequence/save-order", { sequenceId, orderedEntryIds: orderedIds });
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || "Could not save sequence order.");
-  } catch (err) {
-    originalOrder.forEach(card => container.appendChild(card));
-    alert("Sequence order was not saved: " + err.message);
-  } finally {
-    delete container.dataset.saving;
-    buttons.forEach(button => { button.disabled = false; });
-    Array.from(container.querySelectorAll(".order-badge")).forEach((badge, index) => { badge.textContent = `${index + 1}.`; });
-  }
-}
-
-async function moveEntryToSeq(entryId, targetSequenceId) {
-  if (!targetSequenceId) return;
-  try {
-    const res = await window.diwaliPost("/admin/diwali/sequence/move-entry", { entryId, targetSequenceId });
-    const data = await res.json();
-    if (data.success) {
-      window.location.reload();
-    } else {
-      alert("Error moving entry: " + data.error);
-    }
-  } catch (err) {
-    alert("Error: " + err.message);
-  }
-}
-
-// Keep the selected desktop presentation while defaulting mobile to cards.
-function setDiwaliSequenceView(mode) {
-  const root = document.getElementById("diwaliSequenceEditor");
-  if (!root) return;
-  const nextMode = mode === "table" && window.matchMedia("(min-width: 769px)").matches ? "table" : "cards";
-  root.dataset.sequenceView = nextMode;
-  try { window.localStorage.setItem("diwali-sequence-view", nextMode); } catch (_) { /* storage may be disabled */ }
-  document.querySelectorAll("[data-sequence-view-button]").forEach(button => {
-    const active = button.dataset.sequenceViewButton === nextMode;
-    button.classList.toggle("is-active", active);
-    button.setAttribute("aria-pressed", String(active));
-  });
-}
-
-function initDiwaliSequenceView() {
-  let saved = "cards";
-  try { saved = window.localStorage.getItem("diwali-sequence-view") || "cards"; } catch (_) { /* storage may be disabled */ }
-  setDiwaliSequenceView(saved);
-  window.addEventListener("resize", () => {
-    if (!window.matchMedia("(min-width: 769px)").matches) setDiwaliSequenceView("cards");
-  }, { passive: true });
-}
-
-// Touch + mouse drag-and-drop for sequence cards and table rows.
-function initDiwaliSequenceDragDrop() {
-  const board = document.querySelector(".sequences-board-grid");
-  if (!board || board.dataset.dragReady === "true") return;
-  board.dataset.dragReady = "true";
-
-  let drag = null;
-  let dragStarted = false;
-  let autoScrollFrame = null;
-
-  function refreshSequenceList(list) {
-    if (!list) return;
-    Array.from(list.querySelectorAll(".sequence-entry-card")).forEach((card, index) => {
-      const badge = card.querySelector(".order-badge");
-      if (badge) badge.textContent = (index + 1) + ".";
-      card.dataset.seqId = list.dataset.seqId;
-    });
-    const count = document.getElementById("seq-count-" + list.dataset.seqId);
-    if (count) count.textContent = list.querySelectorAll(".sequence-entry-card").length;
-  }
-
-  async function saveListOrder(list) {
-    const sequenceId = Number(list.dataset.seqId);
-    const orderedEntryIds = Array.from(list.querySelectorAll(".sequence-entry-card"))
-      .map(card => card.dataset.entryId);
-    const response = await window.diwaliPost("/admin/diwali/sequence/save-order", { sequenceId, orderedEntryIds });
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || "Could not save sequence order");
-  }
-
-  function updateDragTarget(clientX, clientY) {
-    const element = document.elementFromPoint(clientX, clientY);
-    const list = element?.closest(".sequence-entries-list");
-    if (!list || !board.contains(list)) return;
-    placeDraggedCard(list, element.closest(".sequence-entry-card"), clientY);
-  }
-
-  function autoScrollWhileDragging() {
-    if (!drag || !dragStarted) { autoScrollFrame = null; return; }
-    const edge = 92;
-    const y = drag.lastClientY;
-    const height = window.innerHeight;
-    let scrollDelta = 0;
-    if (y < edge) scrollDelta = -Math.max(2, Math.ceil((edge - y) / 5));
-    else if (y > height - edge) scrollDelta = Math.max(2, Math.ceil((y - (height - edge)) / 5));
-    if (scrollDelta) {
-      window.scrollBy({ top: scrollDelta, left: 0, behavior: "auto" });
-      updateDragTarget(drag.lastClientX, drag.lastClientY);
-    }
-    autoScrollFrame = window.requestAnimationFrame(autoScrollWhileDragging);
-  }
-
-  function syncCardAndTableLists() {
-    const root = document.getElementById("diwaliSequenceEditor");
-    const activeClass = root?.dataset.sequenceView === "table" ? ".sequence-view-table" : ".sequence-view-cards";
-    const inactiveClass = root?.dataset.sequenceView === "table" ? ".sequence-view-cards" : ".sequence-view-table";
-    const activeLists = Array.from(board.querySelectorAll(activeClass + " .sequence-entries-list"));
-    const inactiveLists = Array.from(board.querySelectorAll(inactiveClass + " .sequence-entries-list"));
-    const inactiveEntries = new Map();
-    inactiveLists.forEach(list => list.querySelectorAll(".sequence-entry-card").forEach(card => inactiveEntries.set(card.dataset.entryId, card)));
-
-    activeLists.forEach(activeList => {
-      const inactiveList = inactiveLists.find(list => list.dataset.seqId === activeList.dataset.seqId);
-      if (!inactiveList) return;
-      Array.from(activeList.querySelectorAll(".sequence-entry-card")).forEach(card => {
-        const twin = inactiveEntries.get(card.dataset.entryId);
-        if (twin) inactiveList.appendChild(twin);
-      });
-    });
-    board.querySelectorAll(".sequence-entries-list").forEach(refreshSequenceList);
-  }
-
-  function placeDraggedCard(list, targetCard, y) {
-    if (!list || !drag?.card) return;
-    if (targetCard && targetCard !== drag.card && targetCard.parentElement === list) {
-      const rect = targetCard.getBoundingClientRect();
-      const insertAfter = y > rect.top + rect.height / 2;
-      list.insertBefore(drag.card, insertAfter ? targetCard.nextSibling : targetCard);
-    } else if (!targetCard) {
-      list.appendChild(drag.card);
-    }
-    board.querySelectorAll(".sequence-entries-list").forEach(refreshSequenceList);
-  }
-
-  board.addEventListener("pointerdown", event => {
-    const handle = event.target.closest(".sequence-drag-handle");
-    if (!handle || event.button > 0) return;
-    const card = handle.closest(".sequence-entry-card");
-    const list = card?.closest(".sequence-entries-list");
-    if (!card || !list) return;
-    drag = { card, sourceList: list, originalNextSibling: card.nextSibling, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
-    dragStarted = false;
-  });
-
-  document.addEventListener("pointermove", event => {
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
-    if (!dragStarted && distance < 6) return;
-    dragStarted = true;
-    drag.lastClientX = event.clientX;
-    drag.lastClientY = event.clientY;
-    event.preventDefault();
-    drag.card.classList.add("is-dragging");
-    updateDragTarget(event.clientX, event.clientY);
-    if (autoScrollFrame === null) autoScrollFrame = window.requestAnimationFrame(autoScrollWhileDragging);
-  }, { passive: false });
-
-  async function finishDrag(event) {
-    if (!drag || (event && event.pointerId !== drag.pointerId)) return;
-    const state = drag;
-    drag = null;
-    if (autoScrollFrame !== null) window.cancelAnimationFrame(autoScrollFrame);
-    autoScrollFrame = null;
-    state.card.classList.remove("is-dragging");
-    if (!dragStarted) return;
-
-    const targetList = state.card.closest(".sequence-entries-list");
-    if (!targetList) {
-      window.location.reload();
-      return;
-    }
-
-    try {
-      if (targetList !== state.sourceList) {
-        const targetCards = Array.from(targetList.querySelectorAll(".sequence-entry-card"));
-        const targetOrder = targetCards.indexOf(state.card) + 1;
-        const response = await window.diwaliPost("/admin/diwali/sequence/move-entry", {
-          entryId: state.card.dataset.entryId,
-          targetSequenceId: Number(targetList.dataset.seqId),
-          targetOrder
-        });
-        const result = await response.json();
-        if (!response.ok || !result.success) throw new Error(result.error || "Could not move bhajan");
-      } else {
-        await saveListOrder(targetList);
-      }
-      syncCardAndTableLists();
-      state.card.classList.add("is-drop-saved");
-      window.setTimeout(() => state.card?.classList.remove("is-drop-saved"), 650);
-    } catch (error) {
-      alert("Could not save the new bhajan order: " + error.message);
-      window.location.reload();
-    }
-  }
-
-  document.addEventListener("pointerup", finishDrag);
-  document.addEventListener("pointercancel", event => {
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    const state = drag;
-    drag = null;
-    if (autoScrollFrame !== null) window.cancelAnimationFrame(autoScrollFrame);
-    autoScrollFrame = null;
-    state.card.classList.remove("is-dragging");
-    state.sourceList.insertBefore(
-      state.card,
-      state.originalNextSibling && state.originalNextSibling.parentElement === state.sourceList
-        ? state.originalNextSibling
-        : null
-    );
-    board.querySelectorAll(".sequence-entries-list").forEach(refreshSequenceList);
-  });
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => {
-    initDiwaliSequenceView();
-    initDiwaliSequenceDragDrop();
-  });
-} else {
-  initDiwaliSequenceView();
-  initDiwaliSequenceDragDrop();
-}
-</script>
+<script src="/js/diwali-sequence.js?v=1"></script>

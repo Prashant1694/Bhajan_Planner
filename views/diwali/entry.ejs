@@ -24,7 +24,7 @@
   if (formBhajans.length === 0) formBhajans = [{ title: "", master_bhajan_id: "", scale: "", tabla: "", deity: "", remarks: "" }];
   const gender = formData && formData.gender === "Ladies" ? "Ladies" : "Gents";
 %>
-<link rel="stylesheet" href="/css/sandhya/pages/diwali.css?v=1">
+<link rel="stylesheet" href="/css/sandhya/pages/diwali.css?v=2">
 <div class="sd-chrome sd-page sd-admin-form sd-diwali" data-diwali-root data-testid="diwali-entry">
   <%# Tells diwali.js which year this page shows; every change sends it. %>
   <div hidden data-diwali-event-id="<%= selectedEvent.id %>" data-diwali-year="<%= selectedEvent.year %>"></div>

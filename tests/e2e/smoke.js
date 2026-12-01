@@ -13,7 +13,8 @@
 //   links   on a phone, a bhajan link opened directly and the Songbook's details button both show
 //           the bhajan;
 //   admin   login, a locked session refuses submissions, a published bulletin is escaped, the report
-//           reaches the admin list, Back after logout shows no admin page;
+//           reaches the admin list, Back after logout shows no admin page; the Diwali module: an entry,
+//           a pair's sheet, an Excel import, making sequences, the sequence editor, deleting one;
 //   dock    on every singer tab nothing but the dock is fixed to the bottom; the now-playing bar plays,
 //           pauses and opens the tanpura and the live stream from any tab;
 //   design  the Sandhya style guide on a phone: it fits the screen, a sheet works by keyboard, the
@@ -773,6 +774,39 @@ async function diwaliJourney(page) {
     pairRow: pairRow.replace(/\s+/g, " ").slice(0, 160)
   });
 
+  // An Excel file with one pair whole and one without a partner, written in before importing.
+  const ExcelJS = require(path.join(E.REPO, "node_modules", "exceljs"));
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet("Gents");
+  sheet.addRow(["Sr", "Lead Singer", "Partner", "Bhajan", "Scale", "Deity"]);
+  sheet.addRow([1, "Import Lead One", "Import Partner One", "Import Bhajan Alpha", "5", "Ganesha"]);
+  sheet.addRow([2, "Import Lead Two", "", "Import Bhajan Beta", "4", "Sai"]);
+  const file = path.join(E.RUN, "smoke-diwali-import.xlsx");
+  await book.xlsx.writeFile(file);
+  await page.goto(E.BASE + "/admin/diwali/import", { waitUntil: "load" });
+  const chooser = await page.$("#excelFileInput");
+  await chooser.uploadFile(file);
+  await page.waitForSelector("#btnAnalyze:not([hidden])", { timeout: 5000 }).catch(() => {});
+  await page.click("#btnAnalyze");
+  await page.waitForSelector("#previewSection:not([hidden])", { timeout: 15000 }).catch(() => {});
+  const read = await page.evaluate(() => ({
+    rows: document.querySelectorAll("#previewTableBody tr").length,
+    alert: !document.getElementById("missingPartnersAlert").hidden,
+    states: Array.from(document.querySelectorAll('#previewTableBody [data-slot="state"]')).map((c) => c.textContent.trim())
+  }));
+  const missing = await page.$('#previewTableBody .preview-partner-input[aria-invalid="true"]');
+  if (missing) await missing.type("Import Partner Two");
+  const fixed = await page.$$eval('#previewTableBody [data-slot="state"]', (cells) => cells.map((c) => c.textContent.trim()));
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30000 }), page.click("#btnConfirmImport")]);
+  const imported = await page.$$eval("#tab-gents tbody tr", (trs) => trs.map((r) => r.textContent.replace(/\s+/g, " ")));
+  record(
+    "admin",
+    "Diwali: an Excel file is read, a missing partner written in, and it is imported",
+    read.rows === 2 && read.alert && read.states.includes("Partner needed") && fixed.every((t) => t === "Ready") &&
+      imported.some((r) => r.includes("Import Lead Two") && r.includes("Import Partner Two")),
+    { read, fixed, imported: imported.length }
+  );
+
   await page.click('[data-diwali-action="open"][data-target="modalMakeSequence"]');
   await sleep(500);
   await page.$eval("#numSequencesInput", (el) => {
@@ -792,6 +826,36 @@ async function diwaliJourney(page) {
   const made = await page.$$eval("#tab-sequences .sd-diwali__seq", (s) => s.length);
   record("admin", "Diwali: making sequences shows how the bhajans were shared", summary.open && summary.rows === 2 && made === 2, { ...summary, made });
 
+  // The sequence editor: a session saved when it is chosen, and a bhajan moved down by its arrow.
+  await page.goto(E.BASE + "/admin/diwali/sequence/editor", { waitUntil: "load" });
+  const period = await page.$('.sequence-date-input[data-setting="period"]:not([disabled])');
+  let periodSaved = "";
+  if (period) {
+    const periodId = await period.evaluate((el) => el.id);
+    await page.select(`#${periodId}`, "Evening");
+    await page.waitForFunction((id) => (document.getElementById(id.replace("seqPeriod", "periodStatus")) || {}).textContent === "Saved" && !document.getElementById(id).disabled, { timeout: 10000 }, periodId).catch(() => {});
+    await page.reload({ waitUntil: "load" });
+    periodSaved = await page.$eval(`#${periodId}`, (el) => el.value);
+  }
+  const listWithTwo = await page.evaluate(() => {
+    const list = Array.from(document.querySelectorAll(".sequence-view-cards .sequence-entries-list")).find((l) => l.querySelectorAll(".sequence-entry-card").length >= 2);
+    return list ? { id: list.id, first: list.querySelector(".sequence-entry-card").dataset.entryId } : null;
+  });
+  let movedFirst = "";
+  if (listWithTwo) {
+    await page.click(`#${listWithTwo.id} .sequence-entry-card:first-child [data-diwali-seq-action="move-down"]`);
+    await page.waitForFunction((id) => !document.getElementById(id).dataset.saving, { timeout: 10000 }, listWithTwo.id).catch(() => {});
+    await sleep(300);
+    await page.reload({ waitUntil: "load" });
+    movedFirst = await page.$eval(`#${listWithTwo.id} .sequence-entry-card`, (c) => c.dataset.entryId);
+  }
+  record("admin", "Diwali: the sequence editor saves a session as it is chosen and a bhajan moved by its arrow", periodSaved === "Evening" && Boolean(listWithTwo) && movedFirst !== listWithTwo.first, {
+    periodSaved,
+    listWithTwo,
+    movedFirst
+  });
+
+  await page.goto(E.BASE + "/admin/diwali", { waitUntil: "load" });
   await page.click("#tabBtn-sequences");
   const del = await page.$('#tab-sequences [data-diwali-action="delete-sequence"]');
   if (del) {

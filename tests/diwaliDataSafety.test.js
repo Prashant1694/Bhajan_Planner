@@ -129,8 +129,8 @@ test("a finalized sequence cannot be changed until it is unfinalized", async () 
   assert.equal(editor.status, 200);
   assert.ok(editor.text.includes(`data-diwali-event-id="${ev2025.id}"`));
   assert.match(editor.text, /data-finalized-auto="1"/);
-  assert.match(editor.text, new RegExp(`unfinalizeSeq\\(${seq1.id}, 1\\)`));
-  assert.ok(!editor.text.includes(`deleteDiwaliSequence(${seq1.id},`), "no Delete button on a finalized sequence");
+  assert.ok(editor.text.includes(`data-diwali-seq-action="unfinalize" data-id="${seq1.id}" data-number="1"`), "Unfinalize on sequence 1");
+  assert.ok(!editor.text.includes(`data-diwali-action="delete-sequence" data-id="${seq1.id}"`), "no Delete button on a finalized sequence");
   const dashboard = await auth.agent.get("/admin/diwali?year=2025");
   assert.equal(dashboard.status, 200);
   assert.ok(dashboard.text.includes(`name="eventId" value="${ev2025.id}"`));

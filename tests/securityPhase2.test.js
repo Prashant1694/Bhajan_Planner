@@ -174,8 +174,12 @@ test("P2.3: client-side lists build stored text as text (cards, markers, timesta
   assert.ok(!/<script>/.test(read("views/admin-session-view.ejs")), "and has no inline script");
   const daw = read("public/js/live-stream-daw-ui.js");
   assert.ok(daw.includes("${escapeText(track.name)}") && daw.includes("No FX inserted on ${escapeText(tr.name)}."));
+  // The Diwali import (redesign R4.6) builds its rows from a template and puts the sheet's words in as text.
   const diwaliImport = read("views/diwali/import.ejs");
-  assert.ok(diwaliImport.includes("${escapeHtml(b.scale)}") && diwaliImport.includes("${escapeHtml(b.deity)}"));
+  const diwaliImportScript = read("public/js/diwali-import.js");
+  assert.ok(!/<script>/.test(diwaliImport), "no inline script");
+  assert.ok(!diwaliImportScript.includes("innerHTML"), "no HTML built from the sheet's words");
+  assert.ok(diwaliImportScript.includes('el("strong", "", b.bhajan_title || "")'));
   assert.ok(!read("views/dashboard.ejs").includes("txt.innerHTML = 'Sai Ram, <strong>' + name"));
   const details = read("views/bhajan-details.ejs");
   assert.ok(!/playTanpuraPitch\('<%=/.test(details));

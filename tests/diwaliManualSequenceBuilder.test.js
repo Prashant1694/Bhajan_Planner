@@ -81,10 +81,15 @@ test("Manual sequence builder supports creation, transactional multi-add, and re
   assert.match(service, /async function removeBhajanFromManualSequence\(/);
   assert.match(service, /sequence\.sequence_type !== "Manual"/);
   assert.match(service, /await t\.commit\(\)/);
-  assert.match(editor, /createManualDiwaliSequence/);
+  // The editor's buttons say what they do; public/js/diwali-sequence.js does it (redesign R4.6).
+  const editorScript = fs.readFileSync(path.join(root, "public/js/diwali-sequence.js"), "utf8");
+  assert.match(editor, /data-diwali-seq-action="create-manual"/);
   assert.match(editor, /manualPool-<%= seq\.id %>/);
-  assert.match(editor, /addBhajansToManualSequence/);
-  assert.match(editor, /removeBhajanFromManualSequence/);
+  assert.match(editor, /data-diwali-seq-action="add-manual" data-id="<%= seq\.id %>"/);
+  assert.match(editor, /data-diwali-seq-action="remove-manual" data-id="<%= seq\.id %>" data-entry="<%= e\.id %>"/);
+  assert.match(editorScript, /async function createManualDiwaliSequence\(/);
+  assert.match(editorScript, /async function addBhajansToManualSequence\(/);
+  assert.match(editorScript, /async function removeBhajanFromManualSequence\(/);
 });
 
 test("Manual sequence API is protected by the Diwali route group and controller", () => {
@@ -117,7 +122,7 @@ test("Individual Diwali sequence deletion is event-scoped and preserves unrelate
   assert.match(routes, /sequence\/delete\/:id/);
   assert.doesNotMatch(routes, /delete-generated/);
   assert.doesNotMatch(service, /async function deleteGeneratedSequences/);
-  assert.match(editor, /deleteDiwaliSequence/);
+  assert.match(editor, /data-diwali-action="delete-sequence"/);
   assert.match(dashboard, /data-diwali-action="delete-sequence"/);
 });
 
@@ -137,8 +142,11 @@ test("Diwali participant, date, import, and sequence actions preserve CSRF and e
   const entry = fs.readFileSync(path.join(root, "views/diwali/entry.ejs"), "utf8");
   const importView = fs.readFileSync(path.join(root, "views/diwali/import.ejs"), "utf8");
   assert.match(entry, /name="_csrf" value="<%= csrfToken %>"/);
-  assert.match(importView, /window\.diwaliPost\("\/admin\/diwali\/import\/preview"/);
-  assert.match(importView, /window\.diwaliPost\("\/admin\/diwali\/import\/confirm"/);
+  // The import's requests are in its own script now (public/js/diwali-import.js, redesign R4.6).
+  const importScript = fs.readFileSync(path.join(root, "public/js/diwali-import.js"), "utf8");
+  assert.match(importView, /data-diwali-event-id="<%= selectedEvent\.id %>"/);
+  assert.match(importScript, /window\.diwaliPost\("\/admin\/diwali\/import\/preview"/);
+  assert.match(importScript, /window\.diwaliPost\("\/admin\/diwali\/import\/confirm"/);
   assert.match(service, /event_id: requirePositiveId\(eventId, "event"\)/);
   assert.match(service, /Enter a real calendar date/);
 });

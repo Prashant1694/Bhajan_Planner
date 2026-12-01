@@ -136,3 +136,32 @@ test("R0.1: the new style sheets keep to the system's rules", () => {
   }
   assert.deepEqual(problems, []);
 });
+
+test("R4.6: every --sd-* name a style sheet uses is a token, or is set by a script (an undefined one draws nothing)", () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(path.join(dir, e.name));
+      else if (e.name.endsWith(".css")) files.push(path.join(dir, e.name));
+    }
+  };
+  walk(DIR);
+  const sheets = files.map((f) => ({ rel: path.relative(DIR, f).split(path.sep).join("/"), css: read(f).replace(/\/\*[\s\S]*?\*\//g, "") }));
+  const defined = new Set(sheets.flatMap((s) => [...s.css.matchAll(/(--sd-[a-z0-9-]+)\s*:/g)].map((m) => m[1])));
+  const scripts = [];
+  const walkJs = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) walkJs(path.join(dir, e.name));
+      else if (e.name.endsWith(".js")) scripts.push(fs.readFileSync(path.join(dir, e.name), "utf8"));
+    }
+  };
+  walkJs(path.join(__dirname, "..", "public", "js"));
+  const setByScript = (name) => scripts.some((js) => js.includes(`setProperty("${name}"`));
+  const problems = [];
+  for (const s of sheets) {
+    for (const [, name] of s.css.matchAll(/var\(\s*(--sd-[a-z0-9-]+)/g)) {
+      if (!defined.has(name) && !setByScript(name)) problems.push(`${s.rel}: ${name}`);
+    }
+  }
+  assert.deepEqual([...new Set(problems)], []);
+});

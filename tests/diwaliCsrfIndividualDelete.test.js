@@ -28,8 +28,8 @@ test("Diwali individual sequence deletion is scoped to selected event and sequen
 });
 
 test("Diwali sequence UI offers individual deletion and no bulk-delete action", () => {
-  assert.match(editor, /deleteDiwaliSequence\(<%= seq\.id %>/);
-  // The dashboard (redesign R4.6): a button with the sequence's data, handled in public/js/diwali.js.
+  // The dashboard and the editor (redesign R4.6): a button with the sequence's data, handled in public/js/diwali.js.
+  assert.match(editor, /data-diwali-action="delete-sequence" data-id="<%= seq\.id %>"/);
   assert.match(dashboard, /data-diwali-action="delete-sequence" data-id="<%= seq\.id %>"/);
   assert.match(client, /case "delete-sequence":\s*deleteDiwaliSequence\(/);
   assert.match(client, /async function deleteDiwaliSequence\(sequenceId, sequenceType, sequenceNumber\)/);
@@ -44,7 +44,8 @@ test("Diwali POST helper refreshes expired CSRF token and retries once", () => {
   assert.match(client, /response = await makeRequest\(diwaliCsrfToken\)/);
   assert.match(client, /window\.diwaliPost = diwaliPost/);
   assert.match(client, /diwaliPost\(\`\/admin\/diwali\/participant\/update/);
-  assert.match(editor, /window\.diwaliPost\(/);
+  // The editor's requests are in its own script now (public/js/diwali-sequence.js).
+  assert.match(fs.readFileSync(path.join(root, "public/js/diwali-sequence.js"), "utf8"), /window\.diwaliPost\(/);
 });
 
 test("Diwali CSRF refresh endpoint is authenticated", () => {

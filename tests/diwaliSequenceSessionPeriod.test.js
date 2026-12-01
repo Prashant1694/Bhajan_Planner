@@ -11,6 +11,7 @@ const service = read("services/diwaliService.js");
 const controller = read("controllers/diwaliController.js");
 const routes = read("routes/diwali.js");
 const editor = read("views/diwali/sequence-editor.ejs");
+const script = read("public/js/diwali-sequence.js");
 
 test("Diwali sequences store a morning/evening period with a backward-compatible default", () => {
   assert.match(model, /session_period:[\s\S]*?defaultValue:\s*"Morning"/);
@@ -33,6 +34,8 @@ test("Diwali sequence editor exposes a saved Morning/Evening selector for every 
   assert.match(editor, /id="seqPeriod-<%= seq\.id %>"/);
   assert.match(editor, /value="Morning"/);
   assert.match(editor, /value="Evening"/);
-  assert.match(editor, /onSessionPeriodChanged\(<%= seq\.id %>, this\.value\)/);
-  assert.match(editor, /assign-period/);
+  // Saved when it changes (public/js/diwali-sequence.js, redesign R4.6): the select says which setting and sequence.
+  assert.match(editor, /id="seqPeriod-<%= seq\.id %>" data-setting="period" data-id="<%= seq\.id %>"/);
+  assert.match(script, /data-setting='period'\]"\)\) onSessionPeriodChanged\(id, el\.value\)/);
+  assert.match(script, /assign-period/);
 });

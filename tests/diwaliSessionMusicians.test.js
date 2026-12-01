@@ -10,6 +10,7 @@ const service = fs.readFileSync(path.join(root, "services/diwaliService.js"), "u
 const controller = fs.readFileSync(path.join(root, "controllers/diwaliController.js"), "utf8");
 const routes = fs.readFileSync(path.join(root, "routes/diwali.js"), "utf8");
 const editor = fs.readFileSync(path.join(root, "views/diwali/sequence-editor.ejs"), "utf8");
+const script = fs.readFileSync(path.join(root, "public/js/diwali-sequence.js"), "utf8");
 const exportsService = fs.readFileSync(path.join(root, "services/diwaliExportService.js"), "utf8");
 
 test("Diwali sequences persist one harmonium and one tabla player per session", () => {
@@ -23,7 +24,9 @@ test("Diwali sequence editor exposes required musician fields and save action", 
   assert.match(editor, /id="harmoniumPlayer-<%= seq\.id %>"/);
   assert.match(editor, /id="tablaPlayer-<%= seq\.id %>"/);
   assert.match(editor, /required/);
-  assert.match(editor, /saveSequenceMusicians\(<%= seq\.id %>\)/);
+  assert.match(editor, /data-diwali-seq-action="save-musicians" data-id="<%= seq\.id %>"/);
+  assert.match(script, /case "save-musicians":\s*saveSequenceMusicians\(id, el\)/);
+  assert.match(script, /\/admin\/diwali\/sequence\/assign-musicians/);
   assert.match(editor, /diwaliMusicianOptions/);
 });
 

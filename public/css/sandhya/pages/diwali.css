@@ -104,6 +104,12 @@
 .sd-diwali__seq {
   display: grid;
   gap: var(--sd-space-3);
+  min-width: 0;
+}
+
+/* In a sequence's card the fields stand one above the other: the cards are narrow. */
+.sd-diwali__seq .sd-admin-form__pair {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .sd-diwali__seq-head {
@@ -254,7 +260,7 @@
   border: 1px solid var(--sd-line-strong);
   border-radius: var(--sd-radius-md);
   background: var(--sd-surface);
-  box-shadow: var(--sd-shadow-lg);
+  box-shadow: var(--sd-shadow-2);
   list-style: none;
 }
 
@@ -290,8 +296,8 @@
 
 /* A pitch the Songbook just filled in. */
 .sd-diwali__filled {
-  border-color: var(--sd-gold);
-  box-shadow: 0 0 0 3px var(--sd-gold-soft);
+  border-color: var(--sd-warn);
+  box-shadow: 0 0 0 3px var(--sd-warn-bg);
 }
 
 /* ---------- The Excel import ---------- */
@@ -324,4 +330,227 @@
 /* Five numbers: as many in a row as fit, two on a phone. */
 .sd-diwali__stats {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+/* A field that still needs something (the import's missing partners). */
+.sd-diwali .sd-input[aria-invalid="true"] {
+  border-color: var(--sd-danger);
+}
+
+/* ---------- The Excel import (views/diwali/import.ejs, public/js/diwali-import.js) ---------- */
+.sd-diwali__file:focus-visible + .sd-btn {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: 2px;
+}
+
+.sd-diwali__import-bhajans {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: var(--sd-space-4);
+}
+
+.sd-diwali__drop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__drop-actions [hidden] {
+  display: none;
+}
+
+/* ---------- The sequence editor (views/diwali/sequence-editor.ejs, public/js/diwali-sequence.js) ---------- */
+.sd-diwali__view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__seq-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__seq-actions .sd-caption {
+  flex: 1 1 180px;
+  margin: 0;
+}
+
+.sd-diwali__musicians {
+  display: grid;
+  gap: var(--sd-space-3);
+  margin: 0;
+  padding: var(--sd-space-3);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-md);
+}
+
+.sd-diwali__musicians legend {
+  padding: 0 var(--sd-space-1);
+}
+
+.sd-diwali__pool {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__pool-list {
+  min-height: 140px;
+  padding: var(--sd-space-2);
+}
+
+.sd-diwali__entries.sequence-entries-list {
+  min-height: 48px;
+}
+
+.sd-diwali__entry-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__entry-head .sd-diwali__entry-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-diwali__entry-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-1);
+}
+
+.sd-diwali__move {
+  flex: 0 1 210px;
+}
+
+.sd-diwali__move .sd-select {
+  min-height: 40px;
+  font-size: var(--sd-text-sm);
+}
+
+/* Dragging a bhajan by its handle (touch and mouse). */
+.sequence-drag-handle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-sm);
+  background: var(--sd-surface);
+  color: var(--sd-ink-2);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sequence-drag-handle:active {
+  border-color: var(--sd-primary);
+  color: var(--sd-primary);
+  cursor: grabbing;
+}
+
+.sequence-entry-card.is-dragging {
+  opacity: 0.5;
+  outline: 2px dashed var(--sd-primary);
+  outline-offset: 2px;
+}
+
+.sequence-entry-card.is-drop-saved {
+  border-color: var(--sd-ok);
+  box-shadow: 0 0 0 3px var(--sd-ok-bg);
+}
+
+.sequence-entries-list:has(.sequence-entry-card.is-dragging) {
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-primary-soft);
+}
+
+/* Cards, or a table: the table on a wide screen only. */
+.sequence-view-table {
+  display: none;
+}
+
+#diwaliSequenceEditor[data-sequence-view="table"] .sequence-view-cards {
+  display: none;
+}
+
+#diwaliSequenceEditor[data-sequence-view="table"] .sequence-view-table {
+  display: block;
+}
+
+/* A table needs the width: one sequence to a row, each table scrolling sideways in its card if it must. */
+#diwaliSequenceEditor[data-sequence-view="table"] .sd-diwali__board {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#diwaliSequenceEditor[data-sequence-view="table"] .sd-diwali__seq .sd-admin-form__pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sequence-entry-table {
+  min-width: 760px;
+}
+
+.sequence-table-body.sequence-entries-list {
+  display: table-row-group;
+}
+
+.sequence-table-body .sequence-table-row {
+  display: table-row;
+}
+
+.sequence-table-order {
+  white-space: nowrap;
+}
+
+.sequence-table-order .sequence-drag-handle {
+  width: 30px;
+  height: 32px;
+  margin-right: var(--sd-space-1);
+  vertical-align: middle;
+}
+
+.sequence-table-body:has(.sequence-table-row.is-dragging) {
+  background: var(--sd-primary-soft);
+}
+
+.sequence-table-drop-placeholder td {
+  height: 56px;
+  border: 1px dashed var(--sd-line-strong);
+  color: var(--sd-ink-2);
+  text-align: center;
+}
+
+.sequence-table-body:has(.sequence-table-row) .sequence-table-drop-placeholder {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .sd-diwali__wide-only {
+    display: none;
+  }
+
+  #diwaliSequenceEditor[data-sequence-view] .sequence-view-table {
+    display: none;
+  }
+
+  #diwaliSequenceEditor[data-sequence-view] .sequence-view-cards {
+    display: block;
+  }
+
+  .sequence-entry-card {
+    touch-action: pan-y;
+  }
 }
