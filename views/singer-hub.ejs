@@ -93,7 +93,7 @@
       <% upcoming.forEach((s) => { %>
       <li class="sd-row">
         <div class="sd-row__main">
-          <span class="sd-tile-icon sd-tone-<%= deityTone(s.deity) %>" aria-hidden="true"><%= deityInitial(s.deity) %></span>
+          <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(s.deity) %>" aria-hidden="true"><%- deityEmblem(s.deity) %></span>
           <a class="sd-row__body sd-row__link" href="/plan-view?session_date=<%= s.session_date %>">
             <span class="sd-row__title"><%= s.title %></span>
             <span class="sd-row__meta"><%= dayLabel(s.session_date) %><%= s.list_order ? ` · bhajan ${s.list_order}` : "" %><%= isLead(s) ? (s.partner_name ? ` · with ${s.partner_name}` : "") : ` · with ${s.singer_name}` %></span>
@@ -123,7 +123,7 @@
       <% repertoire.forEach((item, i) => { const b = item.masterBhajan; const kept = String(item.custom_scale || "").trim(); const pitch = kept || (female ? b.shruti_female : b.shruti) || b.shruti; %>
       <li class="sd-row" data-id="<%= b.id %>"<%= i >= REPERTOIRE_SHOWN ? " hidden" : "" %> data-more-group="repertoire">
         <div class="sd-row__main">
-          <span class="sd-tile-icon sd-tone-<%= deityTone(b.deity) %>" aria-hidden="true"><%= deityInitial(b.deity) %></span>
+          <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(b.deity) %>" aria-hidden="true"><%- deityEmblem(b.deity) %></span>
           <a class="sd-row__body sd-row__link" href="/bhajan/<%= b.id %>" data-title="<%= b.title %>">
             <span class="sd-row__title"><%= b.title %></span>
             <span class="sd-row__meta"><%= item.notes ? `“${item.notes}”` : (kept ? "Your pitch" : (b.deity || "")) %></span>
@@ -165,7 +165,7 @@
       <% history.forEach((s, i) => { const ts = s.audioTimestamp || (s.dataValues && s.dataValues.audioTimestamp); const audio = ts && ts.sessionAudio && ts.sessionAudio.audio_url ? ts : null; %>
       <li class="sd-row"<%= i >= HISTORY_SHOWN ? " hidden" : "" %> data-more-group="history">
         <div class="sd-row__main">
-          <span class="sd-tile-icon sd-tone-<%= deityTone(s.deity) %>" aria-hidden="true"><%= deityInitial(s.deity) %></span>
+          <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(s.deity) %>" aria-hidden="true"><%- deityEmblem(s.deity) %></span>
           <a class="sd-row__body sd-row__link" href="/database?search=<%= encodeURIComponent(s.title || '') %>">
             <span class="sd-row__title"><%= s.title %></span>
             <span class="sd-row__meta"><%= dayLabel(s.session_date) %><%= isLead(s) ? "" : ` · with ${s.singer_name}` %></span>

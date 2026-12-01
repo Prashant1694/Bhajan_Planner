@@ -13,7 +13,7 @@
 %>
 <li class="sd-row sd-bank__row<%= saved ? ' is-saved' : '' %>"<% if (b) { %> id="card-<%= id %>" data-id="<%= id %>" data-letter="<%= letter %>"<% } %>>
   <div class="sd-row__main">
-    <span class="sd-tile-icon sd-tone-<%= tone %>" data-slot="tile" aria-hidden="true"><%= b ? deityInitial(row.deity) : "" %></span>
+    <span class="sd-tile-icon sd-deity sd-deity--<%= tone %>" data-slot="tile" aria-hidden="true"><%- deityEmblem(b ? row.deity : "") %></span>
     <a class="sd-row__body sd-row__link" data-slot="link" data-testid="bhajan-details-link"<% if (b) { %> href="/bhajan/<%= id %>" data-title="<%= title %>"<% } %>>
       <span class="sd-row__title" data-slot="title"><%= title %></span>
       <span class="sd-row__meta" data-slot="meta"><%= meta %></span>

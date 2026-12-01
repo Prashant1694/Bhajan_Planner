@@ -7,7 +7,7 @@
 %>
 <li class="sd-bank__card"<% if (p) { %> data-id="<%= id %>" data-custom="<%= p.customScale || '' %>"<% } %>>
   <a class="sd-bank__card-link" data-slot="link"<% if (p) { %> href="/bhajan/<%= id %>" data-title="<%= card.title %>"<% } %>>
-    <span class="sd-tile-icon sd-tone-<%= p ? deityTone(card.deity) : 'other' %>" data-slot="tile" aria-hidden="true"><%= p ? deityInitial(card.deity) : "" %></span>
+    <span class="sd-tile-icon sd-deity sd-deity--<%= p ? deityTone(card.deity) : 'other' %>" data-slot="tile" aria-hidden="true"><%- deityEmblem(p ? card.deity : "") %></span>
     <span class="sd-bank__card-title" data-slot="title"><%= card.title || "" %></span>
     <span class="sd-key sd-key--soft" data-slot="key"<%= keyText ? "" : " hidden" %>><%= keyText %></span>
   </a>

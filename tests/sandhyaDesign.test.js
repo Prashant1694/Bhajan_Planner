@@ -59,7 +59,8 @@ test("R0.4: the page is in the Sandhya frame, both modes side by side, with no i
   assert.match(html, /<section class="sd-root sd-guide__col" data-theme="light"/);
   assert.match(html, /<section class="sd-root sd-guide__col" data-theme="dark"/);
   assert.doesNotMatch(html, /&&<>&&/, "the head block was taken out of the body");
-  assert.doesNotMatch(html, /\.css\?v=6|app-shell|native\.css/, "none of today's style sheets");
+  // Today's sheets carry versions like ?v=6.13; Sandhya's count 1, 2, 3 (tokens.css reached 6 in R7.2).
+  assert.doesNotMatch(html, /\.css\?v=6\.\d|app-shell|native\.css/, "none of today's style sheets");
 
   for (const tag of html.match(/<script\b[^>]*>/g) || []) assert.match(tag, /\ssrc="\/js\/ui\//, `no inline script: ${tag}`);
   assert.doesNotMatch(html, /\son(click|change|input|submit|load)=/i, "no inline handlers");
@@ -138,7 +139,7 @@ test("R0.4: the files the frame links are served", async () => {
     ["/css/sandhya/pages/design.css?v=1", /text\/css/],
     ["/js/ui/theme-init.js?v=1", /javascript/],
     ["/js/ui/ui.js?v=1", /javascript/],
-    ["/images/icons.svg?v=2", /image\/svg\+xml/],
+    ["/images/icons.svg?v=3", /image\/svg\+xml/],
     ["/fonts/plus-jakarta-sans-v12-latin.woff2", /font\/woff2/],
     ["/fonts/cormorant-garamond-v21-latin.woff2", /font\/woff2/]
   ];

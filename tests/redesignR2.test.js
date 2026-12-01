@@ -351,11 +351,16 @@ test("R2.5: a singer's saved bhajans: marked in the list and first under Keep pr
 });
 
 test("R2.5: one colour per deity, and the catalog A to Z whatever the capitals", async () => {
-  const { deityTone, deityInitial } = require("../services/deityTone");
+  const { deityTone, deityKey, deityInitial, DEITY_KEYS } = require("../services/deityTone");
   const tones = { Sai: "sai", Guru: "sai", "Shirdi Sai": "sai", Ganesha: "ganesha", Shiva: "shiva", Subrahmanya: "shiva", Krishna: "krishna", "Krishna, Rama": "krishna", Vitthala: "krishna", Narayana: "krishna", Rama: "rama", Hanuman: "rama", Devi: "devi", Mata: "devi", "Sarva Dharma": "other", "": "other" };
   for (const [deity, tone] of Object.entries(tones)) assert.equal(deityTone(deity), tone, deity);
   assert.equal(deityInitial("Sai, Krishna"), "S");
   assert.equal(deityInitial(""), "ॐ");
+  // R7.2: each deity's emblem (the first deity named), and every emblem is drawn in the sprite.
+  const keys = { Krishna: "krishna", Sai: "sai", "Shirdi Sai": "sai", Guru: "guru", "Guru, Sai": "guru", Shiva: "shiva", Rama: "rama", Mata: "devi", Ganesha: "ganesha", "Ganesha, Mata": "ganesha", Narayana: "narayana", SarvaDharma: "sarvadharma", "Sarva Dharma": "sarvadharma", Vitthala: "vitthala", Hanuman: "hanuman", "Hanuman, Rama": "hanuman", Subrahmanya: "subrahmanya", Ayyappa: "shiva", "": "other", Unknown: "other" };
+  for (const [deity, key] of Object.entries(keys)) assert.equal(deityKey(deity), key, deity);
+  const sprite = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "public", "images", "icons.svg"), "utf8");
+  for (const k of DEITY_KEYS) assert.match(sprite, new RegExp('<symbol id="deity-' + k + '" viewBox="0 0 24 24">'), k);
 
   const MasterBhajan = require("../models/MasterBhajan");
   const { getMasterCatalog, invalidateMasterCache } = require("../services/catalogCache");
@@ -414,7 +419,7 @@ test("R2.5: a bhajan's page for a visitor: the pitches with the tanpura, the wor
   const page = await bhajanPage(request(app), b.id);
   assert.match(page, /data-page-title="R25 Page Bhajan"/, "the sheet's title is the bhajan's");
   assert.match(page, new RegExp(`<article class="sd-chrome sd-page sd-bhajan is-roomy" data-bhajan-root data-id="${b.id}" data-singer="0" data-saved="0">`));
-  assert.match(page, /<span class="sd-tile-icon sd-tile-icon--lg sd-tone-shiva" aria-hidden="true">S<\/span>/);
+  assert.match(page, /<span class="sd-tile-icon sd-tile-icon--lg sd-deity sd-deity--shiva" aria-hidden="true"><svg class="sd-icon"[^>]*><use href="[^"]+#deity-shiva"><\/use><\/svg><\/span>/);
   assert.match(page, /<p class="sd-label">Shiva, Sai · Raag Yaman<\/p>/);
   assert.match(page, /<h1 class="sd-title-2 sd-bhajan__title" id="bhajanTitleDisplay">R25 Page Bhajan<\/h1>/);
   assert.match(page, /<span class="sd-key sd-key--soft">5P · G<\/span>/);

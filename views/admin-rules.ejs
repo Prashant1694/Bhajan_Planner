@@ -42,7 +42,7 @@
     <% list.forEach((r) => { const key = String(r.deity_name || "").toLowerCase().trim(); const st = stateOf(r); const id = key.replace(/[^a-z0-9]+/g, "-"); %>
     <li class="sd-row sd-rules__row" data-deity="<%= key %>">
       <div class="sd-row__main sd-admin-list__row">
-        <span class="sd-tile-icon sd-tone-<%= deityTone(r.deity_name) %>" aria-hidden="true"><%= deityInitial(r.deity_name) %></span>
+        <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(r.deity_name) %>" aria-hidden="true"><%- deityEmblem(r.deity_name) %></span>
         <div class="sd-row__body">
           <span class="sd-row__title" id="rule-<%= id %>"><%= r.deity_name %></span>
           <span class="sd-status <%= st[0] %> rule-status-chip"><%= st[1] %></span>

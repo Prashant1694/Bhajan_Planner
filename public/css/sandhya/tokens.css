@@ -147,6 +147,22 @@
   --sd-lotus: #f9c2d6;
   --sd-lotus-deep: #e783aa;
   --sd-lotus-heart: #ffd47e;
+  /* Deity emblems (R7.2): the emblem's ink on its soft tint (3:1 or more, contrast test) */
+  --sd-deity-sai-ink: #c2570c;
+  --sd-deity-sai-tint: #f8ede4;
+  --sd-deity-krishna-ink: #3653c8;
+  --sd-deity-krishna-tint: #e9ecf9;
+  --sd-deity-shiva-ink: #0d7a6f;
+  --sd-deity-shiva-tint: #e4f0ef;
+  --sd-deity-devi-ink: #c2305d;
+  --sd-deity-devi-tint: #f8e8ed;
+  --sd-deity-rama-ink: #237a49;
+  --sd-deity-rama-tint: #e7f0eb;
+  --sd-deity-ganesha-ink: #9a6206;
+  --sd-deity-ganesha-tint: #f4eee4;
+  --sd-deity-other-ink: #6a3fd0;
+  --sd-deity-other-tint: #efeafa;
+  --sd-deity-ring: rgba(60, 30, 120, 0.08);
 }
 
 /* Night: Midnight Aarti */
@@ -204,4 +220,20 @@
   --sd-lotus: #e9a6c6;
   --sd-lotus-deep: #b9628f;
   --sd-lotus-heart: #f5b942;
+  /* Deity emblems (R7.2) */
+  --sd-deity-sai-ink: #ffa25c;
+  --sd-deity-sai-tint: #3c2e37;
+  --sd-deity-krishna-ink: #93a9ff;
+  --sd-deity-krishna-tint: #2a2f52;
+  --sd-deity-shiva-ink: #52d6c4;
+  --sd-deity-shiva-tint: #1f3748;
+  --sd-deity-devi-ink: #ff8aa8;
+  --sd-deity-devi-tint: #3c2a44;
+  --sd-deity-rama-ink: #6fd897;
+  --sd-deity-rama-tint: #233741;
+  --sd-deity-ganesha-ink: #f0bd55;
+  --sd-deity-ganesha-tint: #393235;
+  --sd-deity-other-ink: #b9a0ff;
+  --sd-deity-other-tint: #302d52;
+  --sd-deity-ring: rgba(255, 255, 255, 0.07);
 }

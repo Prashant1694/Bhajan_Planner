@@ -19,6 +19,8 @@
   const STATE_KEY = "bp_bank_filter_state";
   const VOICE_KEY = "bp_bank_voice";
   const TONES = ["sai", "krishna", "shiva", "devi", "rama", "ganesha", "other"];
+  // The deity emblems the sprite has (services/deityTone.js DEITY_KEYS, R7.2).
+  const KEYS = ["ganesha", "sarvadharma", "guru", "sai", "subrahmanya", "shiva", "vitthala", "narayana", "krishna", "hanuman", "rama", "devi", "other"];
   const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const SCALE_STEPS = { 1: 0, 1.5: 1, 2: 2, 2.5: 3, 3: 4, 4: 5, 4.5: 6, 5: 7, 5.5: 8, 6: 9, 6.5: 10, 7: 11 };
   // A deity chip finds the bhajans named with another spelling of it too.
@@ -74,11 +76,6 @@
     const lb = letterOf(b.title);
     if (la !== lb) return la < lb ? -1 : 1;
     return String(a.title || "").localeCompare(String(b.title || ""), "en", { sensitivity: "base" }) || a.id - b.id;
-  }
-
-  function initialOf(deity) {
-    const m = String(deity || "").split(/[,;&/]/)[0].match(/[A-Za-z]/);
-    return m ? m[0].toUpperCase() : "ॐ";
   }
 
   function metaOf(b) {
@@ -302,9 +299,11 @@
     if (text) text.textContent = on ? "Saved" : "Save";
   }
 
+  // The deity's emblem in its colour (R7.2): the template's tile holds the sprite's <use>, pointed at the emblem.
   function setTile(tile, b) {
-    tile.className = "sd-tile-icon sd-tone-" + (TONES.indexOf(b.tone) !== -1 ? b.tone : "other");
-    tile.textContent = initialOf(b.deity);
+    tile.className = "sd-tile-icon sd-deity sd-deity--" + (TONES.indexOf(b.tone) !== -1 ? b.tone : "other");
+    const use = tile.querySelector("use");
+    if (use) use.setAttribute("href", use.getAttribute("href").split("#")[0] + "#deity-" + (KEYS.indexOf(b.key) !== -1 ? b.key : "other"));
   }
 
   function rowFor(page, b) {
@@ -817,6 +816,7 @@
           title: made.title || payload.title,
           deity: made.deity || payload.deity,
           tone: data.tone || "other",
+          key: data.key || "other",
           sheet_filename: made.sheet_filename || payload.sheet_filename || "",
           lyrics: payload.lyrics || "",
           has_lyrics: Boolean(payload.lyrics)
@@ -830,6 +830,7 @@
           Object.assign(b, payload);
           if (data.deity) b.deity = data.deity;
           if (data.tone) b.tone = data.tone;
+          if (data.key) b.key = data.key;
           b.wm = westernNote(b.shruti);
           b.wf = westernNote(b.shruti_female);
           page.catalog.splice(page.catalog.indexOf(b), 1);

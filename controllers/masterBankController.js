@@ -13,7 +13,7 @@ const ExcelJS = require("exceljs");
 const { validateMasterBhajanFields } = require("../services/validators");
 const { serverFailed } = require("../services/errorResponse");
 const SingerBookmark = require("../models/SingerBookmark");
-const { deityTone } = require("../services/deityTone");
+const { deityTone, deityKey } = require("../services/deityTone");
 
 // The signed-in singer's saved bhajans (their repertoire), newest first: the Songbook marks them in its rows and
 // shows the latest under "Keep practising" (redesign R2.5), with the pitch they keep for it when they set one.
@@ -159,8 +159,8 @@ exports.addMasterBhajan = async (req, res) => {
     });
     invalidateMasterCache();
     invalidateMissingCount();
-    // tone: the deity's colour, for the Songbook's new row (services/deityTone.js).
-    res.json({ success: true, bhajan: created, tone: deityTone(cleanDeity) });
+    // tone and key: the deity's colour and emblem, for the Songbook's new row (services/deityTone.js).
+    res.json({ success: true, bhajan: created, tone: deityTone(cleanDeity), key: deityKey(cleanDeity) });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] addMasterBhajan error:`, error);
     res.status(500).json({ error: "Failed to add bhajan to catalog." });
@@ -209,8 +209,8 @@ exports.updateMasterBhajan = async (req, res) => {
     invalidateMasterCache();
     invalidateMissingCount();
 
-    // The deity as saved and its colour, for the Songbook's row (redesign R2.5).
-    const saved = updateFields.deity === undefined ? {} : { deity: updateFields.deity, tone: deityTone(updateFields.deity) };
+    // The deity as saved, its colour and its emblem, for the Songbook's row (redesign R2.5, R7.2).
+    const saved = updateFields.deity === undefined ? {} : { deity: updateFields.deity, tone: deityTone(updateFields.deity), key: deityKey(updateFields.deity) };
     res.json({ success: true, message: "Bhajan updated successfully!", ...saved });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] updateMasterBhajan error:`, error);

@@ -101,7 +101,7 @@
 
 <article class="sd-chrome sd-page sd-bhajan <%= density %>" data-bhajan-root data-id="<%= bhajan.id %>" data-singer="<%= me ? 1 : 0 %>" data-saved="<%= me && me.saved ? 1 : 0 %>">
   <header class="sd-bhajan__head">
-    <span class="sd-tile-icon sd-tile-icon--lg sd-tone-<%= deityTone(bhajan.deity) %>" aria-hidden="true"><%= deityInitial(bhajan.deity) %></span>
+    <span class="sd-tile-icon sd-tile-icon--lg sd-deity sd-deity--<%= deityTone(bhajan.deity) %>" aria-hidden="true"><%- deityEmblem(bhajan.deity) %></span>
     <div class="sd-bhajan__head-text">
       <p class="sd-label"><%= [deities.join(", "), raga ? "Raag " + raga : ""].filter(Boolean).join(" · ") %></p>
       <h1 class="sd-title-2 sd-bhajan__title" id="bhajanTitleDisplay"><%= bhajan.title %></h1>

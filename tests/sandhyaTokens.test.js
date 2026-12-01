@@ -101,6 +101,8 @@ for (const [mode, t] of Object.entries(MODES)) {
     // Only icons and large letters (19 px bold and up: tile letters, avatar initials) sit on the deity colours.
     for (const deity of ["sai", "krishna", "shiva", "devi", "rama", "ganesha", "other"]) {
       for (const stop of hexes(t[`--sd-deity-${deity}`])) check(`white icon on the ${deity} tile ${stop}`, one("--sd-on-tile"), stop, 3);
+      // A bhajan's emblem (R7.2): the deity's ink on its tint, and the tint apart from the card it sits on.
+      check(`${deity} emblem on its tint`, one(`--sd-deity-${deity}-ink`), one(`--sd-deity-${deity}-tint`), 3);
     }
     assert.deepEqual(failures, [], `${mode}:\n${failures.join("\n")}`);
   });

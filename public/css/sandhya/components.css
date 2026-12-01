@@ -328,6 +328,27 @@
   border-radius: 20px;
 }
 
+/* A bhajan's deity (R7.2): its emblem in the deity's colour on a soft tint of it, a fine ring around (the deity's
+   letter on a strong gradient was heavy beside the text, row after row). services/deityTone.js picks the emblem. */
+.sd-tile-icon.sd-deity {
+  background: var(--sd-deity-tint);
+  color: var(--sd-deity-ink);
+  box-shadow: inset 0 0 0 1px var(--sd-deity-ring);
+}
+
+.sd-deity .sd-icon {
+  width: 56%;
+  height: 56%;
+}
+
+.sd-deity--sai { --sd-deity-ink: var(--sd-deity-sai-ink); --sd-deity-tint: var(--sd-deity-sai-tint); }
+.sd-deity--krishna { --sd-deity-ink: var(--sd-deity-krishna-ink); --sd-deity-tint: var(--sd-deity-krishna-tint); }
+.sd-deity--shiva { --sd-deity-ink: var(--sd-deity-shiva-ink); --sd-deity-tint: var(--sd-deity-shiva-tint); }
+.sd-deity--devi { --sd-deity-ink: var(--sd-deity-devi-ink); --sd-deity-tint: var(--sd-deity-devi-tint); }
+.sd-deity--rama { --sd-deity-ink: var(--sd-deity-rama-ink); --sd-deity-tint: var(--sd-deity-rama-tint); }
+.sd-deity--ganesha { --sd-deity-ink: var(--sd-deity-ganesha-ink); --sd-deity-tint: var(--sd-deity-ganesha-tint); }
+.sd-deity--other { --sd-deity-ink: var(--sd-deity-other-ink); --sd-deity-tint: var(--sd-deity-other-tint); }
+
 /* Quick-action tiles (Home): icon squircle and a label under it. */
 .sd-tiles {
   display: grid;

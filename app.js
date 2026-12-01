@@ -135,10 +135,14 @@ app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 // The redesign's icon helper, available in every view: <%- icon("home") %> (services/icons.js).
 app.locals.icon = require("./services/icons").icon;
-// A deity's colour and tile letter (services/deityTone.js): sd-tone-<%= deityTone(b.deity) %>.
+// A deity's colour and emblem (services/deityTone.js): sd-tone-<%= deityTone(b.deity) %>, and a bhajan's tile
+// <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(b.deity) %>"><%- deityEmblem(b.deity) %></span> (R7.2).
 {
-  const { deityTone, deityInitial } = require("./services/deityTone");
+  const { deityTone, deityKey, deityInitial } = require("./services/deityTone");
+  const { icon } = require("./services/icons");
   app.locals.deityTone = deityTone;
+  app.locals.deityKey = deityKey;
+  app.locals.deityEmblem = (deity) => icon("deity-" + deityKey(deity));
   app.locals.deityInitial = deityInitial;
   // A pitch's key, "5P" -> "G" (linear on any input: audit P2.5).
   app.locals.westernKey = require("./services/helpers").getWesternScale;

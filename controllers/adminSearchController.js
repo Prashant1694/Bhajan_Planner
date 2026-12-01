@@ -7,7 +7,7 @@ const { Sequelize } = require("sequelize");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionPermission = require("../models/SessionPermission");
 const { getMasterCatalog, getSingersCatalog } = require("../services/catalogCache");
-const { deityTone, deityInitial } = require("../services/deityTone");
+const { deityTone } = require("../services/deityTone");
 const { serverFailed } = require("../services/errorResponse");
 
 const SHOWN = 12;
@@ -58,8 +58,7 @@ exports.search = async (req, res) => {
         title: b.title,
         deity: b.deity || "",
         raga: b.raga || "",
-        tone: deityTone(b.deity),
-        initial: deityInitial(b.deity)
+        tone: deityTone(b.deity)
       }));
       result.more.bhajans = Math.max(0, bhajanHits.length - SHOWN);
 

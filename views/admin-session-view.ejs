@@ -134,7 +134,7 @@
             </span>
           </span>
           <span class="sd-console__bhajan">
-            <span class="sd-tile-icon sd-console__tile sd-tone-<%= deityTone(s.deity) %>" aria-hidden="true"><%= deityInitial(s.deity) %></span>
+            <span class="sd-tile-icon sd-console__tile sd-deity sd-deity--<%= deityTone(s.deity) %>" aria-hidden="true"><%- deityEmblem(s.deity) %></span>
             <span class="sd-console__stack">
               <% if (s.master_id) { %><a class="sd-console__title" href="/bhajan/<%= s.master_id %>"><%= s.title %></a><% } else { %><span class="sd-console__title"><%= s.title %></span><% } %>
               <span class="sd-caption"><%= s.deity %><%= s.raga ? ` · ${s.raga}` : "" %></span>

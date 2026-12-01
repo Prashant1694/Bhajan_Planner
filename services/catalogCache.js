@@ -188,12 +188,13 @@ async function loadMasterCache() {
   // The Songbook's catalog as the browser gets it, built once, with a content version for its URL (it was
   // ~268 KB of JSON inline in every Songbook page; audit P4.6).
   const { getWesternScale } = require("./helpers");
-  const { deityTone } = require("./deityTone");
+  const { deityTone, deityKey } = require("./deityTone");
   const compactRows = lightList.map((b) => ({
     id: b.id,
     title: b.title,
     deity: b.deity || "",
     tone: deityTone(b.deity), // the deity's colour on the row's tile (redesign R2.5)
+    key: deityKey(b.deity), // and its emblem (R7.2)
     tempo: b.tempo || "",
     raga: b.raga || "",
     shruti: b.shruti || "",

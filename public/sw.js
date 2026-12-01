@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.79";
+const CACHE_VERSION = "v6.80";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -30,13 +30,13 @@ const PRECACHE_URLS = [
   "/fonts/plus-jakarta-sans-v12-latin.woff2",
   "/fonts/cormorant-garamond-v21-latin.woff2",
   "/css/sandhya/fonts.css?v=1",
-  "/css/sandhya/tokens.css?v=5",
+  "/css/sandhya/tokens.css?v=6",
   "/css/sandhya/base.css?v=4",
-  "/css/sandhya/components.css?v=4",
+  "/css/sandhya/components.css?v=5",
   "/css/sandhya/shell.css?v=6",
   "/css/sandhya/pages/singer.css?v=16",
   "/css/print.css?v=2",
-  "/images/icons.svg?v=2",
+  "/images/icons.svg?v=3",
   "/js/ui/theme-init.js?v=3",
   "/js/ui/ui.js?v=3",
   "/js/ui/now-playing.js?v=3",
@@ -50,8 +50,8 @@ const PRECACHE_URLS = [
   "/js/haptics.js?v=6.6",
   "/js/app-shell-router.js?v=6.24",
   "/js/script.js?v=6.26",
-  "/js/mark.js?v=2",
-  "/js/songbook.js?v=1",
+  "/js/mark.js?v=3",
+  "/js/songbook.js?v=2",
   "/js/bhajan-page.js?v=1",
   "/js/hub.js?v=1",
   "/js/reminders.js?v=1",
@@ -63,7 +63,7 @@ const PRECACHE_URLS = [
   "/js/ui/shell-boot.js?v=1",
   "/js/loading.js?v=6.7",
   "/js/pwa.js?v=6.11",
-  "/js/notifications.js?v=6.15",
+  "/js/notifications.js?v=6.16",
   "/js/diwali.js?v=8",
   "/js/tanpura.js?v=6.8",
   "/js/ui/tanpura-player.js?v=1",

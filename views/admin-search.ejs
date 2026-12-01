@@ -48,7 +48,7 @@
     <ul class="sd-card sd-list" role="list">
       <% r.bhajans.forEach((b) => { %>
       <li class="sd-row"><a class="sd-row__main sd-row__link" href="/bhajan/<%= b.id %>">
-        <span class="sd-tile-icon sd-tone-<%= b.tone %>" aria-hidden="true"><%= b.initial %></span>
+        <span class="sd-tile-icon sd-deity sd-deity--<%= b.tone %>" aria-hidden="true"><%- deityEmblem(b.deity) %></span>
         <span class="sd-row__body"><span class="sd-row__title"><%= b.title %></span><span class="sd-row__meta"><%= [b.deity, b.raga].filter(Boolean).join(" · ") %></span></span>
         <%- icon("chevron-right", { size: 18 }) %>
       </a></li>
