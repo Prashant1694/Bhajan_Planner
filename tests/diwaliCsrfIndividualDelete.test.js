@@ -29,7 +29,10 @@ test("Diwali individual sequence deletion is scoped to selected event and sequen
 
 test("Diwali sequence UI offers individual deletion and no bulk-delete action", () => {
   assert.match(editor, /deleteDiwaliSequence\(<%= seq\.id %>/);
-  assert.match(dashboard, /deleteDiwaliSequence\(<%= seq\.id %>/);
+  // The dashboard (redesign R4.6): a button with the sequence's data, handled in public/js/diwali.js.
+  assert.match(dashboard, /data-diwali-action="delete-sequence" data-id="<%= seq\.id %>"/);
+  assert.match(client, /case "delete-sequence":\s*deleteDiwaliSequence\(/);
+  assert.match(client, /async function deleteDiwaliSequence\(sequenceId, sequenceType, sequenceNumber\)/);
   assert.doesNotMatch(editor, /Delete Generated Sequences/);
   assert.doesNotMatch(dashboard, /Delete Generated Sequences/);
 });

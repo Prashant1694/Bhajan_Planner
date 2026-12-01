@@ -1,214 +1,84 @@
-<link rel="stylesheet" href="/css/diwali.css?v=7.2">
-
-<div class="container container-lg">
+<%
+  // A Diwali entry (redesign R4.6; /admin/diwali/entry, super admins): a singer pair (both names are needed) and the
+  // bhajans they will sing, each found in the Songbook as it is typed (its deity and the pitch for the pair's voice
+  // fill in) or written as it is. The form posts the same fields as before; the bhajan cards and their suggestions
+  // are public/js/diwali.js. No inline handler or style.
+  let formBhajans = [];
+  if (formData && formData.bhajan_title) {
+    const list = (v) => (Array.isArray(v) ? v : [v]);
+    const titles = list(formData.bhajan_title);
+    const masterIds = list(formData.master_bhajan_id);
+    const scales = list(formData.scale);
+    const tablas = list(formData.tabla);
+    const deities = list(formData.deity);
+    const remarksArr = list(formData.bhajan_remarks);
+    formBhajans = titles.map((t, i) => ({
+      title: t || "",
+      master_bhajan_id: (masterIds && masterIds[i]) || "",
+      scale: (scales && scales[i]) || "",
+      tabla: (tablas && tablas[i]) || "",
+      deity: (deities && deities[i]) || "",
+      remarks: (remarksArr && remarksArr[i]) || ""
+    }));
+  }
+  if (formBhajans.length === 0) formBhajans = [{ title: "", master_bhajan_id: "", scale: "", tabla: "", deity: "", remarks: "" }];
+  const gender = formData && formData.gender === "Ladies" ? "Ladies" : "Gents";
+%>
+<link rel="stylesheet" href="/css/sandhya/pages/diwali.css?v=1">
+<div class="sd-chrome sd-page sd-admin-form sd-diwali" data-diwali-root data-testid="diwali-entry">
   <%# Tells diwali.js which year this page shows; every change sends it. %>
   <div hidden data-diwali-event-id="<%= selectedEvent.id %>" data-diwali-year="<%= selectedEvent.year %>"></div>
-
-  <div style="margin-bottom: 20px; display:flex; justify-content:space-between; align-items:center;">
-    <a href="/admin/diwali?year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-secondary">
-      ⬅️ Back to Diwali Dashboard
-    </a>
-    <span class="badge-pill" style="font-size:13.5px; background:var(--diwali-gold-light); color:var(--diwali-amber); padding:6px 12px;">
-      Event: <strong><%= selectedEvent.name %></strong>
-    </span>
+  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-admin-form__back" href="/admin/diwali?year=<%= selectedEvent.year %>"><%- icon("chevron-left", { size: 18 }) %>Diwali</a>
+  <div class="sd-admin-list__title">
+    <h1 class="sd-title-2">Add an entry</h1>
+    <p class="sd-meta"><%= selectedEvent.name %>: a singer pair and the bhajans they will sing.</p>
   </div>
+  <% if (locals.errorMsg) { %><p class="sd-card sd-card--pad sd-notice sd-notice--error" role="alert"><%- icon("alert", { size: 18 }) %><span><%= errorMsg %></span></p><% } %>
 
-  <% if (typeof errorMsg !== 'undefined' && errorMsg) { %>
-    <div class="alert alert-danger" style="margin-bottom:20px; padding:12px 16px; border-radius:8px; background:#fbeae8; color:#b23b32; font-weight:600;">
-      <%= errorMsg %>
+  <form action="/admin/diwali/entry" method="POST" id="diwaliEntryForm" class="sd-admin-form__stack">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="year" value="<%= selectedEvent.year %>">
+    <section class="sd-card sd-card--pad sd-admin-form__card" aria-labelledby="entryPairTitle">
+      <h2 class="sd-console__heading" id="entryPairTitle">The pair</h2>
+      <div class="sd-admin-form__pair">
+        <div class="sd-field">
+          <label class="sd-field__label" for="entryLeadName">Lead singer</label>
+          <input class="sd-input" type="text" id="entryLeadName" name="lead_name" required value="<%= formData ? formData.lead_name : '' %>">
+        </div>
+        <div class="sd-field">
+          <label class="sd-field__label" for="entryPartnerName">Partner</label>
+          <input class="sd-input" type="text" id="entryPartnerName" name="partner_name" required value="<%= formData ? formData.partner_name : '' %>">
+        </div>
+      </div>
+      <div class="sd-admin-form__pair">
+        <fieldset class="sd-diwali__choices">
+          <legend class="sd-field__label">Category</legend>
+          <label class="sd-diwali__choice"><input type="radio" name="gender" value="Gents"<%= gender === "Gents" ? " checked" : "" %>>Gents</label>
+          <label class="sd-diwali__choice"><input type="radio" name="gender" value="Ladies"<%= gender === "Ladies" ? " checked" : "" %>>Ladies</label>
+        </fieldset>
+        <div class="sd-field">
+          <label class="sd-field__label" for="entryRemarks">Remarks (optional)</label>
+          <input class="sd-input" type="text" id="entryRemarks" name="remarks" value="<%= formData ? formData.remarks : '' %>" placeholder="Audition notes, when they can sing">
+        </div>
+      </div>
+    </section>
+
+    <section class="sd-card sd-card--pad sd-admin-form__card" aria-labelledby="entryBhajansTitle">
+      <div class="sd-diwali__seq-head">
+        <h2 class="sd-console__heading" id="entryBhajansTitle">Their bhajans</h2>
+        <span class="sd-caption">One or more</span>
+      </div>
+      <div class="sd-diwali__bhajans" id="bhajanRepeaterContainer">
+        <% formBhajans.forEach((fb, idx) => { %><%- include("../partials/diwali-bhajan-card", { mode: "entry", fb, idx }) %><% }) %>
+      </div>
+      <div><button type="button" class="sd-btn" id="btnAddAnotherBhajan"><%- icon("plus", { size: 18 }) %>Add another bhajan</button></div>
+    </section>
+
+    <div class="sd-admin-form__actions">
+      <a class="sd-btn" href="/admin/diwali?year=<%= selectedEvent.year %>">Cancel</a>
+      <button type="submit" class="sd-btn sd-btn--primary">Save the pair and their bhajans</button>
     </div>
-  <% } %>
-
-  <div class="diwali-form-container">
-    <form action="/admin/diwali/entry" method="POST" id="diwaliEntryForm">
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <input type="hidden" name="year" value="<%= selectedEvent.year %>">
-
-      <!-- Participant Pair Section -->
-      <div class="diwali-form-card">
-        <h1 style="margin:0 0 8px 0; font-size:22px; color:var(--diwali-maroon);">Audition Participant Pair</h1>
-        <p style="margin: -10px 0 20px 0; color:var(--text-light); font-size:13.5px;">
-          Both Lead Singer and Partner names are strictly mandatory for Diwali Audition pairs.
-        </p>
-
-        <!-- EQUAL VISUAL WEIGHT FOR BOTH NAMES -->
-        <div class="diwali-pair-row">
-          <div class="diwali-field-group">
-            <label class="diwali-field-label">
-              Lead Singer Name <span class="req-star">*</span>
-            </label>
-            <input
-              type="text"
-              name="lead_name"
-              required
-              class="diwali-input-text"
-              placeholder="e.g. Prashant Bhatt"
-              value="<%= formData ? formData.lead_name : '' %>"
-            >
-          </div>
-
-          <div class="diwali-field-group">
-            <label class="diwali-field-label">
-              Partner Name <span class="req-star">*</span>
-            </label>
-            <input
-              type="text"
-              name="partner_name"
-              required
-              class="diwali-input-text"
-              placeholder="e.g. Rahul Patel"
-              value="<%= formData ? formData.partner_name : '' %>"
-            >
-          </div>
-        </div>
-
-        <div style="display:grid; grid-template-columns: 1fr 2fr; gap: 20px; align-items:center;">
-          <div class="diwali-field-group">
-            <label class="diwali-field-label">
-              Gender <span class="req-star">*</span>
-            </label>
-            <div class="gender-radio-group">
-              <label class="gender-radio-label">
-                <input
-                  type="radio"
-                  name="gender"
-                  value="Gents"
-                  <%= (!formData || formData.gender === 'Gents') ? 'checked' : '' %>
-                >
-                Gents
-              </label>
-              <label class="gender-radio-label">
-                <input
-                  type="radio"
-                  name="gender"
-                  value="Ladies"
-                  <%= (formData && formData.gender === 'Ladies') ? 'checked' : '' %>
-                >
-                Ladies
-              </label>
-            </div>
-          </div>
-
-          <div class="diwali-field-group">
-            <label class="diwali-field-label">Pair Remarks (Optional)</label>
-            <input
-              type="text"
-              name="remarks"
-              class="diwali-input-text"
-              placeholder="Any pair audition notes or availability comments..."
-              value="<%= formData ? formData.remarks : '' %>"
-            >
-          </div>
-        </div>
-      </div>
-
-      <!-- Multiple Bhajans Section -->
-      <div class="diwali-form-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 2px solid var(--diwali-gold-border); padding-bottom: 10px; margin-bottom: 16px;">
-          <h2 style="margin:0; border:none; padding:0;">Selected Bhajans for this Pair</h2>
-          <small style="color:var(--text-light); font-size:13px;">Add one or multiple bhajans for this pair</small>
-        </div>
-
-        <%
-          let formBhajans = [];
-          if (formData && formData.bhajan_title) {
-            const titles = Array.isArray(formData.bhajan_title) ? formData.bhajan_title : [formData.bhajan_title];
-            const masterIds = Array.isArray(formData.master_bhajan_id) ? formData.master_bhajan_id : [formData.master_bhajan_id];
-            const scales = Array.isArray(formData.scale) ? formData.scale : [formData.scale];
-            const tablas = Array.isArray(formData.tabla) ? formData.tabla : [formData.tabla];
-            const deities = Array.isArray(formData.deity) ? formData.deity : [formData.deity];
-            const remarksArr = Array.isArray(formData.bhajan_remarks) ? formData.bhajan_remarks : [formData.bhajan_remarks];
-            formBhajans = titles.map((t, i) => ({
-              title: t || '',
-              master_bhajan_id: (masterIds && masterIds[i]) || '',
-              scale: (scales && scales[i]) || '',
-              tabla: (tablas && tablas[i]) || '',
-              deity: (deities && deities[i]) || '',
-              remarks: (remarksArr && remarksArr[i]) || ''
-            }));
-          }
-          if (formBhajans.length === 0) {
-            formBhajans = [{ title: '', master_bhajan_id: '', scale: '', tabla: '', deity: '', remarks: '' }];
-          }
-        %>
-
-        <div id="bhajanRepeaterContainer" class="bhajan-repeater-wrap">
-          <% formBhajans.forEach((fb, idx) => { %>
-          <div class="bhajan-item-card">
-            <div class="bhajan-card-header">
-              <span class="bhajan-num-badge">Bhajan #<%= idx + 1 %></span>
-              <button type="button" class="btn-remove-bhajan" onclick="removeBhajanCard(this)">✕ Remove</button>
-            </div>
-
-            <div class="bhajan-card-content">
-              <div class="diwali-field-group bhajan-field-title">
-                <label class="diwali-field-label">
-                  Bhajan Title <span class="req-star">*</span>
-                </label>
-                <div class="autocomplete-container">
-                  <input
-                    type="text"
-                    name="bhajan_title"
-                    required
-                    class="diwali-input-text bhajan-autocomplete-input"
-                    placeholder="Search Master Bhajan bank or type title..."
-                    autocomplete="off"
-                    value="<%= fb.title %>"
-                  >
-                  <input type="hidden" name="master_bhajan_id" class="bhajan-master-id" value="<%= fb.master_bhajan_id %>">
-                  <div class="autocomplete-dropdown"></div>
-                </div>
-              </div>
-
-              <div class="bhajan-meta-grid">
-                <div class="diwali-field-group">
-                  <label class="diwali-field-label">Deity</label>
-                  <input type="text" name="deity" class="diwali-input-text bhajan-deity-input" placeholder="e.g. Ganesha, Krishna, Shiva..." value="<%= fb.deity %>">
-                </div>
-
-                <div class="diwali-field-group">
-                  <label class="diwali-field-label">
-                    Scale <span class="field-hint-tag">Auto-filled</span>
-                  </label>
-                  <input type="text" name="scale" class="diwali-input-text bhajan-scale-input" placeholder="e.g. C#" value="<%= fb.scale %>">
-                </div>
-
-                <div class="diwali-field-group">
-                  <label class="diwali-field-label">Tabla Shruti</label>
-                  <input type="text" name="tabla" class="diwali-input-text bhajan-tabla-input" placeholder="e.g. 1.5, 2..." value="<%= fb.tabla %>">
-                </div>
-              </div>
-
-              <div class="diwali-field-group bhajan-field-remarks">
-                <label class="diwali-field-label">Bhajan Remarks</label>
-                <input type="text" name="bhajan_remarks" class="diwali-input-text" placeholder="Audition comments or notes..." value="<%= fb.remarks %>">
-              </div>
-            </div>
-          </div>
-          <% }) %>
-        </div>
-
-        <button
-          type="button"
-          id="btnAddAnotherBhajan"
-          class="btn-diwali btn-diwali-secondary"
-          style="width:100%; justify-content:center; padding:12px; border-style:dashed; margin-bottom:20px;"
-        >
-          + Add Another Bhajan for this Pair
-        </button>
-
-        <div style="display:flex; justify-content:flex-end; gap:12px; padding-top:16px; border-top:1px solid var(--diwali-border);">
-          <a href="/admin/diwali?year=<%= selectedEvent.year %>" class="btn-diwali btn-diwali-secondary">
-            Cancel
-          </a>
-          <button type="submit" class="btn-diwali btn-diwali-primary" style="padding:12px 28px; font-size:16px;">
-            Save Participant &amp; Bhajans
-          </button>
-        </div>
-      </div>
-    </form>
-  </div>
-
+  </form>
+  <%- include("../partials/diwali-bhajan-card", { mode: "entry", fb: null, idx: 0, template: true }) %>
 </div>
-
-<script src="/js/diwali.js?v=7.4"></script>
+<script src="/js/diwali.js?v=8"></script>

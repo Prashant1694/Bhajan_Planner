@@ -1,0 +1,45 @@
+<%
+  // One bhajan of a Diwali pair (redesign R4.6): its title (with Songbook suggestions), deity, pitch, tabla pitch and
+  // remarks; in the pair's sheet also the pair that sings it. mode "entry": part of the entry form (named fields);
+  // mode "edit": a card in the pair's sheet (diwali.js reads it by its classes). With template: true it is a
+  // <template> and diwali.js gives each copy its own ids; otherwise the ids come from idx.
+  const edit = mode === "edit";
+  const asTemplate = Boolean(locals.template);
+  const v = locals.fb || {};
+  const n = (Number(locals.idx) || 0) + 1;
+  const idOf = (field) => (asTemplate ? "" : ` id="dwb-${n}-${field}"`);
+  const forOf = (field) => (asTemplate ? ` data-label-for="${field}"` : ` for="dwb-${n}-${field}"`);
+  const nameOf = (name) => (edit ? "" : ` name="${name}"`);
+%>
+<% if (asTemplate) { %><template id="<%= edit ? 'diwaliEditBhajanTemplate' : 'diwaliBhajanTemplate' %>"><% } %>
+<article class="sd-diwali__bhajan-card bhajan-item-card<%= edit ? ' modal-bhajan-item' : '' %>">
+  <div class="sd-diwali__bhajan-head">
+    <p class="sd-label bhajan-num-badge">Bhajan <%= n %></p>
+    <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-diwali-action="<%= edit ? 'remove-edit-bhajan' : 'remove-bhajan' %>"><%- icon("x", { size: 16 }) %>Remove</button>
+  </div>
+  <div class="sd-field">
+    <label class="sd-field__label"<%- forOf("title") %>>Title</label>
+    <div class="sd-diwali__suggest-wrap autocomplete-container">
+      <input class="sd-input bhajan-autocomplete-input<%= edit ? ' edit-bhajan-title' : '' %>" type="text" data-field="title"<%- idOf("title") %><%- nameOf("bhajan_title") %> value="<%= v.title || v.bhajan_title || '' %>" required autocomplete="off" placeholder="Type to find it in the Songbook, or write it">
+      <input type="hidden" class="bhajan-master-id<%= edit ? ' edit-master-id' : '' %>"<%- nameOf("master_bhajan_id") %> value="<%= v.master_bhajan_id || '' %>">
+      <% if (edit) { %><input type="hidden" class="edit-bhajan-id" value="<%= v.id || '' %>"><input type="hidden" class="edit-bhajan-shruti" value="<%= v.shruti || '' %>"><% } %>
+      <div class="sd-diwali__suggest autocomplete-dropdown" hidden></div>
+    </div>
+  </div>
+  <% if (edit) { %>
+  <div class="sd-field">
+    <label class="sd-field__label"<%- forOf("pair") %>>Sung by</label>
+    <div class="sd-select-wrap">
+      <select class="sd-select edit-bhajan-pair" data-field="pair"<%- idOf("pair") %> required><option value="">Choose the pair</option></select>
+      <%- icon("chevron-down", { size: 16 }) %>
+    </div>
+  </div>
+  <% } %>
+  <div class="sd-diwali__triple">
+    <div class="sd-field"><label class="sd-field__label"<%- forOf("deity") %>>Deity</label><input class="sd-input bhajan-deity-input<%= edit ? ' edit-bhajan-deity' : '' %>" type="text" data-field="deity"<%- idOf("deity") %><%- nameOf("deity") %> value="<%= v.deity || '' %>" placeholder="Ganesha"></div>
+    <div class="sd-field"><label class="sd-field__label"<%- forOf("scale") %>>Pitch</label><input class="sd-input bhajan-scale-input<%= edit ? ' edit-bhajan-scale' : '' %>" type="text" data-field="scale"<%- idOf("scale") %><%- nameOf("scale") %> value="<%= v.scale || '' %>" placeholder="Filled from the Songbook"></div>
+    <div class="sd-field"><label class="sd-field__label"<%- forOf("tabla") %>>Tabla pitch</label><input class="sd-input bhajan-tabla-input<%= edit ? ' edit-bhajan-tabla' : '' %>" type="text" data-field="tabla"<%- idOf("tabla") %><%- nameOf("tabla") %> value="<%= v.tabla || '' %>" placeholder="1.5"></div>
+  </div>
+  <div class="sd-field"><label class="sd-field__label"<%- forOf("remarks") %>>Remarks (optional)</label><input class="sd-input<%= edit ? ' edit-bhajan-remarks' : '' %>" type="text" data-field="remarks"<%- idOf("remarks") %><%- nameOf("bhajan_remarks") %> value="<%= v.remarks || '' %>"></div>
+</article>
+<% if (asTemplate) { %></template><% } %>

@@ -94,7 +94,7 @@ test("Manual sequence API is protected by the Diwali route group and controller"
   assert.match(routes, /sequence\/manual\/create/);
   assert.match(routes, /sequence\/manual\/add-bhajans/);
   assert.match(routes, /sequence\/manual\/remove-bhajan/);
-  assert.match(dashboard, /Sequence Editor \/ Manual Builder/);
+  assert.match(dashboard, /Sequence editor<\/a>/, "the dashboard links to the editor, where manual sequences are made");
 });
 
 test("Automatic and manual Diwali exports have distinct labels", () => {
@@ -118,7 +118,7 @@ test("Individual Diwali sequence deletion is event-scoped and preserves unrelate
   assert.doesNotMatch(routes, /delete-generated/);
   assert.doesNotMatch(service, /async function deleteGeneratedSequences/);
   assert.match(editor, /deleteDiwaliSequence/);
-  assert.match(dashboard, /deleteDiwaliSequence/);
+  assert.match(dashboard, /data-diwali-action="delete-sequence"/);
 });
 
 test("Diwali reorder persistence validates a complete unique list and uses batched updates", () => {

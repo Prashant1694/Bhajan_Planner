@@ -716,6 +716,93 @@ async function sessionConsole(adminPage, date) {
   await adminPage.keyboard.press("Escape");
 }
 
+// The Diwali module (redesign R4.6), through its pages: an entry with a bhajan picked from the Songbook's suggestions
+// and one written out, the pair's sheet, making sequences and deleting one after the confirmation.
+async function diwaliJourney(page) {
+  const card = (n) => `#bhajanRepeaterContainer .bhajan-item-card:nth-child(${n})`;
+  await page.goto(E.BASE + "/admin/diwali/entry", { waitUntil: "load" });
+  await page.type("#entryLeadName", "Smoke Lead");
+  await page.type("#entryPartnerName", "Smoke Partner");
+  await page.type(`${card(1)} .bhajan-autocomplete-input`, "Govinda");
+  const suggestion = `${card(1)} .sd-diwali__suggest-item`;
+  await page.waitForSelector(suggestion, { visible: true, timeout: 8000 }).catch(() => {});
+  let chosen = "";
+  const picked = await page.$(suggestion);
+  if (picked) {
+    chosen = await picked.evaluate((b) => b.querySelector("strong").textContent);
+    await picked.click();
+  }
+  const filled = await page.$eval(card(1), (c) => ({
+    title: c.querySelector(".bhajan-autocomplete-input").value,
+    master: c.querySelector(".bhajan-master-id").value,
+    scale: c.querySelector(".bhajan-scale-input").value
+  }));
+  await page.click("#btnAddAnotherBhajan");
+  await page.type(`${card(2)} .bhajan-autocomplete-input`, "Smoke Written Bhajan");
+  await page.keyboard.press("Escape");
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30000 }), page.click('#diwaliEntryForm button[type="submit"]')]);
+  const rows = await page.$$eval("#tab-gents tbody tr", (trs) => trs.map((r) => r.textContent.replace(/\s+/g, " ")));
+  record(
+    "admin",
+    "Diwali: an entry with a Songbook bhajan and a written one shows on the dashboard",
+    Boolean(chosen && filled.title === chosen && filled.master && rows.filter((r) => r.includes("Smoke Lead")).length === 2 && rows.some((r) => r.includes("Smoke Written Bhajan"))),
+    { chosen, filled, rows: rows.length }
+  );
+
+  const edit = await page.evaluateHandle(() =>
+    Array.from(document.querySelectorAll('#tab-gents [data-diwali-action="edit-pair"]')).find((b) => b.closest("tr").textContent.includes("Smoke Lead"))
+  );
+  let cards = 0;
+  let pairRow = "";
+  if (edit && edit.asElement()) {
+    await edit.asElement().click();
+    await page
+      .waitForFunction(() => document.getElementById("modalEditParticipant").open && document.querySelectorAll("#editBhajansContainer .modal-bhajan-item").length > 0, { timeout: 8000 })
+      .catch(() => {});
+    cards = await page.$$eval("#editBhajansContainer .modal-bhajan-item", (c) => c.length);
+    await page.$eval("#editRemarks", (el) => {
+      el.value = "";
+    });
+    await page.type("#editRemarks", "Smoke remark");
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30000 }), page.click("#diwaliSavePair")]);
+    await page.click("#tabBtn-pairs");
+    pairRow = await page.evaluate(() => (Array.from(document.querySelectorAll("#tab-pairs tbody tr")).find((r) => r.textContent.includes("Smoke Lead")) || {}).textContent || "");
+  }
+  record("admin", "Diwali: the pair's sheet opens with its bhajans and saves a change", cards === 2 && pairRow.includes("Smoke remark"), {
+    cards,
+    pairRow: pairRow.replace(/\s+/g, " ").slice(0, 160)
+  });
+
+  await page.click('[data-diwali-action="open"][data-target="modalMakeSequence"]');
+  await sleep(500);
+  await page.$eval("#numSequencesInput", (el) => {
+    el.value = "2";
+  });
+  await page.click("#btnConfirmGenerate");
+  await page.waitForFunction(() => document.getElementById("modalFairnessSummary").open, { timeout: 15000 }).catch(() => {});
+  const summary = await page.evaluate(() => ({
+    open: document.getElementById("modalFairnessSummary").open,
+    rows: document.querySelectorAll("#fairnessSummaryContent tbody tr").length,
+    total: (document.querySelector('#fairnessSummaryContent [data-slot="totalBhajans"]') || {}).textContent
+  }));
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "load", timeout: 30000 }),
+    page.click('#modalFairnessSummary .sd-console__sheet-actions [data-diwali-action="summary-done"]')
+  ]);
+  const made = await page.$$eval("#tab-sequences .sd-diwali__seq", (s) => s.length);
+  record("admin", "Diwali: making sequences shows how the bhajans were shared", summary.open && summary.rows === 2 && made === 2, { ...summary, made });
+
+  await page.click("#tabBtn-sequences");
+  const del = await page.$('#tab-sequences [data-diwali-action="delete-sequence"]');
+  if (del) {
+    await del.click();
+    await page.waitForSelector(".sd-dialog[open] .sd-btn--danger", { timeout: 5000 }).catch(() => {});
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30000 }), page.click(".sd-dialog[open] .sd-btn--danger")]);
+  }
+  const left = await page.$$eval("#tab-sequences .sd-diwali__seq", (s) => s.length);
+  record("admin", "Diwali: a sequence is deleted after the confirmation", Boolean(del) && left === 1, { left });
+}
+
 async function adminJourney(adminPage, singerPage, sessionDate) {
   const lock = await postJson(adminPage, "/api/admin/toggle-lock", { date: sessionDate, is_locked: true });
   record("admin", "locks the session", lock.status === 200, lock);
@@ -1258,6 +1345,7 @@ async function designGuide(browser) {
     await homeChecks(browser);
     await liveStream(browser, adminPage);
     // (Before the journey, which ends by signing out.)
+    await diwaliJourney(adminPage);
     await sessionConsole(adminPage, sessionDate || dates.next);
     await adminJourney(adminPage, singerPage, sessionDate || dates.next);
   } catch (err) {

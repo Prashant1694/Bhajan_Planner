@@ -1,0 +1,327 @@
+/* The Diwali module on Sandhya (redesign R4.6; views/diwali/*, public/js/diwali.js): the dashboard (the year, its
+   numbers, the bhajans of each category, the singer pairs, the sequences), the entry form with its bhajan cards,
+   the Excel import and the sequence editor. Loaded on the Diwali pages only, after admin.css. Colours, layers and
+   type come from tokens.css. */
+
+/* ---------- The page head: the year and its actions ---------- */
+.sd-diwali__year {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__year .sd-field {
+  min-width: 200px;
+}
+
+.sd-diwali__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+}
+
+/* ---------- Tabs and the filters above the tables ---------- */
+.sd-diwali__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__tab-count {
+  min-width: 1.6em;
+  padding: 0 6px;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-surface-2);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+  text-align: center;
+}
+
+.sd-chip--on .sd-diwali__tab-count {
+  background: var(--sd-surface);
+  color: var(--sd-primary);
+}
+
+.sd-diwali__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__filters[hidden] {
+  display: none;
+}
+
+.sd-diwali__filters .sd-search {
+  flex: 1 1 260px;
+}
+
+.sd-diwali__filters .sd-select-wrap {
+  flex: 0 1 200px;
+}
+
+.sd-diwali__panel {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-diwali__panel[hidden] {
+  display: none;
+}
+
+.sd-diwali__table-card {
+  padding: var(--sd-space-2) var(--sd-space-4);
+  overflow-x: auto;
+}
+
+.sd-diwali__bhajan {
+  display: grid;
+  gap: 2px;
+}
+
+.sd-diwali__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sd-space-1);
+}
+
+.sd-diwali__row-actions form {
+  margin: 0;
+}
+
+/* ---------- The sequences: one card each ---------- */
+.sd-diwali__board {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--sd-space-4);
+  align-items: start;
+}
+
+.sd-diwali__seq {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-diwali__seq-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__seq-head .sd-subheading {
+  margin: 0;
+}
+
+.sd-diwali__entries {
+  display: grid;
+  gap: var(--sd-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-diwali__entry {
+  display: grid;
+  gap: 4px;
+  padding: var(--sd-space-3);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface);
+}
+
+.sd-diwali__entry-title {
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.sd-diwali__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-1);
+}
+
+/* ---------- Sheets: export choices, the fairness summary, a pair and its bhajans ---------- */
+.sd-diwali__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-1) var(--sd-space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sd-diwali__choices legend {
+  margin-bottom: var(--sd-space-2);
+  padding: 0;
+}
+
+.sd-diwali__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  min-height: 44px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.sd-diwali__choice input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--sd-primary);
+}
+
+.sd-diwali__rules {
+  display: grid;
+  gap: var(--sd-space-1);
+  margin: 0;
+  padding-left: var(--sd-space-5);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+}
+
+.sd-diwali__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sd-space-2) var(--sd-space-4);
+  margin: 0;
+}
+
+.sd-diwali__facts div {
+  display: grid;
+  gap: 2px;
+}
+
+.sd-diwali__facts dd {
+  margin: 0;
+  font-size: var(--sd-text-lg);
+  font-weight: 800;
+}
+
+/* A bhajan card: in the entry form and in the pair's sheet (built from a template by diwali.js). */
+.sd-diwali__bhajans {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-diwali__bhajan-card {
+  display: grid;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-4);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-surface-2);
+}
+
+.sd-diwali__bhajan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-diwali__bhajan-head .sd-label {
+  margin: 0;
+}
+
+.sd-diwali__triple {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sd-space-3);
+}
+
+/* The Songbook suggestions under a bhajan's title. */
+.sd-diwali__suggest-wrap {
+  position: relative;
+}
+
+.sd-diwali__suggest {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: var(--sd-z-raised);
+  max-height: 280px;
+  margin: 0;
+  padding: var(--sd-space-1) 0;
+  overflow-y: auto;
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-lg);
+  list-style: none;
+}
+
+.sd-diwali__suggest[hidden] {
+  display: none;
+}
+
+.sd-diwali__suggest-item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sd-space-2) var(--sd-space-3);
+  border: 0;
+  background: none;
+  color: var(--sd-ink);
+  font-family: inherit;
+  font-size: var(--sd-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sd-diwali__suggest-item:hover,
+.sd-diwali__suggest-item:focus-visible {
+  background: var(--sd-surface-2);
+}
+
+.sd-diwali__suggest-note {
+  padding: var(--sd-space-2) var(--sd-space-3);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+}
+
+/* A pitch the Songbook just filled in. */
+.sd-diwali__filled {
+  border-color: var(--sd-gold);
+  box-shadow: 0 0 0 3px var(--sd-gold-soft);
+}
+
+/* ---------- The Excel import ---------- */
+.sd-diwali__drop {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-6) var(--sd-space-4);
+  border: 2px dashed var(--sd-line-strong);
+  border-radius: var(--sd-radius-lg);
+  text-align: center;
+}
+
+.sd-diwali__drop.is-over {
+  border-color: var(--sd-primary);
+  background: var(--sd-primary-soft);
+}
+
+.sd-diwali__drop .sd-empty__icon {
+  margin-bottom: var(--sd-space-1);
+}
+
+@media (max-width: 720px) {
+  .sd-diwali__triple,
+  .sd-diwali__facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Five numbers: as many in a row as fit, two on a phone. */
+.sd-diwali__stats {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}

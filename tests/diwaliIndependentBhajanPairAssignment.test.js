@@ -24,7 +24,7 @@ test("empty pairs remain available after their bhajans are moved", () => {
   const end = service.indexOf("\nasync function deleteParticipant(", start);
   const update = service.slice(start, end);
   assert.doesNotMatch(update, /validBhajans\.length === 0/);
-  assert.match(dashboard, /Singer Pair Directory/);
+  assert.match(dashboard, /Each pair stands on its own: a bhajan is given to a pair, or moved to another/);
   assert.match(dashboard, /\(pair\.bhajans \|\| \[\]\)\.length/);
 });
 
@@ -33,7 +33,7 @@ test("edit modal exposes an independent pair selector on every bhajan", () => {
   assert.match(frontend, /diwaliAvailablePairs/);
   assert.match(frontend, /edit-bhajan-pair/);
   assert.match(frontend, /participant_id: parseInt\(assignedPairId, 10\)/);
-  assert.match(frontend, /Select a singer pair for every bhajan/);
+  assert.match(frontend, /Choose the pair that sings each bhajan/);
 });
 
 test("deleting an individual bhajan is allowed when it is a pair last bhajan", () => {
