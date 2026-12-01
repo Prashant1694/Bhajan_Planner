@@ -443,44 +443,7 @@ function saveMissingBhajan() {
 }
 window.saveMissingBhajan = saveMissingBhajan;
 
-function saveDeityRules() {
-  const table = document.getElementById("rulesTable");
-  const date = document.getElementById("ruleDate")?.value;
-  if (!table) return;
 
-  const rules = [];
-  const trs = table.getElementsByTagName("tbody")[0].getElementsByTagName("tr");
-
-  // An empty field goes as null: the server reads it as the default (audit P6.2).
-  const readLimit = (input) => {
-    const n = parseInt(input.value, 10);
-    return Number.isNaN(n) ? null : n;
-  };
-  for (const tr of trs) {
-    const deity = tr.querySelector(".rule-deity").value;
-    rules.push({
-      deity_name: deity,
-      min_required: readLimit(tr.querySelector(".rule-min")),
-      max_allowed: readLimit(tr.querySelector(".rule-max"))
-    });
-  }
-
-  fetch("/admin/update-rules", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rules, date })
-  })
-    .then((res) => res.json())
-    .then((data) => {
-      if (data.success) {
-        alert(data.message);
-        window.location.href = date === "default" ? "/admin" : "/admin/date/" + date;
-      } else {
-        alert("Error: " + data.error);
-      }
-    });
-}
-window.saveDeityRules = saveDeityRules;
 
 function getWesternScale(indianScale) {
   if (!indianScale || indianScale === "-" || indianScale === "Not specified") return "-";

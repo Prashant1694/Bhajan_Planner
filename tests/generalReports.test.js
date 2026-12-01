@@ -221,8 +221,9 @@ test("Views & Route: /my-reports composer prefill and entry links across views",
   assert.ok(homeHtml.includes("/my-reports?new=1"));
   assert.ok(singerHubHtml.includes("/my-reports?new=1"));
   assert.ok(adminReportsHtml.includes('name="type"'));
-  assert.ok(adminReportsHtml.includes('value="missing_bhajan"'));
-  assert.ok(adminReportsHtml.includes("applyQuickReply('missing_bhajan')"));
+  // (Redesign R4.4: the categories and the ready answers are lists in the view.)
+  assert.ok(adminReportsHtml.includes('["missing_bhajan", "app_bug", "suggestion"'), "the missing-bhajan category");
+  assert.ok(adminReportsHtml.includes('["missing_bhajan", "The bhajan added"]'), "its ready answer");
 });
 
 test("Migration regression: BhajanReport.sync() & initializeDatabase() succeed on legacy table without report_type/page_context", async () => {

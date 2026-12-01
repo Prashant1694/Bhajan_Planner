@@ -438,3 +438,64 @@ test("R4.4: the administrators: role, sign-in and state in plain words; the form
   assert.match(resetPart, new RegExp(`<form class="sd-card sd-card--pad sd-admin-form__card" method="POST" action="/admin/admin-users/${regularRow.id}/reset-password">`));
   noInline(resetPart, "a new password");
 });
+
+test("R4.4: the deity rules: at least and at most for each deity with − and +, ready-made sets, one save", async () => {
+  const agent = await superAdmin();
+  const res = await agent.get("/admin/rules");
+  assert.equal(res.status, 200);
+  const page = partOf(res.text, '<div class="sd-chrome sd-page sd-admin-list sd-rules" data-rules-root data-date="default" data-testid="admin-rules">');
+  noInline(page.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/rules");
+  assert.doesNotMatch(page, /<script>/);
+  assert.match(page, /<script src="\/js\/admin-rules\.js\?v=\d+"><\/script>/);
+  assert.match(page, /Every session, unless a session has its own/);
+  for (const p of ["traditional", "open", "strict"]) assert.ok(page.includes(`data-action="rules-preset" data-preset="${p}"`), p);
+  const ganesha = page.slice(page.indexOf('data-deity="ganesha"'), page.indexOf("</li>", page.indexOf('data-deity="ganesha"')));
+  assert.match(ganesha, /<span class="sd-tile-icon sd-tone-ganesha" aria-hidden="true">G<\/span>/);
+  assert.match(ganesha, /<input type="number" class="sd-input sd-num rule-min" value="\d+" min="0" max="9" inputmode="numeric" aria-labelledby="rule-ganesha rule-ganesha-min">/);
+  assert.match(ganesha, /<input type="number" class="sd-input sd-num rule-max" value="\d+" min="0" max="99"/);
+  assert.match(ganesha, /data-action="rules-step" data-step="-1" data-max="9">/);
+  assert.match(ganesha, /<input type="hidden" class="rule-deity" value="Ganesha">/);
+  assert.match(page, /<div class="sd-console__savebar" id="rulesSaveBar" role="region" aria-label="The changed rules" hidden>/);
+  const forOne = await agent.get("/admin/rules?date=2027-03-04");
+  assert.match(forOne.text, /The session of Thursday 4 March 2027: how many bhajans/);
+  assert.match(forOne.text, /href="\/admin\/date\/2027-03-04"/, "back to that session");
+});
+
+test("R4.4: the reports for the admins: by state, kind and category; a ticket's data is page data, not a handler", async () => {
+  const BhajanReport = require("../models/BhajanReport");
+  const report = await BhajanReport.create({
+    ticket_code: "REP-4404",
+    report_type: "general",
+    bhajan_title: "R44 <Broken> page",
+    categories: JSON.stringify(["app_bug"]),
+    description: "It did not load </script><script>alert(1)</script>",
+    reporter_name: "R44 Reporter",
+    status: "pending"
+  });
+  const agent = await superAdmin();
+  const res = await agent.get("/admin/reports");
+  assert.equal(res.status, 200);
+  const page = partOf(res.text, '<div class="sd-chrome sd-page sd-admin-list sd-reports-admin" data-reports-admin-root data-testid="admin-reports">');
+  const markup = page.replace(/<script[\s\S]*?<\/script>/g, "");
+  noInline(markup, "/admin/reports");
+  assert.doesNotMatch(res.text, /<style>/, "the page's own style block is gone");
+  assert.match(page, /<script src="\/js\/admin-reports\.js\?v=\d+"><\/script>/);
+  for (const [st, label] of [["pending", "Waiting"], ["under_review", "Being checked"], ["resolved", "Fixed"], ["closed", "Closed"]]) {
+    assert.ok(page.includes(`href="/admin/reports?status=${st}">${label} `), label);
+  }
+  assert.match(page, /<select class="sd-select" id="reportsType" name="type" data-autosubmit>/);
+  const at = page.indexOf('id="report-row-' + report.id + '"');
+  const row = page.slice(at, page.indexOf("</li>", at));
+  assert.match(row, /<span class="sd-reports__code sd-num">REP-4404<\/span>/);
+  assert.match(row, /<span class="sd-status sd-status--locked">Waiting<\/span>/);
+  assert.match(row, /R44 &lt;Broken&gt; page/);
+  assert.match(row, /<span class="sd-caption">Something broken<\/span>/);
+  assert.match(row, new RegExp(`data-action="report-open" data-id="${report.id}"`));
+  const data = JSON.parse(page.match(/<script id="reportsData" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const mine = data.find((r) => r.id === report.id);
+  assert.equal(mine.description, "It did not load </script><script>alert(1)</script>", "the data comes back whole");
+  assert.doesNotMatch(page.match(/<script id="reportsData"[\s\S]*?<\/script>/)[0].slice(40, -9), /<\/script>/i, "and cannot close its script tag");
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-console-sheet sd-console-sheet--wide" id="reviewModal" aria-labelledby="modalBhajanTitle">/);
+  assert.match(page, /data-action="report-quick" data-quick="missing_bhajan">The bhajan added<\/button>/);
+  await report.destroy();
+});

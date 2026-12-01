@@ -426,7 +426,7 @@ exports.showAdminReports = async (req, res) => {
 
     res.render("admin-reports", {
       page: "reports",
-      pageTitle: "Reports & Devotee Feedback | Admin",
+      pageTitle: "Reports and feedback",
       reports: parsedReports,
       counts,
       selectedStatus: status || "",

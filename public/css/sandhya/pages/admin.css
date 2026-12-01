@@ -1652,3 +1652,105 @@ a.sd-console__title:hover {
   display: grid;
   gap: var(--sd-space-4);
 }
+
+/* ---------- Deity rules (views/admin-rules.ejs, public/js/admin-rules.js; R4.4) ---------- */
+.sd-rules__presets {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-rules__row .sd-row__body {
+  display: grid;
+  justify-items: start;
+  gap: var(--sd-space-1);
+}
+
+.sd-rules__steppers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-3);
+  margin-left: auto;
+}
+
+.sd-rules__stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-1);
+}
+
+.sd-rules__stepper .sd-input {
+  width: 64px;
+  min-height: 40px;
+  padding: 0 var(--sd-space-1);
+  font-weight: 800;
+  text-align: center;
+}
+
+/* ---------- Reports for the admins (views/admin-reports.ejs, public/js/admin-reports.js; R4.4) ---------- */
+.sd-reports-admin__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sd-space-3);
+}
+
+.sd-reports-admin__search {
+  flex: 2;
+  min-width: 220px;
+  min-height: 48px;
+}
+
+.sd-reports-admin__filters > .sd-field {
+  flex: 1;
+  min-width: 170px;
+}
+
+.sd-reports-admin__filter-actions {
+  display: flex;
+  gap: var(--sd-space-2);
+}
+
+.sd-reports-admin__row {
+  align-items: flex-start;
+}
+
+.sd-reports-admin__title {
+  color: inherit;
+}
+
+.sd-reports-admin__sheet-head {
+  display: grid;
+  gap: var(--sd-space-1);
+  min-width: 0;
+}
+
+.sd-reports-admin__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--sd-space-3);
+  margin: var(--sd-space-3) 0;
+}
+
+.sd-reports-admin__facts dd {
+  margin: 2px 0 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.sd-reports-admin__said {
+  margin: var(--sd-space-1) 0 var(--sd-space-3);
+  background: var(--sd-surface-2);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sd-reports-admin__bhajan {
+  justify-self: start;
+  margin-bottom: var(--sd-space-3);
+}
+
+/* A chip that is a link (a state's tab on Reports). */
+a.sd-chip {
+  text-decoration: none;
+}

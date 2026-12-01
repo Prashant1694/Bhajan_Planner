@@ -1,238 +1,76 @@
-<div class="session-unified-page">
-
-  <!-- EXECUTIVE HEADER -->
-  <header class="session-unified-header">
-    <div class="session-header-top-row">
-      <div class="session-header-identity">
-        <div class="session-date-tile" style="background:#eef2ff; border-color:#4f46e5; color:#4f46e5; display:flex; align-items:center; justify-content:center;">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>
-        </div>
-        <div class="session-title-block">
-          <h1><%= date === 'default' ? 'Default Deity Rules' : `Rules for ${date}` %></h1>
-          <div class="session-tags-row">
-            <span class="session-tag <%= date === 'default' ? 'session-tag-festival' : 'session-tag-special' %>">
-              <%= date === 'default' ? 'Global Mandir Defaults' : `Session-Specific: ${date}` %>
-            </span>
-            <span class="session-tag session-tag-regular"><%= rules.length %> Deities Configured</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Quick Action Buttons -->
-      <div class="session-primary-actions" style="max-width:320px;">
-        <button type="button" class="cmd-btn cmd-btn-share" onclick="saveDeityRules()" id="topSaveBtn">
-          Save Rules
-        </button>
-        <a href="<%= date === 'default' ? '/admin' : `/admin/date/${date}` %>" class="sec-tool-btn" style="height:42px; min-height:42px; flex-direction:row; gap:6px;">
-          <span>&larr;</span>
-          <span>Back</span>
-        </a>
-      </div>
-    </div>
-
-    <!-- Presets Ribbon -->
-    <div class="session-metrics-deck" style="margin-top:14px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-        <div style="font-size:12.5px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px;">
-          Quick Presets:
-        </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="sec-tool-btn" style="width:auto; min-height:34px; padding:0 12px; flex-direction:row; gap:4px;" onclick="applyPreset('traditional')">
-            Traditional Mandir
-          </button>
-          <button type="button" class="sec-tool-btn" style="width:auto; min-height:34px; padding:0 12px; flex-direction:row; gap:4px;" onclick="applyPreset('open')">
-            Festival Open
-          </button>
-          <button type="button" class="sec-tool-btn" style="width:auto; min-height:34px; padding:0 12px; flex-direction:row; gap:4px;" onclick="applyPreset('strict')">
-            1-Per-Deity Strict
-          </button>
-        </div>
-      </div>
+<%
+  // The deity rules (redesign R4.4; /admin/rules, and ?date= for one session): for each deity, how many bhajans a
+  // session needs at least and allows at most; three ready-made sets; the changes are saved together. The behaviour
+  // is public/js/admin-rules.js; no inline handler or style.
+  const list = locals.rules || [];
+  const isDefault = date === "default";
+  let forWhat = "Every session, unless a session has its own";
+  if (!isDefault) {
+    const [y, m, d] = String(date).split("-").map(Number);
+    forWhat = `The session of ${new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(",", "")}`;
+  }
+  const stateOf = (r) => (r.max_allowed === 0 ? ["sd-status--locked", "Not this time"] : r.min_required > 0 ? ["sd-status--published", "Always in"] : ["", "If marked"]);
+%>
+<div class="sd-chrome sd-page sd-admin-list sd-rules" data-rules-root data-date="<%= date %>" data-testid="admin-rules">
+  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-admin-form__back" href="<%= isDefault ? '/admin' : `/admin/date/${date}` %>"><%- icon("chevron-left", { size: 18 }) %><%= isDefault ? "Sessions" : "The session" %></a>
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Deity rules</h1>
+      <p class="sd-meta"><%= forWhat %>: how many bhajans each deity needs at least, and may have at most.</p>
     </div>
   </header>
 
-  <input type="hidden" id="ruleDate" value="<%= date %>">
+  <section class="sd-card sd-card--pad sd-rules__presets" aria-labelledby="presetsTitle">
+    <h2 class="sd-label" id="presetsTitle">Start from</h2>
+    <div class="sd-singers__filters">
+      <button type="button" class="sd-chip" data-action="rules-preset" data-preset="traditional">The usual mandir order</button>
+      <button type="button" class="sd-chip" data-action="rules-preset" data-preset="open">Open, as for a festival</button>
+      <button type="button" class="sd-chip" data-action="rules-preset" data-preset="strict">One of each at most</button>
+    </div>
+  </section>
 
-  <!-- MAIN WORKSPACE -->
-  <main class="session-unified-workspace view-mode-table">
+  <div class="sd-singers__tools">
+    <div class="sd-search sd-singers__search" role="search">
+      <%- icon("search") %>
+      <label for="ruleSearchInput" class="sd-visually-hidden">Find a deity</label>
+      <input type="search" id="ruleSearchInput" placeholder="A deity" autocomplete="off">
+    </div>
+    <p class="sd-caption" id="rulesCountDisplay" aria-live="polite"><%= list.length %> deities</p>
+  </div>
 
-    <!-- Workspace Controls Bar -->
-    <div class="workspace-header-bar">
-      <div class="workspace-filter-box">
-        <input type="text" id="ruleSearchInput" class="workspace-search-input" 
-               placeholder="Search deity name..." 
-               oninput="filterRulesTable(this.value)" 
-               aria-label="Filter deities">
-        
-        <span class="workspace-meta-text" id="rulesCountDisplay">
-          <%= rules.length %> Deities in Tradition Flow
-        </span>
+  <ul class="sd-card sd-list" id="rulesTableBody" role="list">
+    <% list.forEach((r) => { const key = String(r.deity_name || "").toLowerCase().trim(); const st = stateOf(r); const id = key.replace(/[^a-z0-9]+/g, "-"); %>
+    <li class="sd-row sd-rules__row" data-deity="<%= key %>">
+      <div class="sd-row__main sd-admin-list__row">
+        <span class="sd-tile-icon sd-tone-<%= deityTone(r.deity_name) %>" aria-hidden="true"><%= deityInitial(r.deity_name) %></span>
+        <div class="sd-row__body">
+          <span class="sd-row__title" id="rule-<%= id %>"><%= r.deity_name %></span>
+          <span class="sd-status <%= st[0] %> rule-status-chip"><%= st[1] %></span>
+          <input type="hidden" class="rule-deity" value="<%= r.deity_name %>">
+        </div>
+        <div class="sd-rules__steppers">
+          <div class="sd-rules__stepper" role="group" aria-labelledby="rule-<%= id %> rule-<%= id %>-min">
+            <span class="sd-caption" id="rule-<%= id %>-min">At least</span>
+            <button type="button" class="sd-icon-btn sd-console__icon" data-action="rules-step" data-step="-1" data-max="9"><%- icon("minus", { size: 16, label: "One less" }) %></button>
+            <input type="number" class="sd-input sd-num rule-min" value="<%= r.min_required %>" min="0" max="9" inputmode="numeric" aria-labelledby="rule-<%= id %> rule-<%= id %>-min">
+            <button type="button" class="sd-icon-btn sd-console__icon" data-action="rules-step" data-step="1" data-max="9"><%- icon("plus", { size: 16, label: "One more" }) %></button>
+          </div>
+          <div class="sd-rules__stepper" role="group" aria-labelledby="rule-<%= id %> rule-<%= id %>-max">
+            <span class="sd-caption" id="rule-<%= id %>-max">At most</span>
+            <button type="button" class="sd-icon-btn sd-console__icon" data-action="rules-step" data-step="-1" data-max="99"><%- icon("minus", { size: 16, label: "One less" }) %></button>
+            <input type="number" class="sd-input sd-num rule-max" value="<%= r.max_allowed %>" min="0" max="99" inputmode="numeric" aria-labelledby="rule-<%= id %> rule-<%= id %>-max">
+            <button type="button" class="sd-icon-btn sd-console__icon" data-action="rules-step" data-step="1" data-max="99"><%- icon("plus", { size: 16, label: "One more" }) %></button>
+          </div>
+        </div>
       </div>
-    </div>
+    </li>
+    <% }) %>
+  </ul>
 
-    <!-- Deity Rules Table -->
-    <div class="workspace-table-scroll">
-      <table class="sequencer-studio-table" id="rulesTable" data-mobile-cards>
-        <thead>
-          <tr>
-            <th width="60" style="text-align:center;">#</th>
-            <th width="35%">Deity</th>
-            <th width="25%" style="text-align:center;">Min Required</th>
-            <th width="25%" style="text-align:center;">Max Allowed</th>
-            <th width="15%" style="text-align:center;">Flow Status</th>
-          </tr>
-        </thead>
-        <tbody id="rulesTableBody">
-          <% rules.forEach((r, idx) => { %>
-            <% const key = (r.deity_name || '').toLowerCase().trim(); %>
-            <tr data-deity="<%= key %>" class="rule-row">
-              
-              <td data-label="#" style="text-align:center; color:var(--text-light); font-weight:700;">
-                <%= idx + 1 %>
-              </td>
-
-              <td data-label="Deity">
-                <div style="display:flex; align-items:center; gap:10px;">
-                  <div style="width:28px; height:28px; border-radius:6px; background:#f1f5f9; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#475569;">
-                    <%= (r.deity_name || 'D').charAt(0).toUpperCase() %>
-                  </div>
-                  <div>
-                    <strong style="font-size:14.5px; color:var(--text);"><%= r.deity_name %></strong>
-                    <input type="hidden" class="rule-deity" value="<%= r.deity_name %>">
-                  </div>
-                </div>
-              </td>
-
-              <td data-label="Min Required" style="text-align:center;">
-                <div style="display:inline-flex; align-items:center; gap:6px;">
-                  <button type="button" class="sec-tool-btn" style="width:28px; min-height:28px; padding:0; font-size:14px; font-weight:800;" onclick="stepValue(this, -1, 0, 9)">&minus;</button>
-                  <input type="number" class="rule-min workspace-search-input" value="<%= r.min_required %>" min="0" max="9" style="width:54px; text-align:center; padding:4px 6px; font-weight:700;" onchange="updateRuleStatus(this)">
-                  <button type="button" class="sec-tool-btn" style="width:28px; min-height:28px; padding:0; font-size:14px; font-weight:800;" onclick="stepValue(this, 1, 0, 9)">+</button>
-                </div>
-              </td>
-
-              <td data-label="Max Allowed" style="text-align:center;">
-                <div style="display:inline-flex; align-items:center; gap:6px;">
-                  <button type="button" class="sec-tool-btn" style="width:28px; min-height:28px; padding:0; font-size:14px; font-weight:800;" onclick="stepValue(this, -1, 0, 99)">&minus;</button>
-                  <input type="number" class="rule-max workspace-search-input" value="<%= r.max_allowed %>" min="0" max="99" style="width:54px; text-align:center; padding:4px 6px; font-weight:700;" onchange="updateRuleStatus(this)">
-                  <button type="button" class="sec-tool-btn" style="width:28px; min-height:28px; padding:0; font-size:14px; font-weight:800;" onclick="stepValue(this, 1, 0, 99)">+</button>
-                </div>
-              </td>
-
-              <td data-label="Flow Status" style="text-align:center;">
-                <span class="rule-status-chip diag-chip <%= r.max_allowed === 0 ? 'warn' : (r.min_required > 0 ? 'pass' : '') %>" style="font-size:11px;">
-                  <%= r.max_allowed === 0 ? 'Blocked' : (r.min_required > 0 ? 'Guaranteed' : 'Flexible') %>
-                </span>
-              </td>
-
-            </tr>
-          <% }) %>
-        </tbody>
-      </table>
-    </div>
-
-  </main>
-
-  <!-- FLOATING SAVE BAR -->
-  <aside id="rulesSaveBar" class="sequencer-save-bar" role="region" aria-label="Rule changes bar">
-    <div class="save-bar-info">
-      <span>Unsaved rule changes</span>
-    </div>
-    <div class="save-bar-actions">
-      <button type="button" class="save-bar-btn save-bar-btn-cancel" onclick="location.reload()">
-        Discard
-      </button>
-      <button type="button" class="save-bar-btn save-bar-btn-save" onclick="saveDeityRules()">
-        Save Deity Rules
-      </button>
-    </div>
-  </aside>
-
+  <div class="sd-console__savebar" id="rulesSaveBar" role="region" aria-label="The changed rules" hidden>
+    <span class="sd-console__savebar-text">The rules have changed.</span>
+    <button type="button" class="sd-btn sd-btn--sm" data-action="rules-discard">Discard</button>
+    <button type="button" class="sd-btn sd-btn--sm sd-btn--primary" data-action="rules-save" id="topSaveBtn">Save the rules</button>
+  </div>
 </div>
-
-<script>
-  let isDirty = false;
-
-  function markDirty() {
-    isDirty = true;
-    const bar = document.getElementById('rulesSaveBar');
-    if (bar) bar.classList.add('show');
-  }
-
-  function stepValue(btn, delta, min, max) {
-    const parent = btn.parentElement;
-    const input = parent.querySelector('input');
-    if (!input) return;
-    let val = parseInt(input.value, 10) || 0;
-    val += delta;
-    if (val < min) val = min;
-    if (val > max) val = max;
-    input.value = val;
-    updateRuleStatus(input);
-    markDirty();
-  }
-
-  function updateRuleStatus(input) {
-    const row = input.closest('tr');
-    if (!row) return;
-    const minInput = row.querySelector('.rule-min');
-    const maxInput = row.querySelector('.rule-max');
-    const statusChip = row.querySelector('.rule-status-chip');
-    if (!minInput || !maxInput || !statusChip) return;
-
-    const minVal = parseInt(minInput.value, 10) || 0;
-    const maxVal = parseInt(maxInput.value, 10) || 0;
-
-    if (maxVal === 0) {
-      statusChip.className = 'rule-status-chip diag-chip warn';
-      statusChip.textContent = 'Blocked';
-    } else if (minVal > 0) {
-      statusChip.className = 'rule-status-chip diag-chip pass';
-      statusChip.textContent = 'Guaranteed';
-    } else {
-      statusChip.className = 'rule-status-chip diag-chip';
-      statusChip.textContent = 'Flexible';
-    }
-    markDirty();
-  }
-
-  function applyPreset(preset) {
-    const rows = document.querySelectorAll('#rulesTableBody tr');
-    rows.forEach(r => {
-      const deity = (r.getAttribute('data-deity') || '').toLowerCase();
-      const minInput = r.querySelector('.rule-min');
-      const maxInput = r.querySelector('.rule-max');
-      if (!minInput || !maxInput) return;
-
-      if (preset === 'traditional') {
-        if (deity === 'ganesha') { minInput.value = 1; maxInput.value = 2; }
-        else if (deity === 'sai') { minInput.value = 1; maxInput.value = 3; }
-        else { minInput.value = 0; maxInput.value = 2; }
-      } else if (preset === 'open') {
-        minInput.value = 0;
-        maxInput.value = 99;
-      } else if (preset === 'strict') {
-        if (deity === 'ganesha') { minInput.value = 1; maxInput.value = 1; }
-        else { minInput.value = 0; maxInput.value = 1; }
-      }
-      updateRuleStatus(minInput);
-    });
-    markDirty();
-  }
-
-  function filterRulesTable(query) {
-    const q = (query || '').toLowerCase().trim();
-    const rows = document.querySelectorAll('#rulesTableBody tr');
-    let visible = 0;
-    rows.forEach(r => {
-      const d = r.getAttribute('data-deity') || '';
-      const match = !q || d.includes(q);
-      r.style.display = match ? '' : 'none';
-      if (match) visible++;
-    });
-    const d = document.getElementById('rulesCountDisplay');
-    if (d) d.textContent = `Showing ${visible} of ${rows.length} Deities`;
-  }
-
-  // (Saving: saveDeityRules in public/js/script.js. A copy here posted to a route that does not exist; P6.2.)
-</script>
+<script src="/js/admin-rules.js?v=1"></script>

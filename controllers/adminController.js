@@ -726,7 +726,7 @@ exports.showRules = async (req, res) => {
     res.render("admin-rules", {
       rules,
       date,
-      pageTitle: date === "default" ? "Default Deity Rules" : `Rules for ${date}`,
+      pageTitle: date === "default" ? "Deity rules" : `Deity rules for ${date}`,
       isAdminPage: true,
       pageCSS: "admin.css",
       page: "rules"
