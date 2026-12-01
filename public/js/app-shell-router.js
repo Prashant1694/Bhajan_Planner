@@ -708,7 +708,6 @@
     let fragmentRoot;
     let pageTitle = "Bhajan Planner";
     let pageCss = "";
-    let pageJs = "";
     let csrfToken = "";
 
     if (cached && (Date.now() - (cached.timestamp || 0) < 300000)) {
@@ -716,7 +715,6 @@
       resolvedUrl = cached.resolvedUrl || url;
       pageTitle = cached.pageTitle || "Bhajan Planner";
       pageCss = cached.pageCss || "";
-      pageJs = cached.pageJs || "";
       csrfToken = cached.csrfToken || "";
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, "text/html");
@@ -806,14 +804,12 @@
 
       pageTitle = fragmentRoot.getAttribute("data-page-title") || doc.title || "Bhajan Planner";
       pageCss = fragmentRoot.getAttribute("data-page-css") || "";
-      pageJs = fragmentRoot.getAttribute("data-page-js") || "";
       csrfToken = fragmentRoot.getAttribute("data-csrf-token") || "";
 
       if (okAnswer && !redirectedAway) fragmentCache.set(reqKey, {
         html: fragmentRoot.innerHTML,
         pageTitle,
         pageCss,
-        pageJs,
         csrfToken,
         resolvedUrl,
         timestamp: Date.now()
@@ -855,7 +851,7 @@
     container.replaceChildren(...Array.from(fragmentRoot.childNodes).map((n) => document.adoptNode(n)));
     delete container.dataset.userEdited;
 
-    await executeContainerScripts(container, pageJs);
+    await executeContainerScripts(container);
 
     // Run idempotent page enhancements
     if (typeof window.initPageEnhancements === "function") {
@@ -879,7 +875,6 @@
       html: mountedHtml,
       pageTitle,
       pageCss,
-      pageJs,
       csrfToken,
       resolvedUrl: cleanResolvedUrl,
       timestamp: Date.now()
@@ -903,7 +898,7 @@
     if (abortSignal && abortSignal.aborted) return null;
     container.innerHTML = root.innerHTML;
     delete container.dataset.userEdited;
-    await executeContainerScripts(container, entry.pageJs);
+    await executeContainerScripts(container);
     if (typeof window.initPageEnhancements === "function") {
       try {
         window.initPageEnhancements(container, entry.resolvedUrl);
@@ -914,7 +909,7 @@
     return { resolvedUrl: entry.resolvedUrl, pageTitle: entry.pageTitle || "Bhajan Planner" };
   }
 
-  async function executeContainerScripts(container, pageJs) {
+  async function executeContainerScripts(container) {
     if (!container) return;
     const scripts = Array.from(container.querySelectorAll("script"));
     for (const oldScript of scripts) {
@@ -942,10 +937,6 @@
       executableScript.setAttribute("data-mounted", "true");
       executableScript.textContent = oldScript.textContent;
       oldScript.parentNode.replaceChild(executableScript, oldScript);
-    }
-
-    if (pageJs) {
-      await ensureExternalScript(pageJs);
     }
   }
 
@@ -1126,7 +1117,7 @@
       delete body.dataset.interacted;
       if (cached.pageCss) ensureStylesheet(cached.pageCss);
       if (cached.csrfToken) setCsrfToken(cached.csrfToken);
-      await executeContainerScripts(body, cached.pageJs);
+      await executeContainerScripts(body);
       if (navToken !== detailNavSeq) return;
 
       currentDetailUrl = cached.resolvedUrl || normUrl;
@@ -1459,14 +1450,12 @@
 
         const pageTitle = fragmentRoot.getAttribute("data-page-title") || doc.title || "Bhajan Planner";
         const pageCss = fragmentRoot.getAttribute("data-page-css") || "";
-        const pageJs = fragmentRoot.getAttribute("data-page-js") || "";
         const csrfToken = fragmentRoot.getAttribute("data-csrf-token") || "";
 
         fragmentCache.set(reqKey, {
           html: fragmentRoot.innerHTML,
           pageTitle,
           pageCss,
-          pageJs,
           csrfToken,
           resolvedUrl: url,
           timestamp: Date.now()
@@ -1479,7 +1468,7 @@
           body.innerHTML = freshHtml;
           if (pageCss) ensureStylesheet(pageCss);
           if (csrfToken) setCsrfToken(csrfToken);
-          await executeContainerScripts(body, pageJs);
+          await executeContainerScripts(body);
           syncContextualWidgets();
           if (typeof window.initPageEnhancements === "function") {
             try { window.initPageEnhancements(body, reqKey); } catch (_) {}
@@ -1521,7 +1510,6 @@
 
         const pageTitle = fragmentRoot.getAttribute("data-page-title") || doc.title || "Bhajan Planner";
         const pageCss = fragmentRoot.getAttribute("data-page-css") || "";
-        const pageJs = fragmentRoot.getAttribute("data-page-js") || "";
         const csrfToken = fragmentRoot.getAttribute("data-csrf-token") || "";
 
         // (No stylesheet on a prefetch: it loads when the page opens, if it ever does.)
@@ -1530,7 +1518,6 @@
           html: fragmentRoot.innerHTML,
           pageTitle,
           pageCss,
-          pageJs,
           csrfToken,
           resolvedUrl: normUrl,
           timestamp: Date.now()

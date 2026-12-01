@@ -87,8 +87,7 @@ exports.showLoginPage = async (req, res) => {
       })),
       redirectUrl,
       isExpired,
-      pageCSS: null,
-      pageJS: null
+      pageCSS: null
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error loading singer login page:`, error);
@@ -482,8 +481,7 @@ exports.showHubPage = async (req, res) => {
       daysRemaining,
       showWelcome,
       todayStr,
-      pageCSS: null,
-      pageJS: null
+      pageCSS: null
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error loading singer hub:`, error);

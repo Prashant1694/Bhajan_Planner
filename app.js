@@ -589,10 +589,9 @@ app.use((req, res, next) => {
       if (!finalFragment.includes("shell-fragment-root")) {
         const pageTitle = escapeHtml(opts.pageTitle || res.locals.pageTitle || "Bhajan Planner");
         const pageCSS = escapeHtml(opts.pageCSS || res.locals.pageCSS || "");
-        const pageJS = escapeHtml(opts.pageJS || res.locals.pageJS || "");
         const pageId = escapeHtml(opts.page || res.locals.page || "");
         const csrfToken = escapeHtml(res.locals.csrfToken || "");
-        finalFragment = `<div class="shell-fragment-root" data-page-title="${pageTitle}" data-page-css="${pageCSS}" data-page-js="${pageJS}" data-page-id="${pageId}" data-csrf-token="${csrfToken}">${finalFragment}</div>`;
+        finalFragment = `<div class="shell-fragment-root" data-page-title="${pageTitle}" data-page-css="${pageCSS}" data-page-id="${pageId}" data-csrf-token="${csrfToken}">${finalFragment}</div>`;
       }
 
       return originalRender(
