@@ -16,9 +16,12 @@ const KB = 1024;
 const BUDGETS = {
   // Raised on purpose in R7.7 (180 -> 190 KB, 36 -> 38 KB compressed): Mark redesigned in steps (the bhajans already
   // marked first, the picks from your songbook, the check, the marked screen) and the deity emblems' colours; the old
-  // Mark rules it replaced were removed.
-  "views/app-shell.ejs": { css: 190 * KB, cssGz: 38 * KB, js: 310 * KB, jsGz: 84 * KB },
-  "views/layouts/main.ejs": { css: 195 * KB, cssGz: 39 * KB, js: 160 * KB, jsGz: 45 * KB }
+  // Mark rules it replaced were removed. Raised again in R7.8 for the loading veil on every page (veil.css: 4.6 KB,
+  // 1.3 KB compressed, where the launch screen's own sheet went; veil.js: 10 KB, 3.4 KB compressed): the app's CSS
+  // 190 -> 195 KB (38 -> 40 compressed) and JS 310 -> 325 KB (84 -> 88 compressed); the pages' CSS 195 -> 200 KB
+  // (39 -> 40 compressed) and JS 45 -> 47 KB compressed.
+  "views/app-shell.ejs": { css: 195 * KB, cssGz: 40 * KB, js: 325 * KB, jsGz: 88 * KB },
+  "views/layouts/main.ejs": { css: 200 * KB, cssGz: 40 * KB, js: 160 * KB, jsGz: 47 * KB }
 };
 
 function loads(view) {

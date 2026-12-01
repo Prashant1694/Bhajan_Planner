@@ -3,7 +3,8 @@
    Once its first frame is drawn, it asks for the page in its place (Back never returns here): at /launch.html the
    ?to= path (a path of this app only, else Home), in place of Home the same address. A cookie of a few seconds
    (bp_launch) tells the service worker that this request is the hand-off, so it goes to the network. The browser
-   keeps this screen, with its halo turning, until that page is ready to show. */
+   keeps this screen, with its halo turning, until that page is ready to show; a mark for the tab's session (bp_veil,
+   read by public/js/ui/theme-init.js) has that page open with the same view and fade it into itself. */
 (function () {
   "use strict";
 
@@ -24,6 +25,11 @@
     try {
       document.cookie = "bp_launch=1; Max-Age=15; Path=/; SameSite=Lax";
     } catch (_) {}
+    try {
+      window.sessionStorage.setItem("bp_veil", JSON.stringify({ at: Date.now() }));
+    } catch (_) {
+      /* storage blocked: the page simply appears */
+    }
     window.location.replace(to);
   }
 

@@ -1,0 +1,229 @@
+/* The loading veil and the installed app's first screen, one look (redesign R7.4; the user, 2026-12-01: "the launch
+   screen animation we have made is good and it should apply everywhere ... whenever a page is loading and it takes
+   time, the animation should come and go with it ... make the animation fade out and blend into the screen"):
+   the evening sky, the emblem on a pale disc in a slowly turning gold halo with a breathing glow, a few twinkling
+   stars, and on the whole screen "Om Sri Sai Ram" and the app's name.
+   - public/launch.html: the launch screen itself (body.sd-launch: the veil is always on there).
+   - views/partials/veil.ejs (#sdVeil, the whole screen): on while the browser brings another page, once the wait is
+     long enough to notice; the next page opens with it on (html.sd-veil-incoming, set before the first paint by
+     public/js/ui/theme-init.js) and fades it into itself (public/js/ui/veil.js).
+   - .sd-veil--scoped (built by veil.js): the emblem and its halo over the page area while the app shell brings a page.
+   It comes with a short fade and leaves with a longer one, the emblem growing a little and softening, so the page
+   seems to come out of it. Only transform, opacity and filter move; with reduced motion nothing turns or grows. */
+.sd-veil {
+  --sd-veil-in: 260ms;
+  --sd-veil-out: 480ms;
+  position: fixed;
+  inset: 0;
+  z-index: var(--sd-z-overlay);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--sd-sky);
+  color: var(--sd-on-sky);
+  font-family: var(--sd-font-ui);
+  -webkit-font-smoothing: antialiased;
+  /* At rest: gone (it always leaves through .is-leaving, so it is hidden at once when that fade ends). */
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Coming: a short fade. */
+.sd-veil.is-on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity var(--sd-veil-in) var(--sd-ease);
+}
+
+/* The page opens with it already there: no fade, it was on the screen before. */
+html.sd-veil-incoming .sd-veil--page {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: none;
+}
+
+/* Going: a longer fade into the page, the emblem and the words growing a little and softening. */
+.sd-veil.is-leaving {
+  opacity: 0;
+  visibility: visible;
+  pointer-events: none;
+  transition: opacity var(--sd-veil-out) var(--sd-ease);
+}
+
+.sd-veil__stage {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-8) var(--sd-space-6);
+  text-align: center;
+  transition:
+    transform var(--sd-veil-out) var(--sd-ease),
+    filter var(--sd-veil-out) var(--sd-ease);
+}
+
+.sd-veil.is-leaving .sd-veil__stage {
+  transform: scale(1.06);
+  filter: blur(3px);
+}
+
+/* Stars in the upper sky. */
+.sd-veil::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 45% 0;
+  background-image:
+    radial-gradient(1.6px 1.6px at 14% 22%, var(--sd-on-sky) 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 32% 9%, var(--sd-on-sky) 50%, transparent 51%),
+    radial-gradient(1.8px 1.8px at 71% 16%, var(--sd-on-sky-accent) 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 86% 31%, var(--sd-on-sky) 50%, transparent 51%),
+    radial-gradient(1.4px 1.4px at 54% 27%, var(--sd-on-sky) 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 8% 46%, var(--sd-on-sky) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 92% 7%, var(--sd-on-sky) 50%, transparent 51%);
+  opacity: 0.75;
+  animation: sd-veil-twinkle 3.2s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.sd-veil__mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 148px;
+  height: 148px;
+  margin-bottom: var(--sd-space-5);
+}
+
+/* The breathing glow behind the disc. */
+.sd-veil__glow {
+  position: absolute;
+  inset: -18px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--sd-on-sky-accent), transparent);
+  opacity: 0.45;
+  animation: sd-veil-breathe 2.4s ease-in-out infinite alternate;
+}
+
+/* The gold halo: a fading arc that goes round like the sun's path. */
+.sd-veil__halo {
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 40%, var(--sd-on-sky-accent) 92%, var(--sd-on-sky) 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), var(--sd-on-sky) calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), var(--sd-on-sky) calc(100% - 2.5px));
+  animation: sd-veil-turn 1.8s linear infinite;
+}
+
+.sd-veil__disc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: var(--sd-glass);
+  box-shadow: var(--sd-glass-shadow);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.sd-veil__disc img {
+  display: block;
+  width: 62px;
+  height: 62px;
+}
+
+.sd-veil__om {
+  margin: 0;
+  color: var(--sd-on-sky-accent);
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-lg);
+  font-style: italic;
+  font-weight: 600;
+}
+
+.sd-veil__name {
+  margin: 0;
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-5xl);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+
+/* Over the page area of the app (the tabs' pages, a page in the detail sheet): the emblem only. */
+.sd-veil--scoped {
+  position: absolute;
+  z-index: var(--sd-z-raised);
+}
+
+.sd-veil--scoped .sd-veil__mark {
+  margin-bottom: 0;
+}
+
+/* The launch screen: the page is the veil, always on; its words rise in once when the app opens. */
+.sd-launch {
+  margin: 0;
+  background: var(--sd-sky);
+}
+
+.sd-launch .sd-veil__om {
+  animation: sd-veil-rise 700ms var(--sd-ease) 120ms both;
+}
+
+.sd-launch .sd-veil__name {
+  animation: sd-veil-rise 700ms var(--sd-ease) 220ms both;
+}
+
+@keyframes sd-veil-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes sd-veil-breathe {
+  from {
+    opacity: 0.3;
+    transform: scale(0.9);
+  }
+
+  to {
+    opacity: 0.7;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes sd-veil-twinkle {
+  from {
+    opacity: 0.35;
+  }
+
+  to {
+    opacity: 0.9;
+  }
+}
+
+@keyframes sd-veil-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sd-veil::before,
+  .sd-veil__glow,
+  .sd-veil__halo,
+  .sd-launch .sd-veil__om,
+  .sd-launch .sd-veil__name {
+    animation: none !important;
+  }
+
+  .sd-veil.is-leaving .sd-veil__stage {
+    transform: none;
+    filter: none;
+  }
+}

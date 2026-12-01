@@ -985,6 +985,95 @@ async function adminDock(browser, adminPage) {
   }
 }
 
+// ---------------------------------------------------------------- loading veil
+// R7.8 (the user, 2026-12-01): the launch screen's animation whenever a page takes time to load, coming and going with
+// it, and fading into the page. A page made slow on purpose (1.5 s) shows it and is then left in view; a quick page
+// shows nothing. (Without the service worker, so the slowed requests are the page's own.)
+async function veilChecks(browser) {
+  const SLOW = 1500;
+  const slowDown = async (page, match) => {
+    await page.setBypassServiceWorker(true);
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      if (match(req)) setTimeout(() => req.continue().catch(() => {}), SLOW);
+      else req.continue().catch(() => {});
+    });
+  };
+
+  // In the app: a tab's page (the Live Plan, its early fetch slowed too).
+  const page = await newPage(browser, MOBILE);
+  try {
+    await slowDown(page, (req) => new URL(req.url()).pathname === "/plan-view" && req.headers()["x-app-shell"] === "1");
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    await page.tap(tid("nav-plan"));
+    const shown = await page.waitForSelector(tid("veil-scoped", ".is-on"), { timeout: 4000 }).then(() => true, () => false);
+    const covers = await page.evaluate((sel) => {
+      const v = document.querySelector(sel);
+      const vp = document.getElementById("shellViewport");
+      if (!v || !vp) return null;
+      const a = v.getBoundingClientRect();
+      const b = vp.getBoundingClientRect();
+      return { inViewport: v.parentElement === vp, sameBox: Math.abs(a.top - b.top) < 2 && Math.abs(a.height - b.height) < 2 };
+    }, tid("veil-scoped"));
+    await page.waitForFunction((sel) => !document.querySelector(sel), { timeout: 8000 }, tid("veil-scoped")).catch(() => {});
+    const after = await page.evaluate((sel) => ({ gone: !document.querySelector(sel), plan: location.pathname }), tid("veil-scoped"));
+    record(
+      "veil",
+      "a tab's page that takes time shows the animation over the page area, and it goes when the page is in",
+      shown && Boolean(covers && covers.inViewport && covers.sameBox) && after.gone && after.plan === "/plan-view",
+      { shown, covers, after }
+    );
+  } catch (e) {
+    record("veil", "the in-app veil check ran", false, e.message);
+  } finally {
+    await page.close().catch(() => {});
+  }
+
+  // Between whole pages (the admin side): the page left shows it; the next opens with it on and fades it in.
+  const desk = await newPage(browser, DESKTOP);
+  try {
+    await desk.evaluateOnNewDocument(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        window.__veilAtStart = document.documentElement.classList.contains("sd-veil-incoming");
+      });
+    });
+    await slowDown(desk, (req) => req.isNavigationRequest() && new URL(req.url()).pathname === "/admin/singers");
+    await desk.goto(E.BASE + "/admin", { waitUntil: "load", timeout: 60000 });
+    const nav = desk.waitForNavigation({ waitUntil: "load", timeout: 30000 });
+    await desk.click('.sd-admin-side__item[href="/admin/singers"]');
+    const left = await desk.waitForSelector(tid("veil", ".is-on"), { timeout: SLOW }).then(() => true, () => false);
+    await nav;
+    const openedWithIt = await desk.evaluate(() => window.__veilAtStart === true);
+    await desk
+      .waitForFunction((sel) => {
+        const v = document.querySelector(sel);
+        return v && !v.classList.contains("is-on") && !v.classList.contains("is-leaving") && !document.documentElement.classList.contains("sd-veil-incoming");
+      }, { timeout: 8000 }, tid("veil"))
+      .catch(() => {});
+    const end = await desk.evaluate((sel) => {
+      const v = document.querySelector(sel);
+      return { classes: v.className, visibility: getComputedStyle(v).visibility, mark: sessionStorage.getItem("bp_veil") };
+    }, tid("veil"));
+    record(
+      "veil",
+      "a whole page that takes time: the page left shows it, the next opens with it and fades it in",
+      left && openedWithIt && end.visibility === "hidden" && end.mark === null,
+      { left, openedWithIt, end }
+    );
+
+    // A quick page shows nothing (when it is quick on this machine).
+    const t0 = Date.now();
+    await Promise.all([desk.waitForNavigation({ waitUntil: "load", timeout: 30000 }), desk.click('.sd-admin-side__item[href="/admin/bulletins"]')]);
+    const took = Date.now() - t0;
+    const quick = await desk.evaluate(() => window.__veilAtStart === true);
+    record("veil", "a quick page opens without it", took > 350 || !quick, { took, veil: quick });
+  } catch (e) {
+    record("veil", "the whole-page veil check ran", false, e.message);
+  } finally {
+    await desk.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- dock
 // Redesign R1.1: on every singer tab nothing but the dock is fixed to the bottom of the screen, and the now-playing
 // bar plays and pauses what plays from any tab (the tanpura here; the live stream in liveStream()).
@@ -1515,6 +1604,7 @@ async function designGuide(browser) {
     else adminRoutes.push(pages.studio);
     await crawl(adminPage, "admin", adminRoutes);
     await adminDock(browser, adminPage);
+    await veilChecks(browser);
     await designGuide(browser);
     await dockChecks(browser);
     await promptChecks(browser);

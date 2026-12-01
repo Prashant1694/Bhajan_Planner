@@ -21,6 +21,9 @@ module.exports = {
   "nav-hub": "services/appTabs.js",
   // The app's tabs at the foot of the admin pages on phones (2026-12-01).
   "admin-dock": "views/partials/admin-dock.ejs",
+  // The loading veil: over the whole screen, and over the page area in the app (R7.8).
+  "veil": "views/partials/veil.ejs",
+  "veil-scoped": "public/js/ui/veil.js",
   "nav-admin": "views/app-shell.ejs",
   "deity-card": "views/partials/deity-cards-grid.ejs",
   "bhajan-title": "views/submit-form.ejs",

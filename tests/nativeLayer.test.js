@@ -13,7 +13,8 @@ const { app } = require("../app");
 const MasterBhajan = require("../models/MasterBhajan");
 
 // Sandhya's sheets come last in both layouts, after the few sheets of the parts not rebuilt yet (the players, the
-// notifications' list, the install banner, the splash); the old global sheets are gone (redesign R6.2).
+// notifications' list, the install banner); the old global sheets are gone (redesign R6.2). The loading veil's sheet
+// follows the components (R7.8).
 test("Native Layer: Sandhya's sheets come last in both layouts, then only the print sheet", () => {
   const mainLayout = fs.readFileSync(path.join(__dirname, "../views/layouts/main.ejs"), "utf8");
   const appShell = fs.readFileSync(path.join(__dirname, "../views/app-shell.ejs"), "utf8");
@@ -33,6 +34,7 @@ test("Native Layer: Sandhya's sheets come last in both layouts, then only the pr
     "/css/sandhya/tokens.css",
     "/css/sandhya/base.css",
     "/css/sandhya/components.css",
+    "/css/sandhya/veil.css",
     "/css/sandhya/pages/singer.css",
     "/css/sandhya/pages/admin.css",
     "/css/print.css"
@@ -41,6 +43,7 @@ test("Native Layer: Sandhya's sheets come last in both layouts, then only the pr
     "/css/sandhya/tokens.css",
     "/css/sandhya/base.css",
     "/css/sandhya/components.css",
+    "/css/sandhya/veil.css",
     "/css/sandhya/shell.css",
     "/css/sandhya/pages/singer.css",
     "/css/print.css"

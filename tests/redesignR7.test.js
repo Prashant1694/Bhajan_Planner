@@ -12,8 +12,10 @@ test("R7.4: the installed app opens on the launch screen, kept by the service wo
   const html = read("public/launch.html");
   assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)[^>]*>/, "no inline script");
   assert.doesNotMatch(html, /\son[a-z]+=|\sstyle="/, "no inline handlers or styles");
-  assert.match(html, /<div class="sd-launch__mark" role="img" aria-label="Bhajan Planner is opening">/);
-  assert.match(html, /<main class="sd-launch__stage" aria-busy="true">/);
+  // The loading veil's look, always on (public/css/sandhya/veil.css).
+  assert.match(html, /<body class="sd-launch">\s*<main class="sd-veil sd-veil--page is-on" aria-busy="true">/);
+  assert.match(html, /<div class="sd-veil__mark" role="img" aria-label="Bhajan Planner is opening">/);
+  assert.match(html, /<link rel="stylesheet" href="\/css\/sandhya\/veil\.css\?v=\d+">/);
 
   // Every file it links is in the precache list at the same version, so it shows at once, offline too.
   const sw = read("public/sw.js");
@@ -40,6 +42,7 @@ test("R7.4: the launch screen goes on to a page of this app only, after its firs
   const go = (search, pathname = "/launch.html") => {
     let replaced = null;
     let frame = null;
+    let mark = null;
     cookie = "";
     const sandbox = {
       URLSearchParams,
@@ -51,13 +54,17 @@ test("R7.4: the launch screen goes on to a page of this app only, after its firs
       window: {
         location: { pathname, search, replace: (u) => (replaced = u) },
         requestAnimationFrame: (fn) => (frame = fn),
-        setTimeout: (fn) => fn()
+        setTimeout: (fn) => fn(),
+        sessionStorage: { setItem: (k, v) => (mark = [k, JSON.parse(v)]) }
       }
     };
     vm.runInNewContext(src, sandbox);
     assert.equal(replaced, null, "nothing before the first frame");
     frame();
     assert.match(cookie, /^bp_launch=1; Max-Age=15; Path=\/; SameSite=Lax$/, "the hand-off is marked for the service worker");
+    // ... and for the page it goes to, which opens with the same view and fades it into itself.
+    assert.equal(mark && mark[0], "bp_veil");
+    assert.ok(Math.abs(mark[1].at - Date.now()) < 5000, "the moment it left");
     return replaced;
   };
   assert.equal(go(""), "/");
@@ -87,12 +94,14 @@ test("R7.4: the old splash is gone (photo, quote, timer), and nothing loads it",
   for (const file of fs.readdirSync(path.join(ROOT, "controllers"))) {
     assert.doesNotMatch(read(path.join("controllers", file)), /showLoader/, file);
   }
-  // The launch screen moves only transform and opacity, and stands still with reduced motion.
-  const css = read("public/css/sandhya/launch.css");
+  // The launch screen (now the loading veil's look) moves only transform and opacity, and stands still with reduced
+  // motion; its own sheet went into veil.css (R7.8).
+  assert.equal(fs.existsSync(path.join(ROOT, "public/css/sandhya/launch.css")), false);
+  const css = read("public/css/sandhya/veil.css");
   for (const m of css.matchAll(/@keyframes [\w-]+ \{([\s\S]*?)\n\}/g)) {
     for (const prop of m[1].matchAll(/^\s+([a-z-]+):/gm)) assert.ok(["transform", "opacity"].includes(prop[1]), `animates ${prop[1]}`);
   }
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.sd-launch__halo,[\s\S]*?animation: none !important;/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.sd-veil__halo,[\s\S]*?animation: none !important;/);
 });
 
 // R7.5: on a phone the tanpura sounds through an <audio> element (a WAV of its loop, half a minute), so the lock
@@ -249,4 +258,78 @@ test("R7.6: the studio's finishing row guides through Verify, Mix, Render, Previ
   const studio = read("public/js/live-stream-studio.js");
   assert.match(studio, /markExportedClean\(\);\s*\}\s*\/\/[^\n]*\n\s*window\.dispatchEvent\(new CustomEvent\("ls:final-mix-published"\)\);/);
   assert.doesNotMatch(read("public/css/live-stream-studio.css"), /!important/);
+});
+
+// R7.8 (the user, 2026-12-01): the launch screen's animation whenever a page takes time to load, coming and going with
+// it, and fading out into the page.
+test("R7.8: the loading veil is the first thing in every page, with the launch screen's look, kept for offline", () => {
+  const partial = read("views/partials/veil.ejs");
+  const markup = partial.replace(/<%[\s\S]*?%>/g, "");
+  assert.doesNotMatch(markup, /\son[a-z]+=|\sstyle="/, "no inline handlers or styles");
+  assert.match(markup, /<div class="sd-veil sd-veil--page" id="sdVeil" data-testid="veil" aria-hidden="true">/, "decorative");
+  // The same parts, in the same order, as the launch screen: a page that opens with it on looks the same.
+  const parts = (html) => [...html.matchAll(/class="(sd-veil__[a-z]+)"/g)].map((m) => m[1]).join(" ");
+  assert.equal(parts(markup), parts(read("public/launch.html")));
+  assert.equal(parts(markup), "sd-veil__stage sd-veil__mark sd-veil__glow sd-veil__halo sd-veil__disc sd-veil__om sd-veil__name");
+
+  for (const [file, first] of [
+    ["views/app-shell.ejs", /<body class="shell-body">\s*<%- include\('partials\/veil'\) %>/],
+    ["views/layouts/main.ejs", /<body class="[^"]*">\s*<% if \(!isEmbed\) \{ %><%- include\('\.\.\/partials\/veil'\) %><% \} %>/],
+    ["views/layouts/sandhya.ejs", /<body class="sd-root">\s*<%- include\('\.\.\/partials\/veil'\) %>/]
+  ]) {
+    const view = read(file);
+    assert.match(view, first, file + ": first in the page");
+    assert.match(view, /<link rel="stylesheet" href="\/css\/sandhya\/veil\.css\?v=1">/, file);
+    assert.match(view, /<script src="\/js\/ui\/veil\.js\?v=1"( defer)?><\/script>/, file);
+  }
+  const shell = read("views/app-shell.ejs");
+  assert.ok(shell.indexOf('<script src="/js/ui/veil.js') < shell.indexOf('<script src="/js/app-shell-router.js'), "before the router, which uses it");
+  const sw = read("public/sw.js");
+  for (const asset of ['"/css/sandhya/veil.css?v=1",', '"/js/ui/veil.js?v=1",']) assert.ok(sw.includes(asset), asset);
+  assert.doesNotMatch(sw, /launch\.css/);
+
+  // Over everything when it covers the screen; under the app bar and the tab bar when it covers the page area.
+  const css = read("public/css/sandhya/veil.css").replace(/\r\n/g, "\n");
+  assert.match(css, /\.sd-veil \{\n  --sd-veil-in: 260ms;\n  --sd-veil-out: 480ms;\n  position: fixed;\n  inset: 0;\n  z-index: var\(--sd-z-overlay\);/);
+  assert.match(css, /\.sd-veil--scoped \{\n  position: absolute;\n  z-index: var\(--sd-z-raised\);/);
+  assert.match(css, /html\.sd-veil-incoming \.sd-veil--page \{\n  opacity: 1;\n  visibility: visible;\n  pointer-events: auto;\n  transition: none;/, "on from the first paint");
+  assert.match(css, /\.sd-veil\.is-leaving \.sd-veil__stage \{\n  transform: scale\(1\.06\);\n  filter: blur\(3px\);/, "it softens into the page");
+  // The fade out in the script is the sheet's.
+  assert.match(read("public/js/ui/veil.js").replace(/\r\n/g, "\n"), /var FADE_OUT = 480; \/\/ ms: --sd-veil-out in veil\.css/);
+});
+
+test("R7.8: a page opens with the veil only when the one before showed it, and only once", () => {
+  const { veilIncoming } = require("../public/js/ui/theme-init.js");
+  const store = (value) => {
+    const data = new Map(value === undefined ? [] : [["bp_veil", value]]);
+    return { getItem: (k) => (data.has(k) ? data.get(k) : null), removeItem: (k) => data.delete(k), data };
+  };
+  const now = Date.UTC(2026, 11, 1, 12);
+  const fresh = store(JSON.stringify({ at: now - 900 }));
+  assert.equal(veilIncoming(fresh, now), true, "the page left a moment ago showed it");
+  assert.equal(fresh.data.has("bp_veil"), false, "used once");
+  assert.equal(veilIncoming(fresh, now), false, "the next page opens as usual");
+  const stale = store(JSON.stringify({ at: now - 60000 }));
+  assert.equal(veilIncoming(stale, now), false, "a mark from a page that never came");
+  assert.equal(stale.data.has("bp_veil"), false);
+  assert.equal(veilIncoming(store("not json"), now), false);
+  assert.equal(veilIncoming(store(JSON.stringify({ at: now + 5000 })), now), false, "not from the future");
+  assert.equal(veilIncoming(store(), now), false);
+  assert.equal(veilIncoming(null, now), false, "storage blocked");
+  // Before the first paint: in the head script, on <html>.
+  assert.match(read("public/js/ui/theme-init.js"), /if \(veilIncoming\(session, Date\.now\(\)\)\) html\.classList\.add\("sd-veil-incoming"\);/);
+});
+
+test("R7.8: the app shell brings each page under the veil, and sends a whole page off with it", () => {
+  const router = read("public/js/app-shell-router.js").replace(/\r\n/g, "\n");
+  assert.match(router, /const veil = veilBegin\(getDetailSheetEl\(\)\);\n\s+try \{/, "a page in the detail sheet");
+  assert.match(router, /const veil = veilBegin\(document\.getElementById\("shellViewport"\)\);\n\s+try \{/, "a tab's page");
+  assert.equal((router.match(/\} finally \{\n\s+veilEnd\(veil\);\n\s+\}/g) || []).length, 2, "it goes whatever happens (in, failed, overtaken)");
+  assert.match(router, /if \(window\.BPVeil\) window\.BPVeil\.leave\(\);\n\s+window\.location\.href = normUrl;/, "a whole page");
+  // Downloads and other sites never show it; a page brought back by Back takes it away.
+  const veil = read("public/js/ui/veil.js").replace(/\r\n/g, "\n");
+  assert.match(veil, /function leavesApp\(url\) \{/);
+  assert.match(veil, /window\.addEventListener\("pageshow", function \(e\) \{\n\s+if \(e\.persisted\) stay\(\);/);
+  assert.match(veil, /var SHOW_AFTER = 400;/);
+  assert.match(veil, /var MIN_SHOWN = 550;/);
 });

@@ -58,7 +58,7 @@
   <%# Scripts read the security token from the meta tag above (no inline script: redesign R6.1). %>
 
   <!-- Day / Night / Auto, set before the first paint (redesign R0.5) -->
-  <script src="/js/ui/theme-init.js?v=3"></script>
+  <script src="/js/ui/theme-init.js?v=4"></script>
 
   <!-- Self-hosted fonts (public/css/sandhya/fonts.css): Plus Jakarta Sans and Cormorant Garamond -->
   <link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -76,12 +76,14 @@
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=6">
   <link rel="stylesheet" href="/css/sandhya/base.css?v=4">
   <link rel="stylesheet" href="/css/sandhya/components.css?v=7">
+  <link rel="stylesheet" href="/css/sandhya/veil.css?v=1">
   <link rel="stylesheet" href="/css/sandhya/shell.css?v=7">
   <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=19">
   <link rel="stylesheet" href="/css/print.css?v=2" media="print">
 </head>
 
 <body class="shell-body">
+  <%- include('partials/veil') %>
 
   <%# The first stop for a keyboard: past the rail and the app bar to the page (WCAG 2.4.1; redesign R6.4). %>
   <a class="sd-skip" href="#shellViewport" data-action="skip-to-page">Skip to the page</a>
@@ -262,6 +264,7 @@
 
   <!-- The frame's behaviour, then the persistent engines, then the router (last: it boots the first page) -->
   <script src="/js/ui/ui.js?v=3"></script>
+  <script src="/js/ui/veil.js?v=1"></script>
   <script src="/js/ui/prompts.js?v=3"></script>
   <script src="/js/haptics.js?v=6.6"></script>
   <script src="/js/tanpura.js?v=6.10"></script>
@@ -273,7 +276,7 @@
   <script src="/js/native-ui.js?v=6.11"></script>
   <script src="/js/pwa.js?v=6.11"></script>
   <script src="/js/notifications.js?v=6.20"></script>
-  <script src="/js/app-shell-router.js?v=6.25"></script>
+  <script src="/js/app-shell-router.js?v=6.26"></script>
 </body>
 
 </html>

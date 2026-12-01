@@ -20,15 +20,16 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.92";
+const CACHE_VERSION = "v6.93";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
   "/offline.html",
   // The installed app's first screen (redesign R7.4): shown from here at once while the app's page loads.
   "/launch.html",
-  "/css/sandhya/launch.css?v=1",
-  "/js/launch.js?v=2",
+  "/css/sandhya/veil.css?v=1",
+  "/js/ui/veil.js?v=1",
+  "/js/launch.js?v=3",
   "/api/master-bhajans/catalog.json",
   // The app's frame and pages (Sandhya, redesign R1-R6): its fonts, styles, icons and behaviour.
   "/fonts/plus-jakarta-sans-v12-latin.woff2",
@@ -50,7 +51,7 @@ const PRECACHE_URLS = [
   "/images/deities/hanuman.webp?v=1",
   "/images/deities/rama.webp?v=1",
   "/images/deities/devi.webp?v=1",
-  "/js/ui/theme-init.js?v=3",
+  "/js/ui/theme-init.js?v=4",
   "/js/ui/ui.js?v=3",
   "/js/ui/now-playing.js?v=3",
   "/js/ui/prompts.js?v=3",
@@ -60,7 +61,7 @@ const PRECACHE_URLS = [
   "/css/session-audio.css?v=6.6",
   "/js/native-ui.js?v=6.11",
   "/js/haptics.js?v=6.6",
-  "/js/app-shell-router.js?v=6.25",
+  "/js/app-shell-router.js?v=6.26",
   "/js/script.js?v=6.26",
   "/js/mark.js?v=5",
   "/js/songbook.js?v=6",

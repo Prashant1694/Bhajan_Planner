@@ -231,6 +231,17 @@
     }
   }
 
+  // ── The loading veil (public/js/ui/veil.js) ─────────────────────────────
+  // The launch screen's emblem and halo over the page area while a page comes, if the wait is long enough to notice,
+  // fading into the page when it is in (the user, 2026-12-01). The app bar and the tab bar stay usable around it.
+  function veilBegin(scopeEl) {
+    return window.BPVeil && scopeEl ? window.BPVeil.begin(scopeEl) : null;
+  }
+
+  function veilEnd(token) {
+    if (token && window.BPVeil) window.BPVeil.end(token);
+  }
+
   // ── Stylesheet & External Script Loader ──────────────────────────────────
   function ensureStylesheet(hrefOrName) {
     if (!hrefOrName) return Promise.resolve();
@@ -1144,6 +1155,7 @@
     if (!alreadyShowingSame) {
       renderDetailSkeleton();
       startProgress();
+      const veil = veilBegin(getDetailSheetEl());
       try {
         const result = await fetchAndMountFragment(normUrl, body, detailAbort.signal, undefined, {
           bypassCache: Boolean(opts.forceReload)
@@ -1196,6 +1208,8 @@
         console.error("[AppShell] Detail fetch error:", err);
         setDetailTitle("Could not load", false);
         body.innerHTML = offlineCardHtml("This page could not be loaded", "Check the connection and try again.");
+      } finally {
+        veilEnd(veil);
       }
     }
 
@@ -1346,6 +1360,7 @@
     }
 
     startProgress();
+    const veil = veilBegin(document.getElementById("shellViewport"));
     try {
       const result = await fetchAndMountFragment(
         desiredUrl,
@@ -1385,6 +1400,8 @@
       } else {
         pane.innerHTML = offlineCardHtml("This page could not be loaded", "Check the connection and try again.");
       }
+    } finally {
+      veilEnd(veil);
     }
   }
 
@@ -1598,6 +1615,8 @@
     const pathname = extractPathname(normUrl);
 
     if (isBypassPath(pathname)) {
+      // A whole page (the admin side, a sign-in): the veil over the screen if it takes a moment.
+      if (window.BPVeil) window.BPVeil.leave();
       window.location.href = normUrl;
       return;
     }

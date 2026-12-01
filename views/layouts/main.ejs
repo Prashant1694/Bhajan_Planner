@@ -51,7 +51,7 @@
   <title><%= typeof pageTitle !== "undefined" ? pageTitle : "Bhajan Planner" %></title>
 
   <!-- Day / Night / Auto, set before the first paint (redesign R0.5; Auto for everyone) -->
-  <script src="/js/ui/theme-init.js?v=3"></script>
+  <script src="/js/ui/theme-init.js?v=4"></script>
 
   <!-- Self-hosted fonts (public/css/sandhya/fonts.css); the two files every page needs load first -->
   <link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -77,6 +77,9 @@
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=6">
   <link rel="stylesheet" href="/css/sandhya/base.css?v=4">
   <link rel="stylesheet" href="/css/sandhya/components.css?v=7">
+  <% if (!isEmbed) { %>
+  <link rel="stylesheet" href="/css/sandhya/veil.css?v=1">
+  <% } %>
   <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=19">
   <% if (isAuthAdmin) { %>
   <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=14">
@@ -86,6 +89,7 @@
 </head>
 
 <body class="<%= isAuthAdmin ? 'admin-page' : '' %> <%= isEmbed ? 'embed-page' : '' %>">
+  <% if (!isEmbed) { %><%- include('../partials/veil') %><% } %>
 
   <!-- Universal SSSSO Print Letterhead -->
   <%- include('../partials/universal-print-header') %>
@@ -157,6 +161,7 @@
     <script src="/js/ui/admin-shell.js?v=1"></script>
   <% } %>
   <% if (!isEmbed) { %>
+    <script src="/js/ui/veil.js?v=1"></script>
     <script src="/js/pwa.js?v=6.11"></script>
     <script src="/js/notifications.js?v=6.20"></script>
     <% if (!isAuthAdmin) { %>

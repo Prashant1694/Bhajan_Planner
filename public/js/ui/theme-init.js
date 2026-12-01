@@ -70,6 +70,23 @@
     return sunTimes(new Date(now + DAY_MS)).rise;
   }
 
+  // The loading veil (public/js/ui/veil.js, public/css/sandhya/veil.css): the page just left was showing it while
+  // this one came (a mark for the tab's session), so this one opens with it on and fades it into itself. A mark older
+  // than a few seconds is not this page's (a page that never came) and is dropped; either way it is used once.
+  var VEIL_KEY = "bp_veil";
+  var VEIL_FRESH_MS = 15000;
+  function veilIncoming(storage, now) {
+    try {
+      var raw = storage && storage.getItem(VEIL_KEY);
+      if (!raw) return false;
+      storage.removeItem(VEIL_KEY);
+      var at = JSON.parse(raw).at;
+      return typeof at === "number" && now - at >= 0 && now - at < VEIL_FRESH_MS;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // What a page shows: a tab's ?theme= first, then a tester's pick where switching is allowed, otherwise Auto.
   function resolve(options) {
     var mode = "auto";
@@ -102,6 +119,13 @@
         // storage blocked: the mode still applies for this page
       }
     }
+
+    // The veil, before the first paint (views/partials/veil.ejs is the page's first element).
+    var session = null;
+    try {
+      session = win.sessionStorage;
+    } catch (_) {}
+    if (veilIncoming(session, Date.now())) html.classList.add("sd-veil-incoming");
 
     var meta = doc.querySelector('meta[name="bp-theme-switch"]');
     var switchOn = Boolean(meta && meta.getAttribute("content") === "1");
@@ -203,5 +227,13 @@
     }
   }
 
-  return { sunTimes: sunTimes, isNight: isNight, nextChange: nextChange, resolve: resolve, boot: boot, THEME_COLOR: THEME_COLOR };
+  return {
+    sunTimes: sunTimes,
+    isNight: isNight,
+    nextChange: nextChange,
+    resolve: resolve,
+    veilIncoming: veilIncoming,
+    boot: boot,
+    THEME_COLOR: THEME_COLOR
+  };
 });
