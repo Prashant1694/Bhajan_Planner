@@ -225,7 +225,7 @@ test("QW-04, QW-06, POL-01..03: Activity Presence, Missing Catcher Parity, Sessi
   // QW-04: Past session view shows Session Closed (Past) and no duplicate weekday
   const sessRes = await agent.get("/admin/date/2025-10-02");
   assert.strictEqual(sessRes.status, 200);
-  assert.ok(sessRes.text.includes("Session Closed (Past)"));
+  assert.ok(sessRes.text.includes(">Past session</span>"), "a past session says so (redesign R4.2)");
   assert.ok(!sessRes.text.includes("(Thursday)"), "Must not duplicate weekday in header");
 
   // POL-01 / POL-02: Admin user form renders balanced .admin-card wrappers

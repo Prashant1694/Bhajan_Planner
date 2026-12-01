@@ -166,9 +166,12 @@ test("P2.3: client-side lists build stored text as text (cards, markers, timesta
   const player = read("public/js/session-audio-player.js");
   assert.ok(!player.includes("onMarkerClick(' +"), "markers are not built as handler strings");
   assert.ok(player.includes('el("div", "marker-title", t.bhajan_title || "")'));
-  const sessionView = read("views/admin-session-view.ejs");
-  assert.ok(sessionView.includes("${esc(b.title)} (${esc(b.singer_name || 'No Singer')})"));
-  assert.ok(sessionView.includes('value="${esc(deityVal)}"'));
+  // The session console's rows of starts are cloned from a template and filled as text (redesign R4.2).
+  const sessionScript = read("public/js/admin-session.js");
+  assert.ok(sessionScript.includes('new Option(`${b.title} (${b.singer_name || "no singer"})`, String(b.id))'));
+  assert.ok(sessionScript.includes('row.querySelector(".ts-deity").value = t.deity || "";'));
+  assert.ok(!sessionScript.includes("innerHTML"), "the session console builds no HTML from strings");
+  assert.ok(!/<script>/.test(read("views/admin-session-view.ejs")), "and has no inline script");
   const daw = read("public/js/live-stream-daw-ui.js");
   assert.ok(daw.includes("${escapeText(track.name)}") && daw.includes("No FX inserted on ${escapeText(tr.name)}."));
   const diwaliImport = read("views/diwali/import.ejs");

@@ -452,6 +452,668 @@
   padding: 0 var(--sd-space-1);
 }
 
+/* ---------- The session console (views/admin-session-view.ejs, public/js/admin-session.js; R4.2) ---------- */
+.sd-page.sd-console {
+  display: grid;
+  gap: var(--sd-space-5);
+  max-width: 1320px;
+}
+
+/* The banner: the evening sky (without its light horizon), the session's date and its three actions. */
+.sd-console__banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--sd-space-5);
+  min-height: 220px;
+  overflow: hidden;
+  background: var(--sd-banner);
+}
+
+.sd-console__banner-text {
+  display: grid;
+  gap: var(--sd-space-2);
+  align-self: center;
+}
+
+.sd-console__kind {
+  color: var(--sd-on-sky-accent);
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-lg);
+  font-style: italic;
+  font-weight: 600;
+}
+
+.sd-console__date {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-4xl);
+  font-weight: 600;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.sd-console__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-3);
+  font-weight: 700;
+}
+
+.sd-console__time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A status on the banner: the banner's own words on a light veil (the page's tints are for light cards). */
+.sd-console__banner .sd-status {
+  background: var(--sd-side-active);
+  color: var(--sd-on-sky);
+}
+
+.sd-console__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+  margin-top: var(--sd-space-3);
+}
+
+.sd-console__art {
+  width: 250px;
+  margin: 0 calc(var(--sd-space-4) * -1) calc(var(--sd-space-6) * -1) 0;
+}
+
+/* The numbers. */
+.sd-console__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sd-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-console__stat {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-4);
+}
+
+.sd-console__stat-text {
+  display: grid;
+  min-width: 0;
+}
+
+.sd-console__stat-value {
+  font-size: var(--sd-text-2xl);
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.sd-console__stat-unit {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-console__stat-label {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.sd-console__flow {
+  padding: 0 var(--sd-space-1);
+}
+
+/* The lineup beside the tools. */
+.sd-console__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+  gap: var(--sd-space-5);
+}
+
+.sd-console__heading {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-2xl);
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.sd-console__lineup {
+  display: grid;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-5);
+  container: lineup / inline-size;
+}
+
+.sd-console__lineup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-3);
+}
+
+.sd-console__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+  margin-left: auto;
+}
+
+.sd-console__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-console__search {
+  flex: 1;
+  min-width: 200px;
+  min-height: 44px;
+}
+
+.sd-console__rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row: handle, place, arrows, singer, bhajan, pitch, tempo, actions (on a phone they stack into a card). */
+.sd-console__row {
+  display: grid;
+  grid-template-columns: 18px 36px 28px minmax(0, 1fr) minmax(0, 1.5fr) auto 92px auto;
+  grid-template-areas: "grip num arrows singer bhajan key tempo actions";
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 64px;
+  padding: var(--sd-space-2);
+  border-top: 1px solid var(--sd-line);
+}
+
+.sd-console__row:first-child {
+  border-top: 0;
+}
+
+.sd-console__row.is-dragging {
+  background: var(--sd-primary-soft);
+}
+
+.sd-console__grip {
+  display: grid;
+  grid-area: grip;
+  place-items: center;
+  color: var(--sd-ink-2);
+  cursor: grab;
+}
+
+.is-filtered .sd-console__grip {
+  visibility: hidden;
+}
+
+.sd-console__num {
+  display: grid;
+  grid-area: num;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--sd-line-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sd-primary);
+  font-family: inherit;
+  font-size: var(--sd-text-md);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sd-console__num:disabled {
+  color: var(--sd-ink-2);
+  cursor: default;
+}
+
+.sd-console__arrows {
+  display: grid;
+  grid-area: arrows;
+  gap: 2px;
+}
+
+.sd-console__arrow {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--sd-radius-xs);
+  background: transparent;
+  color: var(--sd-ink-2);
+  cursor: pointer;
+}
+
+.sd-console__arrow:hover:not(:disabled) {
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+}
+
+.sd-console__arrow:disabled {
+  visibility: hidden;
+}
+
+.sd-console__singer,
+.sd-console__bhajan {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-width: 0;
+}
+
+.sd-console__singer {
+  grid-area: singer;
+}
+
+.sd-console__bhajan {
+  grid-area: bhajan;
+}
+
+.sd-console__stack {
+  display: grid;
+  min-width: 0;
+}
+
+.sd-console__name,
+.sd-console__title {
+  overflow: hidden;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-console__title {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.sd-console__title:hover {
+  text-decoration: underline;
+}
+
+.sd-console__tile {
+  width: 36px;
+  height: 36px;
+  font-size: var(--sd-text-md);
+  font-weight: 800;
+}
+
+/* The pitch and the tempo: two cells on a wide screen, one line on a phone. */
+.sd-console__facts {
+  display: contents;
+}
+
+.sd-console__key {
+  grid-area: key;
+  justify-self: start;
+  white-space: nowrap;
+}
+
+.sd-console__tempo {
+  grid-area: tempo;
+  font-weight: 650;
+}
+
+.sd-console__row-actions {
+  display: flex;
+  grid-area: actions;
+  align-items: center;
+  justify-self: end;
+  gap: 2px;
+}
+
+.sd-console__delete {
+  margin: 0;
+}
+
+.sd-console .sd-console__icon {
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--sd-ink-2);
+}
+
+.sd-console .sd-console__icon:hover {
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+}
+
+.sd-console__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sd-space-2);
+}
+
+/* The changed order: a bar that stays in view at the foot of the lineup. */
+.sd-console__savebar {
+  position: sticky;
+  bottom: var(--sd-space-4);
+  z-index: var(--sd-z-raised);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-3) var(--sd-space-4);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-ink);
+  color: var(--sd-bg);
+  box-shadow: var(--sd-shadow-3);
+}
+
+.sd-console__savebar-text {
+  flex: 1;
+  font-weight: 750;
+}
+
+/* The tools beside the lineup. */
+.sd-console__side {
+  display: grid;
+  gap: var(--sd-space-5);
+}
+
+.sd-console__studio {
+  display: grid;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-5);
+  background: var(--sd-banner);
+}
+
+.sd-console__studio-text {
+  font-size: var(--sd-text-sm);
+  line-height: 1.5;
+}
+
+.sd-console__checks {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-console__checklist li {
+  min-height: 48px;
+  line-height: 1.35;
+}
+
+.sd-console__checklist li.is-warn .sd-checklist__mark {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+.sd-console__more {
+  padding: var(--sd-space-1) 0;
+}
+
+.sd-console__row-button {
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The sheets: share, copy, move, and the recording (wider, with its table of starts). */
+.sd-console-sheet--wide {
+  width: min(100%, 920px);
+}
+
+.sd-console__share-text {
+  min-height: 220px;
+  margin-top: var(--sd-space-3);
+  font-size: var(--sd-text-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.sd-console__sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sd-space-2);
+  margin-top: var(--sd-space-3);
+}
+
+.sd-console__sheet-actions .sd-console__sheet-actions {
+  margin-top: 0;
+}
+
+.sd-console__sheet-actions--split {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sd-console__copy-form,
+.sd-console__move-form {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-console__audio-part {
+  display: grid;
+  gap: var(--sd-space-3);
+  margin-top: var(--sd-space-3);
+  padding: var(--sd-space-4);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-surface-2);
+}
+
+.sd-console__audio-head,
+.sd-console__label-row,
+.sd-console__audio-save,
+.sd-console__player-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-console__audio-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+}
+
+.sd-console__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sd-space-3);
+}
+
+.sd-console__player {
+  display: grid;
+  gap: var(--sd-space-2);
+  padding-top: var(--sd-space-3);
+  border-top: 1px dashed var(--sd-line-strong);
+}
+
+.sd-console__audio {
+  width: 100%;
+}
+
+.sd-console__audio-error {
+  padding: var(--sd-space-2) var(--sd-space-3);
+  border-radius: var(--sd-radius-sm);
+  background: var(--sd-danger-bg);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+}
+
+.sd-console__stamps-scroll {
+  overflow-x: auto;
+}
+
+.sd-console__stamps {
+  min-width: 660px;
+}
+
+.sd-console__stamps .sd-input,
+.sd-console__stamps .sd-select {
+  min-height: 40px;
+  font-size: var(--sd-text-sm);
+}
+
+.sd-console__stamps .ts-bhajan-title {
+  margin-top: var(--sd-space-1);
+}
+
+.sd-console__start {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-console__start .ts-start-time {
+  width: 88px;
+  text-align: center;
+}
+
+.sd-console__stamp-actions {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+}
+
+@media (max-width: 1180px) {
+  .sd-console__art {
+    display: none;
+  }
+
+  .sd-console__banner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1100px) {
+  .sd-console__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .sd-console__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The rows by the room the lineup has: one line when it is wide; two (the bhajan, then its singer with the pitch
+   and tempo) beside the tools on a laptop or on a tablet; a small card on a phone. */
+@container lineup (max-width: 860px) {
+  .sd-console__row {
+    grid-template-columns: 18px 36px 28px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "grip num arrows bhajan actions"
+      "grip num arrows singer facts";
+    row-gap: var(--sd-space-1);
+    padding: var(--sd-space-3) var(--sd-space-2);
+  }
+
+  .sd-console__facts {
+    display: flex;
+    grid-area: facts;
+    align-items: center;
+    justify-self: end;
+    gap: var(--sd-space-3);
+  }
+
+  .sd-console__tempo {
+    min-width: 56px;
+  }
+}
+
+/* A phone: no drag handle (a finger cannot drag a row: the arrows and the number move it). */
+@container lineup (max-width: 560px) {
+  .sd-console__row {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "num bhajan bhajan"
+      "arrows singer singer"
+      "arrows facts actions";
+    column-gap: var(--sd-space-3);
+    row-gap: var(--sd-space-2);
+    padding: var(--sd-space-3) 0;
+  }
+
+  .sd-console__grip {
+    display: none;
+  }
+
+  .sd-console__arrows {
+    align-self: start;
+    justify-self: center;
+  }
+
+  .sd-console__facts {
+    flex-wrap: wrap;
+    justify-self: start;
+    gap: var(--sd-space-1) var(--sd-space-2);
+  }
+
+  .sd-console__tempo {
+    min-width: 0;
+  }
+
+  .sd-console .sd-console__icon {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (max-width: 600px) {
+  .sd-console__lineup {
+    padding: var(--sd-space-4) var(--sd-space-3);
+  }
+
+  .sd-console__stats {
+    gap: var(--sd-space-3);
+  }
+
+  .sd-console__stat {
+    gap: var(--sd-space-2);
+    padding: var(--sd-space-3);
+  }
+
+  .sd-console__stat .sd-tile-icon {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+@media (max-width: 760px) {
+  .sd-console__date {
+    font-size: var(--sd-text-3xl);
+  }
+
+  .sd-console__filters {
+    margin-left: 0;
+  }
+
+  .sd-console__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------- Up to a tablet: the sidebar is a drawer ---------- */
 @media (max-width: 1024px) {
   .sd-admin-side {

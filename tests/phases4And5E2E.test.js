@@ -243,8 +243,8 @@ test("FEAT-03: Singer Thursday availability toggle surfaces Traveling & Cooldown
   const superAgent = await loginAsAdmin();
   const seqRes = await superAgent.get(`/admin/date/${targetDate}`);
   assert.strictEqual(seqRes.status, 200);
-  assert.ok(seqRes.text.includes("Traveling"), "Admin sequencer must warn about Traveling singer");
-  assert.ok(seqRes.text.includes("Cooldown"), "Admin sequencer must warn about recent repertoire repeat");
+  assert.ok(seqRes.text.includes("Away that day:"), "the session console warns about a singer who is away (redesign R4.2)");
+  assert.ok(seqRes.text.includes("Sung recently:"), "the session console warns about a bhajan sung in the last two sessions");
 });
 
 test("FEAT-04: Bulk CSV import, safe CSV export, and quick inline gender completion", async () => {

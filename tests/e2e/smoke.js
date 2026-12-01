@@ -658,6 +658,64 @@ async function liveStream(browser, adminPage) {
   await page.close();
 }
 
+// Redesign R4.2: the session console, in the page: a bhajan moves down and the order is saved (then put back), marking
+// is locked and opened again, and the recording's sheet fills each bhajan's start from the lineup (and Aarthi).
+async function sessionConsole(adminPage, date) {
+  await adminPage.goto(E.BASE + "/admin/date/" + date, { waitUntil: "load" });
+  const ids = () => adminPage.$$eval(".sd-console__row", (rows) => rows.map((r) => r.getAttribute("data-id")));
+  const saveAndReload = () =>
+    Promise.all([adminPage.waitForNavigation({ waitUntil: "load", timeout: 30000 }), adminPage.click('[data-action="console-save"]')]);
+  const before = await ids();
+  const moved = { before: before.slice(0, 2) };
+  if (before.length >= 2) {
+    await adminPage.click('.sd-console__row [data-action="console-down"]');
+    moved.bar = await adminPage.$eval("#sequencerSaveBar", (b) => !b.hidden);
+    await saveAndReload();
+    moved.after = (await ids()).slice(0, 2);
+    await adminPage.click('.sd-console__row [data-action="console-down"]');
+    await saveAndReload();
+    moved.restored = (await ids()).slice(0, 2);
+  }
+  record(
+    "admin",
+    "the session console moves a bhajan down and saves the order",
+    Boolean(moved.bar && moved.after && moved.after[0] === before[1] && moved.after[1] === before[0] && moved.restored[0] === before[0]),
+    moved
+  );
+
+  const badge = () => adminPage.$eval("#sessionLockBadge", (b) => b.textContent.trim());
+  const lockAndReload = () =>
+    Promise.all([adminPage.waitForNavigation({ waitUntil: "load", timeout: 30000 }), adminPage.click('[data-action="console-lock"]')]);
+  const lock = { first: await badge() };
+  await lockAndReload();
+  lock.second = await badge();
+  await lockAndReload();
+  lock.third = await badge();
+  record(
+    "admin",
+    "the session console locks marking and opens it again",
+    lock.first !== lock.second && lock.third === lock.first && /Marking (open|locked)/.test(lock.second),
+    lock
+  );
+
+  await adminPage.click('[data-action="console-audio"]');
+  await sleep(700);
+  await adminPage.click('[data-action="ts-autofill"]');
+  await sleep(300);
+  const sheet = await adminPage.evaluate(() => ({
+    open: document.getElementById("sessionAudioModal").open,
+    rows: document.querySelectorAll("#timestampsTableBody tr").length,
+    last: (document.querySelector("#timestampsTableBody tr:last-child .ts-bhajan-title") || {}).value || ""
+  }));
+  record(
+    "admin",
+    "the session console's recording sheet fills the starts from the lineup, Aarthi last",
+    sheet.open && sheet.rows === before.length + 1 && sheet.last === "Aarthi",
+    sheet
+  );
+  await adminPage.keyboard.press("Escape");
+}
+
 async function adminJourney(adminPage, singerPage, sessionDate) {
   const lock = await postJson(adminPage, "/api/admin/toggle-lock", { date: sessionDate, is_locked: true });
   record("admin", "locks the session", lock.status === 200, lock);
@@ -1199,6 +1257,8 @@ async function designGuide(browser) {
     await welcomeScreen(browser, data);
     await homeChecks(browser);
     await liveStream(browser, adminPage);
+    // (Before the journey, which ends by signing out.)
+    await sessionConsole(adminPage, sessionDate || dates.next);
     await adminJourney(adminPage, singerPage, sessionDate || dates.next);
   } catch (err) {
     record("smoke", "the run finished", false, String((err && err.stack) || err).slice(0, 600));

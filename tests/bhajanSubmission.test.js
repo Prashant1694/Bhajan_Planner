@@ -242,8 +242,8 @@ test("Admin session view renders _csrf in delete forms and POST /admin/delete/:i
     const formMatches = sessionViewRes.text.match(formRegex) || [];
     assert.strictEqual(
       formMatches.length,
-      2,
-      "Desktop table and mobile card should both render /admin/delete/:id forms"
+      1,
+      "The session console has one row per bhajan (a card on a phone), with its /admin/delete/:id form (redesign R4.2)"
     );
 
     const extractedTokens = formMatches.map((formHtml) => {

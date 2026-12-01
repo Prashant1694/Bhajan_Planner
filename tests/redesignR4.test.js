@@ -151,3 +151,77 @@ test("R4.1: the search finds sessions by their date's words, singers by name, bh
   invalidateMasterCache();
   invalidateSingerCache();
 });
+
+test("R4.2: the session console: banner, numbers, the lineup in order, the checks, the sheets, no inline code", async () => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const Singer = require("../models/Singer");
+  const { getLocalDateStr } = require("../services/helpers");
+  // A coming date, so marking is open; the week before has the same bhajan (sung recently).
+  const day = new Date(Date.now() + 9 * 86400000);
+  const date = getLocalDateStr(day);
+  const before = getLocalDateStr(new Date(day.getTime() - 7 * 86400000));
+  const away = await Singer.create({ name: "R42 Away Singer", gender: "Female", unavailable_dates: JSON.stringify([date]) });
+  const rows = await BhajanSubmission.bulkCreate([
+    { session_date: date, singer_name: "R42 Ravi <Kumar>", gender: "Male", title: "R42 Gajanana", deity: "Ganesha", scale: "4.5P", speed: "Medium", list_order: 1 },
+    { session_date: date, singer_name: "R42 Away Singer", gender: "Female", title: "R42 Sai Ram", deity: "Sai", scale: "5", speed: "Fast", list_order: 2 },
+    { session_date: date, singer_name: "R42 Ravi <Kumar>", gender: "Male", title: "R42 Hari Om", deity: "Shiva", scale: "4.5P", speed: "Slow", list_order: 3 },
+    { session_date: before, singer_name: "R42 Earlier", gender: "Male", title: "R42 Hari Om", deity: "Shiva", scale: "5", speed: "Slow" }
+  ]);
+  const agent = await superAdmin();
+  const res = await agent.get(`/admin/date/${date}`);
+  assert.equal(res.status, 200);
+  const start = res.text.indexOf('<div class="sd-chrome sd-page sd-console" data-console-root data-testid="session-console">');
+  assert.ok(start > 0, "the console");
+  const page = res.text.slice(start, res.text.indexOf('<script src="/js/admin-session.js', start));
+  const markup = page.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<template[\s\S]*?<\/template>/g, "");
+  noInline(markup, "the session console");
+  assert.doesNotMatch(page, /<script>/, "no inline script");
+  assert.match(res.text, /<script src="\/js\/admin-session\.js\?v=\d+"><\/script>/);
+
+  // The banner: the date, where marking stands, Print, Share, Lock.
+  assert.match(page, /<h1 class="sd-console__date" id="consoleDate">\d{1,2} [A-Z][a-z]+ \d{4}<\/h1>/);
+  assert.match(page, /<span class="sd-status sd-status--open" id="sessionLockBadge" data-locked="0">Marking open<\/span>/);
+  assert.match(page, new RegExp(`href="/plan-view\\?session_date=${date}&amp;autoprint=1" target="_blank" rel="noopener">`));
+  assert.match(page, /data-action="console-share" id="openShareLineupBtn">/);
+  assert.match(page, /data-action="console-lock" id="toggleLockBtn">.*<span id="toggleLockBtnText">Lock marking<\/span>/);
+  // The numbers and where the session is.
+  assert.match(page, /<span class="sd-console__stat-value sd-num">3<\/span><span class="sd-console__stat-label">bhajans marked<\/span>/);
+  assert.match(page, /<span class="sd-console__stat-value sd-num">2<\/span><span class="sd-console__stat-label">singers<\/span>/);
+  assert.match(page, /data-voice="gents" aria-pressed="false">Gents 2<\/button>/);
+  assert.match(page, /data-voice="ladies" aria-pressed="false">Ladies 1<\/button>/);
+  assert.match(page, /<li class="sd-flow__step" aria-current="step"><span class="sd-flow__num">1<\/span>Marking<\/li>/);
+
+  // The lineup in its saved order, each row with its place, its moves, its links and its delete form.
+  const ids = [...page.matchAll(/<li class="sd-console__row" data-id="(\d+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(ids, rows.slice(0, 3).map((r) => r.id));
+  assert.match(page, /data-singer="r42 ravi &lt;kumar&gt;"/, "names are escaped");
+  assert.match(page, /<span class="sd-console__name">R42 Ravi &lt;Kumar&gt;<\/span>/);
+  assert.match(page, /<button type="button" class="sd-console__arrow" data-action="console-up" disabled>/, "the first row cannot move up");
+  assert.match(page, /<span class="sd-tile-icon sd-console__tile sd-tone-ganesha" aria-hidden="true">G<\/span>/);
+  assert.match(page, /<span class="sd-key sd-key--soft sd-console__key">4\.5P · [A-G]#?<\/span>/);
+  assert.equal((page.match(/<form action="\/admin\/delete\/\d+" method="POST" data-confirm="Delete this bhajan from the session\?"/g) || []).length, 3);
+  assert.match(page, /<div class="sd-console__savebar" id="sequencerSaveBar" role="region" aria-label="The changed order" hidden>/);
+
+  // Before you lock: what passes, and what to look at.
+  assert.match(page, /<li class="is-done">.*Ganesha opens the session/);
+  assert.match(page, /<li class="is-warn">.*Sung recently: “R42 Hari Om” \(/);
+  assert.match(page, /<li class="is-warn">.*Away that day: R42 Away Singer \(“R42 Sai Ram”\)/);
+
+  // The sheets: share, copy (confirmed on the form), move to a place, the recording; the row template.
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-console-sheet" id="shareModal" aria-labelledby="shareTitle">/);
+  assert.match(page, /<form action="\/admin\/copy-session" method="POST" class="sd-console__copy-form" data-confirm="[^"]+">/);
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-console-sheet" id="moveSheet" aria-labelledby="moveTitle">/);
+  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-console-sheet sd-console-sheet--wide" id="sessionAudioModal" aria-labelledby="audioTitle">/);
+  assert.match(page, /<template id="stampRowTemplate">/);
+  const data = JSON.parse(page.match(/<script id="consoleData" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(data.date, date);
+  assert.deepEqual(data.lineup.map((b) => b.id), rows.slice(0, 3).map((r) => r.id));
+  assert.equal(data.audio, null);
+
+  // A past session says so.
+  const past = await agent.get("/admin/date/2025-01-02");
+  assert.match(past.text, /<span class="sd-status sd-status--published" id="sessionLockBadge" data-locked="0">Past session<\/span>/);
+
+  await BhajanSubmission.destroy({ where: { id: rows.map((r) => r.id) } });
+  await away.destroy();
+});

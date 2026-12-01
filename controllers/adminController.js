@@ -38,6 +38,8 @@ const {
 } = require("../services/catalogCache");
 const { recordAudit } = require("../services/auditLog");
 const { sendError, serverFailed } = require("../services/errorResponse");
+const { sessionTimes } = require("../services/sessionTimes");
+const LiveStream = require("../models/LiveStream");
 const {
   previewSessionImport,
   commitSessionImport,
@@ -536,8 +538,26 @@ exports.sessionView = async (req, res) => {
 
     const isUpcoming = date >= getLocalDateStr();
 
+    // The console's banner and numbers (redesign R4.2): when the session starts, and the listeners at the last stream
+    // on or before this date.
+    const times = sessionTimes(date, {
+      special: Boolean(sessionPerm),
+      description: sessionPerm ? sessionPerm.description : ""
+    });
+    const startTime = times.startsAt
+      ? times.startsAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })
+      : "";
+    const lastStream = await LiveStream.findOne({
+      where: { session_date: { [Sequelize.Op.lte]: date }, started_at: { [Sequelize.Op.ne]: null } },
+      attributes: ["session_date", "peak_listeners"],
+      order: [["started_at", "DESC"]],
+      raw: true
+    }).catch(() => null);
+
     res.render("admin-session-view", {
       date,
+      startTime,
+      lastStream,
       humanDate,
       dayOfWeek,
       sessionPerm,
@@ -562,7 +582,7 @@ exports.sessionView = async (req, res) => {
       whatsappEncoded,
       livePlanUrl,
       recentSessions,
-      pageTitle: `Session Sequencer - ${date}`,
+      pageTitle: `Session · ${humanDate || date}`,
       isAdminPage: true,
       pageCSS: "admin.css",
       page: "sessions"

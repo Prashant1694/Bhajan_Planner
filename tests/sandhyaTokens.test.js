@@ -93,6 +93,11 @@ for (const [mode, t] of Object.entries(MODES)) {
       check(`current page's words on its highlight over ${stop}`, one("--sd-side-active-ink"), over(t["--sd-side-active"], stop), 4.5);
       check(`a card's secondary words in the sidebar over ${stop}`, one("--sd-side-ink-2"), over(t["--sd-side-card"], stop), 4.5);
     }
+    // An admin page's banner (R4.2): its words and its accent on each of its stops.
+    for (const stop of hexes(t["--sd-banner"])) {
+      check(`text on the banner ${stop}`, one("--sd-on-sky"), stop, 4.5);
+      check(`accent text on the banner ${stop}`, one("--sd-on-sky-accent"), stop, 4.5);
+    }
     // Only icons and large letters (19 px bold and up: tile letters, avatar initials) sit on the deity colours.
     for (const deity of ["sai", "krishna", "shiva", "devi", "rama", "ganesha", "other"]) {
       for (const stop of hexes(t[`--sd-deity-${deity}`])) check(`white icon on the ${deity} tile ${stop}`, one("--sd-on-tile"), stop, 3);

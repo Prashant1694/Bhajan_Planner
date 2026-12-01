@@ -141,6 +141,8 @@
   --sd-side-active: rgba(255, 255, 255, 0.16);
   --sd-side-active-ink: #ffffff;
   --sd-side-card: rgba(255, 255, 255, 0.08);
+  /* An admin page's banner (R4.2): the evening sky without its light horizon, so words sit anywhere on it */
+  --sd-banner: linear-gradient(135deg, #24124f 0%, #3a1d78 50%, #6a3aa8 100%);
   /* The evening sky's drawn lotus (views/partials/sd-hero-art.ejs) */
   --sd-lotus: #f9c2d6;
   --sd-lotus-deep: #e783aa;
@@ -198,6 +200,7 @@
   --sd-side-active: rgba(245, 185, 66, 0.14);
   --sd-side-active-ink: #f5b942;
   --sd-side-card: rgba(255, 255, 255, 0.05);
+  --sd-banner: linear-gradient(135deg, #0c0e2a 0%, #171a45 55%, #2b2560 100%);
   --sd-lotus: #e9a6c6;
   --sd-lotus-deep: #b9628f;
   --sd-lotus-heart: #f5b942;
