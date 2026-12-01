@@ -162,6 +162,8 @@
   var canFade = true;
   var elementSeq = 0;
   var wavUrls = new Map();
+  // What the development site's player shows under it (R7.5 follow-up): how it sounds here, and why not the element.
+  var elementNote = useElement ? "" : "not a touch screen";
 
   function makePlayers() {
     if (players.length) return;
@@ -170,6 +172,10 @@
       el.loop = true;
       el.preload = "auto";
       el.addEventListener("pause", onPlayerPause);
+      el.addEventListener("error", function (e) {
+        var err = e.target.error;
+        if (e.target.src && /^blob:/.test(e.target.src)) elementNote = "the element could not read the loop" + (err ? " (" + err.code + ")" : "");
+      });
       players.push(el);
     }
     // iPhones keep an element's volume at 1 (the phone's buttons set it): then a change switches at once.
@@ -332,12 +338,14 @@
       next._ours = false;
       if (next.src !== url) next.src = url;
       next.loop = true;
-      next.volume = canFade ? 0 : state.volume;
+      // The first one starts at its full volume (a phone may pass over a player that starts silent); a change fades.
+      next.volume = canFade && prev ? 0 : state.volume;
       return Promise.resolve(next.play()).then(function () {
         if (seq !== elementSeq) return;
         livePlayer = next;
-        var fade = prev ? state.transitionSec || 1.3 : 0.4;
-        if (canFade) fadeTo(next, state.volume, fade, false);
+        elementNote = "";
+        var fade = prev ? state.transitionSec || 1.3 : 0;
+        if (canFade && prev) fadeTo(next, state.volume, fade, false);
         if (prev && prev !== next) {
           if (canFade) fadeTo(prev, 0, fade, true);
           else quiet(prev);
@@ -583,6 +591,7 @@
       } catch (err) {
         // The element could not play here: Web Audio from now on.
         console.warn("Tanpura: playing through Web Audio:", err && err.message);
+        elementNote = "the element could not play: " + ((err && (err.name || err.message)) || "unknown");
         useElement = false;
         stopElement();
         mediaOn();
@@ -959,6 +968,18 @@
     // How it sounds here: "element" (phones, R7.5) or "webaudio".
     playsThrough: function () {
       return useElement ? "element" : "webaudio";
+    },
+    // For the development site's player: how it sounds, and whether the phone has what its lock screen needs.
+    diagnose: function () {
+      var el = livePlayer;
+      return {
+        through: useElement ? "element" : "webaudio",
+        playing: Boolean(el && !el.paused),
+        seconds: el && isFinite(el.duration) ? Math.round(el.duration) : 0,
+        volume: el ? Math.round(el.volume * 100) / 100 : null,
+        session: "mediaSession" in navigator && Boolean(navigator.mediaSession.metadata),
+        note: elementNote
+      };
     }
   };
 

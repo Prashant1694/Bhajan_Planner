@@ -51,6 +51,26 @@
       play.setAttribute("aria-pressed", s.isPlaying ? "true" : "false");
       play.setAttribute("aria-label", s.isPlaying ? "Pause the tanpura" : "Play the tanpura");
     }
+    showDiagnosis(t, s);
+  }
+
+  // The development site only (its theme switch marks it): how the tanpura sounds on this phone, so a screenshot says
+  // why the lock screen shows it or not (R7.5 follow-up).
+  var DEV = Boolean(document.querySelector('meta[name="bp-theme-switch"][content="1"]'));
+  var diagTimer = null;
+  function showDiagnosis(t, s) {
+    var line = part("diag");
+    if (!DEV || !line || typeof t.diagnose !== "function") return;
+    var d = t.diagnose();
+    line.hidden = false;
+    line.textContent =
+      "Lock screen check: " +
+      (d.through === "element"
+        ? "through the audio element, " + (d.playing ? "playing" : "not playing") + (d.seconds ? ", a " + d.seconds + " s loop" : "") + (d.volume !== null ? ", volume " + d.volume : "")
+        : "through Web Audio" + (d.note ? " (" + d.note + ")" : "")) +
+      (d.session ? "; the lock screen has its title." : "; no lock-screen title.");
+    clearTimeout(diagTimer);
+    if (s.isPlaying) diagTimer = setTimeout(schedule, 1500);
   }
 
   function schedule() {
