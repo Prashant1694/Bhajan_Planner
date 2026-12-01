@@ -190,13 +190,13 @@ const requireSuperAdmin = async (req, res, next) => {
       "admin-error",
       {
         statusCode: 403,
-        errorTitle: "Super Admin Access Required",
-        errorMessage: "This administrative section is restricted to Super Admins.",
+        errorTitle: "Super admins only",
+        errorMessage: "This part of the admin pages is for super admins. Ask one of them if you need something here.",
         technicalDetail: "Forbidden: Super Admin access required",
         backUrl: "/admin",
         isAdminPage: true,
         pageCSS: "admin.css",
-        pageTitle: "Access Restricted"
+        pageTitle: "Super admins only"
       },
       (renderErr, html) => {
         if (renderErr) {
@@ -254,7 +254,7 @@ const requireRecentSignIn = (req, res, next) => {
       backUrl: "/admin/admin-users",
       isAdminPage: true,
       pageCSS: "admin.css",
-      pageTitle: "Sign In Again"
+      pageTitle: "Sign in again"
     },
     (renderErr, html) => res.status(403).send(renderErr ? "Please sign in again to change admin accounts." : html)
   );

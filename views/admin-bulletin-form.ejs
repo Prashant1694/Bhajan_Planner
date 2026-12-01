@@ -30,6 +30,7 @@
             <option value="<%= c %>"<%= (b ? b.category === c : c === "announcement") ? " selected" : "" %>><%= CATEGORY_INFO[c].label %></option>
             <% }) %>
           </select>
+          <%- icon("chevron-down", { size: 16 }) %>
         </div>
       </div>
       <div class="sd-field">
@@ -39,6 +40,7 @@
             <option value="draft"<%= status === "draft" ? " selected" : "" %>>Not yet (a draft)</option>
             <option value="published"<%= status === "published" ? " selected" : "" %>>Yes, published</option>
           </select>
+          <%- icon("chevron-down", { size: 16 }) %>
         </div>
       </div>
     </div>

@@ -973,6 +973,45 @@ a.sd-console__title:hover {
   min-width: 660px;
 }
 
+/* The starts stay a table on a phone too (components.css makes a .sd-table one card per row there): it scrolls
+   sideways in its box. */
+@media (max-width: 719px) {
+  .sd-console__stamps {
+    display: table;
+  }
+
+  .sd-console__stamps thead {
+    position: static;
+    display: table-header-group;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+  }
+
+  .sd-console__stamps tbody {
+    display: table-row-group;
+  }
+
+  .sd-console__stamps tr {
+    display: table-row;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .sd-console__stamps td {
+    display: table-cell;
+    padding: var(--sd-space-2);
+  }
+
+  .sd-console__stamps td::before {
+    content: none;
+  }
+}
+
 .sd-console__stamps .sd-input,
 .sd-console__stamps .sd-select {
   min-height: 40px;
@@ -1974,4 +2013,144 @@ a.sd-chip {
   .sd-missing__add {
     display: none;
   }
+}
+
+/* ---------- Import, backup, reset (views/admin-import-sessions.ejs, admin-download-backup.ejs,
+   admin-danger-reset.ejs; R4.5) ---------- */
+.sd-import__status--error {
+  background: var(--sd-danger-bg);
+  color: var(--sd-danger);
+}
+
+.sd-import__session-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-import__session-head .sd-subheading {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sd-import__note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-2);
+  margin: 0;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 650;
+}
+
+.sd-import__note .sd-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--sd-warn);
+}
+
+.sd-import__note--error {
+  color: var(--sd-ink);
+}
+
+.sd-import__note--error .sd-icon {
+  color: var(--sd-danger);
+}
+
+.sd-import__table {
+  overflow-x: auto;
+}
+
+.sd-import__bhajan {
+  display: grid;
+  gap: 2px;
+}
+
+.sd-import__results {
+  display: grid;
+  gap: var(--sd-space-1);
+  margin: 0;
+  padding-left: var(--sd-space-5);
+}
+
+.sd-import__text {
+  min-height: 260px;
+  font-size: var(--sd-text-sm);
+}
+
+.sd-import__formats {
+  display: grid;
+  gap: var(--sd-space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sd-import__formats legend {
+  margin-bottom: var(--sd-space-2);
+  padding: 0;
+}
+
+.sd-import__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-3);
+  min-height: 44px;
+  padding: var(--sd-space-2) 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.sd-import__choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  accent-color: var(--sd-primary);
+}
+
+.sd-import__example {
+  display: grid;
+  align-content: start;
+  gap: var(--sd-space-2);
+  min-width: 0;
+}
+
+.sd-import__example .sd-subheading {
+  margin: 0;
+}
+
+.sd-import__pre {
+  margin: 0;
+  padding: var(--sd-space-3);
+  overflow-x: auto;
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface-2);
+  color: var(--sd-ink);
+  font-size: var(--sd-text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+/* The danger zone: kept apart and marked by its border and its heading's colour. */
+.sd-danger-zone {
+  border: 2px solid var(--sd-danger);
+}
+
+.sd-danger-zone__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  color: var(--sd-danger);
+}
+
+.sd-danger-zone__list {
+  display: grid;
+  gap: var(--sd-space-1);
+  margin: 0;
+  padding-left: var(--sd-space-5);
+  font-weight: 650;
 }

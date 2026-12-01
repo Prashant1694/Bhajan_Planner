@@ -73,7 +73,7 @@
         <option value="">All (<%= total %>)</option>
         <option value="general"<%= type === "general" ? " selected" : "" %>>About the app (<%= c.general || 0 %>)</option>
         <option value="bhajan"<%= type === "bhajan" ? " selected" : "" %>>About a bhajan (<%= c.bhajan || 0 %>)</option>
-      </select></div>
+      </select><%- icon("chevron-down", { size: 16 }) %></div>
     </div>
     <div class="sd-field">
       <label class="sd-field__label" for="reportsCategory">About</label>
@@ -85,7 +85,7 @@
         <optgroup label="About a bhajan">
           <% ["lyrics", "scale", "raga", "deity", "tempo", "sheet", "spelling", "other"].forEach((k) => { %><option value="<%= k %>"<%= category === k ? " selected" : "" %>><%= CATS[k] %></option><% }) %>
         </optgroup>
-      </select></div>
+      </select><%- icon("chevron-down", { size: 16 }) %></div>
     </div>
     <div class="sd-reports-admin__filter-actions">
       <button type="submit" class="sd-btn sd-btn--primary sd-btn--sm">Find</button>
@@ -161,7 +161,7 @@
           <option value="under_review">Being checked</option>
           <option value="resolved">Fixed</option>
           <option value="closed">Closed: nothing to change</option>
-        </select></div>
+        </select><%- icon("chevron-down", { size: 16 }) %></div>
       </div>
       <div class="sd-field">
         <label class="sd-field__label" for="modalAdminResponse">Your answer (the singer sees it)</label>

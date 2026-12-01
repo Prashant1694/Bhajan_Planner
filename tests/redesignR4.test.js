@@ -591,3 +591,73 @@ test("R4.5: archived bhajans: a search over all and over the page, Restore for s
   assert.doesNotMatch(seen.text, /data-action="archived-restore"/, "only super admins restore");
   await gone.destroy();
 });
+
+test("R4.5: import, backup, reset, the entry editor and the admin error page: plain forms on Sandhya, no inline code", async () => {
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const entry = await BhajanSubmission.create({ session_date: "2025-01-16", singer_name: "R45 Editor <Singer>", gender: "Female", title: "R45 Editable Bhajan", deity: "Sai", scale: "5", speed: "medium fast" });
+  const agent = await superAdmin();
+  const mainOf = (text, start) => partOf(text, start);
+
+  const edit = await agent.get(`/admin/edit/${entry.id}`);
+  assert.equal(edit.status, 200);
+  const e = mainOf(edit.text, '<div class="sd-chrome sd-page sd-admin-form" data-testid="admin-edit-entry">');
+  noInline(e, "/admin/edit/:id");
+  assert.doesNotMatch(e, /<script/);
+  for (const h of ["The session", "Who sings", "The bhajan"]) assert.ok(e.includes(`>${h}</h2>`), h);
+  for (const id of ["editSessionDate", "editDeity", "editSingerName", "editPartnerName", "editTitle", "editScale", "editSpeed", "editRaga"]) assert.ok(e.includes(`for="${id}"`), id);
+  assert.match(e, /<option value="medium fast" selected>Medium fast<\/option>/);
+  assert.ok(e.includes('value="R45 Editor &lt;Singer&gt;"'), "values are escaped");
+  assert.match(e, /<p class="sd-meta">R45 Editable Bhajan · Thursday,? 16 January 2025<\/p>/, "the date in words (ICU may add a comma)");
+
+  const backup = await agent.get("/admin/download-backup");
+  assert.equal(backup.status, 200);
+  const b = mainOf(backup.text, '<div class="sd-chrome sd-page sd-admin-form" data-testid="admin-download-backup">');
+  noInline(b, "/admin/download-backup");
+  assert.match(b, /<input class="sd-input" type="password" id="admin_password" name="admin_password" required autocomplete="current-password">/);
+
+  const reset = await agent.get("/admin/danger-reset-history");
+  assert.equal(reset.status, 200);
+  const r = mainOf(reset.text, '<div class="sd-chrome sd-page sd-admin-form" data-testid="admin-danger-reset">');
+  noInline(r, "/admin/danger-reset-history");
+  assert.equal((r.match(/sd-danger-zone"/g) || []).length, 2, "what it deletes and the form are marked as the danger zone");
+  assert.match(r, /<button class="sd-btn sd-btn--danger" type="submit">[\s\S]*?Delete all session history<\/button>/);
+
+  const imp = await agent.get("/admin/import-sessions");
+  assert.equal(imp.status, 200);
+  const i = mainOf(imp.text, '<div class="sd-chrome sd-page sd-admin-list sd-import" data-testid="admin-import-sessions">');
+  noInline(i, "/admin/import-sessions");
+  assert.match(i, /<textarea class="sd-input sd-admin-form__text sd-import__text" id="rawSessionText" name="raw_text" required/);
+  assert.equal((i.match(/<input type="radio" name="date_format"/g) || []).length, 3);
+
+  // A regular admin at a super admin's page: the admin error page, in plain words, inside the frame.
+  const regular = await regularAdmin();
+  const denied = await regular.get("/admin/import-sessions");
+  assert.equal(denied.status, 403);
+  const d = mainOf(denied.text, '<div class="sd-chrome sd-page sd-state" data-testid="admin-error">');
+  noInline(d, "the admin error page");
+  assert.match(d, /<h1 class="sd-title-3" data-role="error-title">Super admins only<\/h1>/);
+  assert.match(d, /<a href="\/admin" class="sd-btn sd-btn--primary" data-role="error-back">Back to Sessions<\/a>/);
+  assert.ok(denied.text.includes('<aside class="sd-chrome sd-admin-side"'), "inside the admin frame");
+  await entry.destroy();
+});
+
+test("R4: every select box on a Sandhya page carries its arrow (the select hides the browser's own)", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const views = path.join(__dirname, "../views");
+  const files = [];
+  (function walk(dir) {
+    for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (f.isDirectory()) walk(path.join(dir, f.name));
+      else if (f.name.endsWith(".ejs")) files.push(path.join(dir, f.name));
+    }
+  })(views);
+  const bare = [];
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    for (const m of text.matchAll(/<div class="sd-select-wrap[^"]*">([\s\S]*?)<\/div>/g)) {
+      if (!m[1].includes('icon("chevron-down"')) bare.push(`${path.relative(views, file)}: ${(m[1].match(/id="([^"]+)"/) || [, "?"])[1]}`);
+    }
+  }
+  assert.deepEqual(bare, [], "select boxes without their arrow");
+});

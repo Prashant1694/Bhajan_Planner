@@ -1,61 +1,44 @@
-<div class="admin-form-wrapper" style="max-width: 650px; margin: 30px auto;">
-  <div class="admin-page-header">
-    <div>
-      <h1>Reset session history</h1>
-      <p>This action is permanent and cannot be reversed without restoring from a backup.</p>
-    </div>
-    <a class="back-btn" href="/admin">Back to dashboard</a>
+<%
+  // Reset session history (redesign R4.5; /admin/danger-reset-history, super admins): kept apart from everything else
+  // and marked as dangerous. What it deletes and what stays is said first, then a backup of the admin's own, then the
+  // typed phrase and the password. A plain form: no script, inline handler or style.
+%>
+<div class="sd-chrome sd-page sd-admin-form" data-testid="admin-danger-reset">
+  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-admin-form__back" href="/admin"><%- icon("chevron-left", { size: 18 }) %>Sessions</a>
+  <div class="sd-admin-list__title">
+    <h1 class="sd-title-2">Reset session history</h1>
+    <p class="sd-meta">Permanent: only a backup brings it back.</p>
   </div>
+  <% if (locals.error) { %><p class="sd-card sd-card--pad sd-notice sd-notice--error" role="alert"><%- icon("alert", { size: 18 }) %><%= error %></p><% } %>
 
-  <% if (typeof error !== 'undefined' && error) { %>
-    <div class="admin-error" style="margin-bottom: 20px; background: #ffe3e3; color: #c92a2a; border-left: 4px solid #c92a2a; padding: 12px 16px; border-radius: 6px;">
-      <%= error %>
+  <section class="sd-card sd-card--pad sd-admin-form__card sd-danger-zone" aria-labelledby="dangerWhatTitle">
+    <h2 class="sd-console__heading sd-danger-zone__heading" id="dangerWhatTitle"><%- icon("alert", { size: 20 }) %>What this deletes</h2>
+    <ul class="sd-danger-zone__list">
+      <li>Every bhajan marked for every session, past and coming.</li>
+      <li>Every session's lock.</li>
+    </ul>
+    <p class="sd-meta">The Songbook, the singers and the admin accounts stay. A backup is saved in the server's backups folder just before.</p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-admin-form__card" aria-labelledby="dangerBackupTitle">
+    <h2 class="sd-console__heading" id="dangerBackupTitle">First, a backup of your own</h2>
+    <p class="sd-meta">Download a copy of the database before you go on.</p>
+    <div><a class="sd-btn" href="/admin/download-backup"><%- icon("download", { size: 18 }) %>Download a backup</a></div>
+  </section>
+
+  <form method="POST" action="/admin/danger-reset-history" class="sd-card sd-card--pad sd-admin-form__card sd-danger-zone">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+    <div class="sd-field">
+      <label class="sd-field__label" for="confirmation">Type <strong class="sd-num">DELETE ALL HISTORY</strong> to confirm</label>
+      <input class="sd-input" type="text" id="confirmation" name="confirmation" required autocomplete="off" autocapitalize="characters" spellcheck="false">
     </div>
-  <% } %>
-
-  <div class="admin-error" style="background: #fff5f5; border-left: 4px solid #e03131; padding: 16px; border-radius: 8px; margin-bottom: 24px;">
-    <strong>Warning: Irreversible Deletion.</strong><br>
-    This permanently deletes all bhajan submissions and session locks across history.
-    The Master Bhajan Bank, Singer Directory, and Administrator Accounts will remain intact.
-    <p style="margin-top: 8px; font-size: 13px; color: #555;">An automated backup will be created in the <code>backups/</code> folder immediately before deletion.</p>
-  </div>
-
-  <div style="margin-bottom: 24px; padding: 14px 18px; background: var(--bg-card, #f8f9fa); border-radius: 8px; border: 1px solid var(--border-color, #e9ecef); display: flex; justify-content: space-between; align-items: center;">
-    <div>
-      <strong>Database Backup</strong>
-      <p style="margin: 0; font-size: 13px; color: #666;">Download a complete SQLite snapshot before proceeding.</p>
+    <div class="sd-field">
+      <label class="sd-field__label" for="admin_password">Your password</label>
+      <input class="sd-input" type="password" id="admin_password" name="admin_password" required autocomplete="current-password">
     </div>
-    <a href="/admin/download-backup" class="secondary-btn" style="text-decoration: none; padding: 8px 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;">
-      Download Backup (.sqlite)
-    </a>
-  </div>
-
-  <form method="POST" action="/admin/danger-reset-history">
-    <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-    
-    <div style="margin-bottom: 20px;">
-      <label for="confirmation" style="display: block; font-weight: 600; margin-bottom: 6px;">
-        Type <span style="color: #e03131; font-family: monospace; font-size: 15px;">DELETE ALL HISTORY</span> to confirm:
-      </label>
-      <input type="text" id="confirmation" name="confirmation" required autocomplete="off"
-        placeholder="DELETE ALL HISTORY"
-        style="width: 100%; padding: 10px 14px; border: 2px solid #e03131; border-radius: 6px; font-size: 15px; font-family: monospace;">
-    </div>
-
-    <div style="margin-bottom: 24px;">
-      <label for="admin_password" style="display: block; font-weight: 600; margin-bottom: 6px;">
-        Current Administrator Password:
-      </label>
-      <input type="password" id="admin_password" name="admin_password" required autocomplete="current-password"
-        placeholder="Enter your admin password"
-        style="width: 100%; padding: 10px 14px; border: 1px solid var(--border-color, #ced4da); border-radius: 6px; font-size: 15px;">
-    </div>
-
-    <div class="admin-actions" style="display: flex; gap: 12px; justify-content: flex-end;">
-      <a class="secondary-btn" href="/admin">Cancel</a>
-      <button class="primary-btn adm-btn-danger" type="submit">
-        Permanently wipe history
-      </button>
+    <div class="sd-admin-form__actions">
+      <a class="sd-btn" href="/admin">Cancel</a>
+      <button class="sd-btn sd-btn--danger" type="submit"><%- icon("trash", { size: 18 }) %>Delete all session history</button>
     </div>
   </form>
 </div>

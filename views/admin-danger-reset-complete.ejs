@@ -1,12 +1,14 @@
-<div class="adm-card adm-error-card">
-  <div class="adm-error-code">Reset Complete</div>
-  <h1 class="adm-error-title">History Wiped</h1>
-  <p class="adm-error-message">
-    All past bhajan submissions and session locks have been permanently deleted.
-    A pre-wipe backup was automatically preserved in the backups directory.
-  </p>
-  <div class="adm-error-actions">
-    <a class="adm-btn-primary" href="/admin">Return to Control Tower</a>
+<%#
+  After the session history was reset (redesign R4.5): what happened and the way back. No script, inline handler or
+  style.
+%>
+<div class="sd-chrome sd-page sd-state" data-testid="admin-danger-reset-complete">
+  <div class="sd-card sd-empty sd-state__card">
+    <span class="sd-empty__icon" aria-hidden="true"><%- icon("check") %></span>
+    <h1 class="sd-title-3">Session history deleted</h1>
+    <p class="sd-state__message">Every bhajan marked for a session and every session's lock are gone. A backup from just before is in the server's backups folder.</p>
+    <div class="sd-state__actions">
+      <a class="sd-btn sd-btn--primary" href="/admin">Back to Sessions</a>
+    </div>
   </div>
 </div>
-

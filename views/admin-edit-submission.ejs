@@ -1,86 +1,84 @@
-<div class="container" style="max-width: 760px; margin: 24px auto; padding: 0 16px;">
-  <div class="edit-nav-bar" style="margin-bottom: 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
-    <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-      <a href="/admin/date/<%= s.session_date %>" class="btn-table-action">&larr; Back to Session</a>
-      <a href="/admin" class="btn-table-action">Admin Dashboard</a>
-    </div>
-    <span class="deity-pill"><%= s.deity %></span>
+<%
+  // An entry's editor (redesign R4.5, the form R4.2 left; /admin/edit/:id): one bhajan marked for a session, in three
+  // parts (the session, who sings, the bhajan). A changed title is linked to its Songbook bhajan when it is saved
+  // (adminController.updateSubmission). A plain form: no script, inline handler or style.
+  const back = `/admin/date/${s.session_date}`;
+  const dayWords = (() => {
+    const d = new Date(`${s.session_date}T00:00:00Z`);
+    return Number.isNaN(d.getTime()) ? s.session_date : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  })();
+  const speed = String(s.speed || "medium").toLowerCase();
+  const SPEEDS = [["slow", "Slow"], ["medium slow", "Medium slow"], ["medium", "Medium"], ["medium fast", "Medium fast"], ["fast", "Fast"]];
+%>
+<div class="sd-chrome sd-page sd-admin-form" data-testid="admin-edit-entry">
+  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-admin-form__back" href="<%= back %>"><%- icon("chevron-left", { size: 18 }) %>Back to the session</a>
+  <div class="sd-admin-list__title">
+    <h1 class="sd-title-2">Edit the entry</h1>
+    <p class="sd-meta"><%= s.title %> · <%= dayWords %></p>
   </div>
+  <% if (locals.error) { %><p class="sd-card sd-card--pad sd-notice sd-notice--error" role="alert"><%- icon("alert", { size: 18 }) %><%= error %></p><% } %>
 
-  <div class="admin-card" style="padding: 24px;">
-    <div style="margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border-soft);">
-      <h1 style="margin: 0 0 6px 0; font-family: var(--font-display, Georgia, serif); font-size: 22px; color: var(--ink);">
-        Edit Bhajan Submission
-      </h1>
-      <p style="margin: 0; font-size: 13px; color: var(--ink-soft);">
-        Modify singer assignment, deity, musical pitch, speed, or bhajan details for session <%= s.session_date %>.
-      </p>
+  <form method="post" action="/admin/edit/<%= s.id %>" class="sd-admin-form__stack">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+    <section class="sd-card sd-card--pad sd-admin-form__card" aria-labelledby="entrySessionTitle">
+      <h2 class="sd-console__heading" id="entrySessionTitle">The session</h2>
+      <div class="sd-admin-form__pair">
+        <div class="sd-field">
+          <label class="sd-field__label" for="editSessionDate">Date</label>
+          <input class="sd-input" id="editSessionDate" type="date" name="session_date" value="<%= s.session_date %>" required>
+        </div>
+        <div class="sd-field">
+          <label class="sd-field__label" for="editDeity">Deity</label>
+          <input class="sd-input" id="editDeity" type="text" name="deity" value="<%= s.deity %>" required placeholder="Ganesha">
+        </div>
+      </div>
+    </section>
+
+    <section class="sd-card sd-card--pad sd-admin-form__card" aria-labelledby="entrySingerTitle">
+      <h2 class="sd-console__heading" id="entrySingerTitle">Who sings</h2>
+      <div class="sd-admin-form__pair">
+        <div class="sd-field">
+          <label class="sd-field__label" for="editSingerName">Singer</label>
+          <input class="sd-input" id="editSingerName" type="text" name="singer_name" value="<%= s.singer_name %>" required>
+        </div>
+        <div class="sd-field">
+          <label class="sd-field__label" for="editPartnerName">With (optional)</label>
+          <input class="sd-input" id="editPartnerName" type="text" name="partner_name" value="<%= s.partner_name || '' %>">
+        </div>
+      </div>
+    </section>
+
+    <section class="sd-card sd-card--pad sd-admin-form__card" aria-labelledby="entryBhajanTitle">
+      <h2 class="sd-console__heading" id="entryBhajanTitle">The bhajan</h2>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editTitle">Title</label>
+        <input class="sd-input" id="editTitle" type="text" name="title" value="<%= s.title %>" required aria-describedby="editTitleHint">
+        <p class="sd-field__hint" id="editTitleHint">A new title is linked to its Songbook bhajan when you save.</p>
+      </div>
+      <div class="sd-admin-form__pair">
+        <div class="sd-field">
+          <label class="sd-field__label" for="editScale">Pitch</label>
+          <input class="sd-input" id="editScale" type="text" name="scale" value="<%= s.scale || '' %>" placeholder="5, 2.5, C#">
+        </div>
+        <div class="sd-field">
+          <label class="sd-field__label" for="editSpeed">Tempo</label>
+          <div class="sd-select-wrap">
+            <select class="sd-select" id="editSpeed" name="speed" required>
+              <% SPEEDS.forEach(([value, label]) => { %><option value="<%= value %>"<%= speed === value ? " selected" : "" %>><%= label %></option><% }) %>
+            </select>
+            <%- icon("chevron-down", { size: 16 }) %>
+          </div>
+        </div>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="editRaga">Raag (optional)</label>
+        <input class="sd-input" id="editRaga" type="text" name="raga" value="<%= s.raga || '' %>" placeholder="Yaman Kalyan">
+      </div>
+    </section>
+
+    <div class="sd-admin-form__actions">
+      <a class="sd-btn" href="<%= back %>">Cancel</a>
+      <button type="submit" class="sd-btn sd-btn--primary">Save the entry</button>
     </div>
-
-    <% if (typeof error !== 'undefined' && error) { %>
-      <div class="adm-alert-error" role="alert"><%= error %></div>
-    <% } %>
-
-    <form method="post" action="/admin/edit/<%= s.id %>" class="admin-edit-form">
-      <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-
-      <div class="adm-form-grid-2">
-        <div class="form-group">
-          <label for="editSessionDate">Session Date <span aria-hidden="true" style="color:var(--crimson,#e11d48);">*</span></label>
-          <input id="editSessionDate" type="date" name="session_date" value="<%= s.session_date %>" required class="filter-input" />
-        </div>
-
-        <div class="form-group">
-          <label for="editDeity">Deity <span aria-hidden="true" style="color:var(--crimson,#e11d48);">*</span></label>
-          <input id="editDeity" type="text" name="deity" value="<%= s.deity %>" required class="filter-input" placeholder="e.g. Ganesha, Krishna" />
-        </div>
-      </div>
-
-      <div class="adm-form-grid-2">
-        <div class="form-group">
-          <label for="editSingerName">Lead Singer Name <span aria-hidden="true" style="color:var(--crimson,#e11d48);">*</span></label>
-          <input id="editSingerName" type="text" name="singer_name" value="<%= s.singer_name %>" required class="filter-input" />
-        </div>
-
-        <div class="form-group">
-          <label for="editPartnerName">Accompanying Partner</label>
-          <input id="editPartnerName" type="text" name="partner_name" value="<%= s.partner_name || '' %>" class="filter-input" placeholder="Optional partner" />
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label for="editTitle">Bhajan Title <span aria-hidden="true" style="color:var(--crimson,#e11d48);">*</span></label>
-        <input id="editTitle" type="text" name="title" value="<%= s.title %>" required class="filter-input" />
-      </div>
-
-      <div class="adm-form-grid-3">
-        <div class="form-group">
-          <label for="editScale">Singing Pitch / Scale</label>
-          <input id="editScale" type="text" name="scale" value="<%= s.scale || '' %>" class="filter-input" placeholder="e.g. 2, 5, 1.5" />
-        </div>
-
-        <div class="form-group">
-          <label for="editSpeed">Speed / Tempo <span aria-hidden="true" style="color:var(--crimson,#e11d48);">*</span></label>
-          <select id="editSpeed" name="speed" required class="filter-input">
-            <% const curSpeed = String(s.speed || 'medium').toLowerCase(); %>
-            <option value="slow" <%= curSpeed === 'slow' ? 'selected' : '' %>>Slow</option>
-            <option value="medium slow" <%= curSpeed === 'medium slow' ? 'selected' : '' %>>Medium Slow</option>
-            <option value="medium" <%= curSpeed === 'medium' ? 'selected' : '' %>>Medium</option>
-            <option value="medium fast" <%= curSpeed === 'medium fast' ? 'selected' : '' %>>Medium Fast</option>
-            <option value="fast" <%= curSpeed === 'fast' ? 'selected' : '' %>>Fast</option>
-          </select>
-        </div>
-
-        <div class="form-group">
-          <label for="editRaga">Raag</label>
-          <input id="editRaga" type="text" name="raga" value="<%= s.raga || '' %>" placeholder="e.g. Yaman Kalyani" class="filter-input" />
-        </div>
-      </div>
-
-      <div class="adm-form-actions">
-        <a href="/admin/date/<%= s.session_date %>" class="button secondary">Cancel</a>
-        <button type="submit" class="button button-confirm">Save Changes</button>
-      </div>
-    </form>
-  </div>
+  </form>
 </div>

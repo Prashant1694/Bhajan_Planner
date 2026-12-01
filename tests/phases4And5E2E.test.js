@@ -47,11 +47,11 @@ test("HARD-01: Invalid date, missing edit ID, invalid edit submit, and RBAC rend
 
   const badDateRes = await superAgent.get("/admin/date/2026-99-99");
   assert.strictEqual(badDateRes.status, 400);
-  assert.ok(badDateRes.text.includes("Invalid Session Date"));
+  assert.ok(badDateRes.text.includes("Not a session date"));
 
   const missingEditRes = await superAgent.get("/admin/edit/999999");
   assert.strictEqual(missingEditRes.status, 404);
-  assert.ok(missingEditRes.text.includes("Entry Not Found"));
+  assert.ok(missingEditRes.text.includes("Entry not found"));
 
   // Create a submission and test invalid edit submission stays at edit page (no /admin/date/undefined)
   const createdSub = await BhajanSubmission.create({
@@ -79,7 +79,7 @@ test("HARD-01: Invalid date, missing edit ID, invalid edit submit, and RBAC rend
       deity: "Ganesha"
     });
   assert.strictEqual(badPost.status, 400);
-  assert.ok(badPost.text.includes("adm-alert-error"));
+  assert.ok(badPost.text.includes("sd-notice--error"), "the error above the form (redesign R4.5)");
 
   // Non-super-admin hits /admin/users -> styled 403
   const regularAdminName = "stdadmin_e2e";
@@ -96,7 +96,7 @@ test("HARD-01: Invalid date, missing edit ID, invalid edit submit, and RBAC rend
   const stdAgent = await loginAsAdmin(regularAdminName, "StdPass#12345");
   const forbiddenRes = await stdAgent.get("/admin/users");
   assert.strictEqual(forbiddenRes.status, 403);
-  assert.ok(forbiddenRes.text.includes("Super Admin Access Required"));
+  assert.ok(forbiddenRes.text.includes("Super admins only"));
 });
 
 test("HARD-02 & HARD-03: Catalog JSON, paginated admin views, labels, and Diwali markup hygiene", async () => {

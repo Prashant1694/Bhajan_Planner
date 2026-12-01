@@ -133,6 +133,7 @@
             <option value="">Choose a singer</option>
             <% (locals.allSingers || []).forEach((s) => { %><option value="<%= s.id %>"><%= s.name %></option><% }) %>
           </select>
+          <%- icon("chevron-down", { size: 16 }) %>
         </div>
       </div>
       <p class="sd-auth__error" id="custFormMsg" role="alert" hidden></p>

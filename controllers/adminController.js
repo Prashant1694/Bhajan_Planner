@@ -287,13 +287,13 @@ exports.sessionView = async (req, res) => {
     if (!isValidCalendarDate(date)) {
       return res.status(400).render("admin-error", {
         statusCode: 400,
-        errorTitle: "Invalid Session Date",
-        errorMessage: "Session dates must use YYYY-MM-DD format (for example, 2026-11-12).",
+        errorTitle: "Not a session date",
+        errorMessage: "A session's date is written year-month-day, like 2026-11-12.",
         technicalDetail: "Invalid session_date parameter",
         backUrl: "/admin",
         isAdminPage: true,
         pageCSS: "admin.css",
-        pageTitle: "Invalid Date"
+        pageTitle: "Not a session date"
       });
     }
 
@@ -599,19 +599,19 @@ exports.editSubmissionForm = async (req, res) => {
     if (!submission) {
       return res.status(404).render("admin-error", {
         statusCode: 404,
-        errorTitle: "Entry Not Found",
-        errorMessage: "That bhajan entry could not be found. It may have been deleted.",
+        errorTitle: "Entry not found",
+        errorMessage: "That bhajan entry is not there any more: it may have been deleted.",
         technicalDetail: "Entry not found",
         backUrl: "/admin",
         isAdminPage: true,
         pageCSS: "admin.css",
-        pageTitle: "Entry Not Found"
+        pageTitle: "Entry not found"
       });
     }
     res.render("admin-edit-submission", {
       s: submission,
       error: null,
-      pageTitle: "Edit Bhajan Entry",
+      pageTitle: "Edit the entry",
       isAdminPage: true,
       pageCSS: "admin.css",
       page: "sessions"
@@ -627,13 +627,13 @@ exports.updateSubmission = async (req, res) => {
     if (!submission) {
       return res.status(404).render("admin-error", {
         statusCode: 404,
-        errorTitle: "Entry Not Found",
-        errorMessage: "That bhajan entry could not be found. It may have been deleted.",
+        errorTitle: "Entry not found",
+        errorMessage: "That bhajan entry is not there any more: it may have been deleted.",
         technicalDetail: "Entry not found",
         backUrl: "/admin",
         isAdminPage: true,
         pageCSS: "admin.css",
-        pageTitle: "Entry Not Found"
+        pageTitle: "Entry not found"
       });
     }
 
@@ -653,7 +653,7 @@ exports.updateSubmission = async (req, res) => {
       return res.status(400).render("admin-edit-submission", {
         s: mergedDraft,
         error: validation.errors.join(" "),
-        pageTitle: "Edit Bhajan Entry",
+        pageTitle: "Edit the entry",
         isAdminPage: true,
         pageCSS: "admin.css",
         page: "sessions"
@@ -909,7 +909,7 @@ exports.copySession = async (req, res) => {
 };
 
 exports.showDangerResetHistory = (req, res) => {
-  res.render("admin-danger-reset", { page: "danger", pageTitle: "Reset History", error: null });
+  res.render("admin-danger-reset", { page: "danger", pageTitle: "Reset session history", error: null });
 };
 
 exports.dangerResetHistory = async (req, res) => {
@@ -918,8 +918,8 @@ exports.dangerResetHistory = async (req, res) => {
     if ((confirmation || "").trim() !== "DELETE ALL HISTORY") {
       return res.status(400).render("admin-danger-reset", {
         page: "danger",
-        pageTitle: "Reset History",
-        error: "Confirmation phrase did not match 'DELETE ALL HISTORY'."
+        pageTitle: "Reset session history",
+        error: "The words typed are not DELETE ALL HISTORY. Nothing was deleted."
       });
     }
 
@@ -937,8 +937,8 @@ exports.dangerResetHistory = async (req, res) => {
     if (!passwordMatches) {
       return res.status(403).render("admin-danger-reset", {
         page: "danger",
-        pageTitle: "Reset History",
-        error: "Incorrect administrator password."
+        pageTitle: "Reset session history",
+        error: "That password is not right. Nothing was deleted."
       });
     }
 
@@ -957,7 +957,7 @@ exports.dangerResetHistory = async (req, res) => {
 
     res.render("admin-danger-reset-complete", {
       page: "danger",
-      pageTitle: "Reset Complete",
+      pageTitle: "Session history deleted",
       isAdminPage: true,
       pageCSS: "admin.css"
     });
@@ -970,7 +970,7 @@ exports.dangerResetHistory = async (req, res) => {
 function renderDownloadBackup(res, status, error) {
   return res.status(status).render("admin-download-backup", {
     page: "backup",
-    pageTitle: "Download Backup",
+    pageTitle: "Download a backup",
     isAdminPage: true,
     pageCSS: "admin.css",
     error: error || null
@@ -1010,7 +1010,7 @@ function renderImportSessions(res, status, locals = {}) {
     notice: null,
     ...locals,
     page: "import-sessions",
-    pageTitle: "Import Past Sessions"
+    pageTitle: "Import past sessions"
   });
 }
 

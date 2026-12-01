@@ -137,11 +137,11 @@ test("P5.7: on tablets the phone-only rules leave the live-stream studio alone",
   assert.match(native, /html body:has\(\.ls-studio-wrap\) #mobileBottomCapsule\.native-bottom-nav\.mobile-bottom-capsule/);
 });
 
-test("P5.4 and P5.9: the admin error page uses the classes admin.css styles, and its --adm-* names exist", () => {
+test("P5.4 and P5.9: the admin error page is a Sandhya state card (redesign R4.5), and admin.css's --adm-* names exist", () => {
   const view = read("views/admin-error.ejs");
-  assert.match(view, /class="admin-card adm-error-card"/);
-  assert.match(view, /class="adm-error-code"/);
-  assert.match(view, /class="adm-error-title"/);
+  assert.match(view, /<div class="sd-chrome sd-page sd-state" data-testid="admin-error">/);
+  assert.match(view, /<h1 class="sd-title-3" data-role="error-title">/);
+  assert.doesNotMatch(view, /\sstyle="|\son[a-z]+=/, "no inline style or handler");
   const admin = read("public/css/admin.css");
   for (const token of ["--adm-ink: var(--text);", "--adm-muted: var(--ink-soft);", "--adm-border: var(--border);", "--adm-card-bg: var(--surface);"]) {
     assert.ok(admin.includes(token), token);

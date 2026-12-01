@@ -294,3 +294,37 @@ html body.admin-page table.sd-table tbody td {
 html body.admin-page table.sd-table tbody tr:hover td {
   background: var(--sd-surface-2) !important;
 }
+
+/* Below 720 px a .sd-table is one card per row with each cell's column name beside it (components.css). style.css
+   still styles every table cell on a phone (a label placed absolutely over a 40% gutter); on an admin page the
+   .sd-table cells keep Sandhya's layout instead (the recording's starts stay a table: admin.css). */
+@media (max-width: 719px) {
+  html body.admin-page table.sd-table:not(.sd-console__stamps) tbody td {
+    position: static !important;
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: var(--sd-space-4) !important;
+    padding: var(--sd-space-2) 0 !important;
+    text-align: right !important;
+  }
+
+  html body.admin-page table.sd-table:not(.sd-console__stamps) tbody td::before {
+    position: static !important;
+    flex: none !important;
+    width: auto !important;
+    color: var(--sd-ink-2) !important;
+    font-size: var(--sd-text-xs) !important;
+    font-weight: 800 !important;
+    text-align: left !important;
+    text-transform: none !important;
+  }
+
+  html body.admin-page table.sd-table:not(.sd-console__stamps) tbody td:last-child {
+    border-bottom: 0 !important;
+  }
+
+  html body.admin-page table.sd-table:not(.sd-console__stamps) tbody tr:hover td {
+    background: transparent !important;
+  }
+}

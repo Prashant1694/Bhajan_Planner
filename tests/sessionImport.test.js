@@ -254,7 +254,7 @@ test("only super admins can open or post the import page", async () => {
   const superAdmin = await login(process.env.SUPER_ADMIN_USER, process.env.SUPER_ADMIN_PASS);
   const page = await superAdmin.agent.get("/admin/import-sessions");
   assert.equal(page.status, 200);
-  assert.match(page.text, /Preview Import/);
+  assert.match(page.text, /Preview the import/);
 });
 
 test("the preview writes nothing and does not re-run the database start-up", async () => {
@@ -319,7 +319,7 @@ test("a date that already has bhajans is kept unless the admin chooses to replac
   const auth = await login(process.env.SUPER_ADMIN_USER, process.env.SUPER_ADMIN_PASS);
 
   const preview = await post(auth, { step: "preview", raw_text: text });
-  assert.match(preview.text, /already has 1 bhajan\(s\) saved/);
+  assert.match(preview.text, /already has 1 bhajan saved/);
   assert.equal(hidden(preview.text, "replace_dates"), date);
   const fingerprint = hidden(preview.text, "fingerprint");
 

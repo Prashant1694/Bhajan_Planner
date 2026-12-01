@@ -1,19 +1,24 @@
-<div class="adm-error-wrap">
-  <div class="admin-card adm-error-card">
-    <div class="adm-error-code"><%= typeof statusCode !== 'undefined' ? statusCode : 403 %></div>
-    <h1 class="adm-error-title"><%= typeof errorTitle !== 'undefined' ? errorTitle : 'Access Restricted' %></h1>
-    <p class="adm-error-message">
-      <%= typeof errorMessage !== 'undefined' ? errorMessage : 'You do not have permission to view this section.' %>
-    </p>
-    <p class="adm-error-code-hint">
-      <%= typeof technicalDetail !== 'undefined' ? technicalDetail : 'Forbidden: Super Admin access required' %>
-    </p>
-    <div class="adm-error-actions">
-      <a href="<%= typeof backUrl !== 'undefined' ? backUrl : '/admin' %>" class="button button-confirm">
-        &larr; Return to Admin Dashboard
-      </a>
-      <a href="/" class="button secondary">Public Home</a>
+<%#
+  The admin side's error page (redesign R4.5): what happened in plain words and the way back, on Sandhya like the
+  app's own error page (views/error.ejs), inside the admin frame. No script, inline handler or style.
+%>
+<%
+  const code = typeof statusCode !== "undefined" ? statusCode : 403;
+  const title = typeof errorTitle !== "undefined" && errorTitle ? errorTitle : "Super admins only";
+  const message = typeof errorMessage !== "undefined" && errorMessage ? errorMessage : "This part of the admin pages is for super admins.";
+  const back = typeof backUrl !== "undefined" && backUrl ? backUrl : "/admin";
+  // The icon helper is the app's (app.locals); a page answered by a bare app (a test's) goes without it.
+  const stateIcon = typeof icon === "function" ? icon(code === 403 ? "shield" : "alert") : "";
+%>
+<div class="sd-chrome sd-page sd-state" data-testid="admin-error">
+  <div class="sd-card sd-empty sd-state__card">
+    <span class="sd-empty__icon sd-state__icon--warn" aria-hidden="true"><%- stateIcon %></span>
+    <h1 class="sd-title-3" data-role="error-title"><%= title %></h1>
+    <p class="sd-state__message" data-role="error-message"><%= message %></p>
+    <p class="sd-caption">Error <%= code %></p>
+    <div class="sd-state__actions">
+      <a href="<%= back %>" class="sd-btn sd-btn--primary" data-role="error-back"><%= back === "/admin" ? "Back to Sessions" : "Go back" %></a>
+      <a href="/" class="sd-btn sd-btn--ghost" data-role="error-home">The singers' app</a>
     </div>
   </div>
 </div>
-
