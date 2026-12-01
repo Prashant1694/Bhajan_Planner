@@ -51,13 +51,12 @@ test("R5: the studio page has no inline script or handler; its start-up data is 
   assert.match(studio, /document\.getElementById\("lsStudioBoot"\)/);
 });
 
-test("R5: Swami's photo is the free Brindavan cut-out, credited; the header folds by itself on the DAW tab and short screens", () => {
+test("R5: Swami's photo is the studio's own portrait (R7.1, the user's decision); the header folds by itself on the DAW tab and short screens", () => {
   const view = read("views/admin-live-stream.ejs");
   const css = read("public/css/live-stream-studio.css");
-  assert.match(view, /<source type="image\/avif" srcset="\/images\/swami\/brindavan-320\.avif 320w, \/images\/swami\/brindavan-640\.avif 640w"/);
-  assert.match(view, /alt="Sri Sathya Sai Baba in his orange robe, smiling, both hands raised" id="lsAuthenticSwamiImg"/);
+  assert.match(view, /<img src="\/images\/studio\/swami-colour\.webp" alt="Bhagawan Sri Sathya Sai Baba, smiling" id="lsAuthenticSwamiImg"/);
   const credits = JSON.parse(read("public/images/swami/credits.json"));
-  assert.ok(credits.photos.find((p) => p.id === "brindavan").usedOn.some((u) => /Live Studio/.test(u)), "credited as used in the studio");
+  assert.ok(!credits.photos.find((p) => p.id === "brindavan").usedOn.some((u) => /Live Studio/.test(u)), "the Brindavan photo is not in the studio");
   assert.match(css, /\.ls-studio-wrap:has\(#lsTabDawBtn\.is-active\) \.ls-header-art,/);
   assert.match(css, /@media \(max-height: 800px\) \{\s*\.ls-studio-wrap \{\s*--ls-header-h: 62px;/);
 });

@@ -1485,16 +1485,19 @@ a.sd-plan__title:hover {
   -webkit-line-clamp: 2;
 }
 
-/* The list, with the A-Z index beside it. */
+/* The list, with the A-Z index inside its right edge (R7.1): the card is as wide as the search above it, and its rows
+   leave a strip free for the index, which shows only once all of it fits on screen. */
 .sd-bank__body {
+  --sd-az-w: 26px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) var(--sd-az-w);
   align-items: start;
-  gap: var(--sd-space-1);
 }
 
 .sd-bank__list {
-  grid-column: 1;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  padding-right: var(--sd-az-w);
 }
 
 /* A row the index jumps to lands below the search. */
@@ -1544,11 +1547,15 @@ a.sd-plan__title:hover {
   cursor: pointer;
 }
 
-/* The index sits beside the list and stays in view; slide a finger along it to run through the letters. */
+/* The index stays in view over the list's free strip; slide a finger along it to run through the letters. */
 .sd-bank__az {
   position: sticky;
   top: calc(var(--sd-space-16) + var(--sd-space-2));
-  margin-right: calc(-1 * var(--sd-space-3));
+  z-index: var(--sd-z-raised);
+  grid-column: 2;
+  grid-row: 1;
+  width: var(--sd-az-w);
+  padding-inline: 0;
   touch-action: none;
   user-select: none;
   transition: opacity var(--sd-dur-2) var(--sd-ease);
@@ -1563,7 +1570,8 @@ a.sd-plan__title:hover {
 .sd-bank__az button {
   display: grid;
   place-items: center;
-  min-width: 24px;
+  width: 100%;
+  min-width: 0;
   height: var(--sd-az-h, 20px);
   min-height: 0;
   padding: 0;

@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.78";
+const CACHE_VERSION = "v6.79";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -31,10 +31,10 @@ const PRECACHE_URLS = [
   "/fonts/cormorant-garamond-v21-latin.woff2",
   "/css/sandhya/fonts.css?v=1",
   "/css/sandhya/tokens.css?v=5",
-  "/css/sandhya/base.css?v=3",
+  "/css/sandhya/base.css?v=4",
   "/css/sandhya/components.css?v=4",
   "/css/sandhya/shell.css?v=6",
-  "/css/sandhya/pages/singer.css?v=15",
+  "/css/sandhya/pages/singer.css?v=16",
   "/css/print.css?v=2",
   "/images/icons.svg?v=2",
   "/js/ui/theme-init.js?v=3",

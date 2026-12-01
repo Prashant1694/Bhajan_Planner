@@ -1181,9 +1181,9 @@ top right.
   sliders, curves, DAW clips). LED meters; slider fills follow the value.
 - **DAW.** Icon transport with a large play button, timecode readout, rounded clips and a glowing playhead,
   track headers aligned with the lanes (they were 2-6 px off), two toolbar rows on a 1366 px screen.
-- **Artwork** (`public/images/studio/`). (Since the app redesign's R5 the header shows the free Brindavan photo
-  the rest of the app uses; the portrait below, its sources and `make_portrait.py` / `segment_regions.py` were
-  removed in R6.2, because the photo it was made from is not free to use. They are in the git history.)
+- **Artwork** (`public/images/studio/`). (The app redesign's R5 showed the free Brindavan photo here and R6.2
+  removed the portrait below; on 2026-12-01 the user had the portrait restored and kept in the header, R7.1. Its
+  sources and `make_portrait.py` / `segment_regions.py` stay out of the repo; they are in the git history.)
   `swami-colour.webp`: the first portrait of the redesign, which the user chose again after trying two other
   photos, refined: the black-and-white photo of Swami smiling down
   at the small disc in his hands, cut out with rembg's `birefnet-portrait` soft matte (the first version's

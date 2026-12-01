@@ -2270,13 +2270,13 @@ test("Phase 11: Cosmic Devotional Studio UI — free Swami photo, sky art, 2-tra
   const studioSrc = studioSource();
   const dawUiSrc = dawSource();
 
-  // 1. The header shows the free Brindavan photo (redesign R5); the earlier portrait, the photos it and the mandir art
-  //    were made from (not free to use) and the portrait's sources and scripts are gone from the repo (R6.2). The sky
-  //    textures and the clouds' script stay.
+  // 1. The header shows the studio's own colour portrait (restored and kept by the user's decision, 2026-12-01); the
+  //    photos it and the mandir art were made from and the portrait's sources and scripts stay out of the repo (R6.2).
+  //    The sky textures and the clouds' script stay.
+  assert.ok(fs.existsSync(path.join(ROOT, "public/images/studio/swami-colour.webp")), "the studio's portrait");
   for (const gone of [
     "public/images/studio-swami-authentic.jpg",
     "public/images/studio-mandir-authentic.png",
-    "public/images/studio/swami-colour.webp",
     "scripts/studio-art/sources",
     "scripts/studio-art/make_portrait.py",
     "scripts/studio-art/segment_regions.py"
@@ -2327,9 +2327,9 @@ test("Phase 11: Cosmic Devotional Studio UI — free Swami photo, sky art, 2-tra
   });
   assert.equal(ejsSrc.includes("ls-cosmic-appnav"), false, "Website top navigation bar must be removed from Studio header");
   assert.equal(ejsSrc.includes('href="/master-bank"'), false, "Website nav links must not appear in Studio header");
-  // Swami's photo is the free Brindavan cut-out the app uses everywhere (redesign R5; public/images/swami/credits.json).
-  assert.ok(ejsSrc.includes('srcset="/images/swami/brindavan-320.webp 320w, /images/swami/brindavan-640.webp 640w"'));
-  assert.equal(ejsSrc.includes("/images/studio/swami-colour.webp"), false, "the earlier portrait (not a free photo) is not shown");
+  // Swami's photo is the studio's own colour portrait (restored by the user's decision, 2026-12-01).
+  assert.ok(ejsSrc.includes('<img src="/images/studio/swami-colour.webp" alt="Bhagawan Sri Sathya Sai Baba, smiling" id="lsAuthenticSwamiImg"'));
+  assert.equal(ejsSrc.includes("/images/swami/brindavan-"), false, "not the app's Brindavan cut-out");
   assert.equal(/ls-art-mandir|mandir-gold|--studio-mandir/.test(ejsSrc + cssSrc), false, "The header has no mandir image");
   assert.equal(ejsSrc.includes("data-studio-cosmic"), false, "The studio follows the page theme: night sky (dark) or sunrise (light)");
   assert.equal(/id="lsStudioThemeToggleBtn"[^>]*\shidden/.test(ejsSrc), false, "The studio has its own light / dark switch");

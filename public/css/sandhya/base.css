@@ -200,10 +200,9 @@ p {
   letter-spacing: inherit;
 }
 
-.sd-root :where(ul, ol)[role="list"],
-.sd-root .sd-plain-list,
-.sd-chrome :where(ul, ol)[role="list"],
-.sd-chrome .sd-plain-list {
+/* A reset weighs nothing (:where): a list's own class keeps the padding it asks for (the What's New points had none,
+   so their tint ended at the words; R7.1). */
+:where(.sd-root, .sd-chrome) :where(ul[role="list"], ol[role="list"], .sd-plain-list) {
   list-style: none;
   padding: 0;
 }
