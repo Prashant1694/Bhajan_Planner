@@ -464,7 +464,7 @@
 
   function spriteIcon(name, size) {
     const use = document.querySelector('use[href*="icons.svg"]');
-    const sprite = use ? use.getAttribute("href").split("#")[0] : "/images/icons.svg?v=7";
+    const sprite = use ? use.getAttribute("href").split("#")[0] : "/images/icons.svg?v=8";
     return (
       `<svg class="sd-icon" width="${size}" height="${size}" aria-hidden="true" focusable="false" fill="none" ` +
       `stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="${sprite}#${name}"></use></svg>`

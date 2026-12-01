@@ -25,6 +25,7 @@
   const ART = {
     ganesha: "/images/deities/ganesha.webp?v=1",
     sarvadharma: "/images/deities/sarvadharma.webp?v=1",
+    guru: "/images/deities/guru.webp?v=1",
     sai: "/images/deities/sai.webp?v=1",
     shiva: "/images/deities/shiva.webp?v=1",
     narayana: "/images/deities/narayana.webp?v=1",
@@ -333,7 +334,7 @@
     if (art) {
       // A tile that showed a picture and now shows a line emblem: the sprite icon comes back.
       const anyUse = document.querySelector('use[href*="icons.svg"]');
-      const sprite = anyUse ? anyUse.getAttribute("href").split("#")[0] : "/images/icons.svg?v=7";
+      const sprite = anyUse ? anyUse.getAttribute("href").split("#")[0] : "/images/icons.svg?v=8";
       tile.textContent = "";
       const ns = "http://www.w3.org/2000/svg";
       const svg = document.createElementNS(ns, "svg");

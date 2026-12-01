@@ -139,7 +139,7 @@ test("R0.4: the files the frame links are served", async () => {
     ["/css/sandhya/pages/design.css?v=1", /text\/css/],
     ["/js/ui/theme-init.js?v=1", /javascript/],
     ["/js/ui/ui.js?v=1", /javascript/],
-    ["/images/icons.svg?v=7", /image\/svg\+xml/],
+    ["/images/icons.svg?v=8", /image\/svg\+xml/],
     ["/fonts/plus-jakarta-sans-v12-latin.woff2", /font\/woff2/],
     ["/fonts/cormorant-garamond-v21-latin.woff2", /font\/woff2/]
   ];

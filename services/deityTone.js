@@ -3,9 +3,9 @@
 // - deityTone: the colour (redesign R2.5): Sai saffron, Krishna blue, Shiva teal, Devi rose, Rama green, Ganesha gold,
 //   the rest violet (tokens.css --sd-deity-*, used as sd-tone-<tone>, sd-dot-<tone> and sd-deity--<tone>).
 // - deityKey: the deity's tile (R7.2), where it used to show the first letter: the user's own picture of that deity
-//   where they gave one (DEITY_ART: Ganesha, Sarva Dharma, Sai, Shiva, Narayana, Krishna, Hanuman, Rama, Mata), else
-//   a line emblem from public/images/icons.svg "deity-<key>" in the deity's colour on a soft tint: the lamp for Guru,
-//   the vel for Subrahmanya, Vitthala on his brick, a flame for any other.
+//   where they gave one (DEITY_ART: Ganesha, Sarva Dharma, Guru, Sai, Shiva, Narayana, Krishna, Hanuman, Rama,
+//   Mata), else a line emblem from public/images/icons.svg "deity-<key>" in the deity's colour on a soft tint: the vel
+//   for Subrahmanya, Vitthala on his brick, a flame for any other.
 // A bhajan for several deities takes the first one named.
 "use strict";
 
@@ -42,10 +42,12 @@ const DEITY_KEYS = ["ganesha", "sarvadharma", "guru", "sai", "subrahmanya", "shi
 // wall carried on a little at the sides); Hanuman's leap; Shiva in meditation (the crescent, the trident and the
 // damaru); Rama drawing the bow (the poster's words left out, and the faint numeral 7 behind him set back to the
 // purple ground); Mata's crown, face and trishul (the two top corners, outside her round glow, take the glow's
-// colours). public/js/songbook.js holds the same list (a test checks).
+// colours); Guru: the guru blessing a kneeling disciple, the sun behind his head (cut closer, so the two read in a
+// small tile). public/js/songbook.js holds the same list (a test checks).
 const DEITY_ART = {
   ganesha: "/images/deities/ganesha.webp?v=1",
   sarvadharma: "/images/deities/sarvadharma.webp?v=1",
+  guru: "/images/deities/guru.webp?v=1",
   sai: "/images/deities/sai.webp?v=1",
   shiva: "/images/deities/shiva.webp?v=1",
   narayana: "/images/deities/narayana.webp?v=1",

@@ -710,7 +710,7 @@ test("R7.2 follow-up: the deities' tiles are the user's own pictures, as given, 
   const path = require("node:path");
   const vm = require("node:vm");
   const { DEITY_ART } = require("../services/deityTone");
-  assert.deepEqual(Object.keys(DEITY_ART), ["ganesha", "sarvadharma", "sai", "shiva", "narayana", "krishna", "hanuman", "rama", "devi"]);
+  assert.deepEqual(Object.keys(DEITY_ART), ["ganesha", "sarvadharma", "guru", "sai", "shiva", "narayana", "krishna", "hanuman", "rama", "devi"]);
   const sw = fs.readFileSync(path.join(__dirname, "..", "public", "sw.js"), "utf8");
   for (const [k, src] of Object.entries(DEITY_ART)) {
     assert.match(src, new RegExp("^/images/deities/" + k + "\\.webp\\?v=\\d+$"), k);
@@ -735,7 +735,8 @@ test("R7.2 follow-up: the deities' tiles are the user's own pictures, as given, 
   assert.equal(app.locals.deityEmblem("Shiva"), img("shiva"));
   assert.equal(app.locals.deityEmblem("Raghunatha"), img("rama"), "another of Rama's names");
   assert.equal(app.locals.deityEmblem("Durga"), img("devi"), "Mata, by another name");
-  assert.match(app.locals.deityEmblem("Guru"), /<svg class="sd-icon"[^>]*><use href="[^"]+#deity-guru"><\/use><\/svg>/, "the others as before");
+  assert.equal(app.locals.deityEmblem("Guru"), img("guru"));
+  assert.match(app.locals.deityEmblem("Pandurang"), /<svg class="sd-icon"[^>]*><use href="[^"]+#deity-vitthala"><\/use><\/svg>/, "the others as before");
 
   const MasterBhajan = require("../models/MasterBhajan");
   const { invalidateMasterCache } = require("../services/catalogCache");
