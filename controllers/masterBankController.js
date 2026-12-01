@@ -365,7 +365,6 @@ exports.showArchivedMasterBank = async (req, res) => {
     res.render("admin-archived-master", {
       pageTitle: "Archived bhajans",
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "archived-master",
       bhajans: bhajansWithRefs,
       totalCount,

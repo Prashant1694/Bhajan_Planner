@@ -290,10 +290,8 @@ test("FEAT-05, DEBT-03 & DEBT-04: Offline SW caching, CSS @layer & !important ra
   assert.ok(!sw.includes('"/api/singer/songbook"'), "Private per-singer songbook must not be cached in SW");
 
   const styleCss = fs.readFileSync(path.join(__dirname, "../public/css/style.css"), "utf8");
-  const adminCss = fs.readFileSync(path.join(__dirname, "../public/css/admin.css"), "utf8");
   assert.ok(styleCss.includes("@layer base, components, layout, overrides;"));
-  assert.ok(adminCss.includes("@layer base, components, layout, overrides;"));
-  assert.ok(!/^\s*\.topbar-(left|right)\s*\{/m.test(adminCss), "Dead topbar-left/right rules removed");
+  assert.equal(fs.existsSync(path.join(__dirname, "../public/css/admin.css")), false, "the old admin.css is gone (redesign R6.2)");
 
   // !important ceiling ratchet across CSS directory
   const cssDir = path.join(__dirname, "../public/css");

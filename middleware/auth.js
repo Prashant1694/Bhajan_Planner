@@ -195,7 +195,6 @@ const requireSuperAdmin = async (req, res, next) => {
         technicalDetail: "Forbidden: Super Admin access required",
         backUrl: "/admin",
         isAdminPage: true,
-        pageCSS: "admin.css",
         pageTitle: "Super admins only"
       },
       (renderErr, html) => {
@@ -253,7 +252,6 @@ const requireRecentSignIn = (req, res, next) => {
       technicalDetail: "Recent sign-in required",
       backUrl: "/admin/admin-users",
       isAdminPage: true,
-      pageCSS: "admin.css",
       pageTitle: "Sign in again"
     },
     (renderErr, html) => res.status(403).send(renderErr ? "Please sign in again to change admin accounts." : html)

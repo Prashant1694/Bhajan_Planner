@@ -102,7 +102,6 @@ function sendError(req, res, status, options = {}) {
   };
   if (admin && req.session && req.session.admin) {
     locals.isAdminPage = true;
-    locals.pageCSS = "admin.css";
   }
   if (typeof res.render !== "function") return res.status(status).send(`${errorTitle}. ${errorMessage}`);
   // An error answered before the usual middleware ran (an expired form token) still gets a whole page.

@@ -385,7 +385,6 @@ exports.showAnalytics = async (req, res) => {
       ...analyticsCache,
       pageTitle: "Analytics",
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "analytics"
     });
   } catch (error) {

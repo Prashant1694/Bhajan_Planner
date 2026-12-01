@@ -29,7 +29,6 @@ exports.listAdmins = async (req, res) => {
       pageTitle: "Administrators",
       currentAdmin: req.session.admin,
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "admin-users"
     });
   } catch (error) {
@@ -45,7 +44,6 @@ exports.showCreateForm = async (req, res) => {
       singers,
       error: null,
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "admin-users"
     });
   } catch (err) {
@@ -55,7 +53,6 @@ exports.showCreateForm = async (req, res) => {
       singers: [],
       error: err.message,
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "admin-users"
     });
   }
@@ -73,7 +70,6 @@ exports.createAdmin = async (req, res) => {
       singers,
       error: error.message,
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "admin-users"
     });
   }
@@ -89,7 +85,6 @@ exports.showEditForm = async (req, res) => {
       singers,
       error: null,
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "admin-users"
     });
   } catch {
@@ -120,7 +115,6 @@ exports.updateAdmin = async (req, res) => {
         singers,
         error: error.message,
         isAdminPage: true,
-        pageCSS: "admin.css",
         page: "admin-users"
       });
     } catch {
@@ -159,7 +153,6 @@ exports.showResetPasswordForm = async (req, res) => {
       admin,
       error: null,
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "admin-users"
     });
   } catch {
@@ -179,7 +172,6 @@ exports.resetPassword = async (req, res) => {
       admin,
       error: error.message,
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "admin-users"
     });
   }

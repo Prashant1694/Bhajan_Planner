@@ -4,13 +4,55 @@
    from the scale, !important only in reduced motion (tests/sandhyaTokens.test.js). */
 
 /* ---------- The frame ---------- */
+/* ---------- The frame's structure (R6.2: it was in the old admin.css) ---------- */
+/* The admin pages fill the window: no page margin around the frame (style.css gives every body one), and only the
+   frame's own parts scroll. */
+body.admin-page {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--sd-bg);
+  color: var(--sd-ink);
+}
+
+/* The sidebar and the page side by side, the whole window high; the page area scrolls on its own. */
+.sd-admin {
+  display: flex;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.sd-admin__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.sd-admin__main .page-body {
+  flex: 1;
+  width: 100%;
+  max-width: 100%;
+  padding: 28px var(--sd-space-8) 52px;
+  overflow-x: hidden;
+}
+
+@media (max-width: 768px) {
+  .sd-admin__main .page-body {
+    padding: var(--sd-space-4) 14px var(--sd-space-12);
+  }
+}
+
 /* The page area takes Sandhya's background; the pages not yet rebuilt keep their own cards inside it. */
 .sd-admin__main {
   background: var(--sd-bg);
   color: var(--sd-ink);
 }
 
-/* (admin.css paints the page area in Night with its old colour: the frame's shows through.) */
 .sd-admin__main .page-body {
   background: transparent;
 }

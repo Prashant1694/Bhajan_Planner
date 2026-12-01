@@ -127,7 +127,6 @@ exports.showSingers = async (req, res) => {
       pageTitle: "Singers Directory",
       initialSearch: String(req.query.search || "").trim().slice(0, 80),
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "singers",
       pinResetSuccess: req.query.pin_reset === "success",
       pinSetSuccess: req.query.pin_set === "success",

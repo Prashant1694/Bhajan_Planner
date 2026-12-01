@@ -90,9 +90,9 @@ test("P5.9: the names admin.css defines for text and surfaces are defined for sh
 test("P5.10: a table cell without a label has no empty label gutter on phones; admin pages fit the visible screen", () => {
   const style = read("public/css/style.css");
   assert.match(style, /td:where\(:not\(\[data-label\]\)\)\s*\{\s*padding-left: 0;/);
-  const admin = read("public/css/admin.css");
-  assert.match(admin, /\.admin-layout \{\s*display: flex;\s*height: 100vh;\s*height: 100dvh;/);
-  assert.match(admin, /height: 100vh;\s*height: 100dvh;\s*min-width: 0;/);
+  // The admin frame fits the visible screen: its rules are Sandhya's since the old admin.css went (redesign R6.2).
+  const admin = read("public/css/sandhya/pages/admin.css");
+  assert.match(admin, /\.sd-admin \{\s*display: flex;\s*width: 100%;\s*height: 100vh;\s*height: 100dvh;\s*overflow: hidden;/);
 });
 
 test("P5.8: dialogs that open by display move to <body> when they open, and count as open while they show", () => {
@@ -137,15 +137,12 @@ test("P5.7: on tablets the phone-only rules leave the live-stream studio alone",
   assert.match(native, /html body:has\(\.ls-studio-wrap\) #mobileBottomCapsule\.native-bottom-nav\.mobile-bottom-capsule/);
 });
 
-test("P5.4 and P5.9: the admin error page is a Sandhya state card (redesign R4.5), and admin.css's --adm-* names exist", () => {
+test("P5.4 and P5.9: the admin error page is a Sandhya state card (redesign R4.5); the old admin.css is gone (R6.2)", () => {
   const view = read("views/admin-error.ejs");
   assert.match(view, /<div class="sd-chrome sd-page sd-state" data-testid="admin-error">/);
   assert.match(view, /<h1 class="sd-title-3" data-role="error-title">/);
   assert.doesNotMatch(view, /\sstyle="|\son[a-z]+=/, "no inline style or handler");
-  const admin = read("public/css/admin.css");
-  for (const token of ["--adm-ink: var(--text);", "--adm-muted: var(--ink-soft);", "--adm-border: var(--border);", "--adm-card-bg: var(--surface);"]) {
-    assert.ok(admin.includes(token), token);
-  }
+  assert.equal(fs.existsSync(path.join(ROOT, "public/css/admin.css")), false, "the old admin.css is gone");
 });
 
 test("P5.3: literal colours in inline styles do not grow (they ignore dark mode; move them to classes with tokens)", () => {
@@ -166,15 +163,14 @@ test("P5.12: the dead rules of old designs are gone and stay gone", () => {
   for (const gone of [".launcher-card", ".bank-top-nav", ".zen-devotee-bar", ".app-hero-banner", ".featured-card", ".conduct-header"]) {
     assert.ok(!style.includes(`${gone} {`) && !style.includes(`${gone},`), `${gone} is not in style.css`);
   }
-  const admin = read("public/css/admin.css");
-  assert.ok(!admin.includes(".admin-user-cell {"), ".admin-user-cell is not in admin.css");
-  assert.ok(!admin.includes(".adm-missing-match-lbl"), "the Missing Catcher's old match rows are not in admin.css");
+  // The old admin.css went with them (redesign R6.2).
+  assert.equal(fs.existsSync(path.join(ROOT, "public/css/admin.css")), false);
 });
 
-test("P5.4: the Activity Monitor's table cells are styled", () => {
-  const admin = read("public/css/admin.css");
-  for (const cls of [".adm-act-avatar", ".adm-act-role-pill", ".adm-act-method", ".adm-act-section-badge", ".adm-act-ip"]) {
-    assert.ok(admin.includes(`body.admin-page ${cls} {`), `${cls} has a rule`);
+test("P5.4: the Activity page's rows are styled (Sandhya since redesign R4.4)", () => {
+  const admin = read("public/css/sandhya/pages/admin.css");
+  for (const cls of [".sd-activity-admin__row", ".sd-activity-admin__what", ".sd-activity-admin__when", ".sd-activity-admin__pages"]) {
+    assert.ok(admin.includes(cls), `${cls} has a rule`);
   }
 });
 

@@ -68,11 +68,9 @@
     <link rel="stylesheet" href="/css/loading.css?v=6.6">
   <% } %>
 
-  <% if (typeof isAdminPage !== "undefined" && isAdminPage) { %>
-    <link rel="stylesheet" href="/css/admin.css?v=6.9">
-  <% } %>
 
-  <% if (pageCSS && (!(typeof isAdminPage !== "undefined" && isAdminPage) || pageCSS !== "admin.css")) { %>
+  <%# A page's own old sheet (the studio's); the old admin.css is gone (R6.2). %>
+  <% if (pageCSS && pageCSS !== "admin.css") { %>
     <link rel="stylesheet" href="/css/<%= pageCSS %>?v=6.13<%= typeof pageCSSRev !== "undefined" && pageCSSRev ? "&r=" + pageCSSRev : "" %>">
   <% } %>
 
@@ -90,7 +88,7 @@
   <link rel="stylesheet" href="/css/sandhya/components.css?v=2">
   <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=13">
   <% if (isAuthAdmin) { %>
-  <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=8">
+  <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=9">
   <% } %>
   <link rel="stylesheet" href="/css/print.css?v=1" media="print">
 

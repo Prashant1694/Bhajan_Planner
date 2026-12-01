@@ -292,7 +292,6 @@ exports.sessionView = async (req, res) => {
         technicalDetail: "Invalid session_date parameter",
         backUrl: "/admin",
         isAdminPage: true,
-        pageCSS: "admin.css",
         pageTitle: "Not a session date"
       });
     }
@@ -584,7 +583,6 @@ exports.sessionView = async (req, res) => {
       recentSessions,
       pageTitle: `Session · ${humanDate || date}`,
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "sessions"
     });
   } catch (error) {
@@ -604,7 +602,6 @@ exports.editSubmissionForm = async (req, res) => {
         technicalDetail: "Entry not found",
         backUrl: "/admin",
         isAdminPage: true,
-        pageCSS: "admin.css",
         pageTitle: "Entry not found"
       });
     }
@@ -613,7 +610,6 @@ exports.editSubmissionForm = async (req, res) => {
       error: null,
       pageTitle: "Edit the entry",
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "sessions"
     });
   } catch (error) {
@@ -632,7 +628,6 @@ exports.updateSubmission = async (req, res) => {
         technicalDetail: "Entry not found",
         backUrl: "/admin",
         isAdminPage: true,
-        pageCSS: "admin.css",
         pageTitle: "Entry not found"
       });
     }
@@ -655,7 +650,6 @@ exports.updateSubmission = async (req, res) => {
         error: validation.errors.join(" "),
         pageTitle: "Edit the entry",
         isAdminPage: true,
-        pageCSS: "admin.css",
         page: "sessions"
       });
     }
@@ -728,7 +722,6 @@ exports.showRules = async (req, res) => {
       date,
       pageTitle: date === "default" ? "Deity rules" : `Deity rules for ${date}`,
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "rules"
     });
   } catch (error) {
@@ -959,7 +952,6 @@ exports.dangerResetHistory = async (req, res) => {
       page: "danger",
       pageTitle: "Session history deleted",
       isAdminPage: true,
-      pageCSS: "admin.css"
     });
   } catch (error) {
     console.error("dangerResetHistory error:", error);
@@ -972,7 +964,6 @@ function renderDownloadBackup(res, status, error) {
     page: "backup",
     pageTitle: "Download a backup",
     isAdminPage: true,
-    pageCSS: "admin.css",
     error: error || null
   });
 }

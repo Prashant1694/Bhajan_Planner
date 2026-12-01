@@ -128,7 +128,6 @@ exports.showActivityLogs = async (req, res) => {
       currentAdmin: req.session.admin,
       pageTitle: "Activity",
       isAdminPage: true,
-      pageCSS: "admin.css",
       page: "activity"
     });
   } catch (error) {
@@ -176,7 +175,6 @@ exports.showAuditLog = async (req, res) => {
       page: "audit",
       pageTitle: "Audit log",
       isAdminPage: true,
-      pageCSS: "admin.css"
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showAuditLog error:`, error);
