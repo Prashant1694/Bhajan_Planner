@@ -6,7 +6,7 @@
 [![PWA Ready](https://img.shields.io/badge/PWA-Offline--Enabled-5A0FC8?style=for-the-badge&logo=pwa&logoColor=white)](#-pwa--offline-capabilities)
 [![Security Hardened](https://img.shields.io/badge/Security-Enterprise--Grade-10b981?style=for-the-badge&logo=shield&logoColor=white)](#-security-architecture)
 [![Deploy on Railway](https://img.shields.io/badge/Deploy-Railway-0B0D0E?style=for-the-badge&logo=railway&logoColor=white)](#-deployment-railway)
-[![License: ISC](https://img.shields.io/badge/License-ISC-blue?style=for-the-badge)](package.json)
+[![License: All rights reserved](https://img.shields.io/badge/License-All%20rights%20reserved-blue?style=for-the-badge)](LICENSE)
 
 > A modern, ultra-fast, security-hardened Progressive Web Application (PWA) engineered with native-first ergonomics, micro-haptics, and instant zero-reload tab switching for scheduling and curating devotional bhajan sessions for the **Sri Sathya Sai Seva Organisation, Gandhinagar**.
 
@@ -370,8 +370,12 @@ Logs are one JSON line per entry (Railway shows their levels and fields); `LOG_P
 
 ## 📄 License
 
-No licence has been chosen for this app, so none is granted and there is no licence file. (`package.json` said
-"ISC", npm's default, which was never a choice.)
+Copyright © 2025–2026 Prashant Bhatt and Soham Bhatt. All rights reserved. Created and managed by Prashant Bhatt
+and Soham Bhatt, and given to the Sri Sathya Sai Seva Organisation, Gandhinagar, which may use, run and change it for
+its own seva. No one else may copy, change, publish or sell it without the creators' written permission; that the
+code can be read here grants no permission to use it. The full terms, and what they do not cover (the Organisation's
+name and emblem, Swami's photos and the deity pictures, the bhajans, the fonts and the libraries), are in
+[LICENSE](LICENSE).
 
 ---
 

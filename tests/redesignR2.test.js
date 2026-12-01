@@ -747,3 +747,26 @@ test("R7.2 follow-up: the deities' tiles are the user's own pictures, as given, 
   await MasterBhajan.destroy({ where: { id: b.id } });
   invalidateMasterCache();
 });
+
+test("The app's copyright: the About page names its creators and SSSSO Gandhinagar's right to use it; LICENSE says it in full", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const page = (await request(app).get("/about").set("X-App-Shell", "1")).text;
+  const at = page.indexOf('data-testid="about-copyright"');
+  assert.ok(at > 0 && at < page.indexOf('data-testid="about-credits"'), "before the photos' credits");
+  const section = page.slice(at, page.indexOf("</section>", at));
+  assert.match(section, /<h2 class="sd-heading" id="aboutMadeTitle">Who made it<\/h2>/);
+  assert.match(section, /Created and managed by Prashant Bhatt and Soham Bhatt, and given to the Sri Sathya Sai Seva Organisation,\s+Gandhinagar, for its seva\./);
+  assert.match(section, /&copy; 2025&ndash;2026 Prashant Bhatt and Soham Bhatt\. All rights reserved\./);
+  assert.doesNotMatch(section, /\son[a-z]+=|\sstyle="/);
+
+  const root = path.join(__dirname, "..");
+  const licence = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
+  assert.match(licence, /^Bhajan Planner\r?\nCopyright \(c\) 2025-2026 Prashant Bhatt and Soham Bhatt\. All rights reserved\./);
+  assert.match(licence, /The Authors grant the Sri Sathya Sai Seva Organisation, Gandhinagar \("SSSSO Gandhinagar"\) a free, permanent,/);
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  assert.equal(pkg.license, "SEE LICENSE IN LICENSE");
+  assert.equal(pkg.author, "Prashant Bhatt and Soham Bhatt");
+  const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
+  assert.equal(lock.packages[""].license, pkg.license, "the lock file agrees");
+});

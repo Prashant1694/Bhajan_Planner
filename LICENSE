@@ -1,0 +1,35 @@
+Bhajan Planner
+Copyright (c) 2025-2026 Prashant Bhatt and Soham Bhatt. All rights reserved.
+
+Bhajan Planner (its source code, its design, its pages and the text written for it, together "the Software") was
+created by Prashant Bhatt and Soham Bhatt (together "the Authors"), who own its copyright and manage it.
+
+1. Licence to Sri Sathya Sai Seva Organisation, Gandhinagar
+
+   The Authors grant the Sri Sathya Sai Seva Organisation, Gandhinagar ("SSSSO Gandhinagar") a free, permanent,
+   worldwide, non-exclusive licence to use, run, host and change the Software for its own seva and devotional
+   activities, including making it available to its members, singers and coordinators.
+
+   SSSSO Gandhinagar may not sell the Software or charge for it, and may not license, give or publish the Software,
+   or a changed version of it, to anyone else (including other units of the Sri Sathya Sai Seva Organisation)
+   without the Authors' prior written permission.
+
+2. Everyone else
+
+   No other permission is granted. Without the Authors' prior written permission, no one may copy, change, publish,
+   distribute, sublicense or sell the Software or any part of it. That its source code can be seen in a public
+   repository does not grant any permission to use it.
+
+3. What this licence does not cover
+
+   The Authors' copyright covers their own work. This licence grants nothing in respect of:
+   - the name, emblem and marks of the Sri Sathya Sai Seva Organisation and of the Sri Sathya Sai Central Trust;
+   - the photographs and pictures of Bhagawan Sri Sathya Sai Baba and of the deities, which belong to their owners
+     and are used under their own terms (public/images/swami/credits.json and the app's About page);
+   - the bhajans themselves, their words and their sheet music, which are not the Authors' work;
+   - the fonts (SIL Open Font License) and the open-source libraries the Software uses, each under its own licence.
+
+4. No warranty
+
+   The Software is provided "as is", without warranty of any kind, express or implied. The Authors are not liable
+   for any claim, damage or other liability arising from the Software or its use.

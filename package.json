@@ -17,8 +17,8 @@
     "seed:master": "node scripts/seed_master_bhajans.js"
   },
   "keywords": [],
-  "author": "",
-  "license": "UNLICENSED",
+  "author": "Prashant Bhatt and Soham Bhatt",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": "22.x"
   },

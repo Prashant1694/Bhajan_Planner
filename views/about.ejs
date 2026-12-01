@@ -1,6 +1,7 @@
 <%
-  // About Bhajan Planner (redesign R2.7, opened from My Hub in the detail sheet): what the app is for, and the credits
-  // of Swami's photos (public/images/swami/credits.json: author, licence, source, what was edited) and of the fonts.
+  // About Bhajan Planner (redesign R2.7, opened from My Hub in the detail sheet): what the app is for, who made it and
+  // its copyright (the LICENSE file, 2026-12-01), and the credits of Swami's photos (public/images/swami/credits.json:
+  // author, licence, source, what was edited) and of the fonts.
   const photos = locals.photos || [];
   const plain = (text) => String(text || "").replace(/\s*\((from R\d|scripts\/)[^)]*\)/g, "");
 %>
@@ -17,6 +18,16 @@
     <h2 class="sd-heading" id="aboutWhatTitle">What it does</h2>
     <p>Singers mark the bhajan they will sing, see the lineup with every pitch, keep their repertoire and practise with
       the tanpura. The coordinators arrange the session, publish it and stream it live.</p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="aboutMadeTitle" data-testid="about-copyright">
+    <h2 class="sd-heading" id="aboutMadeTitle">Who made it</h2>
+    <p>Created and managed by Prashant Bhatt and Soham Bhatt, and given to the Sri Sathya Sai Seva Organisation,
+      Gandhinagar, for its seva.</p>
+    <p class="sd-caption">&copy; 2025&ndash;2026 Prashant Bhatt and Soham Bhatt. All rights reserved. SSSSO Gandhinagar
+      may use, run and change the app for its own seva; no one else may copy, publish or sell it without the creators'
+      written permission. Swami's photos, the deity pictures, the bhajans and the fonts keep their own owners and
+      terms.</p>
   </section>
 
   <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="aboutPhotosTitle" data-testid="about-credits">
