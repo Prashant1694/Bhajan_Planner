@@ -57,7 +57,7 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
    ========================================================================== */
 .ls-studio-wrap {
   /* Sunrise light theme */
-  --studio-bg: #f6f2ff;
+  --studio-bg: var(--sd-bg);
   --studio-sky-top: #fff3df;
   --studio-sky-mid: #f7f1ff;
   --studio-sky-bottom: #f1ecfd;
@@ -68,10 +68,10 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   --studio-stars-img: url("/images/studio/motes-day.svg");
   --studio-stars-opacity: 0.6;
   --studio-workspace: #f5f1ff;
-  --studio-panel: #ffffff;
+  --studio-panel: var(--sd-surface);
   --studio-panel-glass: rgba(255, 255, 255, 0.86);
   --studio-panel-glass-2: rgba(251, 248, 255, 0.94);
-  --studio-panel-elevated: #ffffff;
+  --studio-panel-elevated: var(--sd-surface);
   --studio-surface-subtle: rgba(240, 234, 255, 0.7);
   --studio-surface-well: rgba(234, 227, 252, 0.6);
   --studio-input: #ffffff;
@@ -80,12 +80,12 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   --studio-lane-a: #ffffff;
   --studio-lane-b: #f8f5ff;
   --studio-lane-selected: #f0e8ff;
-  --studio-border: rgba(91, 72, 190, 0.14);
-  --studio-border-strong: rgba(91, 72, 190, 0.26);
+  --studio-border: var(--sd-line);
+  --studio-border-strong: var(--sd-line-strong);
   --studio-border-glow: rgba(139, 92, 246, 0.34);
   --studio-highlight: rgba(255, 255, 255, 0.95);
-  --studio-text: #1e1a4d;
-  --studio-text-secondary: #555086;
+  --studio-text: var(--sd-ink);
+  --studio-text-secondary: var(--sd-ink-2);
   --studio-text-muted: #8782ad;
   --studio-text-on-gold: #3a2400;
   --studio-accent: #7c3aed;
@@ -114,13 +114,13 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   --studio-vocal-wave: #e08a12;
   --studio-inst-wave: #7c3aed;
   --studio-playhead: #e0900f;
-  --studio-warn: #c2700a;
+  --studio-warn: var(--sd-warn);
   --studio-warn-soft: rgba(217, 119, 6, 0.12);
   --studio-warn-border: rgba(217, 119, 6, 0.36);
-  --studio-danger: #e11d48;
+  --studio-danger: var(--sd-danger);
   --studio-danger-soft: rgba(225, 29, 72, 0.09);
   --studio-danger-border: rgba(225, 29, 72, 0.34);
-  --studio-success: #059669;
+  --studio-success: var(--sd-ok);
   --studio-success-soft: rgba(5, 150, 105, 0.1);
   --studio-success-border: rgba(5, 150, 105, 0.32);
   --studio-meter-background: #ebe5fb;
@@ -162,7 +162,8 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   --studio-cloud-sun-blend: multiply;
   --studio-mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --ls-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* Sandhya's type and neutral colours (redesign R5): the app's UI font; the channel colours stay the studio's. */
+  --ls-font: var(--sd-font-ui);
   --ls-radius-xs: 6px;
   --ls-radius-sm: 8px;
   --ls-radius: 10px;
@@ -191,7 +192,7 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
 [data-theme="dark"] .ls-studio-wrap,
 .dark .ls-studio-wrap {
   /* Night sky dark theme */
-  --studio-bg: #0a0820;
+  --studio-bg: var(--sd-bg);
   --studio-sky-top: #0c0a2a;
   --studio-sky-mid: #120e38;
   --studio-sky-bottom: #090720;
@@ -202,10 +203,10 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   --studio-stars-img: url("/images/studio/stars-night.svg");
   --studio-stars-opacity: 0.9;
   --studio-workspace: #0e0b2b;
-  --studio-panel: #15123a;
+  --studio-panel: var(--sd-surface);
   --studio-panel-glass: rgba(27, 22, 70, 0.8);
   --studio-panel-glass-2: rgba(15, 12, 44, 0.88);
-  --studio-panel-elevated: #1d1850;
+  --studio-panel-elevated: var(--sd-surface);
   --studio-surface-subtle: rgba(9, 7, 30, 0.5);
   --studio-surface-well: rgba(6, 5, 24, 0.62);
   --studio-input: rgba(8, 6, 28, 0.74);
@@ -214,12 +215,12 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   --studio-lane-a: #100d2e;
   --studio-lane-b: #130f35;
   --studio-lane-selected: #1d1749;
-  --studio-border: rgba(150, 134, 255, 0.16);
-  --studio-border-strong: rgba(170, 156, 255, 0.3);
+  --studio-border: var(--sd-line);
+  --studio-border-strong: var(--sd-line-strong);
   --studio-border-glow: rgba(167, 139, 250, 0.42);
   --studio-highlight: rgba(255, 255, 255, 0.06);
-  --studio-text: #f4f1ff;
-  --studio-text-secondary: #bdb6e6;
+  --studio-text: var(--sd-ink);
+  --studio-text-secondary: var(--sd-ink-2);
   --studio-text-muted: #8a83b9;
   --studio-text-on-gold: #2a1700;
   --studio-accent: #8b5cf6;
@@ -248,13 +249,13 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   --studio-vocal-wave: #f6b544;
   --studio-inst-wave: #a78bfa;
   --studio-playhead: #ffc65c;
-  --studio-warn: #fbbf24;
+  --studio-warn: var(--sd-warn);
   --studio-warn-soft: rgba(251, 191, 36, 0.14);
   --studio-warn-border: rgba(251, 191, 36, 0.42);
-  --studio-danger: #fb4d6d;
+  --studio-danger: var(--sd-danger);
   --studio-danger-soft: rgba(244, 63, 94, 0.16);
   --studio-danger-border: rgba(244, 63, 94, 0.5);
-  --studio-success: #34d399;
+  --studio-success: var(--sd-ok);
   --studio-success-soft: rgba(52, 211, 153, 0.14);
   --studio-success-border: rgba(52, 211, 153, 0.42);
   --studio-meter-background: rgba(5, 4, 20, 0.9);
@@ -654,7 +655,7 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   bottom: 0;
   width: auto;
   height: calc(var(--ls-header-h) - 4px);
-  transform: translateX(-47.1%);
+  transform: translateX(-50%);
   filter: drop-shadow(0 0 0.7px var(--studio-art-line-a)) drop-shadow(0 0 4px var(--studio-art-glow)) drop-shadow(0 0 14px var(--studio-art-glow-soft));
 }
 
@@ -1089,6 +1090,72 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   display: none;
 }
 
+/* The header folds by itself on the DAW tab and on a short screen (redesign R5: the workspace needs the height); its
+   fold button is not needed there. Same rules as .is-header-compact. */
+.ls-studio-wrap:has(#lsTabDawBtn.is-active) {
+  --ls-header-h: 62px;
+}
+
+.ls-studio-wrap:has(#lsTabDawBtn.is-active) .ls-cosmic-header {
+  align-items: center;
+  padding: 10px 18px;
+}
+
+.ls-studio-wrap:has(#lsTabDawBtn.is-active) .ls-header-art,
+.ls-studio-wrap:has(#lsTabDawBtn.is-active) .ls-hero-title,
+.ls-studio-wrap:has(#lsTabDawBtn.is-active) #lsHeaderCompactBtn {
+  display: none;
+}
+
+.ls-studio-wrap:has(#lsTabDawBtn.is-active) .ls-studio-brand-cluster {
+  flex-direction: row;
+  align-items: center;
+  gap: 22px;
+}
+
+.ls-studio-wrap:has(#lsTabDawBtn.is-active) .ls-cosmic-actions {
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.ls-studio-wrap:has(#lsTabDawBtn.is-active) .ls-conn-pill {
+  height: 36px;
+}
+
+@media (max-height: 800px) {
+  .ls-studio-wrap {
+    --ls-header-h: 62px;
+  }
+
+  .ls-studio-wrap .ls-cosmic-header {
+    align-items: center;
+    padding: 10px 18px;
+  }
+
+  .ls-studio-wrap .ls-header-art,
+  .ls-studio-wrap .ls-hero-title,
+  .ls-studio-wrap #lsHeaderCompactBtn {
+    display: none;
+  }
+
+  .ls-studio-wrap .ls-studio-brand-cluster {
+    flex-direction: row;
+    align-items: center;
+    gap: 22px;
+  }
+
+  .ls-studio-wrap .ls-cosmic-actions {
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .ls-studio-wrap .ls-conn-pill {
+    height: 36px;
+  }
+}
+
 /* ==========================================================================
    4b. STATUS BAR — workspaces · session telemetry · local engine resources
    ========================================================================== */
@@ -1153,12 +1220,50 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   opacity: 1;
 }
 
-.ls-session-telemetry {
+/* One status strip (redesign R5): Engine, Broadcast, Recording, Upload, each group with its small name. */
+.ls-status-strip {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  min-width: 0;
   margin-left: auto;
-  flex: none;
+}
+
+/* Each group: its small name above its figures, so the names cost no width. */
+.ls-status-group {
+  display: grid;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 1px solid var(--studio-border);
+  white-space: nowrap;
+}
+
+.ls-status-label {
+  color: var(--studio-text-muted);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ls-status-values {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ls-status-values .ls-stat-chip {
+  height: 24px;
+}
+
+/* The free disk's words can be long ("10.0 GB free (browser, C:)"): shortened with an ellipsis. */
+.ls-status-disk strong {
+  display: inline-block;
+  max-width: 13ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
 }
 
 .ls-stat-chip {
@@ -1207,19 +1312,7 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   animation: lsPulseOrb 1.2s ease-in-out infinite;
 }
 
-.ls-resource-strip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding-left: 12px;
-  border-left: 1px solid var(--studio-border);
-}
-
-.ls-resource-metrics {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.ls-res-item {
   font-size: 11px;
   font-weight: 600;
   color: var(--studio-text-muted);
@@ -5431,6 +5524,10 @@ details[open] > summary .ls-io-chevron {
 }
 
 @media (max-width: 1560px) {
+  .ls-status-more {
+    display: none;
+  }
+
   .ls-cosmic-user-meta {
     display: none;
   }
@@ -5466,7 +5563,7 @@ details[open] > summary .ls-io-chevron {
     font-size: 12px;
   }
 
-  .ls-resource-strip {
+  .ls-status-extra {
     display: none;
   }
 
@@ -5514,7 +5611,7 @@ details[open] > summary .ls-io-chevron {
     align-items: start;
   }
 
-  .ls-session-telemetry .ls-mono-chip {
+  .ls-status-label {
     display: none;
   }
 
@@ -5565,7 +5662,8 @@ details[open] > summary .ls-io-chevron {
     flex-wrap: wrap;
   }
 
-  .ls-session-telemetry {
+  .ls-status-strip {
+    flex-wrap: wrap;
     margin-left: 0;
   }
 

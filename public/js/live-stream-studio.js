@@ -10,7 +10,16 @@
 (function (window, document) {
   "use strict";
 
-  const boot = window.__LIVE_STUDIO_BOOT__ || {};
+  // The page's start-up data: a JSON data block (redesign R5), or window.__LIVE_STUDIO_BOOT__ where a test sets it.
+  const boot = (function readBoot() {
+    if (window.__LIVE_STUDIO_BOOT__) return window.__LIVE_STUDIO_BOOT__;
+    try {
+      const el = document.getElementById("lsStudioBoot");
+      return el ? JSON.parse(el.textContent || "{}") : {};
+    } catch (_) {
+      return {};
+    }
+  })();
   const Graph = window.LiveStudioGraph;
   const BridgeProto = window.LiveStudioBridgeProtocol;
   const Meters = window.LiveStudioMeters;

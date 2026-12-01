@@ -1363,12 +1363,20 @@ test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS is
     assert.ok(darkDefs.has(tok), `Referenced ${tok} missing in Dark theme tokens`);
   }
 
-  // 3. Night-sky (dark) and sunrise (light) palette alignment with the studio design references
-  [
-    "#0a0820", "#0c0a26", "#15123a", "#1d1850", "#f4f1ff", "#bdb6e6", "#8b5cf6", "#f6b544", "#a78bfa", "#22d3ee",
-    "#f6f2ff", "#fbf9ff", "#ffffff", "#1e1a4d", "#555086", "#7c3aed", "#e0900f", "#0891b2"
-  ].forEach((hex) => {
+  // 3. The studio's own identity colours (night sky, gold vocals, violet instruments, cyan master) stay its own...
+  ["#0c0a26", "#8b5cf6", "#f6b544", "#a78bfa", "#22d3ee", "#fbf9ff", "#7c3aed", "#e0900f", "#0891b2"].forEach((hex) => {
     assert.ok(cssSrc.toLowerCase().includes(hex.toLowerCase()), `Missing studio palette hex ${hex}`);
+  });
+  // ...while its type and neutral colours are Sandhya's in both themes (redesign R5): the same token in each block,
+  // so the page's Day or Night decides them.
+  assert.ok(cssSrc.includes("--ls-font: var(--sd-font-ui);"), "the app's UI font");
+  [
+    ["--studio-bg", "--sd-bg"], ["--studio-text", "--sd-ink"], ["--studio-text-secondary", "--sd-ink-2"],
+    ["--studio-panel", "--sd-surface"], ["--studio-border", "--sd-line"], ["--studio-border-strong", "--sd-line-strong"],
+    ["--studio-danger", "--sd-danger"], ["--studio-success", "--sd-ok"], ["--studio-warn", "--sd-warn"]
+  ].forEach(([studio, sandhya]) => {
+    const def = new RegExp(String.raw`${studio}:\s*var\(${sandhya}\);`);
+    assert.ok(def.test(lightBlock) && def.test(darkBlock), `${studio} is ${sandhya} in both themes`);
   });
 
   // 4. Global style.css isolation rules (typography + control min-height + input contrast)
@@ -2318,7 +2326,9 @@ test("Phase 11: Cosmic Devotional Studio UI — authentic Swami & Mandir assets,
   });
   assert.equal(ejsSrc.includes("ls-cosmic-appnav"), false, "Website top navigation bar must be removed from Studio header");
   assert.equal(ejsSrc.includes('href="/master-bank"'), false, "Website nav links must not appear in Studio header");
-  assert.ok(ejsSrc.includes("/images/studio/swami-colour.webp"));
+  // Swami's photo is the free Brindavan cut-out the app uses everywhere (redesign R5; public/images/swami/credits.json).
+  assert.ok(ejsSrc.includes('srcset="/images/swami/brindavan-320.webp 320w, /images/swami/brindavan-640.webp 640w"'));
+  assert.equal(ejsSrc.includes("/images/studio/swami-colour.webp"), false, "the earlier portrait (not a free photo) is not shown");
   // its sources: the photo, the matte and the five coloured regions (skin, hands, hair, robe, disc)
   ["skin", "hands", "hair", "robe", "disc"].forEach((r) => {
     assert.ok(fs.existsSync(path.join(ROOT, "scripts/studio-art/sources", `swami-photo.region-${r}.png`)), `Portrait region ${r}`);

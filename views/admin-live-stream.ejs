@@ -7,11 +7,8 @@
 %>
 
 <div class="ls-studio-wrap" id="lsStudioWrap">
-  <script>
-    try {
-      if (localStorage.getItem("bp-studio-header-compact") === "1") document.currentScript.parentElement.classList.add("is-header-compact");
-    } catch (_) {}
-  </script>
+  <%# Folds the header before the first paint when it was folded last time (redesign R5: a file, not an inline script). %>
+  <script src="/js/live-stream-header-init.js?v=1"></script>
 
   <!-- NIGHT SKY (dark) / SUNRISE (light) BACKDROP -->
   <div class="ls-sky" aria-hidden="true">
@@ -54,8 +51,13 @@
             <circle cx="100" cy="100" r="73" stroke-width="0.8" opacity="0.4" />
           </svg>
         </span>
-        <img src="/images/studio/swami-colour.webp" alt="Bhagawan Sri Sathya Sai Baba, smiling" id="lsAuthenticSwamiImg"
-          class="ls-art-portrait" width="442" height="396" decoding="async">
+        <%# Swami's photo: the free Brindavan cut-out the app uses everywhere (public/images/swami/credits.json, redesign R5). %>
+        <picture>
+          <source type="image/avif" srcset="/images/swami/brindavan-320.avif 320w, /images/swami/brindavan-640.avif 640w" sizes="130px">
+          <img src="/images/swami/brindavan-320.webp" srcset="/images/swami/brindavan-320.webp 320w, /images/swami/brindavan-640.webp 640w" sizes="130px"
+            alt="Sri Sathya Sai Baba in his orange robe, smiling, both hands raised" id="lsAuthenticSwamiImg"
+            class="ls-art-portrait" width="640" height="650" decoding="async">
+        </picture>
         <svg class="ls-art-lotus" viewBox="0 0 240 44" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
           <defs>
             <linearGradient id="lsLotusPetalFill" x1="0" y1="0" x2="0" y2="1">
@@ -213,23 +215,40 @@
       </button>
     </nav>
 
-    <div class="ls-session-telemetry" aria-label="Session">
-      <span class="ls-stat-chip" id="lsHwInfoPill">Idle</span>
-      <span class="ls-stat-chip<%= streamState && streamState.isLive ? ' live-active' : '' %>" id="lsListenerChip">
-        <span class="ls-chip-dot"></span>
-        Listeners <strong id="lsListenerCount"><%= streamState.listenerCount || 0 %></strong>
-      </span>
-      <span class="ls-stat-chip ls-mono-chip" id="lsElapsedTime" title="Broadcast / Session Duration">00:00</span>
-      <span class="ls-stat-chip ls-mono-chip" id="lsBytesSent" title="Streamed / Recorded Data">0.00 MB</span>
-    </div>
-
-    <div class="ls-resource-strip" id="lsResourceStrip" aria-label="Local Workstation Resource Monitor">
-      <div class="ls-resource-metrics">
-        <span class="ls-res-item" title="Audio engine load">DSP <strong id="lsResEngineLoad">Idle</strong></span>
-        <span class="ls-res-item" title="Browser memory in use">RAM <strong id="lsResHeap">--</strong></span>
-        <span class="ls-res-item" title="Audio dropouts">XRuns <strong id="lsResXruns">0</strong></span>
-        <span class="ls-res-item" title="Free space in the recordings folder">SSD <strong id="lsResDiskFree">Checking...</strong></span>
+    <%# One status strip (redesign R5): the engine, the broadcast, the recording and the upload, each with its name.
+        The ids are the studio script's; the narrower the screen, the fewer details (public/css/live-stream-studio.css). %>
+    <div class="ls-status-strip" id="lsResourceStrip" aria-label="Studio status">
+      <div class="ls-status-group" role="group" aria-label="Engine">
+        <span class="ls-status-label" aria-hidden="true">Engine</span>
+        <span class="ls-status-values">
+        <span class="ls-stat-chip" id="lsHwInfoPill">Idle</span>
+        <span class="ls-res-item ls-status-extra" title="Audio engine load">DSP <strong id="lsResEngineLoad">Idle</strong></span>
+        <span class="ls-res-item ls-status-more" title="Audio dropouts">XRuns <strong id="lsResXruns">0</strong></span>
+        <span class="ls-res-item ls-status-more" title="Browser memory in use">RAM <strong id="lsResHeap">--</strong></span>
+        </span>
+      </div>
+      <div class="ls-status-group" role="group" aria-label="Broadcast">
+        <span class="ls-status-label" aria-hidden="true">Broadcast</span>
+        <span class="ls-status-values">
+        <span class="ls-stat-chip<%= streamState && streamState.isLive ? ' live-active' : '' %>" id="lsListenerChip">
+          <span class="ls-chip-dot"></span>
+          Listeners <strong id="lsListenerCount"><%= streamState.listenerCount || 0 %></strong>
+        </span>
+        </span>
+      </div>
+      <div class="ls-status-group" role="group" aria-label="Recording">
+        <span class="ls-status-label" aria-hidden="true">Recording</span>
+        <span class="ls-status-values">
+        <span class="ls-stat-chip ls-mono-chip" id="lsElapsedTime" title="Broadcast / Session Duration">00:00</span>
+        <span class="ls-stat-chip ls-mono-chip ls-status-extra" id="lsBytesSent" title="Streamed / Recorded Data">0.00 MB</span>
+        <span class="ls-res-item ls-status-disk" title="Free space in the recordings folder">SSD <strong id="lsResDiskFree">Checking...</strong></span>
+        </span>
+      </div>
+      <div class="ls-status-group" role="group" aria-label="Upload">
+        <span class="ls-status-label" aria-hidden="true">Upload</span>
+        <span class="ls-status-values">
         <span class="ls-res-item" title="Final mixes waiting to upload">R2 <strong id="lsResPendingUploads">0 queued</strong></span>
+        </span>
       </div>
       <span class="ls-badge-pill ls-badge-blue ls-engine-badge" title="All DSP, mixing, recording &amp; mastering runs locally on laptop">
         48 kHz · CH1 Vocals &amp; CH2 Instruments · Zero Cloud DSP
@@ -264,7 +283,7 @@
               </svg>
               <span>Inputs &amp; Routing</span>
             </span>
-            <div class="ls-hw-view-pills" role="tablist" aria-label="Live Console Sections">
+            <div class="ls-hw-view-pills" role="group" aria-label="Live Console Sections">
               <button type="button" class="ls-seg-btn is-active" data-live-ws-btn="all" title="Full Broadcast Studio">All</button>
               <button type="button" class="ls-seg-btn" data-live-ws-btn="broadcast" title="Hardware, Master EQ &amp; On-Air">I/O</button>
               <button type="button" class="ls-seg-btn" data-live-ws-btn="channels" title="2-Ch Mixing Console">Mix</button>
@@ -319,7 +338,7 @@
                     <span class="ls-slider-val" id="lsMonitorVolVal">80%</span>
                   </div>
                   <div class="ls-mon-fader">
-                    <span class="ls-slider-label">Monitor Level</span>
+                    <label class="ls-slider-label" for="lsMonitorVol">Monitor Level</label>
                     <input type="range" class="ls-range" id="lsMonitorVol" min="0" max="100" value="80">
                   </div>
                   <div class="ls-field ls-mon-output">
@@ -378,11 +397,11 @@
                           <button type="button" class="ls-btn-mini ls-btn-primary" id="lsScStage1Btn">1. Vocals (In 1)</button>
                           <button type="button" class="ls-btn-mini" id="lsScStage2Btn">2. Inst (In 2)</button>
                           <button type="button" class="ls-btn-mini" id="lsScStage3Btn">3. Both</button>
-                          <select class="ls-select ls-select-sm" id="lsHwSampleRateSelect" style="max-width:105px;" title="Target Hardware Sample Rate">
+                          <select class="ls-select ls-select-sm" id="lsHwSampleRateSelect" aria-label="Target Hardware Sample Rate" style="max-width:105px;" title="Target Hardware Sample Rate">
                             <option value="48000" selected>48000 Hz</option>
                             <option value="44100">44100 Hz</option>
                           </select>
-                          <select class="ls-select ls-select-sm" id="lsHwBufferSelect" style="max-width:118px;" title="AudioWorklet Latency Mode">
+                          <select class="ls-select ls-select-sm" id="lsHwBufferSelect" aria-label="AudioWorklet Latency Mode" style="max-width:118px;" title="AudioWorklet Latency Mode">
                             <option value="interactive" selected>Low Latency</option>
                             <option value="balanced">Balanced</option>
                             <option value="playback">Safe Buffer</option>
@@ -541,7 +560,7 @@
                   <div class="ls-hdeck-knobs">
                     <div class="ls-rotary-block ls-hdeck-knob-col">
                       <div class="ls-rotary-wrap ls-rotary-lg" title="Drag vertically to adjust Vocals Gain (double-click to reset)">
-                        <svg class="ls-rotary-svg" data-rotary-for="lsVocalGain" viewBox="0 0 40 40" role="slider" aria-label="Vocals Gain Dial">
+                        <svg class="ls-rotary-svg" data-rotary-for="lsVocalGain" viewBox="0 0 40 40" aria-hidden="true">
                           <circle class="ls-rotary-cap" cx="20" cy="20" r="14" />
                           <path class="ls-rotary-track" d="M 9.4 30.6 A 15 15 0 1 1 30.6 30.6" />
                           <path class="ls-rotary-arc" d="" />
@@ -549,13 +568,13 @@
                         </svg>
                       </div>
                       <div class="ls-vstrip-readout" id="lsVocalGainVal">+1.0 dB</div>
-                      <span class="ls-slider-label">Gain</span>
+                      <label class="ls-slider-label" for="lsVocalGain"><span class="sd-visually-hidden">Vocals: </span>Gain</label>
                       <input type="range" class="ls-range ls-hdeck-fader" id="lsVocalGain" min="0" max="200" value="112" aria-label="Vocals Gain">
                     </div>
 
                     <div class="ls-rotary-block ls-hdeck-knob-col">
                       <div class="ls-rotary-wrap" title="Drag vertically to Pan Vocals (double-click to center)">
-                        <svg class="ls-rotary-svg" data-rotary-for="lsVocalPan" viewBox="0 0 40 40" role="slider" aria-label="Vocals Pan Dial">
+                        <svg class="ls-rotary-svg" data-rotary-for="lsVocalPan" viewBox="0 0 40 40" aria-hidden="true">
                           <circle class="ls-rotary-cap" cx="20" cy="20" r="14" />
                           <path class="ls-rotary-track" d="M 9.4 30.6 A 15 15 0 1 1 30.6 30.6" />
                           <path class="ls-rotary-arc" d="" />
@@ -563,7 +582,7 @@
                         </svg>
                       </div>
                       <span class="ls-slider-val" id="lsVocalPanVal">C</span>
-                      <span class="ls-slider-label">Pan</span>
+                      <label class="ls-slider-label" for="lsVocalPan"><span class="sd-visually-hidden">Vocals: </span>Pan</label>
                       <input type="range" class="ls-range ls-hdeck-pan-slider" id="lsVocalPan" min="-100" max="100" value="0" aria-label="Vocals Pan">
                     </div>
                   </div>
@@ -635,7 +654,7 @@
                   <div class="ls-hdeck-knobs">
                     <div class="ls-rotary-block ls-hdeck-knob-col">
                       <div class="ls-rotary-wrap ls-rotary-lg" title="Drag vertically to adjust Instruments Gain (double-click to reset)">
-                        <svg class="ls-rotary-svg" data-rotary-for="lsInstGain" viewBox="0 0 40 40" role="slider" aria-label="Instruments Gain Dial">
+                        <svg class="ls-rotary-svg" data-rotary-for="lsInstGain" viewBox="0 0 40 40" aria-hidden="true">
                           <circle class="ls-rotary-cap" cx="20" cy="20" r="14" />
                           <path class="ls-rotary-track" d="M 9.4 30.6 A 15 15 0 1 1 30.6 30.6" />
                           <path class="ls-rotary-arc" d="" />
@@ -643,13 +662,13 @@
                         </svg>
                       </div>
                       <div class="ls-vstrip-readout" id="lsInstGainVal">0.0 dB</div>
-                      <span class="ls-slider-label">Gain</span>
+                      <label class="ls-slider-label" for="lsInstGain"><span class="sd-visually-hidden">Instruments: </span>Gain</label>
                       <input type="range" class="ls-range ls-hdeck-fader" id="lsInstGain" min="0" max="200" value="100" aria-label="Instruments Gain">
                     </div>
 
                     <div class="ls-rotary-block ls-hdeck-knob-col">
                       <div class="ls-rotary-wrap" title="Drag vertically to Pan Instruments (double-click to center)">
-                        <svg class="ls-rotary-svg" data-rotary-for="lsInstPan" viewBox="0 0 40 40" role="slider" aria-label="Instruments Pan Dial">
+                        <svg class="ls-rotary-svg" data-rotary-for="lsInstPan" viewBox="0 0 40 40" aria-hidden="true">
                           <circle class="ls-rotary-cap" cx="20" cy="20" r="14" />
                           <path class="ls-rotary-track" d="M 9.4 30.6 A 15 15 0 1 1 30.6 30.6" />
                           <path class="ls-rotary-arc" d="" />
@@ -657,7 +676,7 @@
                         </svg>
                       </div>
                       <span class="ls-slider-val" id="lsInstPanVal">C</span>
-                      <span class="ls-slider-label">Pan</span>
+                      <label class="ls-slider-label" for="lsInstPan"><span class="sd-visually-hidden">Instruments: </span>Pan</label>
                       <input type="range" class="ls-range ls-hdeck-pan-slider" id="lsInstPan" min="-100" max="100" value="0" aria-label="Instruments Pan">
                     </div>
                   </div>
@@ -715,7 +734,7 @@
 
                   <div class="ls-hdeck-knob-col">
                     <div class="ls-rotary-wrap ls-rotary-master-gold" title="Drag vertically to adjust Master Output Gain (double-click to reset)">
-                      <svg class="ls-rotary-svg" data-rotary-for="lsMasterGain" viewBox="0 0 40 40" role="slider" aria-label="Master Gain Dial">
+                      <svg class="ls-rotary-svg" data-rotary-for="lsMasterGain" viewBox="0 0 40 40" aria-hidden="true">
                         <circle class="ls-rotary-cap" cx="20" cy="20" r="14" />
                         <path class="ls-rotary-track" d="M 9.4 30.6 A 15 15 0 1 1 30.6 30.6" />
                         <path class="ls-rotary-arc" d="" />
@@ -730,7 +749,7 @@
                 <!-- Compact Hall Reverb Send & Decay Strip -->
                 <div class="ls-hdeck-reverb-bar">
                   <div class="ls-rotary-wrap ls-rotary-sm" title="Drag vertically to adjust Hall Decay RT60">
-                    <svg class="ls-rotary-svg" data-rotary-for="lsReverbDecay" viewBox="0 0 40 40" role="slider" aria-label="Hall Decay Dial">
+                    <svg class="ls-rotary-svg" data-rotary-for="lsReverbDecay" viewBox="0 0 40 40" aria-hidden="true">
                       <circle class="ls-rotary-cap" cx="20" cy="20" r="14" />
                       <path class="ls-rotary-track" d="M 9.4 30.6 A 15 15 0 1 1 30.6 30.6" />
                       <path class="ls-rotary-arc" d="" />
@@ -738,7 +757,7 @@
                     </svg>
                   </div>
                   <span class="ls-rotary-val-chip" id="lsReverbDecayChip">Decay 1.4s</span>
-                  <span class="ls-slider-label">Hall</span>
+                  <label class="ls-slider-label" for="lsReverbWet">Hall</label>
                   <input type="range" class="ls-range ls-hdeck-reverb-slider" id="lsReverbWet" min="0" max="45" step="1" value="14" aria-label="Reverb Mix">
                   <span class="ls-vstrip-readout ls-hdeck-wet-val" id="lsReverbWetVal">14%</span>
                   <div class="ls-vmeter-track ls-hdeck-fx-meter" title="Reverb Return Level">
@@ -751,7 +770,7 @@
             <!-- COLLAPSIBLE DEEP CHANNEL PROCESSOR DRAWER -->
             <div class="ls-proc-panel ls-is-hidden" id="lsChannelProcModule">
               <div class="ls-proc-drawer-head">
-                <div class="ls-subtabs-bar" role="tablist" aria-label="Channel Processor Tabs">
+                <div class="ls-subtabs-bar" role="group" aria-label="Channel Processor Tabs">
                   <button type="button" class="ls-subtab-btn is-active" data-proc-tab-btn="vocal">CH 1 · Vocal DSP</button>
                   <button type="button" class="ls-subtab-btn" data-proc-tab-btn="inst">CH 2 · Inst DSP</button>
                   <button type="button" class="ls-subtab-btn" data-proc-tab-btn="reverb">FX · Mandir Hall</button>
@@ -765,7 +784,7 @@
 
               <!-- Pane 1: Vocals EQ, Trim, Dynamic De-Esser, Comp, Gate & Reverb Send -->
               <div data-proc-pane="vocal">
-                <div class="ls-proc-subbar" role="tablist" aria-label="Vocals Inspector Section">
+                <div class="ls-proc-subbar" role="group" aria-label="Vocals Inspector Section">
                   <button type="button" class="ls-proc-subbtn is-active" data-ch-subtab="vocal:eq">EQ &amp; Trim</button>
                   <button type="button" class="ls-proc-subbtn" data-ch-subtab="vocal:dyn">Dynamics &amp; De-Ess</button>
                   <button type="button" class="ls-proc-subbtn" data-ch-subtab="vocal:send">Aux Send</button>
@@ -774,12 +793,12 @@
 
                 <div data-ch-subpane="vocal:eq">
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Input Trim</span>
+                    <label class="ls-slider-label" for="lsVocalTrim"><span class="sd-visually-hidden">Vocals: </span>Input Trim</label>
                     <input type="range" class="ls-range" id="lsVocalTrim" min="-18" max="18" step="0.5" value="0">
                     <span class="ls-slider-val" id="lsVocalTrimVal">0 dB</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Low Cut HPF</span>
+                    <label class="ls-slider-label" for="lsVocalHpf"><span class="sd-visually-hidden">Vocals: </span>Low Cut HPF</label>
                     <input type="range" class="ls-range" id="lsVocalHpf" min="20" max="240" value="85">
                     <span class="ls-slider-val" id="lsVocalHpfVal">85 Hz</span>
                   </div>
@@ -795,12 +814,12 @@
                     <span class="ls-slider-val" id="lsVocalLpfVal">20k Hz</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Warmth (220)</span>
+                    <label class="ls-slider-label" for="lsVocalLow"><span class="sd-visually-hidden">Vocals: </span>Warmth (220)</label>
                     <input type="range" class="ls-range" id="lsVocalLow" min="-12" max="12" step="0.5" value="0.5">
                     <span class="ls-slider-val" id="lsVocalLowVal">0.5 dB</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Presence Mid</span>
+                    <label class="ls-slider-label" for="lsVocalMid"><span class="sd-visually-hidden">Vocals: </span>Presence Mid</label>
                     <input type="range" class="ls-range" id="lsVocalMid" min="-12" max="12" step="0.5" value="2.5">
                     <span class="ls-slider-val" id="lsVocalMidVal">2.5 dB</span>
                   </div>
@@ -813,7 +832,7 @@
                     <span class="ls-slider-val" id="lsVocalMidFreqVal">3.2k Q1.1</span>
                   </div>
                   <div class="ls-slider-row ls-slider-compact">
-                    <span class="ls-slider-label">Air (9 kHz)</span>
+                    <label class="ls-slider-label" for="lsVocalHigh"><span class="sd-visually-hidden">Vocals: </span>Air (9 kHz)</label>
                     <input type="range" class="ls-range" id="lsVocalHigh" min="-12" max="12" step="0.5" value="1.5">
                     <span class="ls-slider-val" id="lsVocalHighVal">1.5 dB</span>
                   </div>
@@ -821,7 +840,7 @@
 
                 <div data-ch-subpane="vocal:dyn" class="ls-is-hidden">
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">De-Esser Cut</span>
+                    <label class="ls-slider-label" for="lsVocalDeesser"><span class="sd-visually-hidden">Vocals: </span>De-Esser Cut</label>
                     <input type="range" class="ls-range" id="lsVocalDeesser" min="0" max="12" step="0.5" value="2.5">
                     <span class="ls-slider-val" id="lsVocalDeesserVal">-2.5 dB</span>
                   </div>
@@ -837,7 +856,7 @@
                     <span class="ls-slider-val" id="lsVocalDeessFreqVal">6.5k Hz</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">De-Ess Thresh</span>
+                    <label class="ls-slider-label" for="lsVocalDeessThresh"><span class="sd-visually-hidden">Vocals: </span>De-Ess Thresh</label>
                     <input type="range" class="ls-range" id="lsVocalDeessThresh" min="-45" max="-6" step="1" value="-26">
                     <span class="ls-slider-val" id="lsVocalDeessThreshVal">-26 dB</span>
                   </div>
@@ -848,7 +867,7 @@
                   </div>
 
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Comp Thresh</span>
+                    <label class="ls-slider-label" for="lsVocalCompThresh"><span class="sd-visually-hidden">Vocals: </span>Comp Thresh</label>
                     <input type="range" class="ls-range" id="lsVocalCompThresh" min="-40" max="0" step="1" value="-18">
                     <span class="ls-slider-val" id="lsVocalCompThreshVal">-18 dB</span>
                   </div>
@@ -872,7 +891,7 @@
                     <span class="ls-slider-val" id="lsVocalCompTimesVal">8 / 160</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Comp Makeup</span>
+                    <label class="ls-slider-label" for="lsVocalCompMakeup"><span class="sd-visually-hidden">Vocals: </span>Comp Makeup</label>
                     <input type="range" class="ls-range" id="lsVocalCompMakeup" min="-6" max="12" step="0.5" value="1.5">
                     <span class="ls-slider-val" id="lsVocalCompMakeupVal">+1.5 dB</span>
                   </div>
@@ -883,7 +902,7 @@
                   </div>
 
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Gate Thresh</span>
+                    <label class="ls-slider-label" for="lsVocalGateThresh"><span class="sd-visually-hidden">Vocals: </span>Gate Thresh</label>
                     <input type="range" class="ls-range" id="lsVocalGateThresh" min="-72" max="-24" step="1" value="-50">
                     <span class="ls-slider-val" id="lsVocalGateThreshVal">-50 dB</span>
                   </div>
@@ -899,7 +918,7 @@
 
                 <div data-ch-subpane="vocal:send" class="ls-is-hidden">
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Hall Send Lvl</span>
+                    <label class="ls-slider-label" for="lsVocalRevSend"><span class="sd-visually-hidden">Vocals: </span>Hall Send Lvl</label>
                     <input type="range" class="ls-range" id="lsVocalRevSend" min="0" max="150" step="1" value="100">
                     <span class="ls-slider-val" id="lsVocalRevSendVal">100%</span>
                   </div>
@@ -916,7 +935,7 @@
 
               <!-- Pane 2: Instruments EQ, Dynamics & Reverb Send -->
               <div data-proc-pane="inst" class="ls-is-hidden">
-                <div class="ls-proc-subbar" role="tablist" aria-label="Instruments Inspector Section">
+                <div class="ls-proc-subbar" role="group" aria-label="Instruments Inspector Section">
                   <button type="button" class="ls-proc-subbtn is-active" data-ch-subtab="inst:eq">EQ &amp; Trim</button>
                   <button type="button" class="ls-proc-subbtn" data-ch-subtab="inst:dyn">Dynamics &amp; Gate</button>
                   <button type="button" class="ls-proc-subbtn" data-ch-subtab="inst:send">Aux Send</button>
@@ -925,12 +944,12 @@
 
                 <div data-ch-subpane="inst:eq">
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Input Trim</span>
+                    <label class="ls-slider-label" for="lsInstTrim"><span class="sd-visually-hidden">Instruments: </span>Input Trim</label>
                     <input type="range" class="ls-range" id="lsInstTrim" min="-18" max="18" step="0.5" value="0">
                     <span class="ls-slider-val" id="lsInstTrimVal">0 dB</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Low Cut HPF</span>
+                    <label class="ls-slider-label" for="lsInstHpf"><span class="sd-visually-hidden">Instruments: </span>Low Cut HPF</label>
                     <input type="range" class="ls-range" id="lsInstHpf" min="20" max="200" value="45">
                     <span class="ls-slider-val" id="lsInstHpfVal">45 Hz</span>
                   </div>
@@ -946,12 +965,12 @@
                     <span class="ls-slider-val" id="lsInstLpfVal">20k Hz</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Low (90 Hz)</span>
+                    <label class="ls-slider-label" for="lsInstLow"><span class="sd-visually-hidden">Instruments: </span>Low (90 Hz)</label>
                     <input type="range" class="ls-range" id="lsInstLow" min="-12" max="12" step="0.5" value="1.5">
                     <span class="ls-slider-val" id="lsInstLowVal">1.5 dB</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Mid Bell</span>
+                    <label class="ls-slider-label" for="lsInstMid"><span class="sd-visually-hidden">Instruments: </span>Mid Bell</label>
                     <input type="range" class="ls-range" id="lsInstMid" min="-12" max="12" step="0.5" value="0">
                     <span class="ls-slider-val" id="lsInstMidVal">0 dB</span>
                   </div>
@@ -964,7 +983,7 @@
                     <span class="ls-slider-val" id="lsInstMidFreqVal">450 Q1.0</span>
                   </div>
                   <div class="ls-slider-row ls-slider-compact">
-                    <span class="ls-slider-label">High (4.5k)</span>
+                    <label class="ls-slider-label" for="lsInstHigh"><span class="sd-visually-hidden">Instruments: </span>High (4.5k)</label>
                     <input type="range" class="ls-range" id="lsInstHigh" min="-12" max="12" step="0.5" value="-1">
                     <span class="ls-slider-val" id="lsInstHighVal">-1 dB</span>
                   </div>
@@ -972,7 +991,7 @@
 
                 <div data-ch-subpane="inst:dyn" class="ls-is-hidden">
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Comp Thresh</span>
+                    <label class="ls-slider-label" for="lsInstCompThresh"><span class="sd-visually-hidden">Instruments: </span>Comp Thresh</label>
                     <input type="range" class="ls-range" id="lsInstCompThresh" min="-40" max="0" step="1" value="-16">
                     <span class="ls-slider-val" id="lsInstCompThreshVal">-16 dB</span>
                   </div>
@@ -996,7 +1015,7 @@
                     <span class="ls-slider-val" id="lsInstCompTimesVal">14 / 180</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Comp Makeup</span>
+                    <label class="ls-slider-label" for="lsInstCompMakeup"><span class="sd-visually-hidden">Instruments: </span>Comp Makeup</label>
                     <input type="range" class="ls-range" id="lsInstCompMakeup" min="-6" max="12" step="0.5" value="0.5">
                     <span class="ls-slider-val" id="lsInstCompMakeupVal">+0.5 dB</span>
                   </div>
@@ -1006,7 +1025,7 @@
                     <span class="ls-gr-val" id="lsInstGrVal">0.0 dB</span>
                   </div>
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Gate Thresh</span>
+                    <label class="ls-slider-label" for="lsInstGateThresh"><span class="sd-visually-hidden">Instruments: </span>Gate Thresh</label>
                     <input type="range" class="ls-range" id="lsInstGateThresh" min="-72" max="-24" step="1" value="-54">
                     <span class="ls-slider-val" id="lsInstGateThreshVal">-54 dB</span>
                   </div>
@@ -1022,7 +1041,7 @@
 
                 <div data-ch-subpane="inst:send" class="ls-is-hidden">
                   <div class="ls-slider-row">
-                    <span class="ls-slider-label">Hall Send Lvl</span>
+                    <label class="ls-slider-label" for="lsInstRevSend"><span class="sd-visually-hidden">Instruments: </span>Hall Send Lvl</label>
                     <input type="range" class="ls-range" id="lsInstRevSend" min="0" max="150" step="1" value="65">
                     <span class="ls-slider-val" id="lsInstRevSendVal">65%</span>
                   </div>
@@ -1051,27 +1070,27 @@
                   </select>
                 </div>
                 <div class="ls-slider-row">
-                  <span class="ls-slider-label">Hall Decay</span>
+                  <label class="ls-slider-label" for="lsReverbDecay">Hall Decay</label>
                   <input type="range" class="ls-range" id="lsReverbDecay" min="0.5" max="3.2" step="0.1" value="1.4">
                   <span class="ls-slider-val" id="lsReverbDecayVal">1.4s</span>
                 </div>
                 <div class="ls-slider-row">
-                  <span class="ls-slider-label">Pre-Delay</span>
+                  <label class="ls-slider-label" for="lsReverbPreDelay">Pre-Delay</label>
                   <input type="range" class="ls-range" id="lsReverbPreDelay" min="0" max="100" step="2" value="20">
                   <span class="ls-slider-val" id="lsReverbPreDelayVal">20 ms</span>
                 </div>
                 <div class="ls-slider-row">
-                  <span class="ls-slider-label">HF Damping</span>
+                  <label class="ls-slider-label" for="lsReverbTone">HF Damping</label>
                   <input type="range" class="ls-range" id="lsReverbTone" min="2000" max="16000" step="250" value="7600">
                   <span class="ls-slider-val" id="lsReverbToneVal">7.6k Hz</span>
                 </div>
                 <div class="ls-slider-row">
-                  <span class="ls-slider-label">Room Size</span>
+                  <label class="ls-slider-label" for="lsReverbRoomSize">Room Size</label>
                   <input type="range" class="ls-range" id="lsReverbRoomSize" min="15" max="100" step="5" value="62">
                   <span class="ls-slider-val" id="lsReverbRoomSizeVal">62%</span>
                 </div>
                 <div class="ls-slider-row">
-                  <span class="ls-slider-label">Stereo Width</span>
+                  <label class="ls-slider-label" for="lsReverbWidth">Stereo Width</label>
                   <input type="range" class="ls-range" id="lsReverbWidth" min="0" max="150" step="5" value="110">
                   <span class="ls-slider-val" id="lsReverbWidthVal">110%</span>
                 </div>
@@ -1175,27 +1194,27 @@
           <div class="ls-eq-band-box">
             <div class="ls-eq-freq">80 Hz</div>
             <div class="ls-eq-db" id="lsMaster80Val">0.5 dB</div>
-            <input type="range" class="ls-range" id="lsMaster80" min="-12" max="12" step="0.5" value="0.5">
+            <input type="range" class="ls-range" id="lsMaster80" aria-label="Master EQ, 80 Hz" min="-12" max="12" step="0.5" value="0.5">
           </div>
           <div class="ls-eq-band-box">
             <div class="ls-eq-freq">250 Hz</div>
             <div class="ls-eq-db" id="lsMaster250Val">-1.5 dB</div>
-            <input type="range" class="ls-range" id="lsMaster250" min="-12" max="12" step="0.5" value="-1.5">
+            <input type="range" class="ls-range" id="lsMaster250" aria-label="Master EQ, 250 Hz" min="-12" max="12" step="0.5" value="-1.5">
           </div>
           <div class="ls-eq-band-box">
             <div class="ls-eq-freq">1 kHz</div>
             <div class="ls-eq-db" id="lsMaster1kVal">0 dB</div>
-            <input type="range" class="ls-range" id="lsMaster1k" min="-12" max="12" step="0.5" value="0">
+            <input type="range" class="ls-range" id="lsMaster1k" aria-label="Master EQ, 1 kHz" min="-12" max="12" step="0.5" value="0">
           </div>
           <div class="ls-eq-band-box">
             <div class="ls-eq-freq">3.5 kHz</div>
             <div class="ls-eq-db" id="lsMaster3k5Val">1.5 dB</div>
-            <input type="range" class="ls-range" id="lsMaster3k5" min="-12" max="12" step="0.5" value="1.5">
+            <input type="range" class="ls-range" id="lsMaster3k5" aria-label="Master EQ, 3.5 kHz" min="-12" max="12" step="0.5" value="1.5">
           </div>
           <div class="ls-eq-band-box">
             <div class="ls-eq-freq">10 kHz</div>
             <div class="ls-eq-db" id="lsMaster10kVal">1 dB</div>
-            <input type="range" class="ls-range" id="lsMaster10k" min="-12" max="12" step="0.5" value="1">
+            <input type="range" class="ls-range" id="lsMaster10k" aria-label="Master EQ, 10 kHz" min="-12" max="12" step="0.5" value="1">
           </div>
         </div>
       </section>
@@ -1295,7 +1314,7 @@
               </span>
             </div>
 
-            <div class="ls-subtabs-bar ls-bottom-mode-tabs" role="tablist" aria-label="Recording and Publishing Mode">
+            <div class="ls-subtabs-bar ls-bottom-mode-tabs" role="group" aria-label="Recording and Publishing Mode">
               <button type="button" class="ls-subtab-btn is-active" data-rec-tab-btn="ssd">SSD Capture</button>
               <button type="button" class="ls-subtab-btn" data-rec-tab-btn="r2">R2 Publish</button>
             </div>
@@ -1455,7 +1474,7 @@
       <!-- ZONE 1: TOP DOCKED TRANSPORT & WORKSTATION COMMAND DECK -->
       <div class="ls-au-command-bar" role="toolbar" aria-label="Audition Multitrack Tools and Transport">
         <div class="ls-au-cmd-left">
-          <div class="ls-seg-switch ls-au-mode-switch" role="tablist" aria-label="Workspace View Mode">
+          <div class="ls-seg-switch ls-au-mode-switch" role="group" aria-label="Workspace View Mode">
             <button type="button" class="ls-seg-btn is-active" id="lsDawModeMultitrackBtn" title="Multitrack Editor (Alt+1)">Multitrack</button>
             <button type="button" class="ls-seg-btn" id="lsDawModeMixerBtn" title="Console Mixer View (Alt+2)">Mixer</button>
           </div>
@@ -1500,7 +1519,7 @@
                 <svg class="ls-pause-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4.2" height="15" rx="1.2" /><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2" /></svg>
                 <span class="ls-play-label ls-is-hidden">Play</span>
               </button>
-              <button type="button" class="ls-btn ls-daw-rec-btn" id="lsDawRecordBtn" title="Record Armed Tracks (Shift+Space / Ctrl+R)" aria-label="Record Armed Tracks">
+              <button type="button" class="ls-btn ls-daw-rec-btn" id="lsDawRecordBtn" title="Record Armed Tracks (Shift+Space / Ctrl+R)" aria-label="Rec: record the armed tracks">
                 <span class="ls-rec-dot" aria-hidden="true"></span>
                 <span>Rec</span>
               </button>
@@ -1638,7 +1657,7 @@
         </nav>
 
         <aside class="ls-au-left-bay" id="lsAuLeftBay" aria-label="Audition Workspace Panels">
-          <div class="ls-au-panel-tabs" role="tablist">
+          <div class="ls-au-panel-tabs" role="group">
             <button type="button" class="ls-au-panel-tab is-active" data-au-left-tab="files">Files</button>
             <button type="button" class="ls-au-panel-tab" data-au-left-tab="fx">Effects Rack</button>
             <button type="button" class="ls-au-panel-tab" data-au-left-tab="props">Properties</button>
@@ -1743,22 +1762,22 @@
               <button type="button" class="ls-btn-mini" id="lsDawNormClipBtn" title="Normalize clip gain to -1 dBTP">Norm</button>
             </div>
             <div class="ls-slider-row">
-              <span class="ls-slider-label">Clip Gain</span>
+              <label class="ls-slider-label" for="lsDawClipGain">Clip Gain</label>
               <input type="range" class="ls-range" id="lsDawClipGain" min="-18" max="12" step="0.5" value="0">
               <span class="ls-slider-val" id="lsDawClipGainVal">0 dB</span>
             </div>
             <div class="ls-slider-row">
-              <span class="ls-slider-label">Fade In</span>
+              <label class="ls-slider-label" for="lsDawClipFadeIn">Fade In</label>
               <input type="range" class="ls-range" id="lsDawClipFadeIn" min="0" max="8" step="0.1" value="0">
               <span class="ls-slider-val" id="lsDawClipFadeInVal">0s</span>
             </div>
             <div class="ls-slider-row">
-              <span class="ls-slider-label">Fade Out</span>
+              <label class="ls-slider-label" for="lsDawClipFadeOut">Fade Out</label>
               <input type="range" class="ls-range" id="lsDawClipFadeOut" min="0" max="8" step="0.1" value="0">
               <span class="ls-slider-val" id="lsDawClipFadeOutVal">0s</span>
             </div>
             <div class="ls-slider-row">
-              <span class="ls-slider-label">Crossfade</span>
+              <label class="ls-slider-label" for="lsDawClipCrossfade">Crossfade</label>
               <input type="range" class="ls-range" id="lsDawClipCrossfade" min="0" max="2" step="0.05" value="0">
               <span class="ls-slider-val" id="lsDawClipCrossfadeVal">0s</span>
             </div>
@@ -1805,7 +1824,7 @@
               <div class="ls-daw-track-box is-selected">
                 <div class="ls-au-track-main">
                   <div class="ls-channel-name">Track 1 · Vocals</div>
-                  <input type="range" class="ls-range" id="lsDawTrack1Gain" min="0" max="180" value="100">
+                  <input type="range" class="ls-range" id="lsDawTrack1Gain" aria-label="Track 1, vocals: level" min="0" max="180" value="100">
                   <div class="ls-btn-row">
                     <button type="button" class="ls-btn-mini" id="lsDawTrack1Mute">M</button>
                     <button type="button" class="ls-btn-mini" id="lsDawTrack1Solo">S</button>
@@ -1816,7 +1835,7 @@
               <div class="ls-daw-track-box">
                 <div class="ls-au-track-main">
                   <div class="ls-channel-name">Track 2 · Instruments</div>
-                  <input type="range" class="ls-range" id="lsDawTrack2Gain" min="0" max="180" value="100">
+                  <input type="range" class="ls-range" id="lsDawTrack2Gain" aria-label="Track 2, instruments: level" min="0" max="180" value="100">
                   <div class="ls-btn-row">
                     <button type="button" class="ls-btn-mini" id="lsDawTrack2Mute">M</button>
                     <button type="button" class="ls-btn-mini" id="lsDawTrack2Solo">S</button>
@@ -1839,7 +1858,7 @@
 
         <!-- COL 4: RIGHT CONTEXTUAL TRACK & FX INSPECTOR -->
         <aside class="ls-cosmic-inspector" id="lsDawRightInspector" aria-label="Selected Channel Inspector">
-          <div class="ls-au-panel-tabs" role="tablist">
+          <div class="ls-au-panel-tabs" role="group">
             <button type="button" class="ls-au-panel-tab is-active" data-daw-insp-tab="track">Track</button>
             <button type="button" class="ls-au-panel-tab" data-daw-insp-tab="fx">FX Chain</button>
             <button type="button" class="ls-au-panel-tab" data-daw-insp-tab="sends">Bus / Master</button>
@@ -1875,12 +1894,12 @@
               </div>
 
               <div class="ls-slider-row">
-                <span class="ls-slider-label">Gain</span>
+                <label class="ls-slider-label" for="lsDawInspGainRange">Gain</label>
                 <input type="range" class="ls-range" id="lsDawInspGainRange" min="0" max="180" value="100">
                 <span class="ls-slider-val" id="lsDawInspGainVal">+0.0 dB</span>
               </div>
               <div class="ls-slider-row ls-slider-compact" id="lsDawInspPanRow">
-                <span class="ls-slider-label">Pan</span>
+                <label class="ls-slider-label" for="lsDawInspPanRange">Pan</label>
                 <input type="range" class="ls-range" id="lsDawInspPanRange" min="-100" max="100" value="0">
                 <span class="ls-slider-val" id="lsDawInspPanVal">C</span>
               </div>
@@ -1896,7 +1915,7 @@
       </div>
 
       <!-- ZONE 3: CONTEXTUAL LOWER WORKSPACE SWITCHER -->
-      <div class="ls-daw-view-bar" id="lsDawWorkspaceViewBar" role="tablist" aria-label="DAW Lower Workspace">
+      <div class="ls-daw-view-bar" id="lsDawWorkspaceViewBar" role="group" aria-label="DAW Lower Workspace">
         <span class="ls-daw-view-label">Plugin Visualizer &amp; Mastering Export Dock</span>
         <div class="ls-btn-row">
           <div class="ls-seg-switch">
@@ -1945,7 +1964,7 @@
           </div>
 
           <div class="ls-slider-row" style="margin-bottom:7px;">
-            <span class="ls-slider-label">Master Trim</span>
+            <label class="ls-slider-label" for="lsDawMasterTrimInput">Master Trim</label>
             <input type="range" class="ls-range" id="lsDawMasterTrimInput" min="-12" max="12" step="0.5" value="0">
             <span class="ls-slider-val" id="lsDawMasterTrimVal">0 dB</span>
           </div>
@@ -2080,15 +2099,14 @@
   </dialog>
 </div>
 
-<script>
-  window.__LIVE_STUDIO_BOOT__ = {
-    sessionDate: <%- studioJsonFn(sessionDate) %>,
-    bhajans: <%- studioJsonFn(scheduledBhajans) %>,
-    presets: <%- studioJsonFn(presets) %>,
-    streamState: <%- studioJsonFn(streamState) %>,
-    r2Status: <%- studioJsonFn(typeof r2Status !== "undefined" ? r2Status : { configured: false }) %>
-  };
-</script>
+<%# The studio's start-up data (redesign R5: a data block that the studio's own script reads; no inline script). %>
+<script type="application/json" id="lsStudioBoot"><%- studioJsonFn({
+  sessionDate,
+  bhajans: scheduledBhajans,
+  presets,
+  streamState,
+  r2Status: typeof r2Status !== "undefined" ? r2Status : { configured: false }
+}) %></script>
 <script src="/js/live-stream-wav-utils.js?v=6.3"></script>
 <script src="/js/live-stream-soundcheck.js?v=6.0"></script>
 <script src="/js/live-stream-dsp.js?v=7.7"></script>
@@ -2121,4 +2139,4 @@
 <script src="/js/live-stream-finish-session.js?v=1.1"></script>
 <script src="/js/live-stream-export-sinks.js?v=1.0"></script>
 <script src="/js/live-stream-daw-ui.js?v=11.0"></script>
-<script src="/js/live-stream-studio.js?v=11.0"></script>
+<script src="/js/live-stream-studio.js?v=11.1"></script>
