@@ -86,6 +86,7 @@ if (
 const {
   blockCrossSiteWrites,
   generalWriteLimit,
+  rateLimit,
   sanitizeInputs
 } = require("./middleware/security");
 const { doubleCsrfProtection } = require("./middleware/csrfProtection");
@@ -227,6 +228,32 @@ app.use((req, res, next) => {
   );
   next();
 });
+
+// The strict script policy (redesign R6.1): no inline script or handler anywhere, scripts only from this site and Google
+// sign-in. It is reported, not enforced, on the development site first (services/pwaConfig.js says which site this
+// is); a browser sends what it would block to /csp-report, which writes one line to the log. The enforced policy
+// above is unchanged until it is switched on.
+const { isDevelopmentPwa } = require("./services/pwaConfig");
+const STRICT_SCRIPT_POLICY = "script-src 'self' https://accounts.google.com; script-src-attr 'none'; report-uri /csp-report";
+app.use((req, res, next) => {
+  if (isDevelopmentPwa(req)) res.setHeader("Content-Security-Policy-Report-Only", STRICT_SCRIPT_POLICY);
+  next();
+});
+app.post(
+  "/csp-report",
+  rateLimit({ windowMs: 15 * 60 * 1000, max: 120, message: "Too many reports." }),
+  express.json({ type: ["application/csp-report", "application/json", "application/reports+json"], limit: "16kb" }),
+  (req, res) => {
+    const body = req.body || {};
+    const report = body["csp-report"] || (Array.isArray(body) && body[0] && body[0].body) || body;
+    const field = (a, b) => String((report && (report[a] || report[b])) || "").slice(0, 200);
+    console.warn(
+      `[CSP report-only] ${field("violated-directive", "effectiveDirective")} would block ${field("blocked-uri", "blockedURL")} ` +
+        `on ${field("document-uri", "documentURL")} (${field("source-file", "sourceFile")}:${field("line-number", "lineNumber")})`
+    );
+    res.status(204).end();
+  }
+);
 
 // Reject oversized payloads before they can consume server resources. A studio project (up to 2 MB of
 // JSON) is parsed in routes/liveStream.js after the admin check: before, anyone could make the server

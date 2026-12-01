@@ -59,7 +59,7 @@
 
   <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
   <meta name="bp-app-version" content="<%= typeof appVersion !== 'undefined' ? appVersion : '' %>">
-  <script>window.csrfToken = "<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>";</script>
+  <%# Scripts read the security token from the meta tag above (no inline script: redesign R6.1). %>
 
   <!-- Day / Night / Auto, set before the first paint (redesign R0.5) -->
   <script src="/js/ui/theme-init.js?v=2"></script>
@@ -254,35 +254,17 @@
             .replace(/\u2029/g, '\\u2029');
         };
   %>
-  <script>
-    window.__SHELL_BOOT__ = {
-      initialTab: <%- _safeJson(activeTabKey) %>,
-      initialRoute: <%- _safeJson(initRoute) %>,
-      hasSinger: <%- Boolean(singerObj) %>,
-      hasAdmin: <%- Boolean(adminObj) %>
-    };
-    try {
-      <% if (singerObj) { %>
-        localStorage.setItem('bp_singer_id', <%- _safeJson(String(singerObj.id)) %>);
-        localStorage.setItem('bp_singer_name', <%- _safeJson(singerObj.name || '') %>);
-        localStorage.setItem('bp_singer_gender', <%- _safeJson(singerObj.gender || '') %>);
-        localStorage.setItem('bp_singer_login_time', String(Date.now()));
-      <% } else { %>
-        localStorage.removeItem('bp_singer_id');
-        localStorage.removeItem('bp_singer_name');
-        localStorage.removeItem('bp_singer_gender');
-      <% } %>
-      <% if (adminObj) { %>
-        localStorage.setItem('bp_is_admin', 'true');
-        localStorage.setItem('bp_admin_name', <%- _safeJson(adminObj.display_name || adminObj.displayName || adminObj.username || 'Admin') %>);
-        localStorage.setItem('bp_admin_role', <%- _safeJson(adminObj.role || 'admin') %>);
-      <% } else { %>
-        localStorage.removeItem('bp_is_admin');
-        localStorage.removeItem('bp_admin_name');
-        localStorage.removeItem('bp_admin_role');
-      <% } %>
-    } catch (_) {}
-  </script>
+  <%# The shell's start-up data, then the small script that sets it up and stores who is signed in on this device,
+      before any other script reads it (public/js/ui/shell-boot.js; no inline script, redesign R6.1). %>
+  <script type="application/json" id="shellBoot"><%- _safeJson({
+    initialTab: activeTabKey,
+    initialRoute: initRoute,
+    hasSinger: Boolean(singerObj),
+    hasAdmin: Boolean(adminObj),
+    singer: singerObj ? { id: String(singerObj.id), name: singerObj.name || "", gender: singerObj.gender || "" } : null,
+    admin: adminObj ? { name: adminObj.display_name || adminObj.displayName || adminObj.username || "Admin", role: adminObj.role || "admin" } : null
+  }) %></script>
+  <script src="/js/ui/shell-boot.js?v=1"></script>
 
   <!-- The frame's behaviour, then the persistent engines, then the router (last: it boots the first page) -->
   <script src="/js/ui/ui.js?v=2"></script>
@@ -293,7 +275,7 @@
   <script src="/js/session-audio-player.js?v=6.8"></script>
   <script src="/js/live-stream-player.js?v=1.4"></script>
   <script src="/js/ui/now-playing.js?v=3"></script>
-  <script src="/js/script.js?v=6.24"></script>
+  <script src="/js/script.js?v=6.25"></script>
   <script src="/js/native-ui.js?v=6.10"></script>
   <script src="/js/pwa.js?v=6.11"></script>
   <script src="/js/notifications.js?v=6.14"></script>

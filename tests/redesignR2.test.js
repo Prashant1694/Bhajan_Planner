@@ -64,8 +64,10 @@ test("R2.1: the welcome screen: Swami on the evening sky, the name, then the PIN
 });
 
 test("R2.1: the script signs in on four numbers, sends a first PIN twice with the setup code, never asks whether a name has a PIN", async () => {
+  // The page's script is a file since redesign R6.1 (no inline script).
   const page = pageOf((await request(app).get("/singer/login")).text);
-  const script = page.slice(page.indexOf("<script>"));
+  assert.match(page, /<script src="\/js\/singer-login\.js\?v=\d+"><\/script>/);
+  const script = require("fs").readFileSync(require("path").join(__dirname, "../public/js/singer-login.js"), "utf8");
   assert.match(script, /pinBox\.addEventListener\('bp:pin'/);
   assert.match(script, /body\.setup_code = setupCode;\s*body\.confirm_pin = confirmPinVal;/);
   assert.match(script, /localStorage\.getItem\('bp_singer_id'\)/, "welcome back: the name used on this device last");

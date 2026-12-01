@@ -221,6 +221,10 @@ function initPageEnhancements(root, url) {
   if (window.BPReminders && typeof window.BPReminders.init === "function") window.BPReminders.init(root);
   if (window.BPArchives && typeof window.BPArchives.init === "function") window.BPArchives.init(root);
   if (window.BPMyReports && typeof window.BPMyReports.init === "function") window.BPMyReports.init(root);
+  // The pages whose inline scripts became files (redesign R6.1).
+  if (window.BPHome && typeof window.BPHome.init === "function") window.BPHome.init(root);
+  if (window.BPPlanView && typeof window.BPPlanView.init === "function") window.BPPlanView.init(root);
+  if (window.BPSingerLogin && typeof window.BPSingerLogin.init === "function") window.BPSingerLogin.init(root);
 }
 window.initPageEnhancements = initPageEnhancements;
 
@@ -392,103 +396,6 @@ function getWesternScale(indianScale) {
 }
 window.getWesternScale = getWesternScale;
 
-function editMasterRow(id) {
-  if (typeof window.openAdminEditBhajanModal === "function") {
-    return window.openAdminEditBhajanModal(id);
-  }
-  const row = document.getElementById(`row-${id}`);
-  if (!row) return;
-  const cells = row.querySelectorAll(".edit-cell");
-
-  cells.forEach((cell) => {
-    const rawVal = cell.textContent || "";
-    const currentValue = rawVal.trim() === "-" ? "" : rawVal.trim();
-    const fieldName = cell.getAttribute("data-field");
-    const safeValue = currentValue.replace(/"/g, "&quot;");
-    cell.innerHTML = `<input type="text" id="input-${id}-${fieldName}" value="${safeValue}" class="filter-input" style="width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 13px;">`;
-  });
-
-  const actionCell = row.querySelector(".action-cell");
-  if (actionCell) {
-    actionCell.innerHTML = `<button class="button" style="padding:6px 12px; font-size:12px; background:#28a745; border:none;" onclick="saveMasterRow(${id})">Save</button>`;
-  }
-}
-window.editMasterRow = editMasterRow;
-
-function saveMasterRow(id) {
-  const updatedData = {
-    title: document.getElementById(`input-${id}-title`)?.value.trim() || "",
-    deity: document.getElementById(`input-${id}-deity`)?.value.trim() || "",
-    tempo: document.getElementById(`input-${id}-tempo`)?.value.trim() || "",
-    raga: document.getElementById(`input-${id}-raga`)?.value.trim() || "",
-    shruti: document.getElementById(`input-${id}-shruti`)?.value.trim() || "",
-    shruti_female: document.getElementById(`input-${id}-shruti_female`)?.value.trim() || "",
-    level: document.getElementById(`input-${id}-level`)?.value.trim() || ""
-  };
-
-  fetch(`/api/admin/update-master-bhajan/${id}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(updatedData)
-  })
-    .then((res) => res.json())
-    .then((response) => {
-      if (response.success) {
-        const row = document.getElementById(`row-${id}`);
-        if (row) {
-          row.setAttribute("data-deity", (updatedData.deity || "").toLowerCase());
-          row.querySelectorAll(".edit-cell").forEach((cell) => {
-            const fieldName = cell.getAttribute("data-field");
-            const val = updatedData[fieldName] || "-";
-            if (fieldName === "deity") {
-              cell.innerHTML = `<span class="deity-pill">${escapeHTML(val)}</span>`;
-            } else {
-              cell.textContent = val;
-            }
-          });
-          const actionCell = row.querySelector(".action-cell");
-          if (actionCell) {
-            const delBtnHtml = window.IS_SUPERADMIN_MASTER_BANK
-              ? `<button class="button" style="padding:6px 12px; font-size:12px; background:#e03131; border:none;" onclick="deleteMasterRow(${id})">Del</button>`
-              : "";
-            actionCell.innerHTML = `<button class="button" style="padding:6px 12px; font-size:12px; background:#4dabf7; border:none; margin-right:4px;" onclick="editMasterRow(${id})">Edit</button>${delBtnHtml}`;
-          }
-        }
-        const westM = document.getElementById(`west-m-${id}`);
-        const westF = document.getElementById(`west-f-${id}`);
-        if (westM) westM.textContent = getWesternScale(updatedData.shruti);
-        if (westF) westF.textContent = getWesternScale(updatedData.shruti_female);
-      } else {
-        alert("Error: " + response.error);
-      }
-    })
-    .catch(() => alert("Failed to save changes."));
-}
-window.saveMasterRow = saveMasterRow;
-
-async function deleteMasterRow(id) {
-  const ok = window.BPSheet
-    ? await window.BPSheet.confirm("Are you sure you want to permanently delete this bhajan from the Master Database?", { isDestructive: true })
-    : confirm("Are you sure you want to permanently delete this bhajan from the Master Database?");
-  if (!ok) {
-    return;
-  }
-  fetch(`/api/admin/delete-master-bhajan/${id}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" }
-  })
-    .then((res) => res.json())
-    .then((response) => {
-      if (response.success) {
-        document.getElementById(`row-${id}`)?.remove();
-        document.getElementById(`card-${id}`)?.remove();
-      } else {
-        alert("Error: " + response.error);
-      }
-    })
-    .catch(() => alert("Failed to delete."));
-}
-window.deleteMasterRow = deleteMasterRow;
 
 function sortTable(n, tableId) {
   const table = document.getElementById(tableId);

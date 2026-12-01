@@ -575,8 +575,8 @@ test("P2.6: signing in as an admin neither creates a singer nor acts as one whos
   const fs = require("fs");
   const path = require("path");
   const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
-  assert.ok(read("views/singer-login.ejs").includes("body.setup_code = setupCode"));
-  for (const file of ["views/singer-login.ejs", "public/js/notifications.js", "views/notification-settings.ejs", "public/js/reminders.js"]) {
+  assert.ok(read("public/js/singer-login.js").includes("body.setup_code = setupCode"));
+  for (const file of ["views/singer-login.ejs", "public/js/singer-login.js", "public/js/notifications.js", "views/notification-settings.ejs", "public/js/reminders.js"]) {
     assert.ok(!read(file).includes("hasPin"), file);
   }
 });

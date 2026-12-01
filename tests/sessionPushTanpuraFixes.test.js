@@ -365,7 +365,7 @@ test("Tanpura SSR: app-shell routes render strictly one tanpuraFloatingWidget", 
       const res = await agent.get(routePath).set("Accept", "text/html");
       assert.strictEqual(res.status, 200, `${routePath} should return 200`);
       assert.ok(
-        res.text.includes("window.__SHELL_BOOT__"),
+        res.text.includes('<script type="application/json" id="shellBoot">'),
         `${routePath} should render wrapped inside app-shell.ejs`
       );
       // One tanpura player, the player sheet's own (redesign R2.6); the old floating widget is not in the app.
@@ -391,7 +391,10 @@ test("Tanpura client architecture: singleton, router deduplication, CSS visibili
   const routerJs = fs.readFileSync(path.join(ROOT, "public", "js", "app-shell-router.js"), "utf8");
   const bridgeCss = fs.readFileSync(path.join(ROOT, "public", "css", "legacy-bridge.css"), "utf8");
   const nowPlaying = fs.readFileSync(path.join(ROOT, "public", "js", "ui", "now-playing.js"), "utf8");
-  const widgetEjs = fs.readFileSync(path.join(ROOT, "views", "partials", "tanpura-widget.ejs"), "utf8");
+  // The widget's markup and its script (a file since redesign R6.1: no inline script).
+  const widgetEjs =
+    fs.readFileSync(path.join(ROOT, "views", "partials", "tanpura-widget.ejs"), "utf8") +
+    fs.readFileSync(path.join(ROOT, "public", "js", "tanpura-widget.js"), "utf8");
 
   assert.match(tanpuraJs, /__initialized/);
   assert.match(tanpuraJs, /transitionSeq/);

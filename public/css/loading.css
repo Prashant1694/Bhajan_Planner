@@ -646,3 +646,8 @@ body.loading-lock {
     padding: 6px 12px;
   }
 }
+
+/* The splash was seen this session (public/js/loading-init.js marks the page before it is drawn). */
+html.bp-splash-seen #loader-overlay {
+  display: none !important;
+}

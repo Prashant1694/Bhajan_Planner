@@ -236,57 +236,5 @@
   </footer>
 </div>
 
-<script>
-(function () {
-  var root = (document.currentScript && document.currentScript.previousElementSibling && document.currentScript.previousElementSibling.matches('[data-home-root]'))
-    ? document.currentScript.previousElementSibling
-    : document.querySelector('[data-home-root]:not([data-initialized])');
-  if (!root || root.hasAttribute('data-initialized')) return;
-  root.setAttribute('data-initialized', 'true');
-
-  // The countdown to the session: every second while Home shows, none while it is hidden (another tab, the phone
-  // asleep). The time comes from the server (India time); the phone's clock counts.
-  var box = root.querySelector('[data-countdown]');
-  if (box) {
-    var target = Date.parse(box.getAttribute('data-countdown'));
-    var parts = {};
-    box.querySelectorAll('[data-unit]').forEach(function (el) { parts[el.getAttribute('data-unit')] = el; });
-    var two = function (n) { return (n < 10 ? '0' : '') + n; };
-    var timer = null;
-    var tick = function () {
-      var left = Math.max(0, Math.floor((target - Date.now()) / 1000));
-      parts.days.textContent = two(Math.floor(left / 86400));
-      parts.hours.textContent = two(Math.floor(left / 3600) % 24);
-      parts.mins.textContent = two(Math.floor(left / 60) % 60);
-      parts.secs.textContent = two(left % 60);
-      if (left === 0) stop();
-    };
-    var shown = function () {
-      var pane = root.closest('.shell-pane');
-      return !document.hidden && (!pane || pane.classList.contains('active-pane')) && root.isConnected;
-    };
-    var stop = function () {
-      if (timer) clearInterval(timer);
-      timer = null;
-    };
-    var start = function () {
-      tick();
-      if (!timer && shown()) timer = setInterval(function () { if (shown()) tick(); else stop(); }, 1000);
-    };
-    start();
-    document.addEventListener('visibilitychange', function () { if (shown()) start(); else stop(); });
-    window.addEventListener('bp:tabchange', function () { if (shown()) start(); else stop(); });
-  }
-
-  // "Add the app to your home screen": only where it is not installed (public/js/pwa.js does the asking).
-  var installRow = root.querySelector('[data-role="install-row"]');
-  var installed = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  if (installRow && installed) installRow.hidden = true;
-  if (window.BPUI && !window.__homeInstallAction) {
-    window.__homeInstallAction = true;
-    window.BPUI.on('install-app', function () {
-      if (typeof window.triggerPwaInstall === 'function') window.triggerPwaInstall();
-    });
-  }
-})();
-</script>
+<%# Its countdown and install row: public/js/home.js (no inline script, redesign R6.1). %>
+<script src="/js/home.js?v=1"></script>

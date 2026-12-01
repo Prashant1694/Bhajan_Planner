@@ -124,8 +124,11 @@ test("R0.8: the service worker keeps a visitor's Live Plan for offline use, neve
   await songbook.open("/master-bank", page("<main>songbook</main>", { "X-BP-Personal": "1" }));
   assert.deepEqual(songbook.stored, [], "the same for the Songbook");
 
-  // Until the redesign replaces the shell's boot script, its markers still keep a page out of the cache.
+  // The shell's start-up data (a JSON block since redesign R6.1) keeps a page out of the cache, as the old markers did.
   const marked = loadWorker();
-  await marked.open("/plan-view", page("<script>window.__SHELL_BOOT__ = { hasSinger: true }</script>"));
+  await marked.open("/plan-view", page('<script type="application/json" id="shellBoot">{"initialTab":"plan","hasSinger":true}</script>'));
   assert.deepEqual(marked.stored, []);
+  const older = loadWorker();
+  await older.open("/plan-view", page("<script>window.__SHELL_BOOT__ = { hasSinger: true }</script>"));
+  assert.deepEqual(older.stored, []);
 });

@@ -1,12 +1,6 @@
-<script>
-  (function () {
-    try {
-      if (sessionStorage.getItem("mandir_splash_seen") === "1") {
-        document.write('<style id="loader-pre-hide">#loader-overlay { display: none !important; }</style>');
-      }
-    } catch (e) {}
-  })();
-</script>
+<%# Hides the splash before it is drawn when it was seen this session (public/js/loading-init.js and loading.css; no
+    inline script, redesign R6.1). %>
+<script src="/js/loading-init.js?v=1"></script>
 
 <div id="loader-overlay" class="sarva-dharma-loader" aria-live="polite" role="status">
   <!-- Instant Skip Button -->

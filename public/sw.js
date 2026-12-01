@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.68";
+const CACHE_VERSION = "v6.69";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -48,7 +48,7 @@ const PRECACHE_URLS = [
   "/css/native.css?v=6.10",
   "/css/sandhya/pages/diwali.css?v=2",
   "/css/style.css?v=6.13",
-  "/css/loading.css?v=6.5",
+  "/css/loading.css?v=6.6",
   "/css/pwa.css?v=6.6",
   "/css/notifications.css?v=6.8",
   "/css/bulletin.css?v=6.5",
@@ -57,7 +57,7 @@ const PRECACHE_URLS = [
   "/js/native-ui.js?v=6.10",
   "/js/haptics.js?v=6.6",
   "/js/app-shell-router.js?v=6.21",
-  "/js/script.js?v=6.24",
+  "/js/script.js?v=6.25",
   "/js/mark.js?v=1",
   "/js/songbook.js?v=1",
   "/js/bhajan-page.js?v=1",
@@ -65,6 +65,10 @@ const PRECACHE_URLS = [
   "/js/reminders.js?v=1",
   "/js/archives.js?v=1",
   "/js/my-reports.js?v=1",
+  "/js/home.js?v=1",
+  "/js/plan-view.js?v=1",
+  "/js/singer-login.js?v=1",
+  "/js/ui/shell-boot.js?v=1",
   "/js/loading.js?v=6.7",
   "/js/pwa.js?v=6.11",
   "/js/notifications.js?v=6.14",
@@ -246,8 +250,8 @@ self.addEventListener("fetch", (event) => {
         try {
           const response = await navigationResponse(event);
           // A signed-in singer's or an admin's page is marked X-BP-Personal by the server and is never kept for
-          // offline use (redesign R0.8). The markers in the HTML are checked as well until the redesign replaces
-          // the shell's boot script.
+          // offline use (redesign R0.8). The markers in the HTML are checked as well: the shell's start-up data
+          // ("hasSinger":true, R6.1) and the older markers.
           if (response && response.ok && response.status === 200 && response.headers.get("X-BP-Personal") !== "1") {
             const inspectClone = response.clone();
             const cacheClone = response.clone();
@@ -256,6 +260,8 @@ self.addEventListener("fetch", (event) => {
                 .text()
                 .then((html) => {
                   if (
+                    !html.includes('"hasAdmin":true') &&
+                    !html.includes('"hasSinger":true') &&
                     !html.includes("hasAdmin: true") &&
                     !html.includes("hasSinger: true") &&
                     !html.includes("IS_ADMIN_MASTER_BANK = true") &&

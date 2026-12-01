@@ -238,7 +238,10 @@ test("Native Layer: /api/bhajan/:id/lyrics returns JSON lyrics without full page
 });
 
 test("Native Layer: singer-login fragment does not leak top-level variables and uses unique IDs", () => {
-  const singerLoginEjs = fs.readFileSync(path.join(__dirname, "../views/singer-login.ejs"), "utf8");
+  // The page and its script (a file since redesign R6.1: no inline script).
+  const singerLoginEjs =
+    fs.readFileSync(path.join(__dirname, "../views/singer-login.ejs"), "utf8") +
+    fs.readFileSync(path.join(__dirname, "../public/js/singer-login.js"), "utf8");
 
   // Script must be wrapped in IIFE or block scope
   assert.ok(
