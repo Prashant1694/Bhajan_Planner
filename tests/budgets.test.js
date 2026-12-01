@@ -68,4 +68,10 @@ test("R6.3: no sheet or script a layout links is missing, and a hero photo stays
   for (const f of fs.readdirSync(dir).filter((x) => /\.(webp|avif)$/.test(x))) {
     assert.ok(fs.statSync(path.join(dir, f)).size <= 120 * KB, f);
   }
+  // A deity's picture is a tile (at most 64 px on screen): 256 px, at most 40 KB.
+  const deities = path.join(ROOT, "public/images/deities");
+  for (const f of fs.readdirSync(deities)) {
+    assert.match(f, /^[a-z]+\.webp$/, f);
+    assert.ok(fs.statSync(path.join(deities, f)).size <= 40 * KB, f);
+  }
 });

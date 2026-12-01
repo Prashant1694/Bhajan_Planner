@@ -3007,6 +3007,7 @@ a.sd-archive__title::before,
 .sd-mark__bead .sd-icon.sd-deity__art {
   width: 100%;
   height: 100%;
+  object-fit: cover;
 }
 
 .sd-mark__lineup-list {

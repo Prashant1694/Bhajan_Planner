@@ -22,7 +22,14 @@
   // The deity emblems (services/deityTone.js DEITY_KEYS, R7.2), and the pictures the user gave (DEITY_ART: shown
   // exactly as given; the same addresses as there, a test checks).
   const KEYS = ["ganesha", "sarvadharma", "guru", "sai", "subrahmanya", "shiva", "vitthala", "narayana", "krishna", "hanuman", "rama", "devi", "other"];
-  const ART = { sai: "/images/deities/sai.webp?v=1" };
+  const ART = {
+    ganesha: "/images/deities/ganesha.webp?v=1",
+    sarvadharma: "/images/deities/sarvadharma.webp?v=1",
+    sai: "/images/deities/sai.webp?v=1",
+    narayana: "/images/deities/narayana.webp?v=1",
+    krishna: "/images/deities/krishna.webp?v=1",
+    hanuman: "/images/deities/hanuman.webp?v=1"
+  };
   const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const SCALE_STEPS = { 1: 0, 1.5: 1, 2: 2, 2.5: 3, 3: 4, 4: 5, 4.5: 6, 5: 7, 5.5: 8, 6: 9, 6.5: 10, 7: 11 };
   // A deity chip finds the bhajans named with another spelling of it too.
@@ -323,7 +330,7 @@
     if (art) {
       // A tile that showed a picture and now shows a line emblem: the sprite icon comes back.
       const anyUse = document.querySelector('use[href*="icons.svg"]');
-      const sprite = anyUse ? anyUse.getAttribute("href").split("#")[0] : "/images/icons.svg?v=5";
+      const sprite = anyUse ? anyUse.getAttribute("href").split("#")[0] : "/images/icons.svg?v=6";
       tile.textContent = "";
       const ns = "http://www.w3.org/2000/svg";
       const svg = document.createElementNS(ns, "svg");

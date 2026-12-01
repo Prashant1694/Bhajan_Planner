@@ -126,7 +126,7 @@ test("R4.1: the search finds sessions by their date's words, singers by name, bh
 
   const byTitle = await agent.get("/admin/search?q=govinda+searchable");
   assert.match(byTitle.text, new RegExp(`<a class="sd-row__main sd-row__link" href="/bhajan/${bhajan.id}">`));
-  assert.match(byTitle.text, /<span class="sd-tile-icon sd-deity sd-deity--krishna" aria-hidden="true"><svg class="sd-icon"[^>]*><use href="[^"]+#deity-krishna"><\/use><\/svg><\/span>/);
+  assert.match(byTitle.text, /<span class="sd-tile-icon sd-deity sd-deity--krishna" aria-hidden="true"><img class="sd-icon sd-deity__art" src="\/images\/deities\/krishna\.webp\?v=\d+" alt="" width="64" height="64" decoding="async"><\/span>/);
   assert.match(byTitle.text, /<span class="sd-row__meta">Krishna · Yaman<\/span>/);
 
   const none = await agent.get("/admin/search?q=" + encodeURIComponent("<zzqx>"));
@@ -197,7 +197,7 @@ test("R4.2: the session console: banner, numbers, the lineup in order, the check
   assert.match(page, /data-singer="r42 ravi &lt;kumar&gt;"/, "names are escaped");
   assert.match(page, /<span class="sd-console__name">R42 Ravi &lt;Kumar&gt;<\/span>/);
   assert.match(page, /<button type="button" class="sd-console__arrow" data-action="console-up" disabled>/, "the first row cannot move up");
-  assert.match(page, /<span class="sd-tile-icon sd-console__tile sd-deity sd-deity--ganesha" aria-hidden="true"><svg class="sd-icon"[^>]*><use href="[^"]+#deity-ganesha"><\/use><\/svg><\/span>/);
+  assert.match(page, /<span class="sd-tile-icon sd-console__tile sd-deity sd-deity--ganesha" aria-hidden="true"><img class="sd-icon sd-deity__art" src="\/images\/deities\/ganesha\.webp\?v=\d+" alt="" width="64" height="64" decoding="async"><\/span>/);
   assert.match(page, /<span class="sd-key sd-key--soft sd-console__key">4\.5P · [A-G]#?<\/span>/);
   assert.equal((page.match(/<form action="\/admin\/delete\/\d+" method="POST" data-confirm="Delete this bhajan from the session\?"/g) || []).length, 3);
   assert.match(page, /<div class="sd-console__savebar" id="sequencerSaveBar" role="region" aria-label="The changed order" hidden>/);
@@ -450,7 +450,7 @@ test("R4.4: the deity rules: at least and at most for each deity with − and +,
   assert.match(page, /Every session, unless a session has its own/);
   for (const p of ["traditional", "open", "strict"]) assert.ok(page.includes(`data-action="rules-preset" data-preset="${p}"`), p);
   const ganesha = page.slice(page.indexOf('data-deity="ganesha"'), page.indexOf("</li>", page.indexOf('data-deity="ganesha"')));
-  assert.match(ganesha, /<span class="sd-tile-icon sd-deity sd-deity--ganesha" aria-hidden="true"><svg class="sd-icon"[^>]*><use href="[^"]+#deity-ganesha"><\/use><\/svg><\/span>/);
+  assert.match(ganesha, /<span class="sd-tile-icon sd-deity sd-deity--ganesha" aria-hidden="true"><img class="sd-icon sd-deity__art" src="\/images\/deities\/ganesha\.webp\?v=\d+" alt="" width="64" height="64" decoding="async"><\/span>/);
   assert.match(ganesha, /<input type="number" class="sd-input sd-num rule-min" value="\d+" min="0" max="9" inputmode="numeric" aria-labelledby="rule-ganesha rule-ganesha-min">/);
   assert.match(ganesha, /<input type="number" class="sd-input sd-num rule-max" value="\d+" min="0" max="99"/);
   assert.match(ganesha, /data-action="rules-step" data-step="-1" data-max="9">/);

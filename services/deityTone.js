@@ -2,11 +2,11 @@
 // catalog JSON, the Live Plan's chips, My Hub, the session console, the deity rules and the admin search.
 // - deityTone: the colour (redesign R2.5): Sai saffron, Krishna blue, Shiva teal, Devi rose, Rama green, Ganesha gold,
 //   the rest violet (tokens.css --sd-deity-*, used as sd-tone-<tone>, sd-dot-<tone> and sd-deity--<tone>).
-// - deityKey: the emblem (R7.2, public/images/icons.svg "deity-<key>"), drawn in the deity's colour on a soft tint
-//   where the tile used to show the first letter: a peacock feather for Krishna, the blessing hand for Sai, the
-//   trishul for Shiva, the bow for Rama, the lotus for Mata, Ganesha's face, the chakra for Narayana, five petals for
-//   Sarva Dharma, the lamp for Guru, Vitthala on his brick, the mace for Hanuman, the vel for Subrahmanya, a flame for
-//   any other.
+// - deityKey: the deity's tile (R7.2), where it used to show the first letter: the user's own picture of that deity
+//   where they gave one (DEITY_ART: Ganesha, Sarva Dharma, Sai, Narayana, Krishna, Hanuman), else a line emblem from
+//   public/images/icons.svg "deity-<key>" in the deity's colour on a soft tint: the lamp for Guru, the vel for
+//   Subrahmanya, the trishul for Shiva, Vitthala on his brick, the bow for Rama, the lotus for Mata, a flame for any
+//   other.
 // A bhajan for several deities takes the first one named.
 "use strict";
 
@@ -37,9 +37,17 @@ const KEY_RULES = [
 // Every emblem: a picture the user gave, shown exactly as given (DEITY_ART), else the sprite's line emblem
 // (a test checks each one is there). The user will give a picture for each deity in time (2026-12-01).
 const DEITY_KEYS = ["ganesha", "sarvadharma", "guru", "sai", "subrahmanya", "shiva", "vitthala", "narayana", "krishna", "hanuman", "rama", "devi", "other"];
+// The user's pictures (2026-12-01), each as given, only cut square around what says who the deity is: Sai walking
+// into the sun; Sarva Dharma's emblem (its white ground made transparent); Krishna with his flute; Narayana under the
+// serpent's hood (the gold frame of the print left out); Ganesha from his crown to the curl of his trunk (the dark
+// wall carried on a little at the sides); Hanuman's leap. public/js/songbook.js holds the same list (a test checks).
 const DEITY_ART = {
-  // The user's picture for Sai: Swami walking into the sun on a path (2026-12-01), cut to a square, otherwise as given.
-  sai: "/images/deities/sai.webp?v=1"
+  ganesha: "/images/deities/ganesha.webp?v=1",
+  sarvadharma: "/images/deities/sarvadharma.webp?v=1",
+  sai: "/images/deities/sai.webp?v=1",
+  narayana: "/images/deities/narayana.webp?v=1",
+  krishna: "/images/deities/krishna.webp?v=1",
+  hanuman: "/images/deities/hanuman.webp?v=1"
 };
 
 function firstDeity(deity) {
