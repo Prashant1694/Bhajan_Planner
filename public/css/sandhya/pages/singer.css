@@ -562,48 +562,10 @@
   max-width: 720px;
 }
 
-.sd-mark__done {
-  display: flex;
-  align-items: center;
-  gap: var(--sd-space-3);
-  padding: var(--sd-space-4);
-}
-
-.sd-mark__done-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.sd-mark__done .sd-subheading {
-  font-size: var(--sd-text-lg);
-}
-
 .sd-mark__head {
   display: grid;
   gap: var(--sd-space-1);
   padding: var(--sd-space-2) var(--sd-space-1) 0;
-}
-
-.sd-mark__progress {
-  display: grid;
-  gap: var(--sd-space-1);
-  margin-top: var(--sd-space-2);
-}
-
-.sd-mark__bar {
-  height: 8px;
-  overflow: hidden;
-  border-radius: var(--sd-radius-pill);
-  background: var(--sd-surface-2);
-}
-
-.sd-mark__bar-fill {
-  display: block;
-  width: 0;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--sd-primary-grad);
-  transition: width var(--sd-dur-3) var(--sd-ease);
 }
 
 .sd-mark__form {
@@ -626,20 +588,6 @@
   font-size: var(--sd-text-2xl);
   font-weight: 700;
   line-height: 1.15;
-}
-
-.sd-mark__step-num {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--sd-primary-grad);
-  color: var(--sd-on-primary);
-  font-family: var(--sd-font-ui);
-  font-size: var(--sd-text-sm);
-  font-weight: 800;
 }
 
 .sd-mark__who {
@@ -747,10 +695,6 @@
   transition: border-color var(--sd-dur-2) var(--sd-ease), background var(--sd-dur-2) var(--sd-ease);
 }
 
-.sd-mark__deity .sd-chip__dot {
-  grid-row: span 2;
-}
-
 .sd-mark__deity-name {
   overflow: hidden;
   font-size: var(--sd-text-md);
@@ -802,14 +746,6 @@
 .sd-mark__bhajan {
   display: grid;
   gap: var(--sd-space-3);
-}
-
-.sd-mark__search-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sd-space-2);
 }
 
 .sd-mark__search {
@@ -912,32 +848,6 @@
   font-size: var(--sd-text-xs);
 }
 
-.sd-mark__lineup {
-  display: grid;
-  gap: var(--sd-space-2);
-}
-
-.sd-mark__lineup-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sd-space-3);
-  padding: 0 var(--sd-space-1);
-}
-
-.sd-mark__lineup-num {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--sd-surface-2);
-  color: var(--sd-ink);
-  font-size: var(--sd-text-sm);
-  font-weight: 800;
-}
-
 .sd-mark__sheet {
   width: min(100%, 520px);
 }
@@ -977,35 +887,6 @@
   margin: 0;
   font-weight: 750;
   overflow-wrap: anywhere;
-}
-
-.sd-mark__sheet-actions {
-  display: grid;
-  gap: var(--sd-space-2);
-}
-
-.sd-mark__sheet-foot {
-  text-align: center;
-}
-
-.sd-mark__picker {
-  min-height: 120px;
-}
-
-.sd-mark__picker-wait {
-  display: grid;
-  gap: var(--sd-space-3);
-}
-
-.sd-mark__pick {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font-family: inherit;
-  font-size: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
 /* Mark could not open the session, or could not mark (views/session-select.ejs, views/submission-status.ejs). */
@@ -3036,4 +2917,547 @@ a.sd-archive__title::before,
   right: min(0px, calc(50% - 23px));
   bottom: min(0px, calc(50% - 23px));
   left: min(0px, calc(50% - 23px));
+}
+
+/* ---------- Mark, redesigned (R7.7; views/submit-form.ejs, public/js/mark.js) ----------
+   One step on screen at a time, the bhajans already marked first. On a phone: the head, then (step 1 only) what is
+   already marked, then the step; its buttons stay above the dock. On a computer: the step on the left, what is
+   already marked on the right. */
+.sd-mark {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1120px;
+  gap: var(--sd-space-5);
+}
+
+.sd-mark__side,
+.sd-mark__form {
+  min-width: 0;
+}
+
+.sd-mark__head-row,
+.sd-mark__section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sd-space-3);
+}
+
+.sd-mark__stepbar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: var(--sd-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-mark__stepbar li {
+  height: 4px;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-line-strong);
+  transition: background var(--sd-dur-2) var(--sd-ease);
+}
+
+.sd-mark__stepbar li.is-on {
+  background: var(--sd-primary);
+}
+
+/* Already marked: the places as a garland of beads on a thread, then the lineup so far. */
+.sd-mark__places {
+  display: grid;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-4);
+}
+
+/* A session can hold twenty places and more: the beads run on to a second row. */
+.sd-mark__garland {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: var(--sd-space-1) 0;
+  list-style: none;
+}
+
+.sd-mark__bead {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  overflow: hidden;
+  border: 1.5px dashed var(--sd-line-strong);
+  border-radius: 50%;
+  background: var(--sd-surface);
+}
+
+.sd-mark__bead.is-filled {
+  border: 0;
+  background: var(--sd-deity-tint);
+  color: var(--sd-deity-ink);
+  box-shadow: 0 0 0 2px var(--sd-surface), 0 0 0 3px var(--sd-deity-ring);
+}
+
+.sd-mark__bead .sd-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.sd-mark__bead .sd-icon.sd-deity__art {
+  width: 100%;
+  height: 100%;
+}
+
+.sd-mark__lineup-list {
+  margin: 0 calc(-1 * var(--sd-space-4));
+  border-top: 1px solid var(--sd-line);
+}
+
+.sd-mark__lineup-list .sd-row__main {
+  gap: var(--sd-space-3);
+}
+
+.sd-mark__none {
+  padding: var(--sd-space-1) 0;
+}
+
+/* The steps. */
+.sd-mark__form {
+  gap: 0;
+}
+
+.sd-mark__step {
+  display: grid;
+  gap: var(--sd-space-4);
+  min-width: 0;
+  padding: 0;
+}
+
+.sd-mark__step-title {
+  gap: var(--sd-space-3);
+  font-size: var(--sd-text-3xl);
+  font-weight: 600;
+}
+
+.sd-mark__step-title:focus {
+  outline: none;
+}
+
+.sd-mark__step-tile .sd-tile-icon {
+  width: 48px;
+  height: 48px;
+}
+
+.sd-mark__who[hidden] {
+  display: none;
+}
+
+/* From your songbook: a row of cards to swipe. */
+.sd-mark__picks {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-mark__pick-row {
+  display: flex;
+  gap: var(--sd-space-2);
+  margin: 0 calc(-1 * var(--sd-space-4));
+  padding: var(--sd-space-1) var(--sd-space-4) var(--sd-space-2);
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.sd-mark__pick-row li {
+  flex: none;
+  width: min(232px, 74vw);
+  scroll-snap-align: start;
+}
+
+.sd-mark__pick {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-3);
+  width: 100%;
+  height: 100%;
+  min-height: 72px;
+  padding: var(--sd-space-3);
+  border: 0;
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-1);
+  color: var(--sd-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sd-mark__pick.is-full {
+  opacity: 0.6;
+}
+
+.sd-mark__pick-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sd-mark__pick-title {
+  font-size: var(--sd-text-md);
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+/* A deity's place: its emblem, its name, its places as dots. */
+.sd-mark__deities legend {
+  margin-bottom: var(--sd-space-1);
+}
+
+.sd-mark__deity {
+  min-height: 64px;
+  column-gap: var(--sd-space-3);
+  border: 0;
+  border-radius: var(--sd-radius-md);
+  box-shadow: var(--sd-shadow-1);
+}
+
+.sd-mark__deity .sd-tile-icon {
+  grid-row: span 2;
+  width: 42px;
+  height: 42px;
+}
+
+.sd-mark__deity:hover {
+  box-shadow: 0 0 0 1.5px var(--sd-primary), var(--sd-shadow-1);
+}
+
+.sd-mark__deity.is-needed {
+  box-shadow: 0 0 0 1.5px var(--sd-warn), var(--sd-shadow-1);
+}
+
+.sd-mark__deity.is-selected {
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  box-shadow: 0 0 0 2.5px var(--sd-primary), var(--sd-primary-shadow);
+}
+
+.sd-mark__deity.is-selected .sd-mark__deity-state {
+  color: var(--sd-ink-2);
+}
+
+.sd-mark__deity.is-taken {
+  background: var(--sd-surface);
+  opacity: 0.62;
+}
+
+.sd-mark__pips {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 3px;
+}
+
+.sd-mark__pip {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--sd-line-strong);
+  border-radius: 50%;
+}
+
+.sd-mark__pip.is-on {
+  border-color: transparent;
+  background: var(--sd-ink-2);
+}
+
+/* The bhajan: the deity's bhajans as a list under the search, not a pop-up. */
+.sd-mark .sd-mark__bhajan .sd-mark__options {
+  position: static;
+  display: grid;
+  gap: 0;
+  max-height: none;
+  margin-top: var(--sd-space-3);
+  padding: var(--sd-space-1) 0;
+  overflow: visible;
+  border: 0;
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-1);
+}
+
+.sd-mark__options-head {
+  padding: var(--sd-space-3) var(--sd-space-4) var(--sd-space-1);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 800;
+}
+
+.sd-mark .sd-mark__bhajan .sd-mark__option {
+  padding: var(--sd-space-3) var(--sd-space-4);
+  border-radius: 0;
+}
+
+.sd-mark .sd-mark__bhajan .sd-mark__option + .sd-mark__option {
+  border-top: 1px solid var(--sd-line);
+}
+
+.sd-mark__option.is-chosen {
+  box-shadow: inset 4px 0 0 var(--sd-primary);
+  background: var(--sd-primary-soft);
+}
+
+.sd-mark__option-title {
+  font-weight: 800;
+}
+
+.sd-mark__option-note {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 2px var(--sd-space-2);
+  border-radius: var(--sd-radius-xs);
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+}
+
+/* Sa, large, in a gold disc. */
+.sd-mark__scale {
+  display: grid;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-5) var(--sd-space-4) var(--sd-space-4);
+}
+
+.sd-mark__sa {
+  display: grid;
+  justify-self: center;
+  place-items: center;
+  align-content: center;
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  background: var(--sd-gold-grad);
+  box-shadow: var(--sd-gold-shadow);
+  color: var(--sd-on-gold);
+}
+
+.sd-mark__sa-label {
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.sd-mark__sa-note {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-6xl);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sd-mark__sa-scale {
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+}
+
+/* The check: your bhajan as the Live Plan will show it. */
+.sd-mark__preview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-4);
+  box-shadow: 0 0 0 2px var(--sd-primary), var(--sd-shadow-2);
+}
+
+.sd-mark__preview-num {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--sd-primary-soft);
+  color: var(--sd-primary);
+  font-size: var(--sd-text-sm);
+  font-weight: 800;
+}
+
+.sd-mark__preview-body {
+  display: grid;
+  gap: var(--sd-space-1);
+  min-width: 0;
+}
+
+.sd-mark__preview-title {
+  font-size: var(--sd-text-lg);
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.sd-mark__preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-1);
+}
+
+.sd-mark__you {
+  background: var(--sd-gold-grad);
+  color: var(--sd-on-gold);
+}
+
+.sd-mark__preview-key {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--sd-primary-grad);
+  color: var(--sd-on-primary);
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-2xl);
+  font-weight: 600;
+}
+
+.sd-mark__step .sd-mark__review {
+  background: var(--sd-surface);
+}
+
+.sd-mark__step .sd-mark__review > div {
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+}
+
+.sd-mark__step .sd-mark__review dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+}
+
+.sd-mark__optional {
+  color: var(--sd-ink-2);
+  font-weight: 600;
+}
+
+.sd-mark__closes {
+  text-align: center;
+}
+
+/* A step's buttons, at its end (choosing a deity scrolls them into view; a chosen bhajan folds its list). */
+.sd-mark__actions {
+  display: flex;
+  gap: var(--sd-space-2);
+  margin-top: var(--sd-space-2);
+}
+
+.sd-mark__actions > .sd-btn--primary,
+.sd-mark__actions > .sd-btn--gold {
+  flex: 1;
+}
+
+/* Phones and tablets: what is already marked shows on the first step, above it. */
+@media (max-width: 1023px) {
+  .sd-mark__head {
+    order: 0;
+  }
+
+  .sd-mark__side {
+    order: 1;
+  }
+
+  .sd-mark__form {
+    order: 2;
+  }
+
+  .sd-mark:not([data-step="1"]) .sd-mark__side {
+    display: none;
+  }
+}
+
+/* Computers: the step on the left, what is already marked beside it. */
+@media (min-width: 1024px) {
+  .sd-mark {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+    align-items: start;
+    column-gap: var(--sd-space-8);
+  }
+
+  .sd-mark__head {
+    grid-column: 1 / -1;
+  }
+
+  .sd-mark__form {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .sd-mark__side {
+    position: sticky;
+    top: var(--sd-space-4);
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+/* Marked: the evening sky, the check, where to go next; the rest of the page waits. */
+.sd-mark.is-done > :not(.sd-mark__done) {
+  display: none;
+}
+
+.sd-mark__done {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-10) var(--sd-space-5) var(--sd-space-6);
+  border-radius: var(--sd-radius-2xl);
+  background: var(--sd-sky);
+  color: var(--sd-on-sky);
+  text-align: center;
+}
+
+.sd-mark__done-mark {
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: var(--sd-gold-grad);
+  box-shadow: var(--sd-gold-shadow);
+  color: var(--sd-on-gold);
+}
+
+.sd-mark__done-om {
+  color: var(--sd-on-sky-accent);
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-xl);
+  font-style: italic;
+  font-weight: 600;
+}
+
+.sd-mark__done-title {
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-5xl);
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.sd-mark__done-text {
+  max-width: 36ch;
+  font-size: var(--sd-text-md);
+}
+
+.sd-mark__done-actions {
+  display: grid;
+  gap: var(--sd-space-2);
+  width: min(100%, 360px);
+  margin-top: var(--sd-space-3);
+}
+
+.sd-mark__done-home {
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+}
+
+.sd-mark__done-again {
+  color: var(--sd-on-sky);
 }

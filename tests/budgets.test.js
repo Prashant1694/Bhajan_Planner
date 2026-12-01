@@ -14,7 +14,10 @@ const ROOT = path.join(__dirname, "..");
 const KB = 1024;
 
 const BUDGETS = {
-  "views/app-shell.ejs": { css: 180 * KB, cssGz: 36 * KB, js: 310 * KB, jsGz: 84 * KB },
+  // Raised on purpose in R7.7 (180 -> 190 KB, 36 -> 38 KB compressed): Mark redesigned in steps (the bhajans already
+  // marked first, the picks from your songbook, the check, the marked screen) and the deity emblems' colours; the old
+  // Mark rules it replaced were removed.
+  "views/app-shell.ejs": { css: 190 * KB, cssGz: 38 * KB, js: 310 * KB, jsGz: 84 * KB },
   "views/layouts/main.ejs": { css: 195 * KB, cssGz: 39 * KB, js: 160 * KB, jsGz: 45 * KB }
 };
 

@@ -369,6 +369,11 @@ async function singerJourney(browser, data) {
     const deity = await card.evaluate((c) => c.dataset.deity);
     await card.tap();
     await sleep(400);
+    // Mark in steps (R7.7): the deity, Next, then the bhajan.
+    const next1 = await page.$(tid("mark-next-1"));
+    await next1.evaluate((b) => b.scrollIntoView({ block: "center" }));
+    await next1.tap();
+    await page.waitForSelector(tid("bhajan-title"), { visible: true, timeout: 8000 }).catch(() => null);
     const word = await page.evaluate(async (d) => {
       const r = await fetch("/api/master-bhajans/" + encodeURIComponent(d));
       const j = await r.json().catch(() => null);
@@ -382,13 +387,22 @@ async function singerJourney(browser, data) {
       await suggestion.tap();
       await sleep(500);
       const title = await page.$eval(tid("bhajan-title"), (i) => i.value);
+      // Next: the scale and tempo; then Next: the check, then Mark it.
+      const next2 = await page.$(tid("mark-next-2"));
+      await next2.evaluate((b) => b.scrollIntoView({ block: "center" }));
+      await next2.tap();
+      await page.waitForSelector(tid("scale"), { visible: true, timeout: 8000 }).catch(() => null);
       if (!(await page.$eval(tid("scale"), (i) => i.value))) await page.type(tid("scale"), "C#");
       const pre = await page.$(tid("mark-review"));
       await pre.evaluate((b) => b.scrollIntoView({ block: "center" }));
       await pre.tap();
       const confirm = await page.waitForSelector(tid("mark-confirm"), { visible: true, timeout: 8000 }).catch(() => null);
-      if (confirm && !(await shown(page, "mark-confirm-dialog"))) record("singer", "the confirm button shows inside its dialog", false);
-      record("singer", "Mark opens the confirm dialog", Boolean(confirm));
+      const check = await page.evaluate(() => {
+        const step = document.querySelector('[data-testid="mark-check"]');
+        const title = document.querySelector('[data-role="pv-title"]');
+        return { shown: Boolean(step && !step.hidden), title: title ? title.textContent : "" };
+      });
+      record("singer", "Next: check and mark shows the bhajan as the plan will, with Mark it", Boolean(confirm) && check.shown && check.title === title, { check, title });
       if (confirm) {
         await sleep(300);
         await confirm.tap();
@@ -400,6 +414,8 @@ async function singerJourney(browser, data) {
           marked = rows.find((r) => (r.singer || r.singer_name) === singerName && r.title === title) || null;
         }
         record("singer", "confirming adds the bhajan to the plan", Boolean(marked), { title, dialogs: page.__dialogs.slice(-2) });
+        const done = await page.waitForSelector(tid("mark-done"), { visible: true, timeout: 10000 }).catch(() => null);
+        record("singer", "then the page says it is marked, on the evening sky, with the Live Plan a tap away", Boolean(done));
       }
     }
   }

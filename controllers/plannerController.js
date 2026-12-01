@@ -58,6 +58,42 @@ function renderStatusPage(res, status, { heading, messageHtml, details = null, b
   });
 }
 
+// A signed-in singer's saved bhajans for Mark (redesign R7.7): the last twelve saved, each with the pitch they keep
+// for it, else the songbook's pitch for their voice. Nothing when no singer is signed in, or when it cannot load.
+async function loadSongbookPicks(singer) {
+  if (!singer || !singer.id) return [];
+  try {
+    const SingerBookmark = require("../models/SingerBookmark");
+    const MasterBhajan = require("../models/MasterBhajan");
+    const marks = await SingerBookmark.findAll({
+      where: { singer_id: singer.id },
+      include: [{ model: MasterBhajan, as: "masterBhajan", attributes: ["id", "title", "deity", "shruti", "shruti_female", "tempo", "is_active"] }],
+      order: [["created_at", "DESC"]],
+      limit: 12
+    });
+    const female = /^f/i.test(String(singer.gender || ""));
+    const clean = (v) => {
+      const t = String(v || "").trim();
+      return t && t !== "#N/A" ? t : "";
+    };
+    return marks
+      .filter((m) => m.masterBhajan && m.masterBhajan.is_active !== false)
+      .map((m) => {
+        const b = m.masterBhajan;
+        return {
+          id: b.id,
+          title: b.title,
+          deity: b.deity || "",
+          scale: clean(m.custom_scale) || clean(female ? b.shruti_female : b.shruti) || clean(b.shruti),
+          tempo: clean(b.tempo)
+        };
+      });
+  } catch (error) {
+    console.warn("Mark: the singer's songbook did not load:", error.message);
+    return [];
+  }
+}
+
 exports.showSubmitForm = async (req, res) => {
   try {
     const isAdmin = Boolean(req.session && req.session.admin);
@@ -207,6 +243,9 @@ exports.showSubmitForm = async (req, res) => {
       startTime: times.startsAt ? times.startsAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : ""
     };
 
+    // The bhajans this singer keeps (their songbook), with their own pitch: Mark's one-tap picks (redesign R7.7).
+    const songbookPicks = await loadSongbookPicks(req.session?.singer);
+
     res.render("submit-form", {
       pageTitle: "Mark a bhajan",
       page: "submit-form",
@@ -223,6 +262,7 @@ exports.showSubmitForm = async (req, res) => {
       showSuccess,
       submissions: sortedSubmissions,
       currentSinger: req.session?.singer || null,
+      songbookPicks,
       csrfToken
     });
   } catch (error) {

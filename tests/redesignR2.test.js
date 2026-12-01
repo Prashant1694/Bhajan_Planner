@@ -184,39 +184,84 @@ test("R2.2: one lineup order everywhere: the coordinators' order first, then dei
   assert.doesNotMatch(src, /a\.list_order === 0\) return 1/);
 });
 
-test("R2.3: Mark in three steps: tiles are buttons, the bhajan search, the dial, the tempo, the review sheet", async () => {
+test("R2.3 + R7.7: Mark in steps: already marked first, the deity cards, the bhajan, the dial and tempo, the check", async () => {
   const agent = await signedInSinger();
   const res = await agent.get("/submit-form");
   assert.equal(res.status, 200);
   const page = pageOf(res.text);
-  assert.match(page, /<div class="sd-chrome sd-page sd-mark" data-mark-root>/);
+  assert.match(page, /<div class="sd-chrome sd-page sd-mark" data-mark-root data-step="1" data-next-number="\d+">/);
   assert.match(page, /<h1 class="sd-title-2">For [A-Z][a-z]+day \d{1,2} [A-Z][a-z]+<\/h1>/);
   assert.match(page, /Marking closes [A-Z][a-z]+day at 11:59 PM\./);
+  assert.match(page, /<p class="sd-caption sd-mark__step-of" data-role="step-of" aria-live="polite">Step 1 of 4<\/p>/);
 
-  // The singer signed in: their name (read only) and voice (locked; the server reads locked_gender).
+  // The bhajans already marked come first (the user, 2026-12-01), with the places as beads.
+  const already = page.indexOf('<aside class="sd-mark__side" aria-labelledby="submittedBhajansHeading">');
+  assert.ok(already > 0 && already < page.indexOf('<form method="post" action="/submit-form"'), "already marked, before the steps");
+  assert.match(page, /<h2 class="sd-heading" id="submittedBhajansHeading">Already marked<\/h2>/);
+  assert.match(page, /<ol class="sd-mark__garland" aria-hidden="true">/);
+  assert.match(page, /<ol class="sd-list sd-mark__lineup-list" role="list">|Nobody has marked yet/);
+
+  // The singer signed in: their name (read only) and voice (locked; the server reads locked_gender), out of sight.
+  assert.match(page, /<div class="sd-mark__who is-verified" hidden>/);
   assert.match(page, /id="singerName" required [^>]*value="Test Singer"[^>]*readonly/);
   assert.match(page, /<select class="sd-select" name="gender" id="gender" required disabled>/);
   assert.match(page, /<input type="hidden" name="locked_gender" id="lockedGender" value="Male" \/>/);
 
-  // Eleven deity places, each a real button with the hooks; no inline handler anywhere on the page.
-  const tiles = page.match(/<button type="button" class="sd-mark__deity[^"]*" data-testid="deity-card" data-state="(available|taken|blocked)" data-deity="[A-Za-z]+"/g) || [];
+  // Four steps, one on screen; eleven deity places, each a real button with its emblem and the hooks.
+  for (const n of [1, 2, 3, 4]) assert.match(page, new RegExp('<section class="sd-mark__step" data-mark-step="' + n + '"'), "step " + n);
+  assert.match(page, /data-mark-step="2" aria-labelledby="markStep2" hidden>/);
+  assert.match(page, /data-role="step-scale" hidden>/, "steps 2 to 4 wait");
+  const tiles = page.match(/<button type="button" class="sd-mark__deity[^"]*" data-testid="deity-card" data-state="(available|taken|blocked)" data-deity="[A-Za-z]+" data-tone="[a-z]+"/g) || [];
   assert.equal(tiles.length, 11);
+  assert.match(page, /data-deity="Guru" data-tone="sai"/, "the app's one deity colour (Guru as in the Songbook)");
+  assert.match(page, /<span class="sd-mark__pips" aria-hidden="true">/);
+  assert.match(page, /data-mark-next="2" data-testid="mark-next-1">Next: <span data-role="next-deity">the bhajan<\/span><\/button>/);
   assert.match(page, /<input type="text" role="combobox" name="title" id="bhajanTitleInput" data-testid="bhajan-title" required/);
   assert.match(page, /<div class="sd-dial sd-mark__dial" data-dial data-role="scale-dial">/);
+  assert.match(page, /<span class="sd-mark__sa-note" data-role="sa-note">/);
   assert.match(page, /name="scale" id="scaleInput" data-testid="scale"/);
   assert.equal((page.match(/<input type="radio" id="markTempo\d" name="tempo_choice" value="[a-z ]+">/g) || []).length, 5);
   assert.match(page, /<input type="hidden" name="speed" id="speedInput" \/>/);
-  assert.match(page, /data-role="step-scale" hidden>/, "steps 2 and 3 wait for a bhajan");
-  assert.match(page, /id="preSubmitBtn" data-testid="mark-review"/);
-  assert.match(page, /<dialog class="sd-sheet sd-chrome sd-mark__sheet" id="confirmSubmitModal" aria-labelledby="markReviewTitle" data-testid="mark-confirm-dialog">/);
-  assert.match(page, /id="confirmBtn" data-testid="mark-confirm" class="sd-btn sd-btn--gold sd-btn--lg sd-btn--block">.*Mark for [A-Z][a-z]+day<\/button>/);
-  for (const id of ["selectBhajanModal", "songbookPickerModal", "detailsModal"]) assert.match(page, new RegExp(`<dialog class="[^"]+" id="${id}"`), id);
-  assert.match(page, /<ol class="sd-card sd-list sd-mark__lineup-list" role="list">|Nobody has marked yet/);
+  assert.match(page, /id="preSubmitBtn" data-testid="mark-review" class="sd-btn sd-btn--primary sd-btn--lg" data-mark-next="4">Next: check and mark<\/button>/);
+
+  // The check (it took the review sheet's place): the Live Plan row, each choice with Change, Singing with, Mark it.
+  assert.match(page, /data-role="step-partner" data-testid="mark-check" hidden>/);
+  assert.match(page, /<div class="sd-card sd-mark__preview" data-role="preview">/);
+  assert.match(page, /<dd><span id="modTitle">---<\/span><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="2">Change<\/button><\/dd>/);
+  assert.match(page, /name="partner_name" id="partnerName"/);
+  assert.match(page, /id="confirmBtn" data-testid="mark-confirm" class="sd-btn sd-btn--gold sd-btn--lg">.*Mark it<\/button>/);
+  assert.doesNotMatch(page, /id="confirmSubmitModal"|id="songbookPickerModal"/, "no review sheet, no songbook sheet");
+  for (const id of ["selectBhajanModal", "detailsModal"]) assert.match(page, new RegExp('<dialog class="[^"]+" id="' + id + '"'), id);
   assert.match(page, /<script src="\/js\/mark\.js\?v=\d+"><\/script>/);
 
   const markup = markupOf(page);
   assert.doesNotMatch(markup, /\son[a-z]+=/, "no inline handlers");
   assert.doesNotMatch(markup, /\sstyle="/, "no inline styles");
+});
+
+test("R7.7: a singer's saved bhajans are one-tap picks on Mark, each with the pitch they keep for it", async () => {
+  const SingerBookmark = require("../models/SingerBookmark");
+  const MasterBhajan = require("../models/MasterBhajan");
+  const b = await MasterBhajan.create({ title: "R77 Pick Bhajan", deity: "Sai", shruti: "1P", is_active: true });
+  await SingerBookmark.destroy({ where: { singer_id: 1 } });
+  await SingerBookmark.create({ singer_id: 1, master_id: b.id, custom_scale: "4.5" });
+  const agent = await signedInSinger();
+  const page = pageOf((await agent.get("/submit-form")).text);
+  assert.match(page, /<h3 class="sd-heading" id="markPicksTitle">From your songbook<\/h3>/);
+  assert.match(page, new RegExp('data-action="mark-pick" data-testid="mark-pick" data-master-id="' + b.id + '" data-title="R77 Pick Bhajan" data-deity="Sai" data-scale="4.5"'));
+  assert.match(page, /<span class="sd-caption" data-role="pick-meta">Sai · your pitch 4\.5<\/span>/);
+  assert.match(page, /<legend class="sd-heading">Or choose the deity<\/legend>/);
+  await SingerBookmark.destroy({ where: { singer_id: 1 } });
+  await MasterBhajan.destroy({ where: { id: b.id } });
+});
+
+test("R7.7: once marked, the page is the evening sky with where to go next", async () => {
+  const agent = await signedInSinger();
+  const page = pageOf((await agent.get("/submit-form?success=true")).text);
+  assert.match(page, /<div class="sd-chrome sd-page sd-mark is-done" data-mark-root/);
+  assert.match(page, /<section class="sd-mark__done" role="status" aria-labelledby="markDoneTitle" data-testid="mark-done">/);
+  assert.match(page, /<h1 class="sd-mark__done-title" id="markDoneTitle">Your bhajan is marked<\/h1>/);
+  assert.match(page, /href="\/plan-view\?session_date=\d{4}-\d{2}-\d{2}">See the Live Plan<\/a>/);
 });
 
 test("R2.3: the cooldown check looks at the session being marked first", async () => {

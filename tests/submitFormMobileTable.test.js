@@ -4,12 +4,15 @@ const fs = require("fs");
 const path = require("path");
 
 // Redesign R2.3: the Mark page shows the session's lineup as a list of rows (it was a six-column table that had to
-// scroll sideways on a phone). Rows keep to the page's width: the list contains its own width (.sd-list).
+// scroll sideways on a phone). Rows keep to the page's width: the list contains its own width (.sd-list). Since R7.7
+// it is "Already marked", first on the page, each row with its deity's emblem.
 test("views/submit-form.ejs: the lineup so far is a list of rows, in the plan's order", () => {
   const view = fs.readFileSync(path.join(__dirname, "../views/submit-form.ejs"), "utf8");
-  const section = (view.match(/<section class="sd-mark__lineup"[\s\S]*?<\/section>/) || [])[0];
+  const section = (view.match(/<aside class="sd-mark__side"[\s\S]*?<\/aside>/) || [])[0];
   assert.ok(section, "the lineup section");
-  assert.match(section, /<ol class="sd-card sd-list sd-mark__lineup-list" role="list">/);
+  assert.ok(view.indexOf('<aside class="sd-mark__side"') < view.indexOf('<form method="post" action="/submit-form"'), "before the form");
+  assert.match(section, /<ol class="sd-list sd-mark__lineup-list" role="list">/);
+  assert.match(section, /<span class="sd-tile-icon sd-deity sd-deity--<%= deityTone\(row\.deity\) %>" aria-hidden="true"><%- deityEmblem\(row\.deity\) %><\/span>/);
   assert.doesNotMatch(section, /<table|<thead/, "no table");
   assert.match(section, /<span class="sd-row__title"><%= row\.title %><\/span>/);
   assert.match(section, /<%= row\.singer_name %>/);

@@ -1,31 +1,34 @@
 <%
-  // A deity's place in the session (redesign R2.3), a real button (audit P5.13). Open: choose it, then its bhajan;
-  // full: who sings it (public/js/mark.js shows the details); blocked: not in this session. data-testid, data-state
-  // and data-deity are the browser checks' hooks (tests/e2e/testids.js).
+  // A deity's place in the session (redesign R2.3; R7.7): its emblem in its colour, its name, its places as dots
+  // (● ○) and what that means. A real button (audit P5.13). Open: choose it; full: who sings it (public/js/mark.js
+  // shows the details); not this time: blocked. The colour is the app's one deity colour (services/deityTone.js).
+  // data-testid, data-state and data-deity are the browser checks' hooks (tests/e2e/testids.js).
   const card = locals.card;
-  const TONES = { ganesha: "ganesha", sai: "sai", shiva: "shiva", krishna: "krishna", narayana: "krishna", vitthala: "krishna", rama: "rama", hanuman: "rama", mata: "devi", devi: "devi" };
-  const tone = card ? TONES[String(card.deity).toLowerCase()] || "other" : "other";
+  const tone = card ? deityTone(card.deity) : "other";
   const LABELS = { SarvaDharma: "Sarva Dharma" };
   const label = card ? LABELS[card.deity] || card.deity : "";
+  const max = card ? Number(card.maxAllowed) || 0 : 0;
+  const used = card ? Number(card.count) || 0 : 0;
+  const needed = Boolean(card && card.mandatory && !card.mandatoryFulfilled);
 %>
 <% if (card) { %>
   <% if (card.blocked) { %>
-  <button type="button" class="sd-mark__deity is-blocked" data-testid="deity-card" data-state="blocked" data-deity="<%= card.deity %>" disabled>
-    <span class="sd-chip__dot sd-dot-<%= tone %>" aria-hidden="true"></span>
+  <button type="button" class="sd-mark__deity is-blocked" data-testid="deity-card" data-state="blocked" data-deity="<%= card.deity %>" data-tone="<%= tone %>" disabled>
+    <span class="sd-tile-icon sd-deity sd-deity--<%= tone %>" aria-hidden="true"><%- deityEmblem(card.deity) %></span>
     <span class="sd-mark__deity-name"><%= label %></span>
     <span class="sd-mark__deity-state">Not this time</span>
   </button>
   <% } else if (card.isFull) { %>
-  <button type="button" class="sd-mark__deity is-taken" data-testid="deity-card" data-state="taken" data-deity="<%= card.deity %>" data-by="<%= card.by %>" data-bhajan="<%= card.bhajan %>" data-scale="<%= card.scale %>" data-speed="<%= card.speed %>" aria-haspopup="dialog">
-    <span class="sd-chip__dot sd-dot-<%= tone %>" aria-hidden="true"></span>
+  <button type="button" class="sd-mark__deity is-taken" data-testid="deity-card" data-state="taken" data-deity="<%= card.deity %>" data-tone="<%= tone %>" data-by="<%= card.by %>" data-bhajan="<%= card.bhajan %>" data-scale="<%= card.scale %>" data-speed="<%= card.speed %>" aria-haspopup="dialog">
+    <span class="sd-tile-icon sd-deity sd-deity--<%= tone %>" aria-hidden="true"><%- deityEmblem(card.deity) %></span>
     <span class="sd-mark__deity-name"><%= label %></span>
-    <span class="sd-mark__deity-state"><%- icon("lock", { size: 13 }) %>Full</span>
+    <span class="sd-mark__deity-state"><span class="sd-mark__pips" aria-hidden="true"><% for (let i = 0; i < max; i++) { %><span class="sd-mark__pip is-on"></span><% } %></span>Full<%= card.by ? " · " + card.by : "" %></span>
   </button>
   <% } else { %>
-  <button type="button" class="sd-mark__deity<%= card.mandatory && !card.mandatoryFulfilled ? ' is-needed' : '' %>" data-testid="deity-card" data-state="available" data-deity="<%= card.deity %>" aria-pressed="false">
-    <span class="sd-chip__dot sd-dot-<%= tone %>" aria-hidden="true"></span>
+  <button type="button" class="sd-mark__deity<%= needed ? ' is-needed' : '' %>" data-testid="deity-card" data-state="available" data-deity="<%= card.deity %>" data-tone="<%= tone %>" aria-pressed="false">
+    <span class="sd-tile-icon sd-deity sd-deity--<%= tone %>" aria-hidden="true"><%- deityEmblem(card.deity) %></span>
     <span class="sd-mark__deity-name"><%= label %></span>
-    <span class="sd-mark__deity-state"><%= card.count ? `${card.count} of ${card.maxAllowed}` : "Open" %><%= card.mandatory && !card.mandatoryFulfilled ? " · needed" : "" %></span>
+    <span class="sd-mark__deity-state"><span class="sd-mark__pips" aria-hidden="true"><% for (let i = 0; i < max; i++) { %><span class="sd-mark__pip<%= i < used ? ' is-on' : '' %>"></span><% } %></span><%= used ? `${used} of ${max}` : "Open" %><%= needed ? " · needed" : "" %></span>
   </button>
   <% } %>
 <% } %>
