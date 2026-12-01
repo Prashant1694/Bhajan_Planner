@@ -325,7 +325,7 @@ exports.showMyReportsPage = async (req, res) => {
 
     res.render("user-reports", {
       page: "my-reports",
-      pageTitle: "Reports & Feedback | Bhajan Planner",
+      pageTitle: "Reports and feedback",
       currentAdmin: req.session.admin || null,
       prefillCategory,
       openNew,

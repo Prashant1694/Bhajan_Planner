@@ -323,7 +323,8 @@ test("Push frontend & SW static guarantees", () => {
   const swSrc = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
   const notifJs = fs.readFileSync(path.join(ROOT, "public", "js", "notifications.js"), "utf8");
   const pwaJs = fs.readFileSync(path.join(ROOT, "public", "js", "pwa.js"), "utf8");
-  const reportsEjs = fs.readFileSync(path.join(ROOT, "views", "user-reports.ejs"), "utf8");
+  // The reports page's behaviour is its own file since redesign R3.3 (no inline script).
+  const reportsJs = fs.readFileSync(path.join(ROOT, "public", "js", "my-reports.js"), "utf8");
 
   assert.match(swSrc, /urlBase64ToUint8Array/);
   assert.match(swSrc, /addEventListener\(["']push["']/);
@@ -339,11 +340,8 @@ test("Push frontend & SW static guarantees", () => {
   assert.match(notifJs, /Notification\.requestPermission\(\)/);
 
   assert.match(pwaJs, /window\.BPWaitForServiceWorker/);
-  assert.ok(reportsEjs.includes("(function () {"), "user-reports script should be wrapped in an IIFE");
-  assert.ok(
-    reportsEjs.includes("window.lookupTicket = lookupTicket;"),
-    "user-reports should expose lookupTicket cleanly on window"
-  );
+  assert.ok(reportsJs.includes("(function () {"), "the reports script is wrapped in an IIFE");
+  assert.ok(reportsJs.includes("window.BPMyReports = { init };"), "and offers only its set-up on window");
 });
 
 // =========================================================================

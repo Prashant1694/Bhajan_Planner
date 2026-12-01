@@ -83,3 +83,19 @@ test("R3.2: the Archives: sessions as cards with their bhajans, search and date,
   noInline(page, "/database");
   await BhajanSubmission.destroy({ where: { title: rows.map((r) => r.title) } });
 });
+
+test("R3.3: reports and feedback: a new report in plain categories, a ticket by its code, this phone's tickets", async () => {
+  const page = await fragment("/my-reports?new=1&cat=missing_bhajan&from=/master-bank");
+  assert.match(page, /<div class="sd-chrome sd-page sd-reports" data-reports-root data-testid="reports-page">/);
+  assert.match(page, /<h1 class="sd-title-2">Reports and feedback<\/h1>/);
+  assert.match(page, /<section class="sd-card sd-card--pad sd-reports__composer" id="generalReportComposer" aria-labelledby="genReportTitle">/, "open when asked for");
+  assert.match(page, /<input type="checkbox" name="genCat" value="missing_bhajan" checked>/);
+  for (const v of ["app_bug", "suggestion", "session_audio", "account_notif", "general_other"]) assert.ok(page.includes(`value="${v}"`), v);
+  assert.match(page, /<input type="hidden" id="genPageContext" value="\/master-bank">/);
+  assert.match(page, /<label for="ticketCodeInput" class="sd-visually-hidden">Find a ticket by its code<\/label>/);
+  assert.match(page, /<template id="ticketTemplate">/);
+  assert.match(page, /<script src="\/js\/my-reports\.js\?v=\d+"><\/script>/);
+  noInline(page, "/my-reports");
+  const closed = await fragment("/my-reports");
+  assert.match(closed, /id="generalReportComposer" aria-labelledby="genReportTitle" hidden>/, "closed otherwise");
+});

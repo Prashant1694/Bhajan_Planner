@@ -285,7 +285,8 @@ test("Shell UI (redesign R1): a page's sticky parts cannot cover the detail shee
   const viewportEnd = shellEjs.indexOf("</main>", viewportStart);
   const sheetAt = shellEjs.indexOf('id="shellDetailSheet"');
   assert.ok(viewportStart > 0 && sheetAt > viewportEnd, "the sheet is not inside the panes' box");
-  assert.ok(userReportsEjs.includes(".shell-detail-body .ur-standalone-back"));
+  // The reports page has no back button of its own (redesign R3.3): the detail sheet's back and close do it.
+  assert.ok(!userReportsEjs.includes("ur-standalone-back") && userReportsEjs.includes("data-reports-root"));
 
   // The header's report button moved: My Hub offers a new report, and so does the desktop rail.
   assert.ok(!shellEjs.includes('id="shellReportBtn"'));
