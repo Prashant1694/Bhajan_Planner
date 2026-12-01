@@ -470,7 +470,7 @@ test("R2.5: a bhajan's page for a visitor: the pitches with the tanpura, the wor
   const page = await bhajanPage(request(app), b.id);
   assert.match(page, /data-page-title="R25 Page Bhajan"/, "the sheet's title is the bhajan's");
   assert.match(page, new RegExp(`<article class="sd-chrome sd-page sd-bhajan is-roomy" data-bhajan-root data-id="${b.id}" data-singer="0" data-saved="0">`));
-  assert.match(page, /<span class="sd-tile-icon sd-tile-icon--lg sd-deity sd-deity--shiva" aria-hidden="true"><svg class="sd-icon"[^>]*><use href="[^"]+#deity-shiva"><\/use><\/svg><\/span>/);
+  assert.match(page, /<span class="sd-tile-icon sd-tile-icon--lg sd-deity sd-deity--shiva" aria-hidden="true"><img class="sd-icon sd-deity__art" src="\/images\/deities\/shiva\.webp\?v=\d+" alt="" width="64" height="64" decoding="async"><\/span>/);
   assert.match(page, /<p class="sd-label">Shiva, Sai · Raag Yaman<\/p>/);
   assert.match(page, /<h1 class="sd-title-2 sd-bhajan__title" id="bhajanTitleDisplay">R25 Page Bhajan<\/h1>/);
   assert.match(page, /<span class="sd-key sd-key--soft">5P · G<\/span>/);
@@ -710,7 +710,7 @@ test("R7.2 follow-up: the deities' tiles are the user's own pictures, as given, 
   const path = require("node:path");
   const vm = require("node:vm");
   const { DEITY_ART } = require("../services/deityTone");
-  assert.deepEqual(Object.keys(DEITY_ART), ["ganesha", "sarvadharma", "sai", "narayana", "krishna", "hanuman"]);
+  assert.deepEqual(Object.keys(DEITY_ART), ["ganesha", "sarvadharma", "sai", "shiva", "narayana", "krishna", "hanuman", "rama", "devi"]);
   const sw = fs.readFileSync(path.join(__dirname, "..", "public", "sw.js"), "utf8");
   for (const [k, src] of Object.entries(DEITY_ART)) {
     assert.match(src, new RegExp("^/images/deities/" + k + "\\.webp\\?v=\\d+$"), k);
@@ -732,7 +732,10 @@ test("R7.2 follow-up: the deities' tiles are the user's own pictures, as given, 
   assert.equal(app.locals.deityEmblem("Ganapati"), img("ganesha"));
   assert.equal(app.locals.deityEmblem("Anjaneya"), img("hanuman"));
   assert.equal(app.locals.deityEmblem("Sarva Dharma"), img("sarvadharma"));
-  assert.match(app.locals.deityEmblem("Shiva"), /<svg class="sd-icon"[^>]*><use href="[^"]+#deity-shiva"><\/use><\/svg>/, "the others as before");
+  assert.equal(app.locals.deityEmblem("Shiva"), img("shiva"));
+  assert.equal(app.locals.deityEmblem("Raghunatha"), img("rama"), "another of Rama's names");
+  assert.equal(app.locals.deityEmblem("Durga"), img("devi"), "Mata, by another name");
+  assert.match(app.locals.deityEmblem("Guru"), /<svg class="sd-icon"[^>]*><use href="[^"]+#deity-guru"><\/use><\/svg>/, "the others as before");
 
   const MasterBhajan = require("../models/MasterBhajan");
   const { invalidateMasterCache } = require("../services/catalogCache");

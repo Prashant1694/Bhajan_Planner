@@ -3,10 +3,9 @@
 // - deityTone: the colour (redesign R2.5): Sai saffron, Krishna blue, Shiva teal, Devi rose, Rama green, Ganesha gold,
 //   the rest violet (tokens.css --sd-deity-*, used as sd-tone-<tone>, sd-dot-<tone> and sd-deity--<tone>).
 // - deityKey: the deity's tile (R7.2), where it used to show the first letter: the user's own picture of that deity
-//   where they gave one (DEITY_ART: Ganesha, Sarva Dharma, Sai, Narayana, Krishna, Hanuman), else a line emblem from
-//   public/images/icons.svg "deity-<key>" in the deity's colour on a soft tint: the lamp for Guru, the vel for
-//   Subrahmanya, the trishul for Shiva, Vitthala on his brick, the bow for Rama, the lotus for Mata, a flame for any
-//   other.
+//   where they gave one (DEITY_ART: Ganesha, Sarva Dharma, Sai, Shiva, Narayana, Krishna, Hanuman, Rama, Mata), else
+//   a line emblem from public/images/icons.svg "deity-<key>" in the deity's colour on a soft tint: the lamp for Guru,
+//   the vel for Subrahmanya, Vitthala on his brick, a flame for any other.
 // A bhajan for several deities takes the first one named.
 "use strict";
 
@@ -40,14 +39,20 @@ const DEITY_KEYS = ["ganesha", "sarvadharma", "guru", "sai", "subrahmanya", "shi
 // The user's pictures (2026-12-01), each as given, only cut square around what says who the deity is: Sai walking
 // into the sun; Sarva Dharma's emblem (its white ground made transparent); Krishna with his flute; Narayana under the
 // serpent's hood (the gold frame of the print left out); Ganesha from his crown to the curl of his trunk (the dark
-// wall carried on a little at the sides); Hanuman's leap. public/js/songbook.js holds the same list (a test checks).
+// wall carried on a little at the sides); Hanuman's leap; Shiva in meditation (the crescent, the trident and the
+// damaru); Rama drawing the bow (the poster's words left out, and the faint numeral 7 behind him set back to the
+// purple ground); Mata's crown, face and trishul (the two top corners, outside her round glow, take the glow's
+// colours). public/js/songbook.js holds the same list (a test checks).
 const DEITY_ART = {
   ganesha: "/images/deities/ganesha.webp?v=1",
   sarvadharma: "/images/deities/sarvadharma.webp?v=1",
   sai: "/images/deities/sai.webp?v=1",
+  shiva: "/images/deities/shiva.webp?v=1",
   narayana: "/images/deities/narayana.webp?v=1",
   krishna: "/images/deities/krishna.webp?v=1",
-  hanuman: "/images/deities/hanuman.webp?v=1"
+  hanuman: "/images/deities/hanuman.webp?v=1",
+  rama: "/images/deities/rama.webp?v=1",
+  devi: "/images/deities/devi.webp?v=1"
 };
 
 function firstDeity(deity) {
