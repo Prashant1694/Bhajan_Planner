@@ -94,3 +94,23 @@ test("R6.2: a list row whose title is a link keeps its buttons above that link",
   }
   assert.deepEqual([...new Set(bad)], []);
 });
+
+test("R6.4: a keyboard can skip the rail and the app bar to the page, in the app and on the admin pages", () => {
+  const firstLink = (html) => (html.slice(html.indexOf("<body")).match(/<(a|button|input|select|textarea)\b[^>]*>/) || [""])[0];
+  const shell = read("views/app-shell.ejs");
+  assert.equal(firstLink(shell), '<a class="sd-skip" href="#shellViewport" data-action="skip-to-page">', "the shell's first stop");
+  assert.match(shell, /<main class="[^"]*sd-skip-target" id="shellViewport" tabindex="-1">/);
+  const main = read("views/layouts/main.ejs");
+  const frame = main.slice(main.indexOf("<%# The admin frame"));
+  // (past the top bar too: it is inside <main>; the page's own part takes focus)
+  assert.equal(firstLink(frame.replace(/^[\s\S]*?%>/, "<body>")), '<a class="sd-skip" href="#adminPage" data-action="skip-to-page">', "the admin frame's first stop");
+  assert.match(main, /<div class="page-body sd-skip-target" id="adminPage" tabindex="-1"><%- body %><\/div>/);
+  // The link moves focus without a #hash in the address (public/js/ui/ui.js), and shows only while it has focus.
+  assert.match(read("public/js/ui/ui.js"), /on\("skip-to-page", function \(el, e\) \{[\s\S]*?e\.preventDefault\(\);\s*target\.focus\(\);/);
+  assert.match(read("public/css/sandhya/components.css"), /\.sd-skip \{[\s\S]*?transform: translateY\(-200%\);[\s\S]*?\.sd-skip:focus \{\s*transform: none;/);
+});
+
+test("R6.4: the studio's muted text and the admin page body pass the scan (contrast; no empty scroll box)", () => {
+  assert.match(read("public/css/live-stream-studio.css"), /--studio-text-muted: #6a6490;/);
+  assert.match(read("public/css/sandhya/pages/admin.css"), /\.sd-admin__main \.page-body \{[^}]*overflow-x: clip;/);
+});

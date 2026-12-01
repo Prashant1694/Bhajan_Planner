@@ -1761,7 +1761,7 @@ a.sd-plan__title:hover {
 }
 
 .sd-bhajan__tools .sd-chip {
-  min-height: 40px;
+  min-height: var(--sd-target);
   padding: 0 var(--sd-space-3);
   cursor: pointer;
   font-family: inherit;
@@ -3003,4 +3003,29 @@ body:not(.shell-body):has(.sd-state, .sd-auth) {
 
 body:not(.shell-body):has(.sd-state, .sd-auth)::before {
   display: none;
+}
+
+/* ---------- Taps of at least 44 px (redesign R6.4) ---------- */
+/* Small controls keep their look; an invisible box around each takes a tap of 44 x 44 px or more (46: rounding never
+   takes it under). Only where the neighbours leave room: a title link over plain text, a chip or a button at the end
+   of a row. */
+.sd-plan__title,
+.sd-plan__extra,
+.sd-archive__title,
+.sd-bank__row-more,
+.sd-hub__section-link {
+  position: relative;
+}
+
+a.sd-plan__title::before,
+.sd-plan__extra::before,
+a.sd-archive__title::before,
+.sd-bank__row-more::before,
+.sd-hub__section-link::before {
+  content: "";
+  position: absolute;
+  top: min(0px, calc(50% - 23px));
+  right: min(0px, calc(50% - 23px));
+  bottom: min(0px, calc(50% - 23px));
+  left: min(0px, calc(50% - 23px));
 }

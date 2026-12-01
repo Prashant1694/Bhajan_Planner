@@ -79,13 +79,16 @@
   <!-- The frame (Sandhya) -->
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=5">
   <link rel="stylesheet" href="/css/sandhya/base.css?v=3">
-  <link rel="stylesheet" href="/css/sandhya/components.css?v=3">
+  <link rel="stylesheet" href="/css/sandhya/components.css?v=4">
   <link rel="stylesheet" href="/css/sandhya/shell.css?v=6">
-  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=14">
+  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=15">
   <link rel="stylesheet" href="/css/print.css?v=2" media="print">
 </head>
 
 <body class="shell-body">
+
+  <%# The first stop for a keyboard: past the rail and the app bar to the page (WCAG 2.4.1; redesign R6.4). %>
+  <a class="sd-skip" href="#shellViewport" data-action="skip-to-page">Skip to the page</a>
 
   <!-- Universal SSSSO Print Letterhead -->
   <%- include('partials/universal-print-header') %>
@@ -148,7 +151,7 @@
       </header>
 
       <!-- The tabs' pages (each keeps its place while another shows) -->
-      <main class="sd-shell-viewport shell-workspace-container" id="shellViewport">
+      <main class="sd-shell-viewport shell-workspace-container sd-skip-target" id="shellViewport" tabindex="-1">
         <div class="shell-load-bar" id="shellLoadBar" aria-hidden="true"></div>
         <% ['home', 'bank', 'singer', 'plan', 'hub'].forEach(function (key) { %>
         <section id="pane-<%= key %>" class="shell-pane<%= activeTabKey === key ? ' active-pane' : '' %>" aria-label="<%= tabLabel[key] %>" aria-hidden="<%= activeTabKey === key ? 'false' : 'true' %>">
@@ -262,7 +265,7 @@
   <script src="/js/ui/shell-boot.js?v=1"></script>
 
   <!-- The frame's behaviour, then the persistent engines, then the router (last: it boots the first page) -->
-  <script src="/js/ui/ui.js?v=2"></script>
+  <script src="/js/ui/ui.js?v=3"></script>
   <script src="/js/ui/prompts.js?v=2"></script>
   <script src="/js/haptics.js?v=6.6"></script>
   <script src="/js/tanpura.js?v=6.8"></script>

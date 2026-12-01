@@ -32,12 +32,14 @@ body.admin-page {
   overflow-y: auto;
 }
 
+/* Clipped sideways, not a scroll box of its own (hidden would make it one, with nothing in it to focus, and would hold
+   the session console's save bar to it instead of the screen): the page scrolls in .sd-admin__main. */
 .sd-admin__main .page-body {
   flex: 1;
   width: 100%;
   max-width: 100%;
   padding: 28px var(--sd-space-8) 52px;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 @media (max-width: 768px) {
@@ -784,7 +786,12 @@ body.admin-page {
   white-space: nowrap;
 }
 
+/* A taller tap than its line (the padding), with the row's layout unchanged (the margins), and above the caption it
+   reaches over (position): R6.4. */
 .sd-console__title {
+  position: relative;
+  margin-block: -8px;
+  padding-block: 8px;
   color: inherit;
   text-decoration: none;
 }
@@ -1765,7 +1772,7 @@ a.sd-console__title:hover {
 
 .sd-rules__stepper .sd-input {
   width: 64px;
-  min-height: 40px;
+  min-height: var(--sd-target);
   padding: 0 var(--sd-space-1);
   font-weight: 800;
   text-align: center;

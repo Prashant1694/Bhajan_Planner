@@ -73,6 +73,15 @@
     }
   }
 
+  // "Skip to the page", the first stop for a keyboard (views/app-shell.ejs, views/layouts/main.ejs): focus moves to
+  // the page itself, and the address stays as it is (a #hash would add a step to Back).
+  on("skip-to-page", function (el, e) {
+    var target = doc.getElementById((el.getAttribute("href") || "").replace(/^#/, ""));
+    if (!target) return;
+    e.preventDefault();
+    target.focus();
+  });
+
   on("sheet-open", function (el) {
     openSheet(doc.getElementById(el.getAttribute("data-target") || ""), el);
   });

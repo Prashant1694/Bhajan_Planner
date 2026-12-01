@@ -80,10 +80,10 @@
   <link rel="stylesheet" href="/css/sandhya/fonts.css?v=1">
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=5">
   <link rel="stylesheet" href="/css/sandhya/base.css?v=3">
-  <link rel="stylesheet" href="/css/sandhya/components.css?v=3">
-  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=14">
+  <link rel="stylesheet" href="/css/sandhya/components.css?v=4">
+  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=15">
   <% if (isAuthAdmin) { %>
-  <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=11">
+  <link rel="stylesheet" href="/css/sandhya/pages/admin.css?v=12">
   <% } %>
   <link rel="stylesheet" href="/css/print.css?v=2" media="print">
 
@@ -135,17 +135,21 @@
   <% } %>
 
   <% if (!isEmbed && isAuthAdmin) { %>
-    <%# The admin frame (redesign R4.1): the sidebar (a drawer up to a tablet's width), the top bar, the page. %>
+    <%# The admin frame (redesign R4.1): the sidebar (a drawer up to a tablet's width), the top bar, the page; the
+        first stop for a keyboard skips to the page (WCAG 2.4.1; redesign R6.4). %>
+    <a class="sd-skip" href="#adminPage" data-action="skip-to-page">Skip to the page</a>
     <div class="admin-layout sd-admin">
       <%- include('../partials/sidebar') %>
       <div class="sd-chrome sd-admin__scrim" id="adminScrim" data-action="admin-side-close" hidden></div>
       <main class="main-content sd-admin__main" id="adminMain">
         <%- include('../partials/topbar') %>
-        <div class="page-body"><%- body %></div>
+        <div class="page-body sd-skip-target" id="adminPage" tabindex="-1"><%- body %></div>
       </main>
     </div>
   <% } else { %>
-    <%- body %>
+    <%# A page opened on its own (a sign-in, a recovery step, an error page): its content is the page's main landmark,
+        where a screen reader jumps to (redesign R6.4). %>
+    <main id="page"><%- body %></main>
   <% } %>
 
   <!-- Universal SSSSO Print Footer -->
@@ -156,7 +160,7 @@
   <script src="/js/script.js?v=6.26"></script>
   <script src="/js/native-ui.js?v=6.11"></script>
   <% if (!isEmbed && isAuthAdmin) { %>
-    <script src="/js/ui/ui.js?v=2"></script>
+    <script src="/js/ui/ui.js?v=3"></script>
     <script src="/js/ui/admin-shell.js?v=1"></script>
   <% } %>
   <% if (!isEmbed) { %>

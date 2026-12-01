@@ -86,7 +86,7 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   --studio-highlight: rgba(255, 255, 255, 0.95);
   --studio-text: var(--sd-ink);
   --studio-text-secondary: var(--sd-ink-2);
-  --studio-text-muted: #8782ad;
+  --studio-text-muted: #6a6490; /* 4.6:1 or more on every light surface (it was #8782ad, 3.0 to 3.6: R6.4) */
   --studio-text-on-gold: #3a2400;
   --studio-accent: #7c3aed;
   --studio-accent-hover: #6d28d9;

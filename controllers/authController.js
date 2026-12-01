@@ -115,6 +115,7 @@ exports.showLogin = (req, res) => {
   }
 
   res.render("admin-login", {
+    pageTitle: "Coordinator sign-in",
     error: null,
     next: adminNextPath(req),
     googleClientId: getPublicGoogleClientId(req),
@@ -136,6 +137,7 @@ exports.login = async (req, res) => {
       // exist (audit P2.15).
       await bcrypt.compare(password, DUMMY_ADMIN_BCRYPT_HASH);
       return res.status(401).render("admin-login", {
+        pageTitle: "Coordinator sign-in",
         error: "Invalid username or password.",
         next: adminNextPath(req),
         username,
@@ -147,6 +149,7 @@ exports.login = async (req, res) => {
     const passwordMatches = await bcrypt.compare(password, admin.password_hash);
     if (!passwordMatches) {
       return res.status(401).render("admin-login", {
+        pageTitle: "Coordinator sign-in",
         error: "Invalid username or password.",
         next: adminNextPath(req),
         username,
@@ -168,6 +171,7 @@ exports.login = async (req, res) => {
   } catch (error) {
     console.error("Admin login failed:", error);
     res.status(500).render("admin-login", {
+      pageTitle: "Coordinator sign-in",
       error: "Login failed. Please try again.",
       googleClientId: getPublicGoogleClientId(req),
       showLoader: false
