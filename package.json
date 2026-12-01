@@ -12,6 +12,7 @@
     "bench": "node scripts/run-tests.js --bench tests/studioPerformance.test.js tests/studioMixer.test.js tests/studioFxCore.test.js tests/studioFlac.test.js",
     "e2e": "node tests/e2e/smoke.js",
     "visual": "node tests/e2e/visual.js",
+    "perf": "node tests/e2e/perf.js",
     "bump-asset": "node scripts/bump-asset.js",
     "seed:master": "node scripts/seed_master_bhajans.js"
   },

@@ -1,0 +1,68 @@
+// Redesign R6.3: what a page loads stays within its budget. The app shell (every singer page) and the main layout
+// (the admin pages and the pages opened on their own) are measured as the browser gets them: the sheets that apply
+// on screen (not the print sheet) and the scripts, raw and compressed (the server gzips them). Before the redesign a
+// shell page loaded about 437 KB of CSS; after R6.2, 171 KB (34 KB compressed). Lower a budget when a change makes
+// the page lighter; a change that grows it past the budget fails here (raise it only on purpose, saying why).
+// Speed itself (Largest Contentful Paint on a slow phone) is measured by `npm run perf` (tests/e2e/perf.js).
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const zlib = require("node:zlib");
+
+const ROOT = path.join(__dirname, "..");
+const KB = 1024;
+
+const BUDGETS = {
+  "views/app-shell.ejs": { css: 180 * KB, cssGz: 36 * KB, js: 310 * KB, jsGz: 84 * KB },
+  "views/layouts/main.ejs": { css: 195 * KB, cssGz: 39 * KB, js: 160 * KB, jsGz: 45 * KB }
+};
+
+function loads(view) {
+  const text = fs.readFileSync(path.join(ROOT, view), "utf8");
+  const css = [...text.matchAll(/<link rel="stylesheet" href="(\/css\/[^"?<]+)[^"]*"([^>]*)>/g)]
+    .filter((m) => !/media="print"/.test(m[2]))
+    .map((m) => m[1]);
+  const js = [...text.matchAll(/<script src="(\/js\/[^"?]+)/g)].map((m) => m[1]);
+  return { css, js };
+}
+
+function weigh(files) {
+  let raw = 0;
+  let gz = 0;
+  for (const f of files) {
+    const buf = fs.readFileSync(path.join(ROOT, "public", f));
+    raw += buf.length;
+    gz += zlib.gzipSync(buf, { level: 6 }).length;
+  }
+  return { raw, gz };
+}
+
+const show = (n) => `${(n / KB).toFixed(1)} KB`;
+
+for (const [view, budget] of Object.entries(BUDGETS)) {
+  test(`R6.3: ${view} loads at most ${show(budget.css)} of CSS and ${show(budget.js)} of JS (${show(budget.cssGz)} and ${show(budget.jsGz)} compressed)`, () => {
+    const { css, js } = loads(view);
+    assert.ok(css.length > 3 && js.length > 3, `${view}: its sheets and scripts were found`);
+    const c = weigh(css);
+    const j = weigh(js);
+    assert.ok(c.raw <= budget.css, `CSS ${show(c.raw)} > ${show(budget.css)}: ${css.join(", ")}`);
+    assert.ok(c.gz <= budget.cssGz, `CSS compressed ${show(c.gz)} > ${show(budget.cssGz)}`);
+    assert.ok(j.raw <= budget.js, `JS ${show(j.raw)} > ${show(budget.js)}: ${js.join(", ")}`);
+    assert.ok(j.gz <= budget.jsGz, `JS compressed ${show(j.gz)} > ${show(budget.jsGz)}`);
+  });
+}
+
+test("R6.3: no sheet or script a layout links is missing, and a hero photo stays within 120 KB", () => {
+  for (const view of Object.keys(BUDGETS)) {
+    const { css, js } = loads(view);
+    for (const f of [...css, ...js].filter((x) => !x.includes("<%"))) {
+      assert.ok(fs.existsSync(path.join(ROOT, "public", f)), `${view}: ${f}`);
+    }
+  }
+  // The plan's image budget (section 3): a hero photo at most 120 KB, as WebP or AVIF.
+  const dir = path.join(ROOT, "public/images/swami");
+  for (const f of fs.readdirSync(dir).filter((x) => /\.(webp|avif)$/.test(x))) {
+    assert.ok(fs.statSync(path.join(dir, f)).size <= 120 * KB, f);
+  }
+});
