@@ -103,7 +103,7 @@ async function newPage(browser, viewport) {
   if (viewport.isMobile) await page.setUserAgent(MOBILE_UA);
   await page.evaluateOnNewDocument(() => {
     try {
-      localStorage.setItem("bp_update_popup_2026_10_03", "true");
+      localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
       localStorage.setItem("pwa-install-dismissed", String(Date.now()));
       localStorage.setItem("bp_notif_prompt_shown", "dismissed");
     } catch (_) {}
@@ -1061,7 +1061,7 @@ async function welcomeScreen(browser, data) {
     await page.setUserAgent(MOBILE_UA);
     await page.evaluateOnNewDocument(() => {
       try {
-        localStorage.setItem("bp_update_popup_2026_10_03", "true");
+        localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
         localStorage.setItem("pwa-install-dismissed", String(Date.now()));
         localStorage.setItem("bp_notif_prompt_shown", "dismissed");
       } catch (_) {}
@@ -1132,7 +1132,7 @@ async function promptChecks(browser) {
   const pages = [];
   try {
     // What's New: on Home, alone; "Got it" closes it for good.
-    let page = await tab("bp_update_popup_2026_10_03");
+    let page = await tab("bp_whats_new_2026_12_new_look");
     pages.push(page);
     await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
     const appeared = await isOpen(page, "prompt-whats-new", 8000);
@@ -1142,7 +1142,7 @@ async function promptChecks(browser) {
     const first = await openDialogs(page);
     await page.click(tid("prompt-whats-new-ok"));
     await sleep(500);
-    const after = { open: await openDialogs(page), seen: await page.evaluate(() => localStorage.getItem("bp_update_popup_2026_10_03")) };
+    const after = { open: await openDialogs(page), seen: await page.evaluate(() => localStorage.getItem("bp_whats_new_2026_12_new_look")) };
     await page.reload({ waitUntil: "load", timeout: 60000 });
     await sleep(2500);
     const again = await openDialogs(page);
@@ -1249,7 +1249,7 @@ async function promptChecks(browser) {
     );
 
     // A shared link (not Home) asks nothing.
-    page = await tab("bp_update_popup_2026_10_03");
+    page = await tab("bp_whats_new_2026_12_new_look");
     pages.push(page);
     await page.goto(E.BASE + "/plan-view", { waitUntil: "load", timeout: 60000 });
     await sleep(2500);
@@ -1263,7 +1263,7 @@ async function promptChecks(browser) {
     if (last) {
       await last
         .evaluate(() => {
-          localStorage.setItem("bp_update_popup_2026_10_03", "true");
+          localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
           localStorage.setItem("bp_notif_prompt_shown", "dismissed");
         })
         .catch(() => {});

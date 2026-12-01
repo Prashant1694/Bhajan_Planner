@@ -10,7 +10,7 @@
   "use strict";
 
   var SESSION_KEY = "bp_interstitial_shown";
-  var SEEN_KEY = "bp_update_popup_2026_10_03";
+  var SEEN_KEY = "bp_whats_new_2026_12_new_look";
 
   function sheetOpen() {
     return Boolean(document.querySelector("dialog[open], .sd-detail.open"));

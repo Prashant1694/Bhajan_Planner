@@ -92,7 +92,7 @@ async function newPhonePage(context) {
   await page.setUserAgent(MOBILE_UA);
   await page.evaluateOnNewDocument(() => {
     try {
-      localStorage.setItem("bp_update_popup_2026_10_03", "true");
+      localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
       localStorage.setItem("pwa-install-dismissed", String(Date.now()));
       localStorage.setItem("bp_notif_prompt_shown", "dismissed");
     } catch (_) {}

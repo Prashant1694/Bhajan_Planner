@@ -424,10 +424,12 @@ body.admin-page {
 }
 
 /* ---------- The top bar ---------- */
+/* Its own height always (flex: none): a page taller than the window would squeeze it in the column otherwise. */
 .sd-admin-top {
   position: sticky;
   top: 0;
   z-index: var(--sd-z-sticky);
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--sd-space-3);

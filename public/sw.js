@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.77";
+const CACHE_VERSION = "v6.78";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -40,7 +40,7 @@ const PRECACHE_URLS = [
   "/js/ui/theme-init.js?v=3",
   "/js/ui/ui.js?v=3",
   "/js/ui/now-playing.js?v=3",
-  "/js/ui/prompts.js?v=2",
+  "/js/ui/prompts.js?v=3",
   "/css/sandhya/pages/diwali.css?v=2",
   "/css/loading.css?v=6.7",
   "/css/pwa.css?v=6.7",
@@ -63,7 +63,7 @@ const PRECACHE_URLS = [
   "/js/ui/shell-boot.js?v=1",
   "/js/loading.js?v=6.7",
   "/js/pwa.js?v=6.11",
-  "/js/notifications.js?v=6.14",
+  "/js/notifications.js?v=6.15",
   "/js/diwali.js?v=8",
   "/js/tanpura.js?v=6.8",
   "/js/ui/tanpura-player.js?v=1",

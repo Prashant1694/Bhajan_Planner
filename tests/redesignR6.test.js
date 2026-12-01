@@ -113,4 +113,6 @@ test("R6.4: a keyboard can skip the rail and the app bar to the page, in the app
 test("R6.4: the studio's muted text and the admin page body pass the scan (contrast; no empty scroll box)", () => {
   assert.match(read("public/css/live-stream-studio.css"), /--studio-text-muted: #6a6490;/);
   assert.match(read("public/css/sandhya/pages/admin.css"), /\.sd-admin__main \.page-body \{[^}]*overflow-x: clip;/);
+  // ... so the page scrolls in the frame's column, where the top bar keeps its own height (it was squeezed 7 px).
+  assert.match(read("public/css/sandhya/pages/admin.css"), /\.sd-admin-top \{[^}]*flex: none;/);
 });

@@ -94,7 +94,7 @@ async function preparePage(context, viewportName, mode) {
       sessionStorage.setItem("bp-theme-session", m);
       localStorage.setItem("bp-theme", old);
       localStorage.setItem("bp-theme-v2", "1");
-      localStorage.setItem("bp_update_popup_2026_10_03", "true");
+      localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
       localStorage.setItem("pwa-install-dismissed", String(Date.now()));
       localStorage.setItem("bp_notif_prompt_shown", "dismissed");
     } catch (_) {}
