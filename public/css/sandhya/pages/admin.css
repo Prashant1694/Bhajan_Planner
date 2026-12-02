@@ -66,6 +66,8 @@ body.admin-page {
 }
 
 /* ---------- The sidebar ---------- */
+/* The safe-area insets are the phone's bars where the page is drawn under them (an installed app in Chrome's
+   edge-to-edge mode, an iPhone): the drawer's first and last links stay clear of the clock and the gesture bar. */
 .sd-admin-side {
   display: flex;
   flex-direction: column;
@@ -75,7 +77,8 @@ body.admin-page {
   height: 100dvh;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--sd-space-5) var(--sd-space-3) var(--sd-space-4);
+  padding: calc(var(--sd-space-5) + env(safe-area-inset-top, 0px)) var(--sd-space-3)
+    calc(var(--sd-space-4) + env(safe-area-inset-bottom, 0px));
   background: var(--sd-side);
   color: var(--sd-side-ink);
   scrollbar-width: thin;
@@ -424,7 +427,8 @@ body.admin-page {
 }
 
 /* ---------- The top bar ---------- */
-/* Its own height always (flex: none): a page taller than the window would squeeze it in the column otherwise. */
+/* Its own height always (flex: none): a page taller than the window would squeeze it in the column otherwise.
+   It runs up under the phone's clock where the page is drawn there (safe-area inset), its controls below it. */
 .sd-admin-top {
   position: sticky;
   top: 0;
@@ -433,8 +437,8 @@ body.admin-page {
   display: flex;
   align-items: center;
   gap: var(--sd-space-3);
-  min-height: 72px;
-  padding: var(--sd-space-3) var(--sd-space-6);
+  min-height: calc(72px + env(safe-area-inset-top, 0px));
+  padding: calc(var(--sd-space-3) + env(safe-area-inset-top, 0px)) var(--sd-space-6) var(--sd-space-3);
   border-bottom: 1px solid var(--sd-line);
   background: var(--sd-glass);
   -webkit-backdrop-filter: blur(20px);
@@ -1244,8 +1248,8 @@ a.sd-console__title:hover {
   }
 
   .sd-admin-top {
-    padding: var(--sd-space-2) var(--sd-space-4);
-    min-height: 64px;
+    padding: calc(var(--sd-space-2) + env(safe-area-inset-top, 0px)) var(--sd-space-4) var(--sd-space-2);
+    min-height: calc(64px + env(safe-area-inset-top, 0px));
   }
 
   .sd-admin-top__menu {

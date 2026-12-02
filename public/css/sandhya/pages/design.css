@@ -1,9 +1,10 @@
 /* The style guide page (/admin/design, redesign R0.4): its layout only. The components come from components.css. */
 
+/* Clear of the phone's clock where the page is drawn under it (safe-area inset). */
 .sd-guide {
   max-width: 1360px;
   margin: 0 auto;
-  padding: var(--sd-space-4) var(--sd-space-4) var(--sd-space-16);
+  padding: calc(var(--sd-space-4) + env(safe-area-inset-top, 0px)) var(--sd-space-4) var(--sd-space-16);
 }
 
 .sd-guide__head {

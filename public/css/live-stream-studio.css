@@ -177,6 +177,9 @@ html body.admin-page .admin-layout:has(.ls-studio-wrap) .page-body {
   max-width: 100%;
   min-height: 100vh;
   margin: 0 auto;
+  /* Clear of the phone's clock and gesture bar where the page is drawn under them (safe-area insets). */
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   display: flex;
   flex-direction: column;
   color: var(--studio-text);
