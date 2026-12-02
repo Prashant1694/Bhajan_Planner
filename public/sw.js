@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.96";
+const CACHE_VERSION = "v6.97";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -51,7 +51,7 @@ const PRECACHE_URLS = [
   "/images/deities/krishna.webp?v=1",
   "/images/deities/hanuman.webp?v=1",
   "/images/deities/rama.webp?v=1",
-  "/images/deities/devi.webp?v=1",
+  "/images/deities/devi-full.webp?v=1",
   "/js/ui/theme-init.js?v=4",
   "/js/ui/ui.js?v=3",
   "/js/ui/now-playing.js?v=3",
@@ -65,7 +65,7 @@ const PRECACHE_URLS = [
   "/js/app-shell-router.js?v=6.27",
   "/js/script.js?v=6.26",
   "/js/mark.js?v=5",
-  "/js/songbook.js?v=8",
+  "/js/songbook.js?v=9",
   "/js/bhajan-page.js?v=2",
   "/js/hub.js?v=1",
   "/js/reminders.js?v=1",

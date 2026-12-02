@@ -713,7 +713,8 @@ test("R7.2 follow-up: the deities' tiles are the user's own pictures, as given, 
   assert.deepEqual(Object.keys(DEITY_ART), ["ganesha", "sarvadharma", "guru", "sai", "shiva", "narayana", "krishna", "hanuman", "rama", "devi"]);
   const sw = fs.readFileSync(path.join(__dirname, "..", "public", "sw.js"), "utf8");
   for (const [k, src] of Object.entries(DEITY_ART)) {
-    assert.match(src, new RegExp("^/images/deities/" + k + "\\.webp\\?v=\\d+$"), k);
+    // A picture changed later gets a new name, never the old one again (Mata's whole picture is devi-full).
+    assert.match(src, new RegExp("^/images/deities/" + k + "(-[a-z0-9]+)?\\.webp\\?v=\\d+$"), k);
     assert.ok(fs.existsSync(path.join(__dirname, "..", "public", src.split("?")[0])), k + " picture");
     assert.ok(sw.includes('"' + src + '",'), k + ": kept for offline");
   }
@@ -723,7 +724,7 @@ test("R7.2 follow-up: the deities' tiles are the user's own pictures, as given, 
   assert.ok(art, "the Songbook script's list");
   assert.deepEqual({ ...vm.runInNewContext("(" + art[1] + ")") }, DEITY_ART, "the Songbook script, the same files");
 
-  const img = (k) => '<img class="sd-icon sd-deity__art" src="/images/deities/' + k + '.webp?v=1" alt="" width="64" height="64" decoding="async">';
+  const img = (k) => '<img class="sd-icon sd-deity__art" src="' + DEITY_ART[k] + '" alt="" width="64" height="64" decoding="async">';
   assert.equal(app.locals.deityEmblem("Sai"), img("sai"));
   assert.equal(app.locals.deityEmblem("Sai Baba, Shiva"), img("sai"), "the first deity named");
   assert.equal(app.locals.deityEmblem("Krishna"), img("krishna"));
@@ -769,4 +770,21 @@ test("The app's copyright: the About page names its creators and SSSSO Gandhinag
   assert.equal(pkg.author, "Prashant Bhatt and Soham Bhatt");
   const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
   assert.equal(lock.packages[""].license, pkg.license, "the lock file agrees");
+});
+
+// The user (2026-12-02): Mata's tile was "not centred and not completely visible" (the first crop cut her at the chin
+// and the trishul at the edge). Now the whole picture, centred, the black outside her round glow transparent.
+test("Mata's tile is her whole picture, centred, with see-through corners", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { DEITY_ART } = require("../services/deityTone");
+  assert.equal(DEITY_ART.devi, "/images/deities/devi-full.webp?v=1");
+  const root = path.join(__dirname, "..", "public", "images", "deities");
+  assert.ok(!fs.existsSync(path.join(root, "devi.webp")), "the cut-off picture is gone");
+  const webp = fs.readFileSync(path.join(root, "devi-full.webp"));
+  assert.equal(webp.toString("ascii", 0, 4), "RIFF");
+  assert.equal(webp.toString("ascii", 12, 16), "VP8X", "an extended WebP");
+  assert.ok(webp[20] & 0x10, "with transparency (the corners outside her glow)");
+  assert.equal(1 + webp.readUIntLE(24, 3), 256);
+  assert.equal(1 + webp.readUIntLE(27, 3), 256);
 });

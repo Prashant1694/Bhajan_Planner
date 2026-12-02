@@ -32,7 +32,7 @@
     krishna: "/images/deities/krishna.webp?v=1",
     hanuman: "/images/deities/hanuman.webp?v=1",
     rama: "/images/deities/rama.webp?v=1",
-    devi: "/images/deities/devi.webp?v=1"
+    devi: "/images/deities/devi-full.webp?v=1"
   };
   const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const SCALE_STEPS = { 1: 0, 1.5: 1, 2: 2, 2.5: 3, 3: 4, 4: 5, 4.5: 6, 5: 7, 5.5: 8, 6: 9, 6.5: 10, 7: 11 };

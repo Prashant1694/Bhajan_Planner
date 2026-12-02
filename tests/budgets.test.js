@@ -74,7 +74,7 @@ test("R6.3: no sheet or script a layout links is missing, and a hero photo stays
   // A deity's picture is a tile (at most 64 px on screen): 256 px, at most 40 KB.
   const deities = path.join(ROOT, "public/images/deities");
   for (const f of fs.readdirSync(deities)) {
-    assert.match(f, /^[a-z]+\.webp$/, f);
+    assert.match(f, /^[a-z]+(-[a-z0-9]+)?\.webp$/, f); // a changed picture gets a new name (devi-full)
     assert.ok(fs.statSync(path.join(deities, f)).size <= 40 * KB, f);
   }
 });

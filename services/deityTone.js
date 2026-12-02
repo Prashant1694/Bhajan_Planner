@@ -41,8 +41,9 @@ const DEITY_KEYS = ["ganesha", "sarvadharma", "guru", "sai", "subrahmanya", "shi
 // serpent's hood (the gold frame of the print left out); Ganesha from his crown to the curl of his trunk (the dark
 // wall carried on a little at the sides); Hanuman's leap; Shiva in meditation (the crescent, the trident and the
 // damaru); Rama drawing the bow (the poster's words left out, and the faint numeral 7 behind him set back to the
-// purple ground); Mata's crown, face and trishul (the two top corners, outside her round glow, take the glow's
-// colours); Guru: the guru blessing a kneeling disciple, the sun behind his head (cut closer, so the two read in a
+// purple ground); Mata: the whole picture, centred, her crown, face, trishul and lotus in her round glow, the black
+// outside the glow left out (transparent, so the tile's colour shows round her; 2026-12-02, the first crop was cut
+// off and sat low); Guru: the guru blessing a kneeling disciple, the sun behind his head (cut closer, so the two read in a
 // small tile). public/js/songbook.js holds the same list (a test checks).
 const DEITY_ART = {
   ganesha: "/images/deities/ganesha.webp?v=1",
@@ -54,7 +55,7 @@ const DEITY_ART = {
   krishna: "/images/deities/krishna.webp?v=1",
   hanuman: "/images/deities/hanuman.webp?v=1",
   rama: "/images/deities/rama.webp?v=1",
-  devi: "/images/deities/devi.webp?v=1"
+  devi: "/images/deities/devi-full.webp?v=1"
 };
 
 function firstDeity(deity) {
