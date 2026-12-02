@@ -96,23 +96,27 @@ function bhajanKeys(title) {
   return uniqueKeys([kept, dropped, first, front].filter(Boolean));
 }
 
-// A video's title: the bhajan's name (before the first "|", without the channel's number "738 - "), and the labels
-// after it.
+// A word some titles carry after the bhajan's name itself: "335 - Daya Karo Hey Karuna Nidhan Sai Unplugged".
+const TRAILING_LABEL = /\s+(?:unplugged|fusion|remix|reprise)\s*$/i;
+
+// A video's title: the bhajan's name (before the first "|", without the channel's number "738 - " or a last
+// "Unplugged"), and the labels after it; special: it said "Unplugged" or the like after the name.
 function videoParts(title) {
   const segments = String(title || "")
     .split(/\s*[|｜]\s*/)
     .map((s) => s.trim())
     .filter(Boolean);
-  const main = (segments[0] || "")
+  const named = (segments[0] || "")
     .replace(/^\s*\d{1,5}\s*[-–—.:)]\s*/, "")
     .replace(/[‘’“”"]/g, " ")
     .trim();
+  const main = named.replace(TRAILING_LABEL, "").trim() || named;
   const labels = segments.slice(1);
   const names = [main];
   const dash = main.split(/\s+[-–—]\s+/);
   if (dash.length > 1) names.push(dash[0]);
   names.push(main.replace(/\([^)]*\)/g, " "));
-  return { main, labels, keys: uniqueKeys(names) };
+  return { main, labels, keys: uniqueKeys(names), special: main !== named };
 }
 
 // "PT1H2M3S" -> 3723.
@@ -124,7 +128,7 @@ function parseDuration(iso) {
 
 // Is a video a single sung bhajan? { ok, reason, rank } (rank: 0 is the best kind on its channel).
 function sortVideo(video) {
-  const { main, labels } = videoParts(video.title);
+  const { main, labels, special } = videoParts(video.title);
   const all = String(video.title || "");
   if (!main) return { ok: false, reason: "other" };
   if (video.live && video.live !== "none") return { ok: false, reason: "live" };
@@ -133,7 +137,7 @@ function sortVideo(video) {
   if (COLLECTION.test(main)) return { ok: false, reason: "collection" };
   if (NOT_SUNG_TITLE.test(main) || labels.some((l) => NOT_SUNG_LABEL.test(l))) return { ok: false, reason: "other" };
   let rank = 0;
-  if (video.channel === 0) rank = BABA_SINGS.test(all) ? 2 : labels.some((l) => SPECIAL.test(l)) ? 1 : 0;
+  if (video.channel === 0) rank = BABA_SINGS.test(all) ? 2 : special || labels.some((l) => SPECIAL.test(l)) ? 1 : 0;
   else rank = labels.some((l) => MANDIR_BHAJAN.test(l)) ? 0 : labels.some((l) => OTHER_BHAJAN.test(l)) ? 1 : 2;
   return { ok: true, reason: "", rank };
 }
@@ -183,46 +187,81 @@ function similarityOfTitles(bhajanTitle, videoTitle) {
 
 // ---------------------------------------------------------------- the words
 // Where a description gives the words: after "Lyrics:" / "Lyrics -" (both channels), up to "Meaning:" or the
-// channel's notices ("Regular Prasanthi Mandir Schedule", "For feedback ..."); or, without that heading, the lines
-// just above "Meaning:".
+// channel's notices ("Regular Prasanthi Mandir Schedule", "For feedback ..."), past a sloka sung before the bhajan.
+// Without that heading (Sri Sathya Sai Bhajans often gives the words right after its tags), the first lines after the
+// tags, or the lines just above "Meaning:" or the notices, when they begin with the video's own title: an
+// introduction or a concert's note is never taken for words.
 const WORDS_MARK = /^\s*(?:bhajan\s+)?lyrics?(?:\s*(?:&|and)\s*meanings?)?\s*(?:[:\-–—]|$)/i;
 const MEANING_MARK = /^\s*(?:word[\s-]+(?:by[\s-]+word[\s-]+)?)?(?:meanings?|translations?|explanations?)\b/i;
 const NOTICE = /^\s*(?:regular\s+prasanthi|prasanthi\s+mandir\s+schedule|for\s+feedback|website|social\s+media|youtube\s+channels?|explore\s+more|prasanthi\s+connect|subscribe|follow\s+us|veda\s+chanting|morning\s*$|evening\s*$)/i;
-// A line of prose (an introduction, a translation) has English words a sung line does not.
+const SLOKA_MARK = /^\s*(?:sh?lokam?|prayer|dhyanam?)\s*[:\-–—]?\s*$/i;
+// A line of prose (an introduction, a translation) has English words a sung line does not, or is long.
 const PROSE = /\b(?:the|and|of|are|who|which|this|that|let|we|our|you|your|with|for|his|her|from|was|were|be|by|as|it|its|into|upon|all|one)\b/gi;
 
 function sungLine(line) {
   if (/https?:|www\.|@|#|\d{3,}|\d:\d/.test(line)) return false;
+  if (line.split(/\s+/).length > 15) return false;
   return (line.match(PROSE) || []).length < 3;
 }
 
-// The words a video's description gives, line by line ([] when it gives none).
-function wordsOfDescription(text) {
+// The first sung lines from a line on (blank lines and tags before them passed over).
+function sungFrom(lines, start) {
+  let i = start;
+  while (i < lines.length && (!lines[i] || lines[i].startsWith("#"))) i++;
+  const out = [];
+  for (; i < lines.length && out.length < 40; i++) {
+    const line = lines[i];
+    if (!line) continue;
+    if (MEANING_MARK.test(line) || NOTICE.test(line) || !sungLine(line)) break;
+    out.push(line);
+  }
+  return out;
+}
+
+// The words a video's description gives, line by line ([] when it gives none). title: the video's, to tell where
+// words without a heading begin (and where a sloka before the bhajan ends).
+function wordsOfDescription(text, title = "") {
   const lines = String(text || "")
     .replace(/\r/g, "")
     .split("\n")
     .map((l) => l.trim());
-  const words = [];
+  const isTitle = (line) => Boolean(title) && similarityOfTitles(line, title) >= 0.8;
+  const fromTitle = (block) => {
+    const at = block.findIndex(isTitle);
+    return at >= 0 && block.length - at >= 2 ? block.slice(at) : [];
+  };
   const mark = lines.findIndex((l) => WORDS_MARK.test(l));
   if (mark >= 0) {
+    const words = [];
     const first = lines[mark].replace(WORDS_MARK, "").trim();
     if (first && sungLine(first)) words.push(first);
+    let sloka = false;
     for (let i = mark + 1; i < lines.length && words.length < 40; i++) {
       const line = lines[i];
       if (!line) continue;
+      if (SLOKA_MARK.test(line)) {
+        sloka = Boolean(title);
+        continue;
+      }
       if (MEANING_MARK.test(line) || NOTICE.test(line) || !sungLine(line)) break;
+      if (sloka && !isTitle(line)) continue;
+      sloka = false;
       words.push(line);
     }
     return words;
   }
-  const meaning = lines.findIndex((l) => MEANING_MARK.test(l));
-  for (let i = meaning - 1; i >= 0 && words.length < 40; i--) {
+  if (!title) return [];
+  const after = fromTitle(sungFrom(lines, 0));
+  if (after.length) return after;
+  const end = lines.findIndex((l) => MEANING_MARK.test(l) || NOTICE.test(l));
+  const above = [];
+  for (let i = end - 1; i >= 0 && above.length < 40; i--) {
     const line = lines[i];
     if (!line) continue;
     if (!sungLine(line)) break;
-    words.unshift(line);
+    above.unshift(line);
   }
-  return words;
+  return fromTitle(above);
 }
 
 // Words (lines, or text with a line a row) as a set of letter triples of their keys: spelling, spaces and repeats
@@ -244,8 +283,10 @@ const WORDS_ALIKE = 0.7; // the same bhajan, when the titles are close too
 const WORDS_PARTLY = 0.55; // below: other words, another bhajan
 
 // How alike two bhajans' words are beyond the title (0 to 1), or null when the words cannot tell: too few of them,
-// or one side gives only the title's. titleGrams: the letter triples of both titles. When both give (nearly) only
-// the title, their words are compared whole, which says something only if the titles are the same (titlesSame).
+// or b (the video's) gives only the title's (a description may give the first line alone). titleGrams: the letter
+// triples of both titles. When a (the bank's) is (nearly) only its title, the words are compared whole, which says
+// something only if the titles are the same (titlesSame): "Om Namah Shivay Om Namah Shivay (3)" is a chant of its
+// title, the channel's "Om Namah Shivaya Om Namah Shivaya" goes on "Gangadhara Hara Gowri Vara ...".
 function wordsAlike(a, b, titleGrams, titlesSame = true) {
   if (a.size < FEWEST_WORDS || b.size < FEWEST_WORDS) return null;
   let restA = 0;
@@ -262,9 +303,21 @@ function wordsAlike(a, b, titleGrams, titlesSame = true) {
   }
   for (const g of b) if (!titleGrams.has(g)) restB++;
   if (restA >= FEWEST_BEYOND && restB >= FEWEST_BEYOND) return (2 * sharedRest) / (restA + restB);
-  // Both are (nearly) only the title ("Om Namah Shivaya Namo Narayana (4)"): their words whole.
-  if (restA < FEWEST_BEYOND && restB < FEWEST_BEYOND && titlesSame) return (2 * shared) / (a.size + b.size);
+  if (restA < FEWEST_BEYOND && titlesSame) return (2 * shared) / (a.size + b.size);
   return null;
+}
+
+// One title the start of the other ("Anand Se Bolo Jai Baba Jai" and "Anand Se Bolo Jai Baba Jai Prem Se Bolo Jai
+// Baba Jai"): one side names the bhajan by its first line, the other by more of it. keysA, keysB: keyInfo lists.
+function startsAlike(keysA, keysB) {
+  for (const a of keysA) {
+    for (const b of keysB) {
+      const [short, long] = a.key.length <= b.key.length ? [a, b] : [b, a];
+      if (short.key.length < 10) continue;
+      if (long.key.startsWith(short.key) || (short.skel.length >= 7 && long.skel.startsWith(short.skel))) return true;
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------- which video is which bhajan
@@ -303,7 +356,9 @@ const cut = (title, length = 70) => (title.length > length ? title.slice(0, leng
 // Each bhajan's videos: { bhajan, status: "found" | "maybe" | "none", pick, shown, candidates, closest, otherWords,
 // note } (shown: the candidate a MAYBE is about; otherWords: a video of the bhajan's name that sings other words).
 // A candidate: { video, rank, score (how alike the titles are), words (how alike the words are, or null), kind }:
-// - kind "words": the bhajan's words (WORDS_ALIKE) under a close title (maybeScore);
+// - kind "words": the bhajan's words (WORDS_ALIKE) under a close title (maybeScore), or the same words (WORDS_SAME)
+//   under a title that is the start of the other's or begins with it, unless a video of the bhajan's own name sings
+//   other words (then the bank's words may be another bhajan's: a MAYBE);
 // - kind "title": no words to compare (a side has none), and a title minScore alike;
 // - kind "maybe": the same words (WORDS_SAME) under another title (0.6 alike); words partly alike under a close
 //   title; or no words and a close title.
@@ -406,13 +461,18 @@ function findMatches(bhajans, videos, { minScore = 0.9, maybeScore = 0.8 } = {})
     for (const [item, score] of pairs) {
       const words = own.size && item.grams.size ? wordsAlike(own, item.grams, wordGrams([bhajan.title, item.main]), score >= minScore) : null;
       let kind = "";
+      let longer = false;
       if (words === null) kind = score >= minScore ? "title" : score >= maybeScore ? "maybe" : "";
       else if (words >= WORDS_ALIKE && score >= maybeScore) kind = "words";
+      else if (words >= WORDS_SAME && startsAlike(ownKeys, item.keys)) [kind, longer] = ["words", true];
       else if (words >= WORDS_SAME && score >= 0.6) kind = "maybe";
       else if (words >= WORDS_PARTLY && score >= maybeScore) kind = "maybe";
       else if (words < WORDS_PARTLY && score >= minScore && (!otherWords || score > otherWords.score)) otherWords = { video: item.video, score, words };
-      if (kind) candidates.push({ video: item.video, rank: item.rank, score, words, kind });
+      if (kind) candidates.push({ video: item.video, rank: item.rank, score, words, kind, longer });
     }
+    // A longer or shorter title with the bhajan's words, while a video of its own name sings other words: are the
+    // bank's words this bhajan's? Only a MAYBE.
+    if (otherWords) for (const c of candidates) if (c.longer) c.kind = "maybe";
     return { bhajan, candidates: candidates.sort(preferred), closest, otherWords };
   });
 

@@ -39,8 +39,10 @@ const { CHANNELS, parseDuration, sortVideo, findMatches, wordsOfDescription, sim
 const YOUTUBE_API = "https://www.googleapis.com/youtube/v3";
 const AGENT = "BhajanPlanner-recording-linker/1.0";
 const CACHE_HOURS = 24;
-// The kept list's shape: 2 has each video's words (a list kept by an older run is read again).
-const CACHE_SHAPE = 2;
+// The kept list's shape: 3 has each video's description, its words taken out of it at each run (a list kept by an
+// older run is read again). A description's first 3,000 characters hold its words.
+const CACHE_SHAPE = 3;
+const DESCRIPTION_KEPT = 3000;
 // The site allows 1,500 writes in 15 minutes from one address: one link every 0.65 s stays under it.
 const PAUSE_MS = 650;
 
@@ -182,9 +184,17 @@ async function youtube(ctx, endpoint, params) {
 
 const withWords = (videos) => videos.filter((v) => v.words).length;
 
-// Every video of the two channels: { id, title, channel, seconds, views, live, words } (words: the lines its
-// description gives, a line a row; when it gives none, about: the description's start, to see why).
+// Every video of the two channels: { id, title, channel, seconds, views, live, description, words } (words: the
+// lines its description gives, a line a row; taken out at each run, so a better reading needs no new list).
 async function readVideos(ctx) {
+  const videos = await videoList(ctx);
+  for (const v of videos) v.words = wordsOfDescription(v.description, v.title).join("\n");
+  ctx.log("  " + count(withWords(videos)) + " of them give their words");
+  return videos;
+}
+
+// The channels' videos as YouTube gives them, kept for a day.
+async function videoList(ctx) {
   const { log, c } = ctx;
   const cacheFile = path.join(ctx.cacheDir, "videos.json");
   const ids = CHANNELS.map((ch) => ch.id).join(",");
@@ -194,7 +204,6 @@ async function readVideos(ctx) {
       const age = Date.now() - Date.parse(kept.read);
       if (kept.shape === CACHE_SHAPE && kept.channels === ids && age >= 0 && age < CACHE_HOURS * 3600 * 1000 && Array.isArray(kept.videos)) {
         CHANNELS.forEach((ch, i) => log("  " + ch.name + ": " + count(kept.videos.filter((v) => v.channel === i).length) + " videos"));
-        log("  " + count(withWords(kept.videos)) + " of them give their words");
         log(c.grey("  (the list read " + Math.max(1, Math.round(age / 60000)) + " minutes ago, kept in " + cacheFile + "; --refresh reads it again)"));
         return kept.videos;
       }
@@ -223,8 +232,6 @@ async function readVideos(ctx) {
       if (batch.length) {
         const details = await youtube(ctx, "videos", { part: "snippet,contentDetails,statistics", id: batch.join(","), maxResults: 50 });
         for (const v of details.items || []) {
-          const description = String((v.snippet && v.snippet.description) || "");
-          const words = wordsOfDescription(description).join("\n");
           videos.push({
             id: v.id,
             title: (v.snippet && v.snippet.title) || "",
@@ -232,8 +239,7 @@ async function readVideos(ctx) {
             seconds: parseDuration(v.contentDetails && v.contentDetails.duration),
             views: Number(v.statistics && v.statistics.viewCount) || 0,
             live: (v.snippet && v.snippet.liveBroadcastContent) || "none",
-            words,
-            ...(words ? {} : { about: description.slice(0, 300) })
+            description: String((v.snippet && v.snippet.description) || "").slice(0, DESCRIPTION_KEPT)
           });
         }
       }
@@ -244,7 +250,6 @@ async function readVideos(ctx) {
     } while (pageToken);
     log("    " + count(videos.filter((v) => v.channel === index).length) + " videos read (private and removed ones are not shown by YouTube)");
   }
-  log("  " + count(withWords(videos)) + " of them give their words");
   try {
     fs.mkdirSync(ctx.cacheDir, { recursive: true });
     fs.writeFileSync(cacheFile, JSON.stringify({ shape: CACHE_SHAPE, read: new Date().toISOString(), channels: ids, videos }));
