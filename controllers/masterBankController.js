@@ -229,6 +229,37 @@ exports.updateMasterBhajan = async (req, res) => {
   }
 };
 
+// A bhajan's recording link alone (2026-12-02), for scripts/link-youtube-recordings.js, which finds each bhajan's
+// video on the two YouTube channels the user named. Only the link changes: the bhajan is not marked as corrected, so
+// its words and details still follow master_bhajans.json (and the catalogue sync never takes a link away). With
+// only_if_empty, a bhajan that has a link keeps it; the answer says whether anything changed and what the link is.
+exports.setRecordingLink = async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, error: "Invalid bhajan ID." });
+    }
+    const body = req.body || {};
+    if (typeof body.recording_url !== "string") {
+      return res.status(400).json({ success: false, error: "A recording link (recording_url) is required; an empty one takes the link away." });
+    }
+    const checked = validateMasterBhajanFields({ recording_url: body.recording_url });
+    if (!checked.valid) {
+      return res.status(400).json({ success: false, error: checked.errors.join(" ") });
+    }
+    const link = checked.data.recording_url || null;
+    const where = body.only_if_empty === true ? { id, [Op.or]: [{ recording_url: null }, { recording_url: "" }] } : { id };
+    const [changed] = await MasterBhajan.update({ recording_url: link }, { where });
+    const bhajan = await MasterBhajan.findByPk(id, { attributes: ["id", "recording_url"], raw: true });
+    if (!bhajan) return res.status(404).json({ success: false, error: "No bhajan has this ID." });
+    if (changed) invalidateMasterCache();
+    res.json({ success: true, changed: changed > 0, recording_url: bhajan.recording_url || "" });
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] setRecordingLink error:`, error);
+    res.status(500).json({ success: false, error: "Failed to save the recording link." });
+  }
+};
+
 exports.restoreMasterBhajan = async (req, res) => {
   try {
     const id = Number(req.params.id);

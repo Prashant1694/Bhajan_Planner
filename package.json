@@ -14,7 +14,8 @@
     "visual": "node tests/e2e/visual.js",
     "perf": "node tests/e2e/perf.js",
     "bump-asset": "node scripts/bump-asset.js",
-    "seed:master": "node scripts/seed_master_bhajans.js"
+    "seed:master": "node scripts/seed_master_bhajans.js",
+    "link-youtube": "node scripts/link-youtube-recordings.js"
   },
   "keywords": [],
   "author": "Prashant Bhatt and Soham Bhatt",

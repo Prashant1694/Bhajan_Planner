@@ -282,6 +282,10 @@ const SEED_CONTENT_FIELDS = [
   "sheet_filename",
   "recording_url"
 ];
+// What a catalogue change refreshes in a seed row no admin has corrected: everything but the recording link, which
+// only fills a bhajan that has none (a link given on the site, by an admin or by scripts/link-youtube-recordings.js,
+// stays: 2026-12-02).
+const SEED_REFRESHED_FIELDS = SEED_CONTENT_FIELDS.filter((field) => field !== "recording_url");
 const SEED_CHUNK_SIZE = 70;
 
 function readMasterSeed() {
@@ -432,18 +436,18 @@ async function syncMasterBhajans() {
       }
       for (let i = 0; i < updates.length; i += SEED_CHUNK_SIZE) {
         await MasterBhajan.bulkCreate(updates.slice(i, i + SEED_CHUNK_SIZE), {
-          updateOnDuplicate: SEED_CONTENT_FIELDS,
+          updateOnDuplicate: SEED_REFRESHED_FIELDS,
           transaction
         });
       }
 
-      // A recording link in the file reaches a bhajan an admin corrected too, when it has none yet; a link an admin
-      // gave stays (2026-12-02).
+      // A recording link in the file reaches every seed bhajan that has none yet, corrected by an admin or not; a link
+      // given on the site stays (2026-12-02).
       let linked = 0;
       if (fileChanged) {
         for (const item of data) {
           const row = byId.get(Number(item.id));
-          if (!item.recording_url || !row || row.origin !== "seed" || !row.admin_modified) continue;
+          if (!item.recording_url || !row || row.origin !== "seed") continue;
           const [n] = await MasterBhajan.update(
             { recording_url: item.recording_url },
             { where: { id: item.id, [Op.or]: [{ recording_url: null }, { recording_url: "" }] }, transaction }

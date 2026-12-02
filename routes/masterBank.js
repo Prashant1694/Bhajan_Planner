@@ -12,6 +12,12 @@ router.post(
   requireApiLogin,
   masterBankController.updateMasterBhajan
 );
+// A bhajan's recording link alone (scripts/link-youtube-recordings.js).
+router.post(
+  "/api/admin/master-bhajans/:id/recording",
+  requireApiLogin,
+  masterBankController.setRecordingLink
+);
 router.post(
   "/api/admin/delete-master-bhajan/:id",
   requireApiSuperAdmin,
