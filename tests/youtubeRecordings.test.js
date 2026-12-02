@@ -81,8 +81,11 @@ test("only single sung bhajans count: no Shorts, sessions, collections, instrume
   assert.equal(sort("Sai Ram Sai Ram | Live", 300, 1, "live").reason, "live");
   // A bhajan may be called Veena ...: only the labels after the title say "instrumental".
   assert.equal(sort("Veena Pustaka Dharini | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", 300, 1).ok, true);
-  // The kinds: the usual rendition before Baba Sings; the mandir's bhajans before others, then devotional songs.
-  assert.equal(sort("2844 - Om Sai Ram | Baba Sings | Sri Sathya Sai Bhajans", 300).rank, 1);
+  // The kinds: the usual rendition, then a special one, then Baba Sings; the mandir's bhajans before others, then
+  // devotional songs.
+  assert.equal(sort("2686 - Man Mandir Mein Aao Giridhari | Ladies Day Special | Unplugged", 368).rank, 1);
+  assert.equal(sort("2844 - Om Sai Ram | Baba Sings | Sri Sathya Sai Bhajans", 300).rank, 2);
+  assert.equal(sort("808 - Om Sri Ram Jai Ram Jai Jai Ram | Baba Sings | In His Divine Voice | Sri Sathya Sai Bhajans", 300).rank, 2);
   assert.equal(sort("Bhaja Mana Govinda Gopala | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", 169, 1).rank, 0);
   assert.equal(sort("Bho Shambho Shiva Shambho | Master H Sooryanarayanan | Sai Kulwant Hall", 504, 1).rank, 1);
   assert.equal(sort("Maa Jeevanadharama | Devotional Song | Sai Youth from Sangareddy District", 300, 1).rank, 2);
@@ -122,6 +125,111 @@ test("each bhajan gets its best video: the same title first, then Sri Sathya Sai
   assert.equal(r.get(2758).note, "its video fits #2264 Shiva Shiva Shivaya Namah Om better");
   // Only a Short has it: NOT FOUND (with the closest title for the log).
   assert.equal(r.get(1933).status, "none");
+});
+
+// ---------------------------------------------------------------- the words decide
+// Descriptions as the two channels write them (2026-12-02), shortened.
+const SSSB_DESCRIPTION = "Lyrics:\n\nHari Narayana Hari Narayana \nHari Narayana Sai Narayana\nHari Narayana Hari Narayana \nJaya Hari Narayana Narayana\nJaya Sai Narayana Narayana \n\nMeaning:\n\nVictory and praise be to the Lord who represents the path to the ultimate journey of the soul.";
+const PML_DESCRIPTION = "#prasanthimandirbhajans #saibhajans #sathyasaibhajans \n\nLyrics - \nSankata Harana Govinda\nPankaja Charana Govinda\nSathya Sai Deva Govinda\nSaptagiri Vasa Govinda\nGovinda Hari Govinda\n\nRegular Prasanthi Mandir Schedule (IST)\n\nMorning\nVeda Chanting: 8:00 am to  9:00 am\nBhajans: 9:00 am – 9:30 am\n\nFor feedback or any queries, please reach us at listener@sssmediacentre.org";
+
+test("a description's words: after Lyrics, up to Meaning or the channel's notices; or the lines above Meaning", () => {
+  assert.deepEqual(match.wordsOfDescription(SSSB_DESCRIPTION), ["Hari Narayana Hari Narayana", "Hari Narayana Sai Narayana", "Hari Narayana Hari Narayana", "Jaya Hari Narayana Narayana", "Jaya Sai Narayana Narayana"]);
+  assert.deepEqual(match.wordsOfDescription(PML_DESCRIPTION), ["Sankata Harana Govinda", "Pankaja Charana Govinda", "Sathya Sai Deva Govinda", "Saptagiri Vasa Govinda", "Govinda Hari Govinda"]);
+  // An introduction before "Lyrics :" is not sung; nor is a translation.
+  const told = "#shiv #sathyasaibhajans\n\nBhagawan chose to descend for the sake of humanity on a Monday morning.\n\nLyrics :\n\n\nShiva Shiva Shiva Shiva Shivaya Namah Om\nHara Hara Hara Hara Haraya Namah Om\n\nMeaning: Chant the names of the Lord.";
+  assert.deepEqual(match.wordsOfDescription(told), ["Shiva Shiva Shiva Shiva Shivaya Namah Om", "Hara Hara Hara Hara Haraya Namah Om"]);
+  // No "Lyrics" heading: the lines just above "Meaning:", up to the tags.
+  const bare = "#srisathyasai #saibaba #bhajans\n\nEshwaramba Priya Nandana\nSai Jaya Jaga Vandana (2) [ Eshwaramba ... ]\nRatnakara Kula Bhooshana\n\nMeaning:\n\nO Lord Sai, You are the beloved son of Mother Eshwaramba.";
+  assert.deepEqual(match.wordsOfDescription(bare), ["Eshwaramba Priya Nandana", "Sai Jaya Jaga Vandana (2) [ Eshwaramba ... ]", "Ratnakara Kula Bhooshana"]);
+  // Nothing sung in it: no words.
+  assert.deepEqual(match.wordsOfDescription("Live from Prasanthi Nilayam. For feedback, write to us. https://www.sssmediacentre.org"), []);
+  assert.deepEqual(match.wordsOfDescription(""), []);
+
+  // How alike two bhajans' words are beyond the title: the same bhajan nearly all; another with the same first line
+  // little; when one side gives only the title, they cannot tell (null).
+  const alike = (a, b, titles) => match.wordsAlike(match.wordGrams(a), match.wordGrams(b), match.wordGrams(titles));
+  const titles = ["Hari Narayana Hari Narayana", "724 - Hari Narayana Hari Narayana"];
+  const bank1252 = "Hari Narayana Hari Narayana\r\n\r\n\r\nHari Narayana Hari Narayana\r\nHari Narayana Sai Narayana\r\nHari Narayana Hari Narayana\r\nJaya Hari (Sai) Narayana Narayana";
+  const bank2368 = "Hari Narayana Hari Narayana \r\nNitya Niranjana Sai Narayana\r\nNarahari Roopa Namo Narayana\r\nRajeeva Lochana Sai Narayana";
+  const video = match.wordsOfDescription(SSSB_DESCRIPTION);
+  assert.ok(alike(bank1252, video, titles) >= 0.7, "the same bhajan");
+  assert.ok(alike(bank2368, video, titles) < 0.55, "another bhajan of the same name");
+  assert.equal(alike(bank2368, ["Hari Narayana Hari Narayana", "Hari Narayana Hari Narayana"], titles), null, "a video that gives only its title's words cannot tell");
+  const govinda = "Govinda Madhava Gopala Keshava\r\nJaya Nanda Mukunda Nanda Govinda Radhey Gopala [ Govinda Madhava ... ]\r\nGiridhari Giridhari Jaya Radhey Gopala\r\nGhana Shyama Shyama Shyama Jaya Jaya Radhey (Sai) Gopala";
+  const otherGovinda = ["Govinda Madhava Gopala Keshava", "Krishna Krishna Radha Krishna", "Krishna Krishna Gopala", "Gokula Bala Gopi Ramana", "Manamohana Madhusudhana Jaya Madhava Jaya Keshava"];
+  assert.ok(alike(govinda, otherGovinda, ["Govinda Madhava Gopala Keshava", "Govinda Madhava Gopala Keshava"]) < 0.55, "another bhajan, the same first line");
+  assert.equal(alike("Om Sai Ram", ["Om Sai Ram"], ["Om Sai Ram"]), null, "too few words");
+  // Words that are only the title, on both sides, under the same title: compared whole.
+  assert.equal(alike("Om Namah Shivaya Namo Narayana (4)", ["Om Namah Shivaya Namo Narayana (4)"], ["Om Namah Shivaya Namo Narayana"]), 1);
+});
+
+test("the words decide: namesakes, the bank's twins, close titles with the same words, other words under one name", () => {
+  const v = (id, title, words, channel = 0, seconds = 240) => ({ id, title, channel, seconds, views: 0, live: "none", words: words.join("\n") });
+  const lines = (text) => text.split(/\r?\n/);
+  const B = {
+    hari1: "Hari Narayana Hari Narayana\nHari Narayana Sai Narayana\nHari Narayana Hari Narayana\nJaya Hari (Sai) Narayana Narayana",
+    hari2: "Hari Narayana Hari Narayana\nNitya Niranjana Sai Narayana\nNarahari Roopa Namo Narayana\nRajeeva Lochana Sai Narayana",
+    govinda: "Govinda Madhava Gopala Keshava\nJaya Nanda Mukunda Nanda Govinda Radhey Gopala [ Govinda Madhava ... ]\nGiridhari Giridhari Jaya Radhey Gopala\nGhana Shyama Shyama Shyama Jaya Jaya Radhey (Sai) Gopala",
+    ayodhya: "Ayodhya Vasi Ram Hai Dwaraka Mey Aayey\nDwaraka Vasi Shyam Hai Shirdi Mey Aayey\nShirdi Vasi Shyam Hai Parthi Sathya Sai\nBolo Ram Sai Ram Bolo Sathya Sai Ram",
+    gajavadana: "Gajavadana Gajanana\nGowri Tanaya Gajanana [ Gajavadana ... ]\nJai Jai Jai Jai Gajanana (3)\nDevadi Deva Gajanana",
+    sankata: "Sankata Harana Govinda\nVenkata Ramana Govinda\nPankaja Charana Govinda\nParthi Pureeshwara Govinda (2)\nPaahi Prabho Maam Govinda",
+    dama1: "Dama Dama Dama Dama Damaru Baajey\nNachey Shankara Nacherey\nGowri Shankara Nacherey\nHara Hara Mahadeva Nacherey",
+    dama2: "Dama Dama Dama Dama Damaru Bajey\nBhola Nath Shiva Shambho Bhajey\nHara Sai Nath Shiva Shambho Bhajey\nGhana Ghana Ghana Ghana Ghanta Bajey"
+  };
+  const bank = [
+    { id: 1252, title: "Hari Narayana Hari Narayana", lyrics: B.hari1 },
+    { id: 2368, title: "Hari Narayana Hari Narayana", lyrics: B.hari2 },
+    { id: 787, title: "Govinda Madhava Gopala Keshava", lyrics: B.govinda },
+    { id: 788, title: "Govinda Madhava Gopala Keshava (3)", lyrics: B.govinda },
+    { id: 661, title: "Ayodhya Vasi Ram Hai Dwaraka Mey Aayey", lyrics: B.ayodhya },
+    { id: 2766, title: "Gajavadana Gajanana Gowri Tanaya Gajanana", lyrics: B.gajavadana },
+    { id: 1318, title: "Sankata Harana Govinda", lyrics: B.sankata },
+    { id: 2029, title: "Dama Dama Dama Dama Damaru Baajey", lyrics: B.dama1 },
+    { id: 2030, title: "Dama Dama Dama Dama Damaru Bajey", lyrics: B.dama2 }
+  ];
+  const videos = [
+    v("sssbHari724", "724 - Hari Narayana Hari Narayana | Sri Sathya Sai Bhajans", match.wordsOfDescription(SSSB_DESCRIPTION)),
+    // The channel's own "Govinda Madhava Gopala Keshava" (#277) is another bhajan; its #11 is the bank's.
+    v("sssbGovi277", "277 - Govinda Madhava Gopala Keshava | Radio Sai Bhajans", ["Govinda Madhava Gopala Keshava", "Krishna Krishna Radha Krishna", "Krishna Krishna Gopala", "Gokula Bala Gopi Ramana"]),
+    v("sssbGovin11", "11 - Govinda Madhava Gopala Keshava | Sri Sathya Sai Bhajans", lines(B.govinda)),
+    v("pmlAyodhya1", "Ayodhya Vasi Ram Hain Dwaraka Mein Aye | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", ["Ayodhya Vasi Ram Hain Dwaraka Mein Aye", "Dwarka Vasi Shyam Hain Shirdi Mein Aye", "Shirdi Vasi Shyam Hain Parthi Sathya Sai", "Bolo Ram Sai Ram Bolo Sathya Sai Ram"], 1),
+    v("sssbGaja278", "278 - Gajavadana Gajanana | Radio Sai Bhajans", lines(B.gajavadana)),
+    v("pmlSankata1", "Sankata Harana Govinda | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", match.wordsOfDescription(PML_DESCRIPTION), 1),
+    v("sssbDama125", "125 - Dam Dam Dam Dam Damaru Baje | Radio Sai Bhajans", ["Dam Dam Dam Dam Damaru Baje", "Hara Bholenath Shiva Shambho Bhaje", "Hara Sainath Shiva Shambho Bhaje", "Ghana Ghana Ghana Ghana Ghanta Baje"]),
+    // No words in its description: the title alone, and the bank has two bhajans of that name with other words.
+    { id: "pmlDamaNone", title: "Dama Dama Dama Dama Damaru Baje | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", channel: 1, seconds: 225, views: 0, live: "none", words: "" }
+  ];
+  const r = new Map(match.findMatches(bank, videos).map((x) => [x.bhajan.id, x]));
+  // One name, two bhajans in the bank: the video goes to the one whose words it sings; the other is told why not.
+  assert.equal(r.get(1252).status, "found");
+  assert.equal(r.get(1252).pick.video.id, "sssbHari724");
+  assert.equal(r.get(1252).pick.kind, "words");
+  assert.equal(r.get(2368).status, "none");
+  assert.equal(r.get(2368).note, 'a video of this name sings other words ("724 - Hari Narayana Hari Narayana | Sri Sathya Sai Bhajans")');
+  assert.equal(r.get(2368).otherWords.video.id, "sssbHari724");
+  // The channel sings another bhajan under the bank's name: not that one; its own (#11) is, for both of the bank's
+  // copies of it (#787 and #788 have the same words).
+  assert.equal(r.get(787).pick.video.id, "sssbGovin11");
+  assert.equal(r.get(788).pick.video.id, "sssbGovin11");
+  // A close title (88%) with the same words: found; the same words under another title (64%): only a MAYBE.
+  assert.equal(r.get(661).status, "found");
+  assert.equal(r.get(661).pick.video.id, "pmlAyodhya1");
+  assert.ok(r.get(661).pick.score < 0.9 && r.get(661).pick.words >= 0.7);
+  assert.equal(r.get(2766).status, "maybe");
+  assert.equal(r.get(2766).note, "the same words, under another title");
+  // The same name, other words, and nothing else: NOT FOUND, and the note says why.
+  assert.equal(r.get(1318).status, "none");
+  assert.match(r.get(1318).note, /^a video of this name sings other words \("Sankata Harana Govinda \| Prasanthi Mandir Live Bhajans/);
+  // Two bhajans of one name: the video with words goes to the one it sings; the one without words to neither.
+  assert.equal(r.get(2030).pick.video.id, "sssbDama125");
+  assert.equal(r.get(2029).status, "maybe");
+  assert.equal(r.get(2029).shown.video.id, "pmlDamaNone");
+  assert.equal(r.get(2029).note, "the bank has 2 bhajans of this name, and the video gives no words to tell which");
+
+  // A bhajan made of a few names said over and over shares its letters with many: a far title is never enough.
+  const narayana = { id: 1286, title: "Narayana Hari Narayana Bhaja Narayana Sai Narayana", lyrics: "Narayana Hari Narayana Bhaja Narayana\nNarayana Hari Narayana Bhaja Narayana Sai Narayana\nNarayana Hari Narayana Narayana Sai Narayana (2)\nNarayana Hari Narayana Jaya Narayana Sai Narayana" };
+  const only = match.findMatches([narayana], [videos[0]])[0];
+  assert.notEqual(only.status, "found");
 });
 
 // ---------------------------------------------------------------- the site: a link alone, kept by the sync
@@ -220,7 +328,7 @@ function fakeYouTube(videosByChannel) {
         .split(",")
         .map((id) => all.get(id))
         .filter((v) => v && !v.removed)
-        .map((v) => ({ id: v.id, snippet: { title: v.title, liveBroadcastContent: "none" }, contentDetails: { duration: v.duration }, statistics: { viewCount: String(v.views || 0) } }));
+        .map((v) => ({ id: v.id, snippet: { title: v.title, description: v.description || "", liveBroadcastContent: "none" }, contentDetails: { duration: v.duration }, statistics: { viewCount: String(v.views || 0) } }));
       return send(200, { items });
     }
     return send(404, { error: { message: "no such endpoint" } });
@@ -235,7 +343,10 @@ test("the script, from start to end: says each bhajan's result, links the found 
   const { run } = require("../scripts/link-youtube-recordings");
   const SSSB = match.CHANNELS[0].id;
   const PML = match.CHANNELS[1].id;
-  const titles = Object.fromEntries((await MasterBhajan.findAll({ where: { id: [655, 1201, 993, 994, 1933, 383, 2240, 1101] }, raw: true })).map((b) => [b.id, b.title]));
+  const rows = await MasterBhajan.findAll({ where: { id: [655, 1201, 993, 994, 1933, 383, 2240, 1101] }, raw: true });
+  const titles = Object.fromEntries(rows.map((b) => [b.id, b.title]));
+  // A description as Sri Sathya Sai Bhajans writes it, with a bhajan's words.
+  const described = (id) => "#srisathyasai #bhajans\n\nLyrics:\n\n" + rows.find((b) => b.id === id).lyrics.replace(/\r/g, "") + "\n\nMeaning:\n\nThe meaning of it.";
   assert.deepEqual(titles, {
     383: "Jaya Sri Ganesha Vighna Nasha Gajanana",
     655: "Ananda Sagara Muralidhara",
@@ -248,18 +359,20 @@ test("the script, from start to end: says each bhajan's result, links the found 
   });
   const yt = fakeYouTube({
     [SSSB]: [
-      { id: "sssbAnanda1", title: "2490 - Ananda Sagara Muralidhara | Sri Sathya Sai Bhajans", duration: "PT4M10S", views: 5000 },
+      { id: "sssbAnanda1", title: "2490 - Ananda Sagara Muralidhara | Sri Sathya Sai Bhajans", duration: "PT4M10S", views: 5000, description: described(655) },
       { id: "sssbGanesh1", title: "738 - Jaya Sri Ganesha Vighnanasha Gajanana | Sri Sathya Sai Bhajans", duration: "PT4M2S" },
-      { id: "sssbRadhe01", title: "377 - Radhe Govinda Krishna Murari | Radio Sai Bhajans", duration: "PT3M6S", views: 10 },
+      { id: "sssbRadhe01", title: "377 - Radhe Govinda Krishna Murari | Radio Sai Bhajans", duration: "PT3M6S", views: 10, description: described(1101) },
       { id: "sssbVol9xxx", title: "2852 - Vighneshwara Prarthana Vol - 9 | Must Listen Ganesha Bhajans | Sri Sathya Sai Bhajans", duration: "PT25M" },
       { id: "sssbShort01", title: "Govinda Bolo Gopala Bolo #shorts", duration: "PT59S" },
       { id: "sssbGone001", title: "A removed video", duration: "PT4M", removed: true }
     ],
     [PML]: [
-      { id: "pmlVanamal1", title: "Vanamali Vasudeva Jagan Mohana Radha Ramana | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", duration: "PT2M51S" },
+      { id: "pmlVanamal1", title: "Vanamali Vasudeva Jagan Mohana Radha Ramana | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", duration: "PT2M51S", description: described(1201) },
       { id: "pmlMathura1", title: "Mathuradhipate Krishna Mukunda | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", duration: "PT3M30S" },
       { id: "pmlRadhe001", title: "Radhe Govinda Krishna Murari | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", duration: "PT3M20S", views: 900000 },
       { id: "pmlShivaIns", title: "Shiva Shambho Hara Hara Shambho | Veena & Violin Instrumental | Deepthi Prasad & Durga Prasad", duration: "PT4M" },
+      // The bank's name, another bhajan's words.
+      { id: "pmlShivaOth", title: "Shiva Shambho Hara Hara Shambho | Prasanthi Mandir Live Bhajans | Sai Kulwant Hall", duration: "PT4M5S", description: "#prasanthimandirbhajans\n\nLyrics - \nShiva Shambho Hara Hara Shambho\nNataraja Natana Manohara\nChandrakaladhara Jatadhara\nSai Maheshwara Parthi Pureeshwara\n\nRegular Prasanthi Mandir Schedule (IST)" },
       { id: "pmlSession1", title: "Dec 02, 2026 | Morning | Live Vedam, Bhajans & Arati | Prasanthi Nilayam", duration: "PT1H41M41S" }
     ]
   });
@@ -271,27 +384,41 @@ test("the script, from start to end: says each bhajan's result, links the found 
   const base = { site: `http://127.0.0.1:${sitePort}`, youtubeApi: `http://127.0.0.1:${ytPort}`, key: "test-key", user: "regular_admin", pass: "AdminPass#12345", only, cacheDir: path.join(work, "cache"), out: path.join(work, "out"), pauseMs: 0, color: false };
   const links = async () => Object.fromEntries((await MasterBhajan.findAll({ where: { id: [...only] }, raw: true })).map((b) => [b.id, b.recording_url || ""]));
   const before = await links();
+  // A list kept by the script before it kept the words: read again, not used.
+  fs.mkdirSync(base.cacheDir, { recursive: true });
+  fs.writeFileSync(path.join(base.cacheDir, "videos.json"), JSON.stringify({ read: new Date().toISOString(), channels: SSSB + "," + PML, videos: [{ id: "oldList0001", title: "Ananda Sagara Muralidhara", channel: 0, seconds: 240, views: 0, live: "none" }] }));
+  const withLyrics = JSON.parse(fs.readFileSync(path.join(__dirname, "../master_bhajans.json"), "utf8")).filter((b) => b.lyrics).length;
   try {
     // A dry run: everything found and said; nothing changes; a list is written.
     let lines = [];
     let totals = await run({ ...base, dryRun: true, log: (l) => lines.push(l) });
     let text = lines.join("\n");
-    assert.deepEqual([totals.found, totals.linked, totals.maybe, totals.none], [4, 0, 1, 2], text);
-    assert.match(text, /Step 1 of 5: the bank\n {2}1,024 active bhajans; 1 has a link \(kept\); 7 to look for/);
+    assert.deepEqual([totals.found, totals.byWords, totals.linked, totals.maybe, totals.none], [4, 3, 0, 1, 2], text);
+    assert.match(text, /Step 1 of 5: the bank\n {2}1,024 active bhajans; 1 has a link \(kept\); 7 to look for\n {2}their words: ([\d,]+) of 1,024 \(from master_bhajans\.json beside this script\)/);
+    assert.equal(text.match(/their words: ([\d,]+) of/)[1], withLyrics.toLocaleString("en-US"));
     assert.match(text, /Step 2 of 5: signing in to the site\n {2}not needed: a dry run changes nothing/);
     assert.match(text, / {2}Sri Sathya Sai Bhajans \(@SriSathyaSaiBhajans\): 6 videos; reading them\n {4}5 videos read/);
-    assert.match(text, / {2}6 bhajan videos kept of 10\n {2}set aside: 1 Short, 2 sessions and long videos, 0 collections, 0 live or coming, 1 instrumentals, talks, stotrams and the like/);
-    assert.match(text, /#655 Ananda Sagara Muralidhara\n {4}FOUND {6}"2490 - Ananda Sagara Muralidhara \| Sri Sathya Sai Bhajans" \(Sri Sathya Sai Bhajans, 4:10, 100% alike\) https:\/\/youtu\.be\/sssbAnanda1/);
-    assert.match(text, /#1101 Radhey Govinda Krishna Murari\n {4}FOUND {6}"377 - Radhe Govinda Krishna Murari \| Radio Sai Bhajans"/, "Sri Sathya Sai Bhajans first");
+    assert.match(text, / {2}4 of them give their words/);
+    assert.match(text, / {2}7 bhajan videos kept of 11\n {2}set aside: 1 Short, 2 sessions and long videos, 0 collections, 0 live or coming, 1 instrumentals, talks, stotrams and the like/);
+    assert.ok(!text.includes("oldList0001"), "the old list is not used");
+    assert.match(text, /#655 Ananda Sagara Muralidhara\n {4}FOUND {6}"2490 - Ananda Sagara Muralidhara \| Sri Sathya Sai Bhajans" \(Sri Sathya Sai Bhajans, 4:10; title 100%, words 100% alike\) https:\/\/youtu\.be\/sssbAnanda1/);
+    assert.match(text, /#1101 Radhey Govinda Krishna Murari\n {4}FOUND {6}"377 - Radhe Govinda Krishna Murari \| Radio Sai Bhajans"/, "Sri Sathya Sai Bhajans first, and its words agree");
+    assert.match(text, /#993 Mathuradhipathey Krishna Mukunda\n {4}FOUND {6}"Mathuradhipate Krishna Mukunda[^\n]*\(Prasanthi Mandir Live, 3:30; title \d+% alike; no words to compare\)/);
     assert.match(text, /#994 Mathuradhipathey Nanda Mukunda\n {4}MAYBE {6}"Mathuradhipate Krishna Mukunda[^\n]*\n {15}not linked: a close title, not the same; check it by hand/);
     assert.match(text, /#1933 Govinda Bolo Gopala Bolo\n {4}NOT FOUND {2}no video with this title on the two channels/);
-    assert.match(text, /#2240 Shiva Shambho Hara Hara Shambho\n {4}NOT FOUND/);
+    assert.match(text, /#2240 Shiva Shambho Hara Hara Shambho\n {4}NOT FOUND {2}a video of this name sings other words: "Shiva Shambho Hara Hara Shambho \| Prasanthi Mandir Live Bhajans \| Sai Kulwant Hall" \(Prasanthi Mandir Live, 4:05; title 100%, words \d+% alike\) https:\/\/youtu\.be\/pmlShivaOth/);
+    assert.match(text, /FOUND {10}4 {2}\(a dry run: run without --dry-run to link them\)\n {13}3 found by their words, 1 by the title alone \(no words to compare\)/);
     assert.ok(!/#383 /.test(text), "a bhajan with a link is not looked for");
     assert.deepEqual(await links(), before);
     const csv = fs.readFileSync(totals.report, "utf8");
     assert.match(path.basename(totals.report), /^youtube-links-\d{8}-\d{4}-dry-run\.csv$/);
-    assert.match(csv, /^﻿bhajan,title,result,video,channel,length,match %,link,note\r\n/);
-    assert.match(csv, /\r\n655,Ananda Sagara Muralidhara,found,2490 - Ananda Sagara Muralidhara \| Sri Sathya Sai Bhajans,Sri Sathya Sai Bhajans,4:10,100,https:\/\/youtu\.be\/sssbAnanda1,dry run: not linked\r\n/);
+    assert.match(csv, /^﻿bhajan,title,result,video,channel,length,title %,words %,link,note\r\n/);
+    assert.match(csv, /\r\n655,Ananda Sagara Muralidhara,found,2490 - Ananda Sagara Muralidhara \| Sri Sathya Sai Bhajans,Sri Sathya Sai Bhajans,4:10,100,100,https:\/\/youtu\.be\/sssbAnanda1,dry run: not linked\r\n/);
+    assert.match(csv, /\r\n2240,Shiva Shambho Hara Hara Shambho,not found,Shiva Shambho Hara Hara Shambho \| Prasanthi Mandir Live Bhajans \| Sai Kulwant Hall,Prasanthi Mandir Live,4:05,100,\d+,https:\/\/youtu\.be\/pmlShivaOth,a video of this name sings other words\r\n/);
+    const kept = JSON.parse(fs.readFileSync(path.join(base.cacheDir, "videos.json"), "utf8"));
+    assert.equal(kept.shape, 2);
+    assert.match(kept.videos.find((x) => x.id === "sssbAnanda1").words, /^Ananda Sagara Muralidhara\nAnanda Sagara Muralidhara\nMeera Prabhu Radhey Shyam Venu Gopala/);
+    assert.equal(kept.videos.find((x) => x.id === "pmlMathura1").words, "");
     const read = yt.calls.length;
     assert.ok(read >= 5, "the channels, their pages and the videos' details");
 

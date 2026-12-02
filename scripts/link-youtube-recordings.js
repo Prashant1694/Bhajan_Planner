@@ -13,28 +13,34 @@
    an admin of the site (or BP_ADMIN_USER and BP_ADMIN_PASS). --help lists the options.
 
    The steps, each said on the terminal:
-   1. the bank: every active bhajan, from the site's public catalogue (a bhajan that has a link keeps it);
+   1. the bank: every active bhajan, from the site's public catalogue (a bhajan that has a link keeps it), with its
+      words from the catalogue file beside this script (master_bhajans.json; the site's catalogue has no words);
    2. signing in to the site as an admin (not in a dry run), so a wrong password stops it before anything else;
    3. the two channels' videos, all of them, from their upload lists (YouTube Data API: about 2 of the key's 10,000
-      daily units for 50 videos, where one search would take 100), kept for a day so another run reads none again;
+      daily units for 50 videos, where one search would take 100), with the words each description gives, kept for
+      a day so another run reads none again;
    4. the single bhajans among them: no Shorts, live sessions, collections ("Vol", "Medley", "10 Popular ..."),
       instrumentals, talks or stotrams;
-   5. each bhajan: FOUND (and LINKED) with the video and how close its title is, MAYBE (a close title or a video that
-      fits another bhajan better: not linked, check it by hand), NOT FOUND (with the closest title), or SKIPPED (it
-      has a link). Titles are compared as they sound (scripts/youtube-recordings/match.js). Linking sets the link
-      alone (POST /api/admin/master-bhajans/:id/recording): the bhajan is not marked as corrected, and a link given
-      in between is kept.
+   5. each bhajan: FOUND (and LINKED) with the video, how close its title is and how alike its words are, MAYBE (a
+      close title whose words differ in part, the same words under another title, or a video that fits another
+      bhajan better: not linked, check it by hand), NOT FOUND (with the closest title, or a video of that name that
+      sings other words), or SKIPPED (it has a link). Titles are compared as they sound, then the words decide
+      (scripts/youtube-recordings/match.js): one first line can begin different bhajans. Linking sets the link alone
+      (POST /api/admin/master-bhajans/:id/recording): the bhajan is not marked as corrected, and a link given in
+      between is kept.
    At the end, the counts, and a CSV of every bhajan's result. */
 
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
-const { CHANNELS, parseDuration, sortVideo, findMatches } = require("./youtube-recordings/match");
+const { CHANNELS, parseDuration, sortVideo, findMatches, wordsOfDescription, similarityOfTitles } = require("./youtube-recordings/match");
 
 const YOUTUBE_API = "https://www.googleapis.com/youtube/v3";
 const AGENT = "BhajanPlanner-recording-linker/1.0";
 const CACHE_HOURS = 24;
+// The kept list's shape: 2 has each video's words (a list kept by an older run is read again).
+const CACHE_SHAPE = 2;
 // The site allows 1,500 writes in 15 minutes from one address: one link every 0.65 s stays under it.
 const PAUSE_MS = 650;
 
@@ -45,7 +51,8 @@ const HELP = `Links the bank's bhajans to their videos on YouTube (Sri Sathya Sa
   --site <address>   the site, e.g. https://bhajanschedular-development.up.railway.app (or BP_SITE)
   --dry-run          find the videos and say what would be linked; sign in to nothing, change nothing
   --overwrite        give a found video also to a bhajan that has a link (it is replaced)
-  --min-score <n>    how close a title must be to link it, 0.8 to 1 (default 0.9; MAYBE is 0.8 and more)
+  --min-score <n>    how close a title must be to link it when there are no words to compare, 0.8 to 1
+                     (default 0.9; MAYBE is 0.8 and more); with words, a title 0.8 alike and the words decide
   --only <ids>       only these bhajans, e.g. --only 37,383
   --limit <n>        only the first n bhajans that need a link (a short trial)
   --refresh          read the channels' videos again, not the list kept from a run in the last 24 hours
@@ -173,7 +180,10 @@ async function youtube(ctx, endpoint, params) {
   }
 }
 
-// Every video of the two channels: { id, title, channel, seconds, views, live }.
+const withWords = (videos) => videos.filter((v) => v.words).length;
+
+// Every video of the two channels: { id, title, channel, seconds, views, live, words } (words: the lines its
+// description gives, a line a row; when it gives none, about: the description's start, to see why).
 async function readVideos(ctx) {
   const { log, c } = ctx;
   const cacheFile = path.join(ctx.cacheDir, "videos.json");
@@ -182,8 +192,9 @@ async function readVideos(ctx) {
     try {
       const kept = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
       const age = Date.now() - Date.parse(kept.read);
-      if (kept.channels === ids && age >= 0 && age < CACHE_HOURS * 3600 * 1000 && Array.isArray(kept.videos)) {
+      if (kept.shape === CACHE_SHAPE && kept.channels === ids && age >= 0 && age < CACHE_HOURS * 3600 * 1000 && Array.isArray(kept.videos)) {
         CHANNELS.forEach((ch, i) => log("  " + ch.name + ": " + count(kept.videos.filter((v) => v.channel === i).length) + " videos"));
+        log("  " + count(withWords(kept.videos)) + " of them give their words");
         log(c.grey("  (the list read " + Math.max(1, Math.round(age / 60000)) + " minutes ago, kept in " + cacheFile + "; --refresh reads it again)"));
         return kept.videos;
       }
@@ -212,13 +223,17 @@ async function readVideos(ctx) {
       if (batch.length) {
         const details = await youtube(ctx, "videos", { part: "snippet,contentDetails,statistics", id: batch.join(","), maxResults: 50 });
         for (const v of details.items || []) {
+          const description = String((v.snippet && v.snippet.description) || "");
+          const words = wordsOfDescription(description).join("\n");
           videos.push({
             id: v.id,
             title: (v.snippet && v.snippet.title) || "",
             channel: index,
             seconds: parseDuration(v.contentDetails && v.contentDetails.duration),
             views: Number(v.statistics && v.statistics.viewCount) || 0,
-            live: (v.snippet && v.snippet.liveBroadcastContent) || "none"
+            live: (v.snippet && v.snippet.liveBroadcastContent) || "none",
+            words,
+            ...(words ? {} : { about: description.slice(0, 300) })
           });
         }
       }
@@ -229,9 +244,10 @@ async function readVideos(ctx) {
     } while (pageToken);
     log("    " + count(videos.filter((v) => v.channel === index).length) + " videos read (private and removed ones are not shown by YouTube)");
   }
+  log("  " + count(withWords(videos)) + " of them give their words");
   try {
     fs.mkdirSync(ctx.cacheDir, { recursive: true });
-    fs.writeFileSync(cacheFile, JSON.stringify({ read: new Date().toISOString(), channels: ids, videos }));
+    fs.writeFileSync(cacheFile, JSON.stringify({ shape: CACHE_SHAPE, read: new Date().toISOString(), channels: ids, videos }));
   } catch (_) {
     // the list is only not kept for next time
   }
@@ -282,6 +298,29 @@ async function readBank(ctx) {
   const data = res.ok ? await res.json().catch(() => null) : null;
   if (!data || !Array.isArray(data.bhajans)) throw new Stop("The site did not give its catalogue (HTTP " + res.status + "): is " + ctx.site.base + " the Bhajan Planner?");
   return data.bhajans.map((b) => ({ id: Number(b.id), title: String(b.title || ""), link: b.recording_url || "" }));
+}
+
+// The bank's words: the site's catalogue gives titles, not words, so they come from the catalogue file beside this
+// script (master_bhajans.json), by number, where the title there is the site's (a bhajan added or renamed on the
+// site has none). Returns how many have words.
+function giveBankWords(bank, file = path.join(__dirname, "..", "master_bhajans.json")) {
+  let rows = [];
+  try {
+    const data = JSON.parse(fs.readFileSync(file, "utf8"));
+    rows = Array.isArray(data) ? data : data.bhajans || [];
+  } catch (_) {
+    return 0;
+  }
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  let given = 0;
+  for (const bhajan of bank) {
+    const row = byId.get(bhajan.id);
+    if (row && row.lyrics && similarityOfTitles(String(row.title || ""), bhajan.title) >= 0.9) {
+      bhajan.lyrics = String(row.lyrics);
+      given++;
+    }
+  }
+  return given;
 }
 
 async function signIn(ctx) {
@@ -344,7 +383,7 @@ function openReport(ctx) {
   const two = (n) => String(n).padStart(2, "0");
   const stamp = now.getFullYear() + two(now.getMonth() + 1) + two(now.getDate()) + "-" + two(now.getHours()) + two(now.getMinutes());
   const file = path.join(ctx.outDir, "youtube-links-" + stamp + (ctx.dryRun ? "-dry-run" : "") + ".csv");
-  fs.writeFileSync(file, "\uFEFF" + ["bhajan", "title", "result", "video", "channel", "length", "match %", "link", "note"].join(",") + "\r\n");
+  fs.writeFileSync(file, "\uFEFF" + ["bhajan", "title", "result", "video", "channel", "length", "title %", "words %", "link", "note"].join(",") + "\r\n");
   return { file, add: (row) => fs.appendFileSync(file, row.map(csvCell).join(",") + "\r\n") };
 }
 
@@ -383,6 +422,7 @@ async function run(options) {
 
   log(c.bold("Step 1 of 5: the bank"));
   const bank = await readBank(ctx);
+  const worded = giveBankWords(bank, options.bankFile);
   const linkedAlready = bank.filter((b) => b.link);
   let todo = bank.filter((b) => (ctx.overwrite || !b.link) && (!options.only || options.only.has(b.id)));
   if (options.only) {
@@ -391,6 +431,7 @@ async function run(options) {
   }
   if (options.limit) todo = todo.slice(0, options.limit);
   log("  " + counted(bank.length, "active bhajan", "active bhajans") + "; " + count(linkedAlready.length) + (linkedAlready.length === 1 ? " has a link" : " have a link") + (ctx.overwrite ? " (replaced when a video is found)" : " (kept)") + "; " + count(todo.length) + " to look for");
+  log("  their words: " + count(worded) + " of " + count(bank.length) + " (from master_bhajans.json beside this script)");
   log("");
 
   log(c.bold("Step 2 of 5: signing in to the site"));
@@ -421,15 +462,22 @@ async function run(options) {
   // Every bhajan takes part in the matching, so a video goes to the bhajan it fits best, even one that has a link.
   const results = new Map(findMatches(bank, videos, { minScore: ctx.minScore }).map((r) => [r.bhajan.id, r]));
   const report = openReport(ctx);
-  const totals = { linked: 0, found: 0, maybe: 0, none: 0, kept: 0, errors: 0 };
+  const totals = { linked: 0, found: 0, byWords: 0, maybe: 0, none: 0, kept: 0, errors: 0 };
   const width = String(todo.length).length;
+  const percent = (x) => (x === null || x === undefined ? "" : Math.round(x * 100));
+  // '"<video>" (<channel>, <length>; title 100%, words 96% alike)', or '...; title 100% alike; no words to compare)'.
+  const describe = (cand) => {
+    const words = cand.words === null || cand.words === undefined ? null : cand.words;
+    const how = words === null ? "title " + percent(cand.score) + "% alike" + (cand.kind ? "; no words to compare" : "") : "title " + percent(cand.score) + "%, words " + percent(words) + "% alike";
+    return '"' + cand.video.title + '" (' + CHANNELS[cand.video.channel].name + ", " + clock(cand.video.seconds) + "; " + how + ")";
+  };
   for (const [i, bhajan] of todo.entries()) {
     const r = results.get(bhajan.id);
     log(c.grey("[" + String(i + 1).padStart(width) + "/" + todo.length + "]") + " #" + bhajan.id + " " + bhajan.title);
-    const describe = (cand) => '"' + cand.video.title + '" (' + CHANNELS[cand.video.channel].name + ", " + clock(cand.video.seconds) + ", " + Math.round(cand.score * 100) + "% alike)";
-    const row = (result, cand, link, note) => report.add([bhajan.id, bhajan.title, result, cand ? cand.video.title : "", cand ? CHANNELS[cand.video.channel].name : "", cand ? clock(cand.video.seconds) : "", cand ? Math.round(cand.score * 100) : "", link || "", note || ""]);
+    const row = (result, cand, link, note) => report.add([bhajan.id, bhajan.title, result, cand ? cand.video.title : "", cand ? CHANNELS[cand.video.channel].name : "", cand ? clock(cand.video.seconds) : "", cand ? percent(cand.score) : "", cand ? percent(cand.words) : "", link || "", note || ""]);
     if (r.status === "found") {
       const link = "https://youtu.be/" + r.pick.video.id;
+      if (r.pick.kind === "words") totals.byWords++;
       if (ctx.dryRun) {
         totals.found++;
         log("    " + c.green("FOUND") + "      " + describe(r.pick) + " " + c.cyan(link));
@@ -459,15 +507,20 @@ async function run(options) {
       if (ctx.pause) await sleep(ctx.pause);
     } else if (r.status === "maybe") {
       totals.maybe++;
-      const cand = r.candidates[0];
+      const cand = r.shown;
       log("    " + c.yellow("MAYBE") + "      " + describe(cand) + " " + c.cyan("https://youtu.be/" + cand.video.id));
       log("               " + c.yellow("not linked: " + r.note + "; check it by hand"));
       row("maybe", cand, "https://youtu.be/" + cand.video.id, r.note);
+    } else if (r.otherWords) {
+      totals.none++;
+      const other = r.otherWords;
+      log("    " + c.red("NOT FOUND") + "  a video of this name sings other words: " + describe(other) + " " + c.cyan("https://youtu.be/" + other.video.id));
+      row("not found", other, "https://youtu.be/" + other.video.id, "a video of this name sings other words");
     } else {
       totals.none++;
       const near = r.closest && r.closest.score >= 0.7 ? " (closest: " + describe(r.closest) + ")" : "";
       log("    " + c.red("NOT FOUND") + "  no video with this title on the two channels" + near);
-      row("not found", null, "", near ? "closest: " + r.closest.video.title + " (" + Math.round(r.closest.score * 100) + "%)" : "");
+      row("not found", null, "", near ? "closest: " + r.closest.video.title + " (" + percent(r.closest.score) + "%)" : "");
     }
   }
 
@@ -476,6 +529,8 @@ async function run(options) {
   log(c.bold("Done in " + (took >= 60 ? Math.floor(took / 60) + " min " : "") + (took % 60) + " s."));
   if (ctx.dryRun) log("  " + c.green("FOUND      " + String(totals.found).padStart(5)) + "  (a dry run: run without --dry-run to link them)");
   else log("  " + c.green("LINKED     " + String(totals.linked).padStart(5)));
+  const foundAll = ctx.dryRun ? totals.found : totals.linked + totals.kept + totals.errors;
+  if (foundAll) log(c.grey("             " + count(totals.byWords) + " found by their words, " + count(foundAll - totals.byWords) + " by the title alone (no words to compare)"));
   log("  " + c.yellow("MAYBE      " + String(totals.maybe).padStart(5)) + "  (not linked: check them in the list)");
   log("  " + c.red("NOT FOUND  " + String(totals.none).padStart(5)));
   if (totals.kept) log("  " + c.grey("NOT CHANGED" + String(totals.kept).padStart(5)) + "  (a link was given to them in the meantime)");
