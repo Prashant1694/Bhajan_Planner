@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.98";
+const CACHE_VERSION = "v6.99";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -66,7 +66,7 @@ const PRECACHE_URLS = [
   "/js/script.js?v=6.26",
   "/js/mark.js?v=5",
   "/js/songbook.js?v=9",
-  "/js/bhajan-page.js?v=3",
+  "/js/bhajan-page.js?v=4",
   "/js/hub.js?v=1",
   "/js/reminders.js?v=1",
   "/js/archives.js?v=1",
@@ -78,7 +78,7 @@ const PRECACHE_URLS = [
   "/js/pwa.js?v=6.11",
   "/js/notifications.js?v=6.21",
   "/js/diwali.js?v=8",
-  "/js/tanpura.js?v=6.10",
+  "/js/tanpura.js?v=6.11",
   "/js/ui/tanpura-player.js?v=2",
   "/js/session-audio-player.js?v=6.8",
   "/images/logo_birthday.png",
@@ -182,8 +182,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 3. Acoustic Tanpura Drone Samples: cache-first for instant Mandir offline playback
-  if (url.pathname.startsWith("/audio/tanpura/")) {
+  // 3. The tanpura's loops and the keyboard's piano notes: cache-first, for instant (and offline) playing in the Mandir.
+  // (A new folder for the tanpura, 2026-12-02: the old files under /audio/tanpura/ are not served from a cache again.)
+  if (url.pathname.startsWith("/audio/tanpura2/") || url.pathname.startsWith("/audio/piano/")) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache.match(request, { ignoreSearch: true }).then(

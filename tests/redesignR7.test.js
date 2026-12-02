@@ -197,7 +197,7 @@ test("R7.5: on a phone the tanpura plays through an element, half a minute of it
   const live = players.find((p) => !p.paused);
   assert.ok(live, "an element sounds");
   assert.match(live.src, /^blob:wav/);
-  assert.ok(fetched.includes("/audio/tanpura/cs.wav"), "the recorded strings for C#");
+  assert.ok(fetched.includes("/audio/tanpura2/cs.wav"), "the recorded strings for C#");
   const wav = blobs.get(live.src);
   const seconds = (wav.size - 44) / 2 / 24000;
   assert.ok(seconds >= 30, `the WAV lasts ${seconds.toFixed(1)} s: more than a phone's five-second short sound`);
@@ -211,7 +211,7 @@ test("R7.5: on a phone the tanpura plays through an element, half a minute of it
   // The crossfade takes the change-over time (1.3 s): wait for it, however busy the machine.
   const crossed = () => live.paused && players.some((p) => p !== live && !p.paused);
   for (let i = 0; i < 80 && !crossed(); i++) await wait(100);
-  assert.ok(fetched.includes("/audio/tanpura/d.wav"));
+  assert.ok(fetched.includes("/audio/tanpura2/d.wav"));
   const now = players.filter((p) => !p.paused);
   assert.equal(now.length, 1, "one element after the crossfade");
   assert.notEqual(now[0], live);

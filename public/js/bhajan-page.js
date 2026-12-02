@@ -307,30 +307,91 @@
   }
 
   // ---------------------------------------------------------------- the raag on a keyboard
+  // The keys play a real piano (2026-12-02, the user: "a real piano or a real soft harmonium which sounds sweet"): the
+  // soft notes of a Kawai grand from the Versilian Community Sample Library (public domain), every second key from
+  // middle C to C6, each tuned to the cent (/audio/piano/<note>.wav, 2 s); a key between two plays the one below a
+  // semitone up. A note is fetched the first time it is played and kept for the visit; a little room round it.
+  const PIANO = [60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84];
+  const pianoNotes = new Map();
   let audio = null;
-  function playNote(midi) {
+  let room = null;
+
+  function sound() {
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      const t = audio.currentTime;
-      const gain = audio.createGain();
-      const filter = audio.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.value = 2000;
-      gain.gain.setValueAtTime(0, t);
-      gain.gain.linearRampToValueAtTime(0.16, t + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
-      [0, -7].forEach((detune) => {
-        const osc = audio.createOscillator();
-        osc.type = "sawtooth";
-        osc.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
-        osc.detune.value = detune;
-        osc.connect(filter);
-        osc.start(t);
-        osc.stop(t + 1.2);
-      });
-      filter.connect(gain);
-      gain.connect(audio.destination);
-    } catch (_) {}
+      if (audio.state === "suspended") audio.resume().catch(() => {});
+      return audio;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // A small, warm room: a short reverb made here (decaying noise, softened), a little of it under each note.
+  function roomOf(ctx) {
+    if (room) return room;
+    const length = Math.floor(ctx.sampleRate * 1.3);
+    const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const data = impulse.getChannelData(c);
+      let soft = 0;
+      for (let i = 0; i < length; i++) {
+        soft = soft * 0.62 + (Math.random() * 2 - 1) * 0.38;
+        data[i] = soft * Math.pow(1 - i / length, 3.2);
+      }
+    }
+    const convolver = ctx.createConvolver();
+    convolver.buffer = impulse;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.22;
+    convolver.connect(wet);
+    wet.connect(ctx.destination);
+    room = convolver;
+    return room;
+  }
+
+  const pianoFile = (midi) => NOTES[midi % 12].toLowerCase().replace("#", "s") + (Math.floor(midi / 12) - 1);
+
+  function pianoNote(ctx, midi) {
+    if (!pianoNotes.has(midi)) {
+      const loading = fetch("/audio/piano/" + pianoFile(midi) + ".wav")
+        .then((r) => {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.arrayBuffer();
+        })
+        .then((bytes) => new Promise((resolve, reject) => ctx.decodeAudioData(bytes, resolve, reject)));
+      loading.catch(() => pianoNotes.delete(midi));
+      pianoNotes.set(midi, loading);
+    }
+    return pianoNotes.get(midi);
+  }
+
+  // The recorded note nearest below or at the key (keys between two recorded notes play the lower one a semitone up).
+  function pianoBase(midi) {
+    const at = Math.max(PIANO[0], Math.min(PIANO[PIANO.length - 1], midi));
+    let base = PIANO[0];
+    PIANO.forEach((m) => {
+      if (m <= at) base = m;
+    });
+    return base;
+  }
+
+  function playNote(midi) {
+    const ctx = sound();
+    if (!ctx) return;
+    const base = pianoBase(midi);
+    pianoNote(ctx, base)
+      .then((buffer) => {
+        const voice = ctx.createBufferSource();
+        voice.buffer = buffer;
+        voice.playbackRate.value = Math.pow(2, (midi - base) / 12);
+        const level = ctx.createGain();
+        level.gain.value = 0.85;
+        voice.connect(level);
+        level.connect(ctx.destination);
+        level.connect(roomOf(ctx));
+        voice.start();
+      })
+      .catch(() => {});
   }
 
   function svg(name, attrs, text) {

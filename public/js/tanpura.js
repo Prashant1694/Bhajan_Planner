@@ -294,7 +294,7 @@
   function wavFor(filename) {
     if (wavUrls.has(filename)) return wavUrls.get(filename);
     var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    var made = fetch("/audio/tanpura/" + filename + ".wav")
+    var made = fetch("/audio/tanpura2/" + filename + ".wav")
       .then(function (res) {
         if (!res.ok) throw new Error("Failed to load tanpura audio: " + filename);
         return res.arrayBuffer();
@@ -306,7 +306,7 @@
           var p = ctx.decodeAudioData(raw, resolve, reject);
           if (p && typeof p.then === "function") p.then(resolve, reject);
         }).then(function (decoded) {
-          return loopWavUrl(createSeamlessLoopBuffer(ctx, decoded, 1.2));
+          return loopWavUrl(decoded);
         });
       });
     made.catch(function () {
@@ -456,41 +456,11 @@
     return swara === "Ma" ? "m" + base : base;
   }
 
-  /**
-   * Builds a single-unit equal-power seamless loop buffer (BufferSourceNode.loop = true
-   * natively repeats the seamless cycle in WebAudio's C++ audio thread).
-   */
-  function createSeamlessLoopBuffer(ctx, rawBuffer, crossfadeDurationSec) {
-    var fadeSec = crossfadeDurationSec || 1.2;
-    var sampleRate = rawBuffer.sampleRate;
-    var numChannels = rawBuffer.numberOfChannels;
-
-    var maxFade = Math.min(fadeSec, rawBuffer.duration * 0.28);
-    var fadeSamples = Math.round(maxFade * sampleRate);
-    var unitLength = rawBuffer.length - fadeSamples;
-
-    if (unitLength <= sampleRate || fadeSamples <= 0) {
-      return rawBuffer;
-    }
-
-    var seamlessBuffer = ctx.createBuffer(numChannels, unitLength, sampleRate);
-    var halfPiOverFade = (Math.PI * 0.5) / fadeSamples;
-
-    for (var ch = 0; ch < numChannels; ch++) {
-      var rawData = rawBuffer.getChannelData(ch);
-      var outData = seamlessBuffer.getChannelData(ch);
-
-      outData.set(rawData.subarray(0, unitLength), 0);
-
-      for (var j = 0; j < fadeSamples; j++) {
-        var angle = j * halfPiOverFade;
-        outData[j] =
-          rawData[j] * Math.sin(angle) + rawData[unitLength + j] * Math.cos(angle);
-      }
-    }
-
-    return seamlessBuffer;
-  }
+  // The recordings are seamless loops already (2026-12-02): two whole cycles of the strings, their end blended into
+  // what comes before their start, made from acoustic tanpura recordings (Sankalp Gulati, on Freesound) with every key
+  // tuned to the cent, at the same loudness and with the same tone. The old in-browser crossfade (its last 1.2 s laid
+  // over its start) cut a 4.2 s cycle to 3 s, so the plucks stumbled at every repeat ("the C# tanpura looping clips").
+  // They play as they are.
 
   function loadSample(filename) {
     if (bufferCache.has(filename)) {
@@ -505,7 +475,7 @@
       return Promise.reject(new Error("WebAudio unavailable"));
     }
 
-    var url = "/audio/tanpura/" + filename + ".wav";
+    var url = "/audio/tanpura2/" + filename + ".wav";
 
     var p = fetch(url)
       .then(function (res) {
@@ -518,10 +488,9 @@
         });
       })
       .then(function (decodedBuffer) {
-        var seamless = createSeamlessLoopBuffer(ctx, decodedBuffer, 1.2);
-        bufferCache.set(filename, seamless);
+        bufferCache.set(filename, decodedBuffer);
         loadingPromises.delete(filename);
-        return seamless;
+        return decodedBuffer;
       })
       .catch(function (err) {
         loadingPromises.delete(filename);

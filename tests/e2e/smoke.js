@@ -1083,6 +1083,13 @@ async function bhajanPageChecks(browser) {
       };
     });
     record("bhajan page", "picking Ladies sets the tanpura to G and the keyboard's Sa (the two G keys)", key.checked === "ladies" && key.tanpura === "G" && key.sa.join() === "7,19", key);
+    // The keyboard plays a real piano (2026-12-02): G (MIDI 67) is the recorded F#4 a semitone up.
+    await page.tap(`${tid("detail-body")} .sd-keys [data-k="7"]`);
+    const piano = await page
+      .waitForFunction(() => performance.getEntriesByType("resource").some((r) => r.name.includes("/audio/piano/fs4.wav")), { timeout: 8000 })
+      .then(() => true, () => false);
+    const pianoErrors = await page.evaluate(() => (window.__e2eCsp || []).slice());
+    record("bhajan page", "a tap on a key plays the grand piano's recorded note (fetched, within the security policy)", piano && pianoErrors.length === 0, { piano, pianoErrors });
     await page.tap(`${tid("detail-body")} ${tid("bhajan-sing")}`);
     await page.waitForSelector(`${tid("sing-view")}[open]`, { timeout: 5000 }).catch(() => {});
     await sleep(700);
