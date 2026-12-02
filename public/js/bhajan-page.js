@@ -1,12 +1,18 @@
-/* A bhajan's page (redesign R2.5): the behaviour of views/bhajan-details.ejs.
-   - The words: larger or smaller, centred or not (both remembered on the device), copy, print.
-   - The tanpura in a pitch's key (tanpura.js), from the pitch rows.
-   - Save: a sheet with the pitch and notes the singer keeps for the bhajan (their repertoire), or sign-in.
-   - Report a mistake: a sheet that ends with a ticket code, kept on the device to follow it (/my-reports); a dot on
-     "Your reports" when the admins have replied to one.
-   - Listen (2026-12-02): a tap on the recording's picture puts YouTube's own player in its place (youtube-nocookie.com,
-     playing); it goes, and the picture comes back, when the app's detail sheet closes (bp:detailclose), and a sound
-     file's player pauses.
+/* A bhajan's page (R8, 2026-12-02; first built in R2.5): the behaviour of views/bhajan-details.ejs.
+   - The pitch: Yours, Gents, Ladies (a radio group). The one picked sets the tanpura button, the keyboard's Sa and the
+     Sing view's Sa; a visitor's first pick is the voice last chosen on this device (the Songbook's bp_bank_voice).
+   - The tanpura (tanpura.js) in that key; its button follows the tanpura (bp:media).
+   - The words, a mala: their size starts so most lines fit on one line (20 to 26 px) until the singer picks one with
+     A- and A+ (kept on the device).
+   - Sing: the words alone on the evening sky in a full-screen dialog, sized so the whole bhajan fits, two columns
+     sideways when it is long; the screen kept on (Wake Lock) while it is open; a tap marks a line.
+   - The raag on a keyboard: two octaves from C, Sa in gold, the raag's notes (the deity's colour) where the Songbook
+     has them, else Pa; a tap on a key or a note plays it.
+   - Listen: the recording in a dock above the buttons (YouTube's own player from youtube-nocookie.com, or a sound
+     file's player); it stops when the app's detail sheet closes (bp:detailclose) or the Sing view opens (YouTube's
+     player must stay in sight while it plays).
+   - Save (the singer's repertoire), Report a mistake (a ticket kept on the device; a dot on "Your reports" when the
+     admins have replied), More (the sheet, print, copy, share, report).
    window.BPBhajanPage.init(root) runs when the page is set up (script.js's initPageEnhancements): on a first load and
    each time the app shows a bhajan in its detail sheet. */
 (function () {
@@ -14,12 +20,14 @@
 
   if (window.BPBhajanPage) return;
 
-  const SIZE_KEY = "bp_bhajan_lyrics_font_size";
-  const ALIGN_KEY = "bp_bhajan_lyrics_alignment";
+  const WORDS_KEY = "bp_bhajan_words_size";
+  const VOICE_KEY = "bp_bank_voice";
   const TICKETS_KEY = "bp_my_report_tickets";
-  const DEFAULT_SIZE = 20;
   const MIN_SIZE = 14;
-  const MAX_SIZE = 36;
+  const MAX_SIZE = 40;
+  const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const SWARA = { S: 0, R1: 1, R2: 2, R3: 3, G1: 2, G2: 3, G3: 4, M1: 5, M2: 6, P: 7, D1: 8, D2: 9, D3: 10, N1: 9, N2: 10, N3: 11 };
+  const SVG = "http://www.w3.org/2000/svg";
   const ready = typeof WeakSet === "function" ? new WeakSet() : null;
 
   const toast = (message) => {
@@ -58,49 +66,11 @@
     else if (dialog.open) dialog.close();
   }
 
-  // YouTube's player in the box, in place of its picture (YouTube's rules: the player stays visible, nothing over it).
-  const PLAYER = /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}\?/;
-  function listen(el) {
-    const box = el.closest(".sd-bhajan__player");
-    const src = box ? box.getAttribute("data-embed") || "" : "";
-    if (!PLAYER.test(src) || box.querySelector("iframe")) return;
-    const frame = document.createElement("iframe");
-    frame.className = "sd-bhajan__player-frame";
-    frame.src = src;
-    frame.title = box.getAttribute("data-title") || "The recording";
-    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-    frame.allowFullscreen = true;
-    frame.referrerPolicy = "strict-origin-when-cross-origin";
-    frame.dataset.testid = "bhajan-recording-player";
-    el.hidden = true;
-    box.classList.add("is-playing");
-    box.appendChild(frame);
+  function read(key) {
     try {
-      frame.focus({ preventScroll: true });
-    } catch (_) {}
-  }
-
-  function stopListening() {
-    document.querySelectorAll(".sd-bhajan__player.is-playing").forEach((box) => {
-      box.querySelectorAll("iframe").forEach((frame) => frame.remove());
-      box.classList.remove("is-playing");
-      const start = box.querySelector("[data-action='bhajan-listen']");
-      if (start) start.hidden = false;
-    });
-    document.querySelectorAll("audio.sd-bhajan__audio").forEach((audio) => {
-      try {
-        audio.pause();
-      } catch (_) {}
-    });
-  }
-  window.addEventListener("bp:detailclose", stopListening);
-
-  function readNumber(key, fallback) {
-    try {
-      const n = parseInt(localStorage.getItem(key) || "", 10);
-      return isNaN(n) ? fallback : n;
+      return localStorage.getItem(key) || "";
     } catch (_) {
-      return fallback;
+      return "";
     }
   }
 
@@ -110,28 +80,123 @@
     } catch (_) {}
   }
 
+  // ---------------------------------------------------------------- the pitch and the tanpura
+  const keyButtons = (root) => Array.from(root.querySelectorAll("[data-action='bhajan-key']"));
+
+  function tanpuraState() {
+    try {
+      return window.BhajanTanpura && typeof window.BhajanTanpura.getState === "function" ? window.BhajanTanpura.getState() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function syncTanpura(root) {
+    const s = tanpuraState();
+    const on = Boolean(s && s.isPlaying && (!root.dataset.sa || s.pitchNote === root.dataset.sa));
+    root.querySelectorAll("[data-action='bhajan-tanpura']").forEach((b) => b.setAttribute("aria-pressed", on ? "true" : "false"));
+  }
+
+  function pickKey(root, btn, how) {
+    if (!btn || btn.disabled) return;
+    keyButtons(root).forEach((k) => {
+      const on = k === btn;
+      k.setAttribute("aria-checked", on ? "true" : "false");
+      k.tabIndex = on ? 0 : -1;
+    });
+    const note = btn.dataset.pitch || "";
+    const scale = btn.dataset.scale || "";
+    root.dataset.sa = note;
+    const why = root.querySelector("[data-role='key-why']");
+    if (why) why.textContent = btn.dataset.why || "";
+    root.querySelectorAll("[data-action='bhajan-tanpura']").forEach((t) => {
+      t.dataset.pitch = note;
+      t.disabled = !note;
+      t.setAttribute("aria-label", note ? "Tanpura in " + note : "Tanpura");
+    });
+    const sa = root.querySelector("[data-role='sing-sa']");
+    if (sa) sa.textContent = note ? "Sa " + note + " · " + scale : "";
+    drawKeyboard(root);
+    if (how === "tap") {
+      if (btn.dataset.voice === "gents" || btn.dataset.voice === "ladies") store(VOICE_KEY, btn.dataset.voice === "ladies" ? "f" : "m");
+      const s = tanpuraState();
+      if (s && s.isPlaying && note && s.pitchNote !== note && typeof window.playTanpuraPitch === "function") window.playTanpuraPitch(note);
+    }
+    syncTanpura(root);
+  }
+
+  function toggleTanpura(root, btn) {
+    const note = btn.dataset.pitch || "";
+    if (!note) return;
+    const s = tanpuraState();
+    if (s && s.isPlaying && s.pitchNote === note && window.BhajanTanpura && typeof window.BhajanTanpura.stop === "function") {
+      window.BhajanTanpura.stop();
+    } else if (typeof window.playTanpuraPitch === "function") {
+      window.playTanpuraPitch(note);
+      toast("Tanpura in " + note);
+    }
+    setTimeout(() => syncTanpura(root), 60);
+  }
+
+  // Left and right (or up and down) move along the pitch choices, as in any radio group.
+  function keyArrows(root, e) {
+    const keys = keyButtons(root).filter((k) => !k.disabled);
+    const at = keys.indexOf(e.target.closest("[data-action='bhajan-key']"));
+    if (at === -1) return;
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = keys[(at + step + keys.length) % keys.length];
+    pickKey(root, next, "tap");
+    next.focus();
+  }
+
   // ---------------------------------------------------------------- the words
-  function setSize(root, size) {
-    const n = Math.max(MIN_SIZE, Math.min(MAX_SIZE, size));
-    const words = root.querySelector("#lyricsContainer");
-    if (words) words.style.setProperty("--sd-lyrics-size", n + "px");
+  // As large as lets four lines in five fit on one line (20 to 26 px), measured in the words' own face.
+  function autoSize(mala) {
+    const room = mala.clientWidth - (parseFloat(getComputedStyle(mala).paddingLeft) || 0);
+    if (room <= 0) return 22;
+    const probe = document.createElement("span");
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.whiteSpace = "nowrap";
+    probe.style.fontSize = "20px";
+    mala.appendChild(probe);
+    const widths = [];
+    mala.querySelectorAll(".sd-mala__line").forEach((line) => {
+      const copy = line.cloneNode(true);
+      copy.querySelectorAll(".sd-mala__again, .sd-visually-hidden").forEach((x) => x.remove());
+      probe.textContent = copy.textContent;
+      widths.push(probe.offsetWidth);
+    });
+    probe.remove();
+    if (!widths.length) return 22;
+    widths.sort((a, b) => a - b);
+    const typical = widths[Math.min(widths.length - 1, Math.floor(widths.length * 0.8))] || 1;
+    return Math.max(20, Math.min(26, Math.floor((20 * room) / typical)));
+  }
+
+  function setWordsSize(root, size, remember) {
+    const mala = root.querySelector("#lyricsContainer");
+    if (!mala) return;
+    const n = Math.max(MIN_SIZE, Math.min(MAX_SIZE, Math.round(size)));
+    mala.style.setProperty("--sd-lyrics-size", n + "px");
+    root.dataset.size = String(n);
     const smaller = root.querySelector("#fontDec");
     const larger = root.querySelector("#fontInc");
     if (smaller) smaller.disabled = n <= MIN_SIZE;
     if (larger) larger.disabled = n >= MAX_SIZE;
-    root.dataset.size = String(n);
-    store(SIZE_KEY, String(n));
+    if (remember) store(WORDS_KEY, String(n));
   }
 
-  function setCentred(root, centred) {
-    const words = root.querySelector("#lyricsContainer");
-    if (words) words.classList.toggle("is-centred", centred);
-    const btn = root.querySelector("#toggleAlignBtn");
-    if (btn) btn.setAttribute("aria-pressed", centred ? "true" : "false");
-    store(ALIGN_KEY, centred ? "center" : "left");
+  function sizeWords(root) {
+    const mala = root.querySelector("#lyricsContainer");
+    if (!mala) return;
+    const kept = parseInt(read(WORDS_KEY), 10);
+    setWordsSize(root, isNaN(kept) ? autoSize(mala) : kept, false);
   }
 
-  function copyWords(root, btn) {
+  function copyWords(root) {
     const raw = root.querySelector("#rawBhajanData");
     if (!raw) return;
     const words = (raw.content ? raw.content.textContent : raw.textContent || "").trim();
@@ -139,21 +204,248 @@
     const title = raw.getAttribute("data-title") || "Bhajan";
     const deity = raw.getAttribute("data-deity") || "";
     const text = title + (deity ? " (" + deity + ")" : "") + "\n\n" + words + "\n\n— Sri Sathya Sai Seva Organisation, Gandhinagar";
-    const done = () => {
-      toast("The words are copied");
-      if (btn) {
-        btn.textContent = "Copied";
-        setTimeout(() => {
-          btn.textContent = "Copy";
-        }, 1800);
-      }
-    };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, () => toast("The words could not be copied"));
+      navigator.clipboard.writeText(text).then(
+        () => toast("The words are copied"),
+        () => toast("The words could not be copied")
+      );
     } else {
       toast("This browser cannot copy here");
     }
   }
+
+  function share(root) {
+    const raw = root.querySelector("#rawBhajanData");
+    const title = (raw && raw.getAttribute("data-title")) || document.title;
+    const url = location.origin + "/bhajan/" + encodeURIComponent(root.dataset.id);
+    if (navigator.share) {
+      navigator.share({ title: title, text: title, url: url }).catch(() => {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(
+        () => toast("The link is copied"),
+        () => toast("The link could not be copied")
+      );
+    } else {
+      toast(url);
+    }
+  }
+
+  // ---------------------------------------------------------------- Sing
+  let wake = null;
+  async function keepAwake(root, on) {
+    const note = root.querySelector("[data-role='sing-awake']");
+    if (!on) {
+      if (wake) wake.release().catch(() => {});
+      wake = null;
+      if (note) note.classList.remove("is-on");
+      return;
+    }
+    try {
+      if (navigator.wakeLock && typeof navigator.wakeLock.request === "function") {
+        wake = await navigator.wakeLock.request("screen");
+        if (note) note.classList.add("is-on");
+        wake.addEventListener("release", () => {
+          wake = null;
+          if (note) note.classList.remove("is-on");
+        });
+      }
+    } catch (_) {
+      if (note) note.classList.remove("is-on");
+    }
+  }
+
+  // The whole bhajan on one screen: 34 px, or smaller when a long bhajan needs it to fit the screen's height (down
+  // to 16 px; a wrapped line's rest is set in, with no bead, so it still reads as one line); then the singer's own
+  // steps (A- and A+, 2 px each).
+  function fitSing(root) {
+    const dialog = root.querySelector("#bhajanSing");
+    if (!dialog || !dialog.open) return;
+    const body = dialog.querySelector("[data-role='sing-body']");
+    const mala = body && body.querySelector(".sd-mala");
+    if (!mala) return;
+    const lines = mala.querySelectorAll(".sd-mala__line").length;
+    mala.classList.toggle("is-two", window.innerWidth > window.innerHeight * 1.15 && lines > 6);
+    const room = body.clientHeight - 16;
+    let lo = 16;
+    let hi = 34;
+    while (hi - lo > 0.5) {
+      const mid = (lo + hi) / 2;
+      mala.style.setProperty("--sd-sing-size", mid + "px");
+      if (mala.scrollHeight <= room && mala.scrollWidth <= mala.clientWidth + 1) lo = mid;
+      else hi = mid;
+    }
+    const step = Number(dialog.dataset.step) || 0;
+    mala.style.setProperty("--sd-sing-size", Math.max(16, lo + step * 2) + "px");
+  }
+
+  function openSing(root) {
+    const dialog = root.querySelector("#bhajanSing");
+    if (!dialog) return;
+    closeDock(root, true);
+    if (!dialog.open && typeof dialog.showModal === "function") dialog.showModal();
+    // Full screen on a phone's browser (the bars go); an installed app already has the screen.
+    try {
+      if (dialog.requestFullscreen && !document.fullscreenElement && window.matchMedia("(pointer: coarse)").matches) {
+        dialog.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+      }
+    } catch (_) {}
+    requestAnimationFrame(() => fitSing(root));
+    keepAwake(root, true).then(() => fitSing(root));
+  }
+
+  function closeSing(root) {
+    const dialog = root.querySelector("#bhajanSing");
+    if (dialog && dialog.open) dialog.close();
+  }
+
+  function markLine(root, line) {
+    const mala = line.closest(".sd-mala");
+    const was = line.classList.contains("is-here");
+    mala.querySelectorAll(".sd-mala__line.is-here").forEach((l) => l.classList.remove("is-here"));
+    if (!was) line.classList.add("is-here");
+    mala.classList.toggle("has-here", !was);
+  }
+
+  // ---------------------------------------------------------------- the raag on a keyboard
+  let audio = null;
+  function playNote(midi) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const t = audio.currentTime;
+      const gain = audio.createGain();
+      const filter = audio.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 2000;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.16, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
+      [0, -7].forEach((detune) => {
+        const osc = audio.createOscillator();
+        osc.type = "sawtooth";
+        osc.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+        osc.detune.value = detune;
+        osc.connect(filter);
+        osc.start(t);
+        osc.stop(t + 1.2);
+      });
+      filter.connect(gain);
+      gain.connect(audio.destination);
+    } catch (_) {}
+  }
+
+  function svg(name, attrs, text) {
+    const el = document.createElementNS(SVG, name);
+    Object.keys(attrs).forEach((k) => el.setAttribute(k, attrs[k]));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function drawKeyboard(root) {
+    const board = root.querySelector("[data-role='keyboard']");
+    if (!board) return;
+    const sa = NOTES.indexOf(root.dataset.sa || "");
+    const swaras = (board.dataset.swaras || "").split(/\s+/).filter((s) => s in SWARA);
+    const lit = new Map();
+    if (sa !== -1) {
+      (swaras.length ? swaras : ["S", "P"]).forEach((s) => lit.set(sa + SWARA[s], s));
+      lit.set(sa, "S");
+      lit.set(sa + 12, "S");
+    }
+    const kind = (k) => (!lit.has(k) ? "" : lit.get(k) === "S" ? "is-sa" : swaras.length ? "is-on" : "is-pa");
+    const W = 336;
+    const H = 100;
+    const kw = W / 14;
+    while (board.firstChild) board.removeChild(board.firstChild);
+    const whites = [];
+    const blacks = [];
+    for (let k = 0; k < 24; k++) (NOTES[k % 12].length === 1 ? whites : blacks).push(k);
+    whites.forEach((k, i) => {
+      const c = kind(k);
+      board.appendChild(svg("rect", { class: "sd-keys__w " + c, "data-k": k, x: i * kw + 0.5, y: 0.5, width: kw - 1, height: H - 1, rx: 4 }));
+      if (c) board.appendChild(svg("text", { class: "sd-keys__label" + (c === "is-on" ? " on-ink" : ""), x: i * kw + kw / 2, y: H - 9 }, lit.get(k)));
+    });
+    blacks.forEach((k) => {
+      const x = whites.indexOf(k - 1) * kw + kw * 0.68;
+      const c = kind(k);
+      board.appendChild(svg("rect", { class: "sd-keys__b " + c, "data-k": k, x: x, y: 0, width: kw * 0.64, height: H * 0.6, rx: 3 }));
+      if (c) board.appendChild(svg("text", { class: "sd-keys__label" + (c === "is-on" ? " on-ink" : ""), x: x + kw * 0.32, y: H * 0.6 - 7 }, lit.get(k)));
+    });
+    const who = root.querySelector("[data-action='bhajan-key'][aria-checked='true']");
+    const label = who ? (who.dataset.voice === "yours" ? "yours" : "for " + who.dataset.voice) : "";
+    board.setAttribute(
+      "aria-label",
+      sa === -1
+        ? "A keyboard of two octaves (no pitch is given)"
+        : "A keyboard of two octaves: Sa is " + NOTES[sa] + (swaras.length ? "; the raag's notes: " + swaras.map((s) => s + " " + NOTES[(sa + SWARA[s]) % 12]).join(", ") : "; Pa is " + NOTES[(sa + 7) % 12])
+    );
+    const caption = root.querySelector("[data-role='raag-key']");
+    if (caption) caption.textContent = sa === -1 ? "No pitch is given for this bhajan yet." : "On the keyboard: Sa is " + NOTES[sa] + " (" + (who ? who.dataset.scale : "") + ", " + label + ").";
+    const scale = root.querySelector("[data-role='scale']");
+    if (scale) {
+      while (scale.firstChild) scale.removeChild(scale.firstChild);
+      if (sa !== -1) {
+        swaras.forEach((s) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "sd-bhajan__swara";
+          b.dataset.action = "bhajan-note";
+          b.dataset.k = String(sa + SWARA[s]);
+          const strong = document.createElement("b");
+          strong.textContent = s;
+          b.appendChild(strong);
+          b.appendChild(document.createTextNode(NOTES[(sa + SWARA[s]) % 12]));
+          b.setAttribute("aria-label", "Play " + s + ", " + NOTES[(sa + SWARA[s]) % 12]);
+          scale.appendChild(b);
+        });
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- Listen (the recording, docked above the buttons)
+  const PLAYER = /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}\?/;
+
+  function openDock(root) {
+    const dock = root.querySelector("[data-role='dock']");
+    if (!dock) return;
+    dock.hidden = false;
+    root.querySelectorAll("[data-action='bhajan-listen']").forEach((b) => b.setAttribute("aria-expanded", "true"));
+    const box = dock.querySelector("[data-role='player']");
+    const src = dock.getAttribute("data-embed") || "";
+    if (box && PLAYER.test(src) && !box.querySelector("iframe")) {
+      const frame = document.createElement("iframe");
+      frame.src = src;
+      frame.title = dock.getAttribute("data-title") || "The recording";
+      frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+      frame.allowFullscreen = true;
+      frame.referrerPolicy = "strict-origin-when-cross-origin";
+      frame.dataset.testid = "bhajan-recording-player";
+      box.appendChild(frame);
+    }
+    const sound = dock.querySelector("audio");
+    if (sound) sound.play().catch(() => {});
+  }
+
+  function closeDock(root, quiet) {
+    const dock = root.querySelector("[data-role='dock']");
+    if (!dock || dock.hidden) return;
+    dock.querySelectorAll("iframe").forEach((f) => f.remove());
+    dock.querySelectorAll("audio").forEach((a) => {
+      try {
+        a.pause();
+      } catch (_) {}
+    });
+    dock.hidden = true;
+    root.querySelectorAll("[data-action='bhajan-listen']").forEach((b) => b.setAttribute("aria-expanded", "false"));
+    if (quiet) toast("The recording stops while the Sing view is open");
+  }
+
+  // The app's detail sheet closed: what plays on its page stops, and the Sing view closes.
+  window.addEventListener("bp:detailclose", () => {
+    document.querySelectorAll("[data-bhajan-root]").forEach((root) => {
+      closeDock(root, false);
+      closeSing(root);
+    });
+  });
 
   // ---------------------------------------------------------------- Save (the singer's repertoire)
   function showSaved(root, saved) {
@@ -231,6 +523,7 @@
   function openReport(root, opener) {
     const dialog = root.querySelector("#reportModal");
     if (!dialog) return;
+    closeSheet(root.querySelector("#bhajanMoreSheet"));
     root.querySelector("#reportFormBody").hidden = false;
     root.querySelector("#reportSuccessBody").hidden = true;
     openSheet(dialog, opener);
@@ -246,10 +539,7 @@
       toast("Choose what is wrong, or write it down");
       return;
     }
-    let visitor = "";
-    try {
-      visitor = localStorage.getItem("bp_device_id") || "";
-    } catch (_) {}
+    const visitor = read("bp_device_id");
     btn.disabled = true;
     btn.textContent = "Sending…";
     try {
@@ -266,10 +556,10 @@
       if (!res.ok || !res.data.ticket) throw new Error(res.data.error || "");
       const code = res.data.ticket.ticket_code;
       try {
-        const kept = JSON.parse(localStorage.getItem(TICKETS_KEY) || "[]");
+        const kept = JSON.parse(read(TICKETS_KEY) || "[]");
         if (code && kept.indexOf(code) === -1) {
           kept.unshift(code);
-          localStorage.setItem(TICKETS_KEY, JSON.stringify(kept));
+          store(TICKETS_KEY, JSON.stringify(kept));
         }
       } catch (_) {}
       root.querySelector("#createdTicketCode").textContent = code;
@@ -287,11 +577,10 @@
   // A dot on "Your reports" when the admins have replied to one sent from this device.
   function checkReplies(root) {
     let tickets = [];
-    let visitor = "";
     try {
-      tickets = JSON.parse(localStorage.getItem(TICKETS_KEY) || "[]");
-      visitor = localStorage.getItem("bp_device_id") || "";
+      tickets = JSON.parse(read(TICKETS_KEY) || "[]");
     } catch (_) {}
+    const visitor = read("bp_device_id");
     if (!Array.isArray(tickets) || (!tickets.length && !visitor)) return;
     const q = [];
     if (tickets.length) q.push("tickets=" + encodeURIComponent(tickets.join(",")));
@@ -306,6 +595,31 @@
   }
 
   // ---------------------------------------------------------------- set up
+  const pages = new Set();
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      pages.forEach((root) => {
+        if (!root.isConnected) {
+          pages.delete(root);
+          return;
+        }
+        if (!read(WORDS_KEY)) sizeWords(root);
+        fitSing(root);
+        drawKeyboard(root);
+      });
+    }, 150);
+  });
+  window.addEventListener("bp:media", () => pages.forEach(syncTanpura));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    pages.forEach((root) => {
+      const dialog = root.querySelector("#bhajanSing");
+      if (dialog && dialog.open && !wake) keepAwake(root, true);
+    });
+  });
+
   function init(scope) {
     const root =
       scope && scope.nodeType === 1 && scope.matches("[data-bhajan-root]")
@@ -316,38 +630,83 @@
     if (!root || (ready && ready.has(root)) || root.dataset.ready === "1") return;
     if (ready) ready.add(root);
     root.dataset.ready = "1";
+    pages.add(root);
 
-    let centred = false;
-    try {
-      centred = localStorage.getItem(ALIGN_KEY) === "center";
-    } catch (_) {}
-    setSize(root, readNumber(SIZE_KEY, DEFAULT_SIZE));
-    setCentred(root, centred);
+    // A visitor's first pitch: the voice last chosen on this device.
+    let first = root.querySelector("[data-action='bhajan-key'][aria-checked='true']");
+    if (root.dataset.guess === "1") {
+      const voice = read(VOICE_KEY) === "f" ? "ladies" : read(VOICE_KEY) === "m" ? "gents" : "";
+      const stored = voice && root.querySelector("[data-action='bhajan-key'][data-voice='" + voice + "']");
+      if (stored && !stored.disabled) first = stored;
+    }
+    pickKey(root, first || keyButtons(root)[0], "init");
+    sizeWords(root);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (root.isConnected && !read(WORDS_KEY)) sizeWords(root);
+      });
+    }
 
     root.addEventListener("click", (e) => {
+      const line = e.target.closest(".sd-sing .sd-mala__line");
+      if (line && root.contains(line)) {
+        markLine(root, line);
+        return;
+      }
+      const key = e.target.closest(".sd-keys [data-k]");
+      if (key && root.contains(key)) {
+        playNote(60 + Number(key.getAttribute("data-k")));
+        return;
+      }
       const el = e.target.closest("[data-action]");
       if (!el || !root.contains(el)) return;
       switch (el.getAttribute("data-action")) {
+        case "bhajan-key":
+          pickKey(root, el, "tap");
+          break;
+        case "bhajan-tanpura":
+          toggleTanpura(root, el);
+          break;
         case "bhajan-font":
-          setSize(root, (Number(root.dataset.size) || DEFAULT_SIZE) + (Number(el.getAttribute("data-step")) || 0));
+          setWordsSize(root, (Number(root.dataset.size) || 22) + (Number(el.getAttribute("data-step")) || 0), true);
           break;
-        case "bhajan-align":
-          setCentred(root, el.getAttribute("aria-pressed") !== "true");
+        case "bhajan-note":
+          playNote(60 + Number(el.dataset.k));
           break;
-        case "bhajan-copy":
-          copyWords(root, el);
+        case "bhajan-sing":
+          openSing(root);
           break;
-        case "bhajan-print":
-          window.print();
+        case "sing-close":
+          closeSing(root);
           break;
-        case "bhajan-tanpura": {
-          const note = el.getAttribute("data-pitch") || "";
-          if (typeof window.playTanpuraPitch === "function" && note) {
-            window.playTanpuraPitch(note);
-            toast("Tanpura in " + note);
-          }
+        case "sing-size": {
+          const dialog = root.querySelector("#bhajanSing");
+          dialog.dataset.step = String(Math.max(-5, Math.min(3, (Number(dialog.dataset.step) || 0) + (Number(el.getAttribute("data-step")) || 0))));
+          fitSing(root);
           break;
         }
+        case "bhajan-listen":
+          if (root.querySelector("[data-role='dock']") && !root.querySelector("[data-role='dock']").hidden) closeDock(root, false);
+          else openDock(root);
+          break;
+        case "bhajan-listen-close":
+          closeDock(root, false);
+          break;
+        case "bhajan-more":
+          openSheet(root.querySelector("#bhajanMoreSheet"), el);
+          break;
+        case "bhajan-copy":
+          copyWords(root);
+          closeSheet(root.querySelector("#bhajanMoreSheet"));
+          break;
+        case "bhajan-share":
+          share(root);
+          closeSheet(root.querySelector("#bhajanMoreSheet"));
+          break;
+        case "bhajan-print":
+          closeSheet(root.querySelector("#bhajanMoreSheet"));
+          setTimeout(() => window.print(), 60);
+          break;
         case "bhajan-save":
           openSheet(root.querySelector("#songbookModal"), el);
           break;
@@ -357,13 +716,20 @@
         case "bhajan-report":
           openReport(root, el);
           break;
-        case "bhajan-listen":
-          listen(el);
-          break;
         default:
           break;
       }
     });
+    root.addEventListener("keydown", (e) => keyArrows(root, e));
+    const sing = root.querySelector("#bhajanSing");
+    if (sing) {
+      sing.addEventListener("close", () => {
+        keepAwake(root, false);
+        try {
+          if (document.fullscreenElement === sing) document.exitFullscreen().catch(() => {});
+        } catch (_) {}
+      });
+    }
     const songbook = root.querySelector("#songbookForm");
     if (songbook) songbook.addEventListener("submit", (e) => saveToRepertoire(root, e));
     const report = root.querySelector("#bhajanReportForm");

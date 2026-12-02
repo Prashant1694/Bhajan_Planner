@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.97";
+const CACHE_VERSION = "v6.98";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -35,12 +35,12 @@ const PRECACHE_URLS = [
   "/fonts/plus-jakarta-sans-v12-latin.woff2",
   "/fonts/cormorant-garamond-v21-latin.woff2",
   "/css/sandhya/fonts.css?v=1",
-  "/css/sandhya/tokens.css?v=6",
+  "/css/sandhya/tokens.css?v=7",
   "/css/sandhya/base.css?v=4",
   "/css/sandhya/components.css?v=7",
   "/css/sandhya/shell.css?v=7",
-  "/css/sandhya/pages/singer.css?v=21",
-  "/css/print.css?v=2",
+  "/css/sandhya/pages/singer.css?v=22",
+  "/css/print.css?v=3",
   "/images/icons.svg?v=8",
   "/images/deities/ganesha.webp?v=1",
   "/images/deities/sarvadharma.webp?v=1",
@@ -66,7 +66,7 @@ const PRECACHE_URLS = [
   "/js/script.js?v=6.26",
   "/js/mark.js?v=5",
   "/js/songbook.js?v=9",
-  "/js/bhajan-page.js?v=2",
+  "/js/bhajan-page.js?v=3",
   "/js/hub.js?v=1",
   "/js/reminders.js?v=1",
   "/js/archives.js?v=1",

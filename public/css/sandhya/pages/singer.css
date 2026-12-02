@@ -1528,208 +1528,291 @@ a.sd-plan__title:hover {
   padding-top: var(--sd-space-2);
 }
 
-/* ---------- A bhajan's page (views/bhajan-details.ejs, R2.5) ---------- */
+/* ---------- A bhajan's page (views/bhajan-details.ejs; rebuilt in R8, 2026-12-02) ----------
+   The shrine (the deity's picture in a temple arch, its colours glowing behind the title), one pitch control, the
+   words as a mala, the raag on a keyboard, and the actions in a bar at the bottom. The Sing view is .sd-sing. */
 .sd-bhajan {
   display: grid;
   gap: var(--sd-space-4);
   max-width: 760px;
 }
 
-.sd-bhajan__head {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sd-space-4);
-  padding: var(--sd-space-2) var(--sd-space-1) 0;
+/* The bar of buttons ends the page: no room under it (the page's and the app's detail sheet's own end space go). */
+.sd-page.sd-bhajan {
+  padding-bottom: 0;
 }
 
-.sd-bhajan__head-text {
-  display: grid;
-  gap: var(--sd-space-1);
-  min-width: 0;
+.sd-detail__body:has(.sd-bhajan__foot) {
+  padding-bottom: 0;
 }
 
-.sd-bhajan__title {
-  overflow-wrap: anywhere;
-}
-
-/* The pitches: yours first, then the bhajan's for gents and ladies, each with the tanpura in its key. */
-.sd-bhajan__pitch {
-  display: grid;
-  gap: var(--sd-space-2);
-  padding: var(--sd-space-4);
-}
-
-.sd-bhajan__pitches {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sd-bhajan__pitch-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sd-space-3);
-  min-height: 56px;
-  padding: var(--sd-space-2) 0;
-}
-
-.sd-bhajan__pitch-row + .sd-bhajan__pitch-row {
-  box-shadow: inset 0 1px 0 var(--sd-line);
-}
-
-.sd-bhajan__pitch-row.is-you {
-  margin: 0 calc(-1 * var(--sd-space-2));
-  padding: var(--sd-space-3) var(--sd-space-2);
-  border-radius: var(--sd-radius-md);
-  background: var(--sd-primary-soft);
-}
-
-.sd-bhajan__pitch-who {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-
-.sd-bhajan__history {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sd-space-2);
-  margin: var(--sd-space-1) 0 0;
-  color: var(--sd-ink-2);
-  font-size: var(--sd-text-sm);
-  font-weight: 650;
-}
-
-.sd-bhajan__history .sd-icon {
-  flex: none;
-  margin-top: 1px;
-  color: var(--sd-primary);
-}
-
-/* Two to a row on a phone, all four in one row when there is room. */
-.sd-bhajan__actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--sd-space-2);
-}
-
-.sd-bhajan__save-on,
-.sd-bhajan__save-off {
-  display: inline-flex;
-}
-
-.sd-bhajan__save[aria-pressed="true"] .sd-bhajan__save-off,
-.sd-bhajan__save[aria-pressed="false"] .sd-bhajan__save-on {
-  display: none;
-}
-
-.sd-bhajan__save[aria-pressed="true"] {
-  color: var(--sd-primary);
-}
-
-/* Listen (2026-12-02): the recording. YouTube's player takes the picture's place, as wide as the card, 16:9 and
-   never under 200 px tall (YouTube's least), with nothing over it. */
-.sd-bhajan__listen {
-  display: grid;
-  gap: var(--sd-space-3);
-  padding: var(--sd-space-4);
-}
-
-.sd-bhajan__listen-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sd-space-2);
-}
-
-.sd-bhajan__listen-out {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sd-space-1);
-  min-height: var(--sd-target);
-  color: var(--sd-link);
-  font-size: var(--sd-text-sm);
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.sd-bhajan__player {
+/* The shrine: lamp-lit in both modes. Its parts are positioned, so they paint in their order: the glow (and the veil
+   inside it), then the arch and the words. */
+.sd-bhajan__shrine {
   position: relative;
   overflow: hidden;
-  width: 100%;
-  min-height: 200px;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--sd-radius-md);
-  background: var(--sd-surface-2);
+  isolation: isolate;
+  margin: 0 calc(-1 * var(--sd-space-2));
+  padding: var(--sd-space-5) var(--sd-space-4) 42px;
+  border-radius: var(--sd-radius-xl);
+  background: var(--sd-shrine);
+  color: var(--sd-on-sky);
 }
 
-.sd-bhajan__player-start {
+.sd-bhajan__shrine:not(.has-art) {
+  background: radial-gradient(120% 90% at 18% 30%, color-mix(in srgb, var(--sd-deity-ink) 55%, transparent) 0%, transparent 62%), var(--sd-shrine);
+}
+
+.sd-bhajan__glow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.sd-bhajan__glow img {
+  position: absolute;
+  top: -40px;
+  left: -40px;
+  width: calc(100% + 80px);
+  height: calc(100% + 80px);
+  object-fit: cover;
+  filter: blur(26px) saturate(1.3) brightness(0.6);
+  transform: scale(1.1);
+}
+
+.sd-bhajan__glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--sd-shrine-veil);
+}
+
+.sd-bhajan__shrine-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: var(--sd-space-4);
+  align-items: center;
+}
+
+.sd-bhajan__arch {
   display: grid;
   place-items: center;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
+  width: 92px;
+  height: 118px;
+  overflow: hidden;
+  border-radius: 46px 46px 14px 14px;
+  background: var(--sd-deity-tint);
+  box-shadow: 0 0 0 1.5px var(--sd-shrine-ring), 0 0 0 6px var(--sd-shrine-halo), var(--sd-shadow-3);
+  color: var(--sd-deity-ink);
 }
 
-.sd-bhajan__player-start[hidden] {
-  display: none;
-}
-
-.sd-bhajan__player-thumb {
-  position: absolute;
-  inset: 0;
+.sd-bhajan__arch img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.sd-bhajan__player-play {
+.sd-bhajan__arch-emblem .sd-icon {
+  width: 52px;
+  height: 52px;
+}
+
+.sd-bhajan__shrine-text {
   display: grid;
-  place-items: center;
-  position: relative;
-  width: 64px;
-  height: 64px;
+  gap: var(--sd-space-1);
+  min-width: 0;
+}
+
+.sd-bhajan__kicker {
+  margin: 0;
+  color: var(--sd-on-sky-accent);
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+}
+
+.sd-bhajan__title {
+  margin: 0;
+  color: var(--sd-on-sky);
+  font-family: var(--sd-font-display);
+  font-size: var(--sd-text-3xl);
+  font-weight: 700;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.sd-bhajan__shrine-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-2) var(--sd-space-3);
+  margin-top: var(--sd-space-1);
+}
+
+.sd-bhajan__facts {
+  margin: 0;
+  color: var(--sd-on-sky);
+  font-size: var(--sd-text-xs);
+  font-weight: 600;
+}
+
+.sd-bhajan__listen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 var(--sd-space-3);
+  border: 1px solid var(--sd-shrine-ring);
   border-radius: var(--sd-radius-pill);
-  background: var(--sd-primary-grad);
-  box-shadow: var(--sd-primary-shadow);
-  color: var(--sd-on-primary);
-  transition: transform var(--sd-dur-2) var(--sd-ease);
+  background: var(--sd-shrine-halo);
+  color: var(--sd-on-sky-accent);
+  font-family: inherit;
+  font-size: var(--sd-text-xs);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
 }
 
-.sd-bhajan__player-start:hover .sd-bhajan__player-play,
-.sd-bhajan__player-start:focus-visible .sd-bhajan__player-play {
-  transform: scale(1.06);
+.sd-bhajan__listen[aria-expanded="true"] {
+  background: var(--sd-on-sky-accent);
+  color: var(--sd-shrine);
 }
 
-.sd-bhajan__player-start:focus-visible {
-  outline: 3px solid var(--sd-focus);
-  outline-offset: -3px;
+.sd-bhajan__history {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sd-space-2);
+  margin: var(--sd-space-3) 0 0;
+  color: var(--sd-on-sky);
+  font-size: var(--sd-text-sm);
 }
 
-.sd-bhajan__player-frame {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+.sd-bhajan__history .sd-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--sd-on-sky-accent);
+}
+
+/* One pitch control: Yours, Gents, Ladies; the one picked plays in the tanpura and sets the keyboard's Sa. */
+.sd-bhajan__keys {
+  position: relative;
+  margin: -30px var(--sd-space-2) 0;
+  padding: var(--sd-space-2);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-2);
+}
+
+.sd-bhajan__keyrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  gap: var(--sd-space-2);
+}
+
+.sd-bhajan__keyset {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sd-space-1);
+}
+
+.sd-bhajan__keyrow.has-2 .sd-bhajan__keyset {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sd-bhajan__key {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  min-height: 66px;
+  padding: var(--sd-space-1);
   border: 0;
+  border-radius: var(--sd-radius-sm);
+  background: none;
+  color: var(--sd-ink);
+  font-family: inherit;
+  cursor: pointer;
 }
 
-.sd-bhajan__audio {
-  width: 100%;
+.sd-bhajan__key-who {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-label);
+  font-weight: 700;
 }
 
-/* The words: large, in the display face, the size the singer chose (bhajan-page.js sets --sd-lyrics-size). */
+.sd-bhajan__key-scale {
+  font-size: var(--sd-text-lg);
+  font-weight: 800;
+}
+
+.sd-bhajan__key-note {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 600;
+}
+
+.sd-bhajan__key[aria-checked="true"] {
+  background: var(--sd-primary-soft);
+  box-shadow: inset 0 0 0 1.5px var(--sd-primary);
+}
+
+.sd-bhajan__key[aria-checked="true"] .sd-bhajan__key-scale {
+  color: var(--sd-primary);
+}
+
+.sd-bhajan__key:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sd-bhajan__tan {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-gold-grad);
+  color: var(--sd-on-gold);
+  box-shadow: var(--sd-gold-shadow);
+  font-family: inherit;
+  font-size: var(--sd-text-label);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sd-bhajan__tan:disabled,
+.sd-sing__tan:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+  cursor: default;
+}
+
+.sd-bhajan__tan-play,
+.sd-bhajan__tan-stop {
+  display: inline-flex;
+}
+
+[aria-pressed="false"] > .sd-bhajan__tan-stop,
+[aria-pressed="true"] > .sd-bhajan__tan-play {
+  display: none;
+}
+
+.sd-bhajan__why {
+  margin: var(--sd-space-2) var(--sd-space-2) 2px;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+}
+
+/* The words: a mala on the page itself, the size the singer chose or, until then, the one that lets most lines fit
+   (bhajan-page.js sets --sd-lyrics-size). */
 .sd-bhajan__words {
   display: grid;
   gap: var(--sd-space-3);
-  padding: var(--sd-space-4);
+  padding: var(--sd-space-2) var(--sd-space-1) 0;
 }
 
 .sd-bhajan__words-head {
@@ -1747,7 +1830,9 @@ a.sd-plan__title:hover {
 }
 
 .sd-bhajan__tools .sd-chip {
+  min-width: var(--sd-target);
   min-height: var(--sd-target);
+  justify-content: center;
   padding: 0 var(--sd-space-3);
   cursor: pointer;
   font-family: inherit;
@@ -1758,91 +1843,612 @@ a.sd-plan__title:hover {
   cursor: default;
 }
 
-.sd-bhajan__lyrics {
-  display: grid;
-  gap: 1.1em;
+/* The mala: a thread down the left, a bead where each line starts (a wrapped line's rest is set in, with none), the
+   refrain on the meru bead in the deity's colour. */
+.sd-mala {
+  --sd-mala-bead: var(--sd-gold);
+  --sd-mala-thread: var(--sd-gold-soft);
+  --sd-mala-refrain: var(--sd-deity-ink, var(--sd-primary));
+  --sd-mala-rim: var(--sd-bg);
+  --sd-mala-ink-2: var(--sd-ink-2);
+  position: relative;
+  padding-left: 26px;
   font-family: var(--sd-font-display);
-  font-size: var(--sd-lyrics-size, 20px);
+  font-size: var(--sd-lyrics-size, 22px);
   font-weight: 600;
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
-.sd-bhajan__lyrics.is-centred {
-  text-align: center;
+.sd-mala::before {
+  content: "";
+  position: absolute;
+  top: 0.75em;
+  bottom: 0.75em;
+  left: 8px;
+  width: 1.5px;
+  border-radius: 2px;
+  background: var(--sd-mala-thread);
 }
 
-.sd-bhajan__stanza {
-  margin: 0;
+.sd-mala__stanza {
+  display: grid;
 }
 
+.sd-mala__line {
+  position: relative;
+  margin: 0 0 0.14em;
+  padding-left: 0.85em;
+  text-indent: -0.85em;
+}
+
+/* A line that ends in a repeat mark keeps its words together; only the mark goes to the next line (a paragraph's
+   "pretty" wrapping would bring the last word down with it). */
+.sd-mala__line.has-again {
+  text-wrap: wrap;
+}
+
+.sd-mala__line::before {
+  content: "";
+  position: absolute;
+  top: calc(0.75em - 3.5px);
+  left: -20.75px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sd-mala-bead);
+}
+
+.sd-mala__line.is-refrain {
+  color: var(--sd-mala-refrain);
+}
+
+.sd-mala__line.is-refrain::before {
+  top: calc(0.75em - 5.5px);
+  left: -22.75px;
+  width: 11px;
+  height: 11px;
+  background: var(--sd-mala-refrain);
+  box-shadow: 0 0 0 2px var(--sd-mala-rim), 0 0 0 3.5px var(--sd-mala-bead);
+}
+
+.sd-mala__note {
+  margin: 0.2em 0;
+  color: var(--sd-mala-ink-2);
+  font-family: var(--sd-font-ui);
+  font-size: 0.6em;
+  font-style: italic;
+  font-weight: 500;
+}
+
+.sd-mala__break {
+  position: relative;
+  display: block;
+  height: 0.9em;
+}
+
+.sd-mala__break::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 4px);
+  left: -21.25px;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--sd-lotus-deep);
+  transform: rotate(45deg);
+}
+
+.sd-mala__again,
+.sd-mala__times {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline: 0.2em;
+  padding: 1px 8px;
+  border: 1px solid var(--sd-mala-thread);
+  border-radius: var(--sd-radius-pill);
+  color: var(--sd-mala-ink-2);
+  font-family: var(--sd-font-ui);
+  font-size: 0.54em;
+  font-weight: 700;
+  line-height: 1.6;
+  text-indent: 0;
+  vertical-align: 0.22em;
+  white-space: nowrap;
+}
+
+.sd-mala__times {
+  color: var(--sd-mala-refrain);
+}
+
+.sd-mala__again .sd-icon {
+  width: 1.15em;
+  height: 1.15em;
+  color: var(--sd-mala-bead);
+}
+
+/* The raag on a keyboard: two octaves from C, Sa in gold, the raag's notes in the deity's colour (else Pa). */
 .sd-bhajan__raag {
   display: grid;
   gap: var(--sd-space-2);
   padding: var(--sd-space-4);
 }
 
-.sd-bhajan__notes {
+.sd-bhajan__raag .sd-heading {
+  margin: 0;
+}
+
+.sd-keys {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: manipulation;
+}
+
+.sd-keys__w {
+  fill: var(--sd-key-white);
+  stroke: var(--sd-line-strong);
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.sd-keys__b {
+  fill: var(--sd-key-black);
+  cursor: pointer;
+}
+
+.sd-keys .is-sa {
+  fill: var(--sd-gold);
+}
+
+.sd-keys .is-on {
+  fill: var(--sd-deity-ink, var(--sd-primary));
+}
+
+.sd-keys .is-pa {
+  fill: var(--sd-gold);
+}
+
+.sd-keys__label {
+  fill: var(--sd-key-ink);
+  font-family: var(--sd-font-ui);
+  font-size: 10px;
+  font-weight: 800;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.sd-keys__label.on-ink {
+  fill: var(--sd-on-deity-ink);
+}
+
+.sd-bhajan__scale {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sd-space-1);
-  margin: 0;
 }
 
-.sd-bhajan__note {
-  display: inline-grid;
-  place-items: center;
-  min-width: 36px;
-  min-height: 32px;
-  padding: 0 var(--sd-space-2);
-  border-radius: var(--sd-radius-sm);
-  background: var(--sd-primary-soft);
-  color: var(--sd-primary);
+.sd-bhajan__scale:empty {
+  display: none;
+}
+
+.sd-bhajan__swara {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 var(--sd-space-3);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-surface-2);
+  color: var(--sd-ink);
+  font-family: inherit;
+  font-size: var(--sd-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sd-bhajan__swara b {
+  color: var(--sd-deity-ink, var(--sd-primary));
   font-weight: 800;
 }
 
-.sd-bhajan__note.is-western {
-  background: var(--sd-surface-2);
-  color: var(--sd-ink);
-}
-
-.sd-bhajan__facts {
+/* The number, the sheet, Report a mistake: quiet, at the end. */
+.sd-bhajan__end {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--sd-space-3) var(--sd-space-4);
-  margin: 0;
-  padding: var(--sd-space-4);
-}
-
-.sd-bhajan__facts dt {
+  gap: 0;
+  padding: 0 var(--sd-space-1);
   color: var(--sd-ink-2);
-  font-size: var(--sd-text-xs);
-  font-weight: 700;
+  font-size: var(--sd-text-sm);
 }
 
-.sd-bhajan__facts dd {
-  margin: 2px 0 0;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
+.sd-bhajan__about,
 .sd-bhajan__report {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--sd-space-2);
+  gap: 0 6px;
+  margin: 0;
 }
 
+.sd-bhajan__about a,
+.sd-bhajan__link,
 .sd-bhajan__reports-link {
   display: inline-flex;
   align-items: center;
-  gap: var(--sd-space-1);
+  gap: 4px;
   min-height: var(--sd-target);
-  font-size: var(--sd-text-sm);
-  font-weight: 750;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sd-link);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
 }
 
-/* The page's sheets: Save (the repertoire) and Report a mistake. */
+.sd-bhajan__reports-link {
+  position: relative;
+}
+
+/* The actions under the thumb, and the recording's player docked above them while it plays. */
+.sd-bhajan__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--sd-z-sticky);
+  display: grid;
+  gap: var(--sd-space-2);
+  margin: 0 calc(-1 * var(--sd-space-4));
+  padding: var(--sd-space-2) var(--sd-space-4) calc(var(--sd-space-2) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--sd-line);
+  background: var(--sd-bg);
+}
+
+.sd-bhajan__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+}
+
+.sd-bhajan__bar > .sd-btn--primary {
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-bhajan__bar .sd-btn {
+  min-height: 48px;
+}
+
+/* Sing looks like what it opens: gold on the evening sky (Mark it is the primary colour, gold by night). */
+.sd-bhajan__bar .sd-bhajan__sing {
+  border: 1px solid var(--sd-shrine-ring);
+  background: var(--sd-sing-sky);
+  color: var(--sd-sing-gold);
+}
+
+.sd-bhajan__bar .sd-icon-btn {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--sd-line);
+  background: var(--sd-surface);
+}
+
+.sd-bhajan__save-on,
+.sd-bhajan__save-off {
+  display: inline-flex;
+}
+
+.sd-bhajan__save[aria-pressed="true"] .sd-bhajan__save-off,
+.sd-bhajan__save[aria-pressed="false"] .sd-bhajan__save-on {
+  display: none;
+}
+
+.sd-bhajan__save[aria-pressed="true"] {
+  color: var(--sd-primary);
+}
+
+.sd-bhajan__dock {
+  overflow: hidden;
+  border-radius: var(--sd-radius-lg);
+  background: var(--sd-shrine);
+  color: var(--sd-on-sky);
+  box-shadow: var(--sd-shadow-3);
+}
+
+.sd-bhajan__dock[hidden] {
+  display: none;
+}
+
+.sd-bhajan__dock-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  padding: 2px 2px 2px var(--sd-space-4);
+  font-size: var(--sd-text-sm);
+}
+
+.sd-bhajan__dock-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+}
+
+.sd-bhajan__dock-head a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--sd-target);
+  color: var(--sd-on-sky-accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sd-bhajan__dock .sd-icon-btn {
+  border-color: transparent;
+  background: none;
+  color: var(--sd-on-sky);
+}
+
+/* YouTube's player: as wide as the dock, 16:9, never under 200 px tall (YouTube's least), nothing over it. */
+.sd-bhajan__player {
+  position: relative;
+  width: 100%;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  background: var(--sd-shrine);
+}
+
+.sd-bhajan__player iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.sd-bhajan__audio {
+  display: block;
+  width: calc(100% - 2 * var(--sd-space-3));
+  margin: 0 var(--sd-space-3) var(--sd-space-3);
+}
+
+/* More: the sheet, print, copy, share, report. */
+.sd-bhajan-more {
+  display: grid;
+  gap: 2px;
+  padding-bottom: var(--sd-space-2);
+}
+
+.sd-bhajan-more__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  width: 100%;
+  min-height: 52px;
+  padding: 0 var(--sd-space-2);
+  border: 0;
+  border-radius: var(--sd-radius-md);
+  background: none;
+  color: var(--sd-ink);
+  font-family: inherit;
+  font-size: var(--sd-text-md);
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sd-bhajan-more__row:hover,
+.sd-bhajan-more__row:focus-visible {
+  background: var(--sd-surface-2);
+}
+
+.sd-bhajan-more__row .sd-icon {
+  flex: none;
+  color: var(--sd-primary);
+}
+
+/* Wider screens: a larger shrine. */
+@media (min-width: 700px) {
+  .sd-bhajan__shrine {
+    margin: 0;
+    padding: var(--sd-space-6) var(--sd-space-6) 46px;
+  }
+
+  .sd-bhajan__shrine-row {
+    grid-template-columns: 124px minmax(0, 1fr);
+    gap: var(--sd-space-6);
+  }
+
+  .sd-bhajan__arch {
+    width: 124px;
+    height: 158px;
+    border-radius: 62px 62px 18px 18px;
+  }
+
+  .sd-bhajan__title {
+    font-size: var(--sd-text-4xl);
+  }
+
+  .sd-bhajan__keys {
+    margin: -30px var(--sd-space-6) 0;
+  }
+}
+
+/* ---------- The Sing view (a bhajan's page, R8): the words alone on the evening sky, the whole bhajan on one
+   screen, the screen kept on (public/js/bhajan-page.js) ---------- */
+.sd-sing {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  border: 0;
+  background: var(--sd-sing-sky);
+  color: var(--sd-sing-ink);
+}
+
+.sd-sing[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.sd-sing::backdrop {
+  background: var(--sd-shrine);
+}
+
+.sd-sing__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-2) var(--sd-space-2) 0 var(--sd-space-5);
+}
+
+.sd-sing__title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--sd-sing-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-sing__btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--sd-target);
+  height: var(--sd-target);
+  padding: 0 var(--sd-space-2);
+  border: 1px solid var(--sd-sing-line);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-sing-btn);
+  color: var(--sd-sing-ink);
+  font-family: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sd-sing__top .sd-sing__btn {
+  border-color: transparent;
+  background: none;
+}
+
+.sd-sing__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  overflow: hidden;
+  padding: var(--sd-space-2) var(--sd-space-5) var(--sd-space-2) var(--sd-space-4);
+}
+
+.sd-sing .sd-mala {
+  --sd-mala-bead: var(--sd-sing-gold);
+  --sd-mala-thread: var(--sd-sing-thread);
+  --sd-mala-refrain: var(--sd-sing-gold);
+  --sd-mala-rim: var(--sd-sing-rim);
+  --sd-mala-ink-2: var(--sd-sing-ink-2);
+  width: 100%;
+  font-size: var(--sd-sing-size, 30px);
+}
+
+/* Sideways, a long bhajan takes two columns (the thread would cross them, so it goes). */
+.sd-sing .sd-mala.is-two {
+  columns: 2;
+  column-gap: var(--sd-space-8);
+}
+
+.sd-sing .sd-mala.is-two::before {
+  display: none;
+}
+
+.sd-sing .sd-mala__stanza {
+  break-inside: avoid;
+}
+
+.sd-sing .sd-mala__line {
+  cursor: pointer;
+  transition: opacity var(--sd-dur-2) var(--sd-ease);
+}
+
+.sd-sing .sd-mala.has-here .sd-mala__line:not(.is-here) {
+  opacity: 0.5;
+}
+
+.sd-sing .sd-mala__line.is-here::before {
+  box-shadow: 0 0 0 5px var(--sd-sing-glow), 0 0 18px var(--sd-sing-gold);
+}
+
+.sd-sing .sd-mala__line.is-refrain.is-here::before {
+  box-shadow: 0 0 0 2px var(--sd-sing-rim), 0 0 0 3.5px var(--sd-sing-gold), 0 0 18px var(--sd-sing-gold);
+}
+
+.sd-sing__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-2) var(--sd-space-4) 2px;
+}
+
+.sd-sing__sa {
+  padding: var(--sd-space-2) var(--sd-space-3);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-sing-btn);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sd-sing__sa:empty {
+  display: none;
+}
+
+.sd-sing__tan {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--sd-target);
+  padding: 0 var(--sd-space-4);
+  border: 0;
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-gold-grad);
+  color: var(--sd-on-gold);
+  font-family: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sd-sing__size {
+  display: flex;
+  gap: var(--sd-space-1);
+  margin-left: auto;
+}
+
+.sd-sing__awake {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: var(--sd-space-1) 0 var(--sd-space-3);
+  color: var(--sd-sing-ink-2);
+  font-size: var(--sd-text-xs);
+}
+
+.sd-sing__awake:not(.is-on) {
+  visibility: hidden;
+}
+
+/* The sheets on a bhajan's page: Save, Report a mistake, More. */
 .sd-bhajan-sheet {
   width: min(100%, 560px);
 }

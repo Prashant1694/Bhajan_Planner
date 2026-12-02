@@ -451,7 +451,9 @@ async function bhajanPage(agent, id) {
   return res.text;
 }
 
-test("R2.5: a bhajan's page for a visitor: the pitches with the tanpura, the words, Mark, Save, report; no handlers", async () => {
+// The page was rebuilt in R8 (2026-12-02, approved by the user): these two follow it (tests/bhajanPageR8.test.js has the
+// rest).
+test("R2.5, R8: a bhajan's page for a visitor: the shrine, one pitch control, the words, the keyboard, the buttons; no handlers", async () => {
   const MasterBhajan = require("../models/MasterBhajan");
   const { invalidateMasterCache } = require("../services/catalogCache");
   const b = await MasterBhajan.create({
@@ -469,19 +471,30 @@ test("R2.5: a bhajan's page for a visitor: the pitches with the tanpura, the wor
   invalidateMasterCache();
   const page = await bhajanPage(request(app), b.id);
   assert.match(page, /data-page-title="R25 Page Bhajan"/, "the sheet's title is the bhajan's");
-  assert.match(page, new RegExp(`<article class="sd-chrome sd-page sd-bhajan is-roomy" data-bhajan-root data-id="${b.id}" data-singer="0" data-saved="0">`));
-  assert.match(page, /<span class="sd-tile-icon sd-tile-icon--lg sd-deity sd-deity--shiva" aria-hidden="true"><img class="sd-icon sd-deity__art" src="\/images\/deities\/shiva\.webp\?v=\d+" alt="" width="64" height="64" decoding="async"><\/span>/);
-  assert.match(page, /<p class="sd-label">Shiva, Sai · Raag Yaman<\/p>/);
-  assert.match(page, /<h1 class="sd-title-2 sd-bhajan__title" id="bhajanTitleDisplay">R25 Page Bhajan<\/h1>/);
-  assert.match(page, /<span class="sd-key sd-key--soft">5P · G<\/span>/);
-  assert.match(page, /data-action="bhajan-tanpura" data-pitch="G" aria-label="Tanpura in G">/);
-  assert.match(page, /<span class="sd-key sd-key--soft">1P · C<\/span>/);
+  assert.match(page, new RegExp(`<article class="sd-chrome sd-page sd-bhajan sd-deity--shiva is-roomy" data-bhajan-root data-id="${b.id}" data-singer="0" data-saved="0" data-sa="G" data-guess="1">`));
+  // The shrine: the deity's picture in a temple arch, glowing behind the title.
+  assert.match(page, /<header class="sd-bhajan__shrine has-art">/);
+  assert.match(page, /<span class="sd-bhajan__glow" aria-hidden="true"><img src="\/images\/deities\/shiva\.webp\?v=\d+" alt="" width="256" height="256" decoding="async"><\/span>/);
+  assert.match(page, /<span class="sd-bhajan__arch" aria-hidden="true"><img src="\/images\/deities\/shiva\.webp\?v=\d+" alt="" width="256" height="256" decoding="async"><\/span>/);
+  assert.match(page, /<p class="sd-bhajan__kicker">Shiva, Sai · Raag Yaman<\/p>/);
+  assert.match(page, /<h1 class="sd-bhajan__title" id="bhajanTitleDisplay">R25 Page Bhajan<\/h1>/);
+  assert.match(page, /<p class="sd-bhajan__facts">Slow · Sanskrit<\/p>/);
+  // One pitch control: Gents (picked first) and Ladies; the tanpura in the picked key.
+  assert.match(page, /<div class="sd-bhajan__keyrow has-2">/);
+  assert.match(page, /role="radio" aria-checked="true" tabindex="0" data-action="bhajan-key" data-voice="gents" data-scale="5P" data-pitch="G" data-why="The bhajan&#39;s pitch for gents\. Sign in to keep your own\.">/);
+  assert.match(page, /role="radio" aria-checked="false" tabindex="-1" data-action="bhajan-key" data-voice="ladies" data-scale="1P" data-pitch="C"/);
+  assert.match(page, /data-action="bhajan-tanpura" data-pitch="G" aria-pressed="false" aria-label="Tanpura in G">/);
   assert.doesNotMatch(page, /data-testid="bhajan-your-pitch"|data-testid="bhajan-history"/, "nothing personal for a visitor");
   assert.ok(page.includes(`href="/submit-form?prefill_title=R25%20Page%20Bhajan&amp;prefill_deity=Shiva%2C%20Sai&amp;prefill_scale=5P&amp;prefill_speed=slow&amp;master_id=${b.id}"`));
-  assert.match(page, /<a class="sd-btn" href="\/sheets\/R25-Page\.pdf" target="_blank" rel="noopener noreferrer">/);
-  assert.equal((page.match(/<p class="sd-bhajan__stanza">/g) || []).length, 2);
-  assert.match(page, /<p class="sd-bhajan__stanza">Line one<br>Line two<\/p>/);
+  assert.match(page, /<a href="\/sheets\/R25-Page\.pdf" target="_blank" rel="noopener noreferrer">The sheet \(PDF\)<\/a>/);
+  // The words: a mala, the first line the refrain; two stanzas.
+  assert.ok(page.includes('<div class="sd-mala" id="lyricsContainer"><div class="sd-mala__stanza"><p class="sd-mala__line is-refrain" data-i="0">Line one</p><p class="sd-mala__line" data-i="1">Line two</p></div><span class="sd-mala__break" aria-hidden="true"></span><div class="sd-mala__stanza"><p class="sd-mala__line" data-i="2">Line three</p></div></div>'));
+  assert.match(page, /<h2 class="sd-heading" id="bhajanRaagTitle">Raag Yaman<\/h2>/);
   assert.match(page, /data-action="bhajan-report" data-testid="report-open"/);
+  assert.match(page, /data-action="bhajan-sing" data-testid="bhajan-sing" aria-haspopup="dialog">/);
+  // Top to bottom: the shrine, the pitch, the words, the keyboard, the end, the buttons.
+  const at = ["sd-bhajan__shrine", "sd-bhajan__keys", "sd-bhajan__words", "sd-bhajan__raag", "sd-bhajan__end", "sd-bhajan__foot"].map((c) => page.indexOf(c));
+  assert.deepEqual([...at].sort((x, y) => x - y), at, "in order");
   assert.match(page, /<dialog class="sd-sheet sd-chrome sd-bhajan-sheet" id="reportModal" data-testid="report-dialog" aria-labelledby="reportTitle">/);
   assert.match(page, /<p class="sd-sheet-text">Sign in with your name and PIN to keep this bhajan/);
   assert.doesNotMatch(page, /id="songbookForm"/);
@@ -493,7 +506,7 @@ test("R2.5: a bhajan's page for a visitor: the pitches with the tanpura, the wor
   invalidateMasterCache();
 });
 
-test("R2.5: a bhajan's page for a singer: their pitch first (kept, else last sung, else usual), how often they sang it", async () => {
+test("R2.5, R8: a bhajan's page for a singer: their pitch first (kept, else last sung, else usual), how often they sang it", async () => {
   const MasterBhajan = require("../models/MasterBhajan");
   const BhajanSubmission = require("../models/BhajanSubmission");
   const SingerBookmark = require("../models/SingerBookmark");
@@ -515,11 +528,14 @@ test("R2.5: a bhajan's page for a singer: their pitch first (kept, else last sun
   const agent = await signedInSinger();
 
   let page = await bhajanPage(agent, b.id);
-  assert.match(page, /data-singer="1" data-saved="1">/);
-  const yours = page.slice(page.indexOf('data-testid="bhajan-your-pitch"'), page.indexOf("</li>", page.indexOf('data-testid="bhajan-your-pitch"')));
-  assert.match(yours, /<span class="sd-caption">The pitch you keep for it<\/span>/);
-  assert.match(yours, /<span class="sd-key sd-key--lg">3P · E<\/span>/);
-  assert.match(yours, /data-action="bhajan-tanpura" data-pitch="E"/);
+  assert.match(page, /data-singer="1" data-saved="1" data-sa="E" data-guess="0">/);
+  const at = page.indexOf('data-voice="yours"');
+  const yours = page.slice(page.lastIndexOf("<button", at), page.indexOf("</button>", at));
+  assert.match(yours, /role="radio" aria-checked="true" tabindex="0" data-action="bhajan-key" data-voice="yours" data-scale="3P" data-pitch="E" data-why="Yours: the pitch you keep for it\." data-testid="bhajan-your-pitch">/);
+  assert.match(yours, /<span class="sd-bhajan__key-who">Yours<\/span>\s*<span class="sd-bhajan__key-scale">3P<\/span>\s*<span class="sd-bhajan__key-note">E<\/span>/);
+  assert.match(page, /<p class="sd-bhajan__why" data-role="key-why">Yours: the pitch you keep for it\.<\/p>/);
+  assert.match(page, /data-action="bhajan-tanpura" data-pitch="E"/);
+  assert.doesNotMatch(page, /data-testid="bhajan-sing"|data-testid="sing-view"/, "no words: no Sing");
   assert.match(page, new RegExp(`You sang it twice here, last on 4 Dec ${lastYear}\. Marked for [0-9]{1,2} [A-Z][a-z]{2}( ${thisYear})?\.`));
   assert.match(page, /<input type="text" class="sd-input" id="sbCustomScale" value="3P"/);
   assert.match(page, /<textarea class="sd-input sd-bhajan-sheet__notes" id="sbNotes" rows="3" placeholder="[^"]*">Slow start<\/textarea>/);
@@ -529,8 +545,8 @@ test("R2.5: a bhajan's page for a singer: their pitch first (kept, else last sun
   // Not kept any more: the pitch they sang it in last time.
   await SingerBookmark.destroy({ where: { singer_id: 1, master_id: b.id } });
   page = await bhajanPage(agent, b.id);
-  assert.match(page, /data-saved="0">/);
-  assert.match(page, /The pitch you sang it in last time<\/span><\/span>\s*<span class="sd-key sd-key--lg">4\.5 · F#<\/span>/);
+  assert.match(page, /data-saved="0" data-sa="F#" data-guess="0">/);
+  assert.match(page, /data-voice="yours" data-scale="4\.5" data-pitch="F#" data-why="Yours: the pitch you sang it in last time\."/);
   assert.match(page, /id="sbRemoveBtn" data-action="bhajan-unsave" hidden>/);
 
   await BhajanSubmission.destroy({ where: { title: ["r25 sung bhajan", "Another title", "R25 Sung Bhajan"] } });
@@ -744,7 +760,7 @@ test("R7.2 follow-up: the deities' tiles are the user's own pictures, as given, 
   const b = await MasterBhajan.create({ title: "R72 Sai Picture Bhajan", deity: "Sai", shruti: "1P", is_active: true });
   invalidateMasterCache();
   const page = await bhajanPage(request(app), b.id);
-  assert.ok(page.includes('<span class="sd-tile-icon sd-tile-icon--lg sd-deity sd-deity--sai" aria-hidden="true">' + img("sai") + "</span>"), "the bhajan's page");
+  assert.ok(page.includes('<span class="sd-bhajan__arch" aria-hidden="true"><img src="' + DEITY_ART.sai + '" alt="" width="256" height="256" decoding="async"></span>'), "the bhajan's page (its shrine, R8)");
   await MasterBhajan.destroy({ where: { id: b.id } });
   invalidateMasterCache();
 });

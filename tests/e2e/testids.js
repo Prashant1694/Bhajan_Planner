@@ -48,6 +48,9 @@ module.exports = {
   "bhajan-recording": "views/bhajan-details.ejs",
   "bhajan-recording-play": "views/bhajan-details.ejs",
   "bhajan-recording-player": "public/js/bhajan-page.js",
+  // The new bhajan page (R8): Sing, and the Sing view.
+  "bhajan-sing": "views/bhajan-details.ejs",
+  "sing-view": "views/bhajan-details.ejs",
   "bhajan-details-link": "views/partials/bank-row.ejs",
   "bank-mark": "views/partials/bank-row.ejs",
   "bank-more": "views/partials/bank-row.ejs",

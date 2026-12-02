@@ -15,6 +15,8 @@ const { serverFailed } = require("../services/errorResponse");
 const SingerBookmark = require("../models/SingerBookmark");
 const { deityTone, deityKey } = require("../services/deityTone");
 const { parseRecording } = require("../services/recordingLink");
+const { layoutLyrics } = require("../services/lyricsLayout");
+const { parseRaagNotes } = require("../services/raagNotes");
 
 // The signed-in singer's saved bhajans (their repertoire), newest first: the Songbook marks them in its rows and
 // shows the latest under "Keep practising" (redesign R2.5), with the pitch they keep for it when they set one.
@@ -606,6 +608,9 @@ exports.showBhajanDetails = async (req, res) => {
       isSinger: Boolean(mine),
       mine,
       recording: parseRecording(bhajan.recording_url),
+      // The words as sung (a mala) and the raag's notes for the keyboard (R8, 2026-12-02).
+      words: layoutLyrics(bhajan.lyrics),
+      raagNotes: parseRaagNotes(bhajan.raga_notes),
       westernKey: getWesternScale
     });
   } catch (error) {

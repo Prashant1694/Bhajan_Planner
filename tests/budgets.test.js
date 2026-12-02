@@ -19,9 +19,12 @@ const BUDGETS = {
   // Mark rules it replaced were removed. Raised again in R7.8 for the loading veil on every page (veil.css: 4.6 KB,
   // 1.3 KB compressed, where the launch screen's own sheet went; veil.js: 10 KB, 3.4 KB compressed): the app's CSS
   // 190 -> 195 KB (38 -> 40 compressed) and JS 310 -> 325 KB (84 -> 88 compressed); the pages' CSS 195 -> 200 KB
-  // (39 -> 40 compressed) and JS 45 -> 47 KB compressed.
-  "views/app-shell.ejs": { css: 195 * KB, cssGz: 40 * KB, js: 325 * KB, jsGz: 88 * KB },
-  "views/layouts/main.ejs": { css: 200 * KB, cssGz: 40 * KB, js: 160 * KB, jsGz: 47 * KB }
+  // (39 -> 40 compressed) and JS 45 -> 47 KB compressed. Raised in R8 (2026-12-02) for the bhajan page the user
+  // approved (the shrine, one pitch control, the words as a mala, the raag's keyboard, the bar of buttons, the docked
+  // player and the Sing view): pages/singer.css +13 KB (+3 KB compressed), the old page's rules it replaced removed;
+  // the app's CSS 195 -> 212 KB (40 -> 44 compressed), the pages' CSS 200 -> 216 KB (40 -> 44 compressed).
+  "views/app-shell.ejs": { css: 212 * KB, cssGz: 44 * KB, js: 325 * KB, jsGz: 88 * KB },
+  "views/layouts/main.ejs": { css: 216 * KB, cssGz: 44 * KB, js: 160 * KB, jsGz: 47 * KB }
 };
 
 function loads(view) {

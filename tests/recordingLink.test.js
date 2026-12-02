@@ -123,26 +123,27 @@ test("the catalogue file gave Jaya Sri Ganesha its official recording; the page 
 
   const res = await request(app).get(`/bhajan/${GANESHA}`).set("X-App-Shell", "1");
   assert.equal(res.status, 200);
+  // The new page (R8): Listen in the shrine, by the title; the player docked above the buttons at the bottom, hidden
+  // until then, and loaded only then (no picture from YouTube before a tap).
+  const shrine = res.text.slice(res.text.indexOf('<header class="sd-bhajan__shrine'), res.text.indexOf("</header>"));
+  assert.match(shrine, /<button type="button" class="sd-bhajan__listen no-print" data-action="bhajan-listen" data-testid="bhajan-recording-play" aria-expanded="false" aria-controls="bhajanDock"><svg[^>]*>[\s\S]*?<\/svg>Listen<\/button>/);
   const at = res.text.indexOf('data-testid="bhajan-recording"');
-  assert.ok(at > 0, "the Listen card");
-  assert.ok(at > res.text.indexOf('data-action="bhajan-print"') && at < res.text.indexOf('id="bhajanWordsTitle"'), "between the buttons and the words");
-  const card = res.text.slice(res.text.lastIndexOf("<section", at), res.text.indexOf("</section>", at));
-  assert.match(card, /^<section class="sd-card sd-bhajan__listen no-print" aria-labelledby="bhajanListenTitle" data-testid="bhajan-recording" data-kind="youtube">/);
-  assert.match(card, /<h2 class="sd-heading" id="bhajanListenTitle">Listen<\/h2>/);
-  assert.match(card, /<a class="sd-bhajan__listen-out" href="https:\/\/www\.youtube\.com\/watch\?v=pqgGpCGcyT0" target="_blank" rel="noopener noreferrer">Open in YouTube<svg/);
-  assert.match(card, /<div class="sd-bhajan__player" data-embed="https:\/\/www\.youtube-nocookie\.com\/embed\/pqgGpCGcyT0\?autoplay=1&amp;playsinline=1&amp;rel=0" data-title="Jaya Sri Ganesha Vighna Nasha Gajanana, the recording on YouTube">/);
-  assert.match(card, /<button type="button" class="sd-bhajan__player-start" data-action="bhajan-listen" data-testid="bhajan-recording-play">/);
-  assert.match(card, /<img class="sd-bhajan__player-thumb" src="https:\/\/i\.ytimg\.com\/vi\/pqgGpCGcyT0\/hqdefault\.jpg" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">/);
-  assert.match(card, /<span class="sd-visually-hidden">Play the recording<\/span>/);
-  assert.match(card, /In YouTube's own player\. Keep the screen on while it plays\./);
-  assert.doesNotMatch(card, /<iframe/, "YouTube's player loads only on a tap");
-  assert.doesNotMatch(card, /\son[a-z]+=|\sstyle="/);
+  assert.ok(at > res.text.indexOf('<div class="sd-bhajan__foot no-print">') && at < res.text.indexOf('<nav class="sd-bhajan__bar"'), "docked above the buttons");
+  const dock = res.text.slice(res.text.lastIndexOf("<div", at), res.text.indexOf('<nav class="sd-bhajan__bar"'));
+  assert.match(dock, /^<div class="sd-bhajan__dock" id="bhajanDock" data-role="dock" data-testid="bhajan-recording" data-kind="youtube" data-embed="https:\/\/www\.youtube-nocookie\.com\/embed\/pqgGpCGcyT0\?autoplay=1&amp;playsinline=1&amp;rel=0" data-title="Jaya Sri Ganesha Vighna Nasha Gajanana, the recording on YouTube" hidden>/);
+  assert.match(dock, /<p class="sd-bhajan__dock-title">The recording<\/p>/);
+  assert.match(dock, /<a href="https:\/\/www\.youtube\.com\/watch\?v=pqgGpCGcyT0" target="_blank" rel="noopener noreferrer">YouTube<svg/);
+  assert.match(dock, /data-action="bhajan-listen-close"><svg[^>]+aria-label="Stop and close"/);
+  assert.match(dock, /<div class="sd-bhajan__player" data-role="player"><\/div>/);
+  assert.doesNotMatch(res.text, /<iframe|i\.ytimg\.com/, "YouTube's player (and its picture) load only on a tap");
+  assert.doesNotMatch(dock, /\son[a-z]+=|\sstyle="/);
 
-  // A bhajan without a recording has no card.
+  // A bhajan without a recording has no Listen and no dock.
   const other = await MasterBhajan.findOne({ where: { is_active: true, recording_url: null }, raw: true });
   const plain = await request(app).get(`/bhajan/${other.id}`).set("X-App-Shell", "1");
   assert.equal(plain.status, 200);
   assert.ok(!plain.text.includes('data-testid="bhajan-recording"'));
+  assert.ok(!plain.text.includes('data-testid="bhajan-recording-play"'));
 
   // YouTube's player may be framed, from youtube-nocookie.com only.
   const csp = res.headers["content-security-policy"] || "";
@@ -184,8 +185,7 @@ test("admins add, change and clear a recording link in the Songbook editor; it i
   assert.equal((await MasterBhajan.findByPk(target.id, { raw: true })).recording_url, "https://youtu.be/pqgGpCGcyT0?t=95");
   let html = await page();
   assert.match(html, /data-embed="https:\/\/www\.youtube-nocookie\.com\/embed\/pqgGpCGcyT0\?autoplay=1&amp;playsinline=1&amp;rel=0&amp;start=95"/);
-  assert.match(html, /Play the recording, from 1:35<\/span>/);
-  assert.match(html, /In YouTube's own player, from 1:35\./);
+  assert.match(html, /<p class="sd-bhajan__dock-title">The recording, from 1:35<\/p>/);
 
   // A save of other fields leaves the link as it is.
   res = await update({ tempo: "Slow" });
@@ -195,11 +195,13 @@ test("admins add, change and clear a recording link in the Songbook editor; it i
   // A sound file: the browser's player. Another page: a link that opens it.
   await update({ recording_url: "https://example.org/bhajans/one.mp3" });
   html = await page();
+  assert.match(html, /data-testid="bhajan-recording" data-kind="audio" hidden>/);
   assert.match(html, /<audio class="sd-bhajan__audio" controls preload="none" src="https:\/\/example\.org\/bhajans\/one\.mp3"><\/audio>/);
-  assert.match(html, /<p class="sd-caption">From example\.org\.<\/p>/);
+  assert.match(html, /<span class="sd-caption">example\.org<\/span>/);
   await update({ recording_url: "https://www.sssmediacentre.org/bhajans/738" });
   html = await page();
-  assert.match(html, /<a class="sd-btn sd-btn--block" href="https:\/\/www\.sssmediacentre\.org\/bhajans\/738" target="_blank" rel="noopener noreferrer"><svg[^>]*>.*?<\/svg>Open the recording<\/a>/s);
+  assert.match(html, /<a class="sd-bhajan__listen no-print" href="https:\/\/www\.sssmediacentre\.org\/bhajans\/738" target="_blank" rel="noopener noreferrer" data-testid="bhajan-recording-play"><svg[^>]*>.*?<\/svg>Listen<svg/s);
+  assert.ok(!html.includes('data-testid="bhajan-recording"'), "a page elsewhere opens there: no dock");
 
   // Refused: not https, or not a web address; nothing changes.
   for (const bad of ["http://example.org/one.mp3", "javascript:alert(1)", "not a link", "https://example.org/" + "a".repeat(520)]) {
@@ -209,12 +211,12 @@ test("admins add, change and clear a recording link in the Songbook editor; it i
   }
   assert.equal((await MasterBhajan.findByPk(target.id, { raw: true })).recording_url, "https://www.sssmediacentre.org/bhajans/738");
 
-  // Empty: no recording, no card.
+  // Empty: no recording, no Listen.
   res = await update({ recording_url: "" });
   assert.equal(res.status, 200);
   assert.equal(res.body.recording_url, "");
   assert.equal((await MasterBhajan.findByPk(target.id, { raw: true })).recording_url, null);
-  assert.ok(!(await page()).includes('data-testid="bhajan-recording"'));
+  assert.ok(!(await page()).includes('data-testid="bhajan-recording-play"'));
 
   // A bhajan added with a link has it.
   const added = await auth.agent
@@ -258,13 +260,15 @@ test("a recording link in the catalogue file reaches a corrected bhajan with non
   for (const b of linked) assert.equal(parseRecording(b.recording_url).canonical, b.recording_url, b.title);
 });
 
-test("the page script puts YouTube's player in the picture's place on a tap, and takes it away when the sheet closes", () => {
+test("the page script docks YouTube's player on Listen, and takes it away when the sheet closes or Sing opens", () => {
   const script = fs.readFileSync(path.join(ROOT, "public/js/bhajan-page.js"), "utf8").replace(/\r\n/g, "\n");
   assert.match(script, /const PLAYER = \/\^https:\\\/\\\/www\\\.youtube-nocookie\\\.com\\\/embed\\\/\[A-Za-z0-9_-\]\{11\}\\\?\/;/);
   assert.match(script, /frame\.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";/);
   assert.match(script, /frame\.dataset\.testid = "bhajan-recording-player";/);
-  assert.match(script, /case "bhajan-listen":\n\s+listen\(el\);/);
-  assert.match(script, /window\.addEventListener\("bp:detailclose", stopListening\);/);
+  assert.match(script, /case "bhajan-listen":\n\s+if \(root\.querySelector\("\[data-role='dock'\]"\) && !root\.querySelector\("\[data-role='dock'\]"\)\.hidden\) closeDock\(root, false\);\n\s+else openDock\(root\);/);
+  assert.match(script, /window\.addEventListener\("bp:detailclose", \(\) => \{\n\s+document\.querySelectorAll\("\[data-bhajan-root\]"\)\.forEach\(\(root\) => \{\n\s+closeDock\(root, false\);\n\s+closeSing\(root\);/);
+  // YouTube's player must stay in sight while it plays: the Sing view (over everything) stops it first.
+  assert.match(script, /function openSing\(root\) \{\n\s+const dialog = root\.querySelector\("#bhajanSing"\);\n\s+if \(!dialog\) return;\n\s+closeDock\(root, true\);/);
   const router = fs.readFileSync(path.join(ROOT, "public/js/app-shell-router.js"), "utf8").replace(/\r\n/g, "\n");
   const close = router.slice(router.indexOf("function closeDetailSheetDom()"), router.indexOf("function closeDetail()"));
   assert.match(close, /window\.dispatchEvent\(new CustomEvent\("bp:detailclose"\)\);/);

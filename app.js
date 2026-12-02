@@ -148,6 +148,8 @@ app.locals.icon = require("./services/icons").icon;
     if (DEITY_ART[key]) return `<img class="sd-icon sd-deity__art" src="${DEITY_ART[key]}" alt="" width="64" height="64" decoding="async">`;
     return icon("deity-" + key);
   };
+  // The picture itself, for the bhajan page's shrine (R8): its address, or "" for a deity with a line emblem.
+  app.locals.deityArt = (deity) => DEITY_ART[deityKey(deity)] || "";
   app.locals.deityInitial = deityInitial;
   // The app's four tabs: the app shell's tab bar and the admin pages' dock (services/appTabs.js).
   app.locals.appTabs = require("./services/appTabs").APP_TABS;

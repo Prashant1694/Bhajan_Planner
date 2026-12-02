@@ -756,7 +756,8 @@
   margin: 12mm 16mm;
 }
 
-/* ---------- A bhajan's page: the title, the pitches and the words in a gold frame, on one page ---------- */
+/* ---------- A bhajan's page (R8): the title, the pitches and the words in a gold frame, on one page ----------
+   White whatever the theme: no shrine, no glow, no buttons; the mala's thread and beads give way to the frame. */
 .sd-bhajan {
   display: block !important;
   max-width: none !important;
@@ -766,13 +767,15 @@
 }
 
 .sd-bhajan .no-print,
-.sd-bhajan .sd-tile-icon,
+.sd-bhajan__glow,
+.sd-bhajan__arch,
 .sd-bhajan__history,
+.sd-bhajan__why,
 .sd-bhajan__words-head,
 .sd-bhajan__raag,
-.sd-bhajan__facts,
-.sd-bhajan__report,
-.sd-bhajan-sheet {
+.sd-bhajan__end,
+.sd-bhajan-sheet,
+.sd-sing {
   display: none !important;
 }
 
@@ -784,11 +787,23 @@
   box-shadow: none !important;
 }
 
-.sd-bhajan__head {
+.sd-bhajan__shrine {
   display: block !important;
   margin: 0 0 10pt !important;
   padding: 0 0 8pt !important;
+  border-radius: 0 !important;
   border-bottom: 1.5pt solid #222222;
+  background: none !important;
+  color: #000000 !important;
+}
+
+.sd-bhajan__shrine-row {
+  display: block !important;
+}
+
+.sd-bhajan__kicker,
+.sd-bhajan__facts {
+  color: #333333 !important;
 }
 
 .sd-bhajan__title {
@@ -798,44 +813,46 @@
   line-height: 1.2 !important;
 }
 
-.sd-bhajan .sd-label,
-.sd-bhajan .sd-meta,
-.sd-bhajan .sd-caption,
-.sd-bhajan .sd-subheading {
-  color: #333333 !important;
-}
-
-.sd-bhajan__pitch {
+.sd-bhajan__keys {
   margin: 0 0 12pt !important;
-}
-
-.sd-bhajan__pitch > .sd-label {
-  display: none !important;
-}
-
-.sd-bhajan__pitches {
-  display: flex !important;
-  flex-wrap: wrap;
-  gap: 6pt 20pt;
-}
-
-.sd-bhajan__pitch-row {
-  min-height: 0 !important;
-  margin: 0 !important;
   padding: 0 !important;
+  border: 0 !important;
   background: none !important;
   box-shadow: none !important;
 }
 
-.sd-bhajan .sd-key {
+.sd-bhajan__keyrow,
+.sd-bhajan__keyset {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 6pt 14pt;
+}
+
+.sd-bhajan__key {
+  display: inline-flex !important;
+  gap: 4pt;
+  min-height: 0 !important;
   padding: 2pt 8pt !important;
-  border: 1pt solid #444444;
+  border: 1pt solid #444444 !important;
   background: none !important;
+  box-shadow: none !important;
+  color: #000000 !important;
+}
+
+.sd-bhajan__key:disabled {
+  display: none !important;
+}
+
+.sd-bhajan__key-who,
+.sd-bhajan__key-scale,
+.sd-bhajan__key-note {
   color: #000000 !important;
   font-size: 11pt !important;
 }
 
-.sd-bhajan__lyrics {
+.sd-bhajan .sd-mala {
+  display: grid;
+  gap: 0.4em;
   padding: 22pt 20pt !important;
   border: 2pt solid #c59929;
   border-radius: 6pt;
@@ -847,19 +864,37 @@
   line-height: 1.5 !important;
 }
 
-.sd-bhajan.is-medium .sd-bhajan__lyrics {
+.sd-bhajan.is-medium .sd-mala {
   padding: 16pt !important;
   font-size: 14pt !important;
   line-height: 1.4 !important;
 }
 
-.sd-bhajan.is-dense .sd-bhajan__lyrics {
-  gap: 0.7em !important;
+.sd-bhajan.is-dense .sd-mala {
+  gap: 0.2em;
   padding: 12pt !important;
   font-size: 12pt !important;
   line-height: 1.32 !important;
 }
 
-.sd-bhajan__stanza {
+.sd-bhajan .sd-mala::before,
+.sd-bhajan .sd-mala__line::before,
+.sd-bhajan .sd-mala__break::before {
+  display: none !important;
+}
+
+.sd-bhajan .sd-mala__line,
+.sd-bhajan .sd-mala__line.is-refrain,
+.sd-bhajan .sd-mala__note {
+  color: #000000 !important;
+}
+
+.sd-bhajan .sd-mala__again,
+.sd-bhajan .sd-mala__times {
+  border-color: #999999 !important;
+  color: #000000 !important;
+}
+
+.sd-mala__stanza {
   break-inside: avoid;
 }

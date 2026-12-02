@@ -1,11 +1,19 @@
 <%
-  // A bhajan's page (redesign R2.5): opens in the app's detail sheet from the Songbook, the Live Plan and shared
-  // links. The words as stored (romanized), the pitch for gents and ladies with the tanpura in that key and, for a
-  // signed-in singer, their own pitch and how often they sang it here; Mark, Save (with the pitch and notes they keep),
-  // the sheet PDF, print, and a report when something is wrong. Its recording when an admin gave one (2026-12-02,
-  // services/recordingLink.js): YouTube's own player, loaded on a tap; a sound file's player; or a link out. The
-  // behaviour is public/js/bhajan-page.js; no inline handler. On paper it prints the title, the pitches and the words
-  // in a frame (public/css/print.css).
+  // A bhajan's page (R8, 2026-12-02, approved by the user; first built in R2.5). It opens in the app's detail sheet
+  // from the Songbook, the Live Plan and shared links. Top to bottom:
+  // - the shrine: the deity's picture in a temple arch, its colours glowing behind the title; the raag, tempo,
+  //   language and level with the title; Listen when an admin gave a recording; a signed-in singer's history;
+  // - one pitch control (Yours, Gents, Ladies) with the tanpura: the one picked also sets the keyboard and the Sing
+  //   view's Sa;
+  // - the words as a mala (services/lyricsLayout.js): a bead starts each line, the refrain is the meru bead in the
+  //   deity's colour, "[ Jaya Sri ... ]" a small mark, "(2)" a count, the opening line once;
+  // - the raag on a keyboard: its notes where the Songbook has them (services/raagNotes.js), else Sa and Pa;
+  // - the number, the sheet, Report a mistake;
+  // - at the bottom, under the thumb: Mark it, Save, Sing, More (sheet, print, copy, share, report), and the
+  //   recording's player docked above them while it plays.
+  // The Sing view is a dialog: the words alone on the evening sky, the whole bhajan on one screen, the screen kept on.
+  // The behaviour is public/js/bhajan-page.js; no inline handler or style. On paper: the title, the pitches and the
+  // words in a frame (public/css/print.css).
   const me = locals.mine || null;
   const clean = (v) => {
     const s = String(v == null ? "" : v).trim();
@@ -14,12 +22,6 @@
   const noteOf = (pitch) => {
     const n = westernKey(clean(pitch));
     return n && n !== "-" ? n : "";
-  };
-  const keyOf = (pitch) => {
-    const p = clean(pitch);
-    if (!p) return "";
-    const n = noteOf(p);
-    return n ? `${p} · ${n}` : p;
   };
   const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
   const dayLabel = (d) => {
@@ -30,166 +32,97 @@
   };
   const timesWord = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
   const recording = locals.recording || null;
-  const fromTime = recording && recording.from ? recording.from : "";
 
   const lyrics = String(bhajan.lyrics || "").trim();
-  const stanzas = lyrics ? lyrics.split(/\r?\n\s*\r?\n/).map((st) => st.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)).filter((st) => st.length) : [];
+  const words = locals.words || { stanzas: [], lines: 0 };
+  const hasWords = words.lines > 0;
   // On paper the words fill one A4 page: smaller type for longer bhajans.
-  const lineCount = stanzas.reduce((n, st) => n + st.length, 0);
-  const density = lineCount > 22 ? "is-dense" : lineCount > 13 ? "is-medium" : "is-roomy";
+  const density = words.lines > 22 ? "is-dense" : words.lines > 13 ? "is-medium" : "is-roomy";
 
   const deities = String(bhajan.deity || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const tone = deityTone(bhajan.deity);
+  const art = deityArt(bhajan.deity);
   const raga = clean(bhajan.raga);
-  const tempo = cap(clean(bhajan.tempo));
-  const level = cap(clean(bhajan.level));
-  const language = clean(bhajan.language).replace(/(^|[^a-z])([a-z])/g, (m, before, c) => before + c.toUpperCase());
+  const facts = [cap(clean(bhajan.tempo).toLowerCase()), clean(bhajan.language).toLowerCase().replace(/(^|[^a-z])([a-z])/g, (m, before, c) => before + c.toUpperCase()), cap(clean(bhajan.level).toLowerCase())].filter(Boolean);
   const sheetHref = bhajan.sheet_filename ? "/sheets/" + encodeURIComponent(bhajan.sheet_filename) : "";
   const gents = clean(bhajan.shruti);
   const ladies = clean(bhajan.shruti_female);
   const mine = me && me.pitch ? me.pitch : null;
-  // When the singer's pitch is just the bhajan's for their voice, that row is theirs (no row of its own).
-  const ownRow = mine && mine.source !== "voice" ? mine : null;
-  const voiceRow = mine && mine.source === "voice" ? (me.female ? "Ladies" : "Gents") : "";
   const SOURCE = {
     saved: "the pitch you keep for it",
     last: "the pitch you sang it in last time",
-    usual: "your usual pitch",
-    voice: me && me.female ? "its pitch for ladies" : "its pitch for gents"
+    usual: "your usual pitch"
   };
+  // The pitch control: Yours (a signed-in singer's own, unless it is just the bhajan's for their voice), Gents,
+  // Ladies. The one picked first: theirs, else the row for their voice, else (a visitor) Gents, which the page
+  // changes to the voice last picked on this device.
+  const keys = [];
+  if (mine && mine.source !== "voice") keys.push({ voice: "yours", label: "Yours", scale: mine.scale, why: `Yours: ${SOURCE[mine.source] || "your pitch"}.` });
+  keys.push({ voice: "gents", label: "Gents", scale: gents, why: me && !me.female && mine && mine.source === "voice" ? "For your voice: the bhajan's pitch for gents." : "The bhajan's pitch for gents." + (me ? "" : " Sign in to keep your own.") });
+  keys.push({ voice: "ladies", label: "Ladies", scale: ladies, why: me && me.female && mine && mine.source === "voice" ? "For your voice: the bhajan's pitch for ladies." : "The bhajan's pitch for ladies." + (me ? "" : " Sign in to keep your own.") });
+  const firstVoice = mine ? (mine.source === "voice" ? (me.female ? "ladies" : "gents") : "yours") : (gents ? "gents" : ladies ? "ladies" : "gents");
+  const picked = keys.find((k) => k.voice === firstVoice) || keys[0];
+  const pickedNote = noteOf(picked.scale);
   const markHref =
     "/submit-form?prefill_title=" + encodeURIComponent(bhajan.title || "") +
     "&prefill_deity=" + encodeURIComponent(bhajan.deity || "") +
     "&prefill_scale=" + encodeURIComponent(mine ? mine.scale : gents) +
     "&prefill_speed=" + encodeURIComponent(bhajan.tempo || "") +
     "&master_id=" + Number(bhajan.id);
-
-  // The raag's notes as stored ("S R2 G3 ... In the Key of C: C D E ..."): the swaras, the key's notes, a note before
-  // them and a footnote after.
-  let ragaNotes = null;
-  if (clean(bhajan.raga_notes)) {
-    let text = String(bhajan.raga_notes).trim();
-    let footnote = "";
-    const foot = text.match(/(\*[^*]+)$/);
-    if (foot && /octave|lower|notes/i.test(foot[1])) {
-      footnote = foot[0].trim().replace(/^\*\s*/, "");
-      text = text.slice(0, text.length - foot[0].length).trim();
-    }
-    text = text.replace(/^Notes:\s*/i, "").replace(/([a-zA-Z0-9])In the Key of/i, "$1 In the Key of");
-    let swaras = text;
-    let western = "";
-    let keyName = "C";
-    const key = text.match(/(?:In\s+the\s+Key\s+of\s+([A-Ga-g#♭b]+):?|Key\s+of\s+([A-Ga-g#♭b]+):?)/i);
-    if (key) {
-      swaras = text.slice(0, key.index).trim();
-      keyName = (key[1] || key[2] || "C").toUpperCase();
-      western = text.slice(key.index + key[0].length).trim();
-    }
-    let lead = "";
-    const start = swaras.search(/(?:^|\s)([nNrgmdsNRGMDS][123]?\s+[nNrgmdsNRGMDS][123]?\s+[nNrgmdsNRGMDS])/);
-    if (start > 0) {
-      lead = swaras.slice(0, start).trim();
-      swaras = swaras.slice(start).trim();
-    }
-    ragaNotes = {
-      lead,
-      swaras: swaras.split(/\s+/).filter(Boolean).map((t) => {
-        const m = t.match(/^([a-zA-Z]+)(\d+)?$/);
-        return { note: m ? m[1] : t, sub: m && m[2] ? m[2] : "" };
-      }),
-      keyName,
-      western: western.split(/\s+/).filter(Boolean),
-      footnote
-    };
-  }
+  const raag = locals.raagNotes || null;
+  const swaras = raag && raag.swaras.length ? raag.swaras.join(" ") : "";
 %>
 
-<article class="sd-chrome sd-page sd-bhajan <%= density %>" data-bhajan-root data-id="<%= bhajan.id %>" data-singer="<%= me ? 1 : 0 %>" data-saved="<%= me && me.saved ? 1 : 0 %>">
-  <header class="sd-bhajan__head">
-    <span class="sd-tile-icon sd-tile-icon--lg sd-deity sd-deity--<%= deityTone(bhajan.deity) %>" aria-hidden="true"><%- deityEmblem(bhajan.deity) %></span>
-    <div class="sd-bhajan__head-text">
-      <p class="sd-label"><%= [deities.join(", "), raga ? "Raag " + raga : ""].filter(Boolean).join(" · ") %></p>
-      <h1 class="sd-title-2 sd-bhajan__title" id="bhajanTitleDisplay"><%= bhajan.title %></h1>
-      <% if (tempo || language || level) { %><p class="sd-meta"><%= [tempo, language, level].filter(Boolean).join(" · ") %></p><% } %>
+<article class="sd-chrome sd-page sd-bhajan sd-deity--<%= tone %> <%= density %>" data-bhajan-root data-id="<%= bhajan.id %>" data-singer="<%= me ? 1 : 0 %>" data-saved="<%= me && me.saved ? 1 : 0 %>" data-sa="<%= pickedNote %>" data-guess="<%= mine ? 0 : 1 %>">
+  <header class="sd-bhajan__shrine<%= art ? ' has-art' : '' %>">
+    <% if (art) { %><span class="sd-bhajan__glow" aria-hidden="true"><img src="<%= art %>" alt="" width="256" height="256" decoding="async"></span><% } %>
+    <div class="sd-bhajan__shrine-row">
+      <span class="sd-bhajan__arch" aria-hidden="true"><% if (art) { %><img src="<%= art %>" alt="" width="256" height="256" decoding="async"><% } else { %><span class="sd-bhajan__arch-emblem"><%- deityEmblem(bhajan.deity) %></span><% } %></span>
+      <div class="sd-bhajan__shrine-text">
+        <p class="sd-bhajan__kicker"><%= [deities.join(", "), raga ? "Raag " + raga : ""].filter(Boolean).join(" · ") %></p>
+        <h1 class="sd-bhajan__title" id="bhajanTitleDisplay"><%= bhajan.title %></h1>
+        <% if (facts.length || recording) { %>
+        <div class="sd-bhajan__shrine-meta">
+          <% if (facts.length) { %><p class="sd-bhajan__facts"><%= facts.join(" · ") %></p><% } %>
+          <% if (recording && recording.kind === "link") { %><a class="sd-bhajan__listen no-print" href="<%= recording.href %>" target="_blank" rel="noopener noreferrer" data-testid="bhajan-recording-play"><%- icon("headphones", { size: 16 }) %>Listen<%- icon("external", { size: 14 }) %></a><% } else if (recording) { %><button type="button" class="sd-bhajan__listen no-print" data-action="bhajan-listen" data-testid="bhajan-recording-play" aria-expanded="false" aria-controls="bhajanDock"><%- icon("play", { size: 16 }) %>Listen</button><% } %>
+        </div>
+        <% } %>
+      </div>
     </div>
+    <% if (me) { %>
+    <p class="sd-bhajan__history" data-testid="bhajan-history"><%- icon("clock", { size: 16 }) %><span><% if (me.sungCount) { %>You sang it <%= timesWord(me.sungCount) %> here, last on <%= dayLabel(me.lastSung) %>.<% } else { %>You have not sung it here yet.<% } %><% if (me.nextMarked) { %> Marked for <%= dayLabel(me.nextMarked) %>.<% } %></span></p>
+    <% } %>
   </header>
 
-  <section class="sd-card sd-bhajan__pitch" aria-labelledby="bhajanPitchTitle">
-    <h2 class="sd-label" id="bhajanPitchTitle">Pitch</h2>
-    <ul class="sd-bhajan__pitches">
-      <% if (ownRow) { %>
-      <li class="sd-bhajan__pitch-row is-you" data-testid="bhajan-your-pitch">
-        <span class="sd-bhajan__pitch-who"><span class="sd-subheading">Yours</span><span class="sd-caption"><%= cap(SOURCE[ownRow.source]) %></span></span>
-        <span class="sd-key sd-key--lg"><%= keyOf(ownRow.scale) %></span>
-        <% if (noteOf(ownRow.scale)) { %><button type="button" class="sd-btn sd-btn--sm sd-btn--gold no-print" data-action="bhajan-tanpura" data-pitch="<%= noteOf(ownRow.scale) %>" aria-label="Tanpura in <%= noteOf(ownRow.scale) %>"><%- icon("play", { size: 16 }) %>Tanpura</button><% } %>
-      </li>
-      <% } %>
-      <% [["Gents", gents], ["Ladies", ladies]].forEach(([who, pitch]) => { const yours = who === voiceRow; %>
-      <li class="sd-bhajan__pitch-row<%= yours ? ' is-you' : '' %>"<% if (yours) { %> data-testid="bhajan-your-pitch"<% } %>>
-        <span class="sd-bhajan__pitch-who"><span class="sd-subheading"><%= who %></span><% if (yours) { %><span class="sd-caption">For your voice</span><% } %></span>
-        <% if (pitch) { %>
-        <span class="sd-key <%= yours ? 'sd-key--lg' : 'sd-key--soft' %>"><%= keyOf(pitch) %></span>
-        <% if (noteOf(pitch)) { %><button type="button" class="sd-btn sd-btn--sm<%= yours ? ' sd-btn--gold' : '' %> no-print" data-action="bhajan-tanpura" data-pitch="<%= noteOf(pitch) %>" aria-label="Tanpura in <%= noteOf(pitch) %>"><%- icon("play", { size: 16 }) %>Tanpura</button><% } %>
-        <% } else { %>
-        <span class="sd-caption">Not given</span>
-        <% } %>
-      </li>
-      <% }) %>
-    </ul>
-    <% if (me) { %>
-    <p class="sd-bhajan__history" data-testid="bhajan-history"><%- icon("clock", { size: 18 }) %><span><% if (me.sungCount) { %>You sang it <%= timesWord(me.sungCount) %> here, last on <%= dayLabel(me.lastSung) %>.<% } else { %>You have not sung it here yet.<% } %><% if (me.nextMarked) { %> Marked for <%= dayLabel(me.nextMarked) %>.<% } %></span></p>
-    <% } %>
+  <section class="sd-bhajan__keys" aria-labelledby="bhajanPitchTitle">
+    <h2 class="sd-visually-hidden" id="bhajanPitchTitle">Pitch</h2>
+    <div class="sd-bhajan__keyrow has-<%= keys.length %>">
+      <div class="sd-bhajan__keyset" role="radiogroup" aria-labelledby="bhajanPitchTitle">
+        <% keys.forEach((k) => { const note = noteOf(k.scale); const on = k === picked; %>
+        <button type="button" class="sd-bhajan__key" role="radio" aria-checked="<%= on %>" tabindex="<%= on ? 0 : -1 %>" data-action="bhajan-key" data-voice="<%= k.voice %>" data-scale="<%= clean(k.scale) %>" data-pitch="<%= note %>" data-why="<%= k.why %>"<% if (k.voice === "yours") { %> data-testid="bhajan-your-pitch"<% } %><%= clean(k.scale) ? "" : " disabled" %>>
+          <span class="sd-bhajan__key-who"><%= k.label %></span>
+          <span class="sd-bhajan__key-scale"><%= clean(k.scale) || "—" %></span>
+          <span class="sd-bhajan__key-note"><%= note || "Not given" %></span>
+        </button>
+        <% }) %>
+      </div>
+      <button type="button" class="sd-bhajan__tan no-print" data-action="bhajan-tanpura" data-pitch="<%= pickedNote %>" aria-pressed="false" aria-label="<%= pickedNote ? 'Tanpura in ' + pickedNote : 'Tanpura' %>"<%= pickedNote ? "" : " disabled" %>><span class="sd-bhajan__tan-play"><%- icon("play", { size: 20 }) %></span><span class="sd-bhajan__tan-stop"><%- icon("pause", { size: 20 }) %></span><span>Tanpura</span></button>
+    </div>
+    <p class="sd-bhajan__why" data-role="key-why"><%= picked.why %></p>
   </section>
 
-  <div class="sd-bhajan__actions no-print">
-    <a class="sd-btn sd-btn--primary" href="<%= markHref %>"><%- icon("mic", { size: 18 }) %>Mark it</a>
-    <button type="button" class="sd-btn sd-bhajan__save" id="songbookBtn" data-action="bhajan-save" aria-haspopup="dialog" aria-pressed="<%= me && me.saved ? 'true' : 'false' %>"><span class="sd-bhajan__save-off"><%- icon("heart", { size: 18 }) %></span><span class="sd-bhajan__save-on"><%- icon("heart-fill", { size: 18 }) %></span><span id="songbookBtnText"><%= me && me.saved ? "Saved" : "Save" %></span></button>
-    <% if (sheetHref) { %><a class="sd-btn" href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 18 }) %>Sheet</a><% } %>
-    <button type="button" class="sd-btn" data-action="bhajan-print"><%- icon("print", { size: 18 }) %>Print</button>
-  </div>
-
-  <% if (recording) { %>
-  <section class="sd-card sd-bhajan__listen no-print" aria-labelledby="bhajanListenTitle" data-testid="bhajan-recording" data-kind="<%= recording.kind %>">
-    <div class="sd-bhajan__listen-head">
-      <h2 class="sd-heading" id="bhajanListenTitle">Listen</h2>
-      <% if (recording.kind === "youtube") { %><a class="sd-bhajan__listen-out" href="<%= recording.href %>" target="_blank" rel="noopener noreferrer">Open in YouTube<%- icon("external", { size: 16 }) %></a><% } %>
-    </div>
-    <% if (recording.kind === "youtube") { %>
-    <div class="sd-bhajan__player" data-embed="<%= recording.embed %>" data-title="<%= bhajan.title %>, the recording on YouTube">
-      <button type="button" class="sd-bhajan__player-start" data-action="bhajan-listen" data-testid="bhajan-recording-play">
-        <img class="sd-bhajan__player-thumb" src="<%= recording.thumb %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
-        <span class="sd-bhajan__player-play" aria-hidden="true"><%- icon("play", { size: 30 }) %></span>
-        <span class="sd-visually-hidden">Play the recording<%= fromTime ? ", from " + fromTime : "" %></span>
-      </button>
-    </div>
-    <p class="sd-caption">In YouTube's own player<%= fromTime ? ", from " + fromTime : "" %>. Keep the screen on while it plays.</p>
-    <% } else if (recording.kind === "audio") { %>
-    <audio class="sd-bhajan__audio" controls preload="none" src="<%= recording.src %>"></audio>
-    <p class="sd-caption">From <%= recording.source %>.</p>
-    <% } else { %>
-    <a class="sd-btn sd-btn--block" href="<%= recording.href %>" target="_blank" rel="noopener noreferrer"><%- icon("headphones", { size: 18 }) %>Open the recording</a>
-    <p class="sd-caption">On <%= recording.source %>; it opens in a new tab.</p>
-    <% } %>
-  </section>
-  <% } %>
-
-  <section class="sd-card sd-bhajan__words" aria-labelledby="bhajanWordsTitle">
+  <section class="sd-bhajan__words" aria-labelledby="bhajanWordsTitle">
     <div class="sd-bhajan__words-head">
       <h2 class="sd-heading" id="bhajanWordsTitle">Words</h2>
-      <% if (stanzas.length) { %>
-      <div class="sd-bhajan__tools no-print" role="group" aria-label="Reading the words">
+      <% if (hasWords) { %>
+      <div class="sd-bhajan__tools no-print" role="group" aria-label="The words' size">
         <button type="button" class="sd-chip" id="fontDec" data-action="bhajan-font" data-step="-2"><span aria-hidden="true">A−</span><span class="sd-visually-hidden">Smaller words</span></button>
         <button type="button" class="sd-chip" id="fontInc" data-action="bhajan-font" data-step="2"><span aria-hidden="true">A+</span><span class="sd-visually-hidden">Larger words</span></button>
-        <button type="button" class="sd-chip" id="toggleAlignBtn" data-action="bhajan-align" aria-pressed="false">Centre</button>
-        <button type="button" class="sd-chip" id="copyLyricsBtn" data-action="bhajan-copy">Copy</button>
       </div>
       <% } %>
     </div>
-    <% if (stanzas.length) { %>
-    <div class="sd-bhajan__lyrics" id="lyricsContainer">
-      <% stanzas.forEach((lines) => { %>
-      <p class="sd-bhajan__stanza"><% lines.forEach((line, i) => { %><%= line %><% if (i < lines.length - 1) { %><br><% } %><% }) %></p>
-      <% }) %>
-    </div>
+    <% if (hasWords) { %>
+    <%- include('partials/bhajan-mala', { words, id: "lyricsContainer" }) %>
     <% } else { %>
     <div class="sd-empty sd-bhajan__no-words">
       <span class="sd-empty__icon"><%- icon("note") %></span>
@@ -199,39 +132,83 @@
     <% } %>
   </section>
 
-  <% if (ragaNotes) { %>
   <section class="sd-card sd-bhajan__raag" aria-labelledby="bhajanRaagTitle">
-    <h2 class="sd-heading" id="bhajanRaagTitle">Raag <%= raga %></h2>
-    <% if (ragaNotes.lead) { %><p class="sd-meta"><%= ragaNotes.lead %></p><% } %>
-    <% if (ragaNotes.swaras.length) { %>
-    <p class="sd-label">Swaras</p>
-    <p class="sd-bhajan__notes"><% ragaNotes.swaras.forEach((s) => { %><span class="sd-bhajan__note"><%= s.note %><% if (s.sub) { %><sub><%= s.sub %></sub><% } %></span><% }) %></p>
-    <% } %>
-    <% if (ragaNotes.western.length) { %>
-    <p class="sd-label">In the key of <%= ragaNotes.keyName %></p>
-    <p class="sd-bhajan__notes"><% ragaNotes.western.forEach((n) => { %><span class="sd-bhajan__note is-western"><%= n %></span><% }) %></p>
-    <% } %>
-    <% if (ragaNotes.footnote) { %><p class="sd-caption"><%= ragaNotes.footnote %></p><% } %>
+    <h2 class="sd-heading" id="bhajanRaagTitle"><%= raga ? "Raag " + raga : "Sa on the keyboard" %></h2>
+    <p class="sd-caption" data-role="raag-key"></p>
+    <svg class="sd-keys" data-role="keyboard" data-swaras="<%= swaras %>" viewBox="0 0 336 100" role="img" aria-label="A keyboard of two octaves"></svg>
+    <div class="sd-bhajan__scale" data-role="scale"></div>
+    <% if (raag && raag.lead) { %><p class="sd-meta"><%= raag.lead %></p><% } %>
+    <% if (raag && raag.footnote) { %><p class="sd-caption"><%= raag.footnote %></p><% } %>
+    <p class="sd-caption"><%= swaras ? "Tap a key or a note to hear it." : "The raag's notes are not in the Songbook yet: Sa and Pa are lit for your key. Tap a key to hear it." %></p>
   </section>
-  <% } %>
 
-  <dl class="sd-card sd-bhajan__facts">
-    <div><dt>Deity</dt><dd><%= deities.join(", ") || "Not given" %></dd></div>
-    <div><dt>Raag</dt><dd><%= raga || "Not given" %></dd></div>
-    <div><dt>Tempo</dt><dd><%= tempo || "Not given" %></dd></div>
-    <% if (language) { %><div><dt>Language</dt><dd><%= language %></dd></div><% } %>
-    <% if (level) { %><div><dt>Level</dt><dd><%= level %></dd></div><% } %>
-    <% if (sheetHref) { %><div><dt>Sheet</dt><dd><a href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%= bhajan.sheet_filename %></a></dd></div><% } %>
-    <div><dt>Number</dt><dd class="sd-num">#<%= bhajan.id %></dd></div>
-  </dl>
+  <div class="sd-bhajan__end">
+    <p class="sd-bhajan__about"><span class="sd-num">Bhajan #<%= bhajan.id %></span><% if (sheetHref) { %> · <a href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer">The sheet (PDF)</a><% } %></p>
+    <p class="sd-bhajan__report no-print"><button type="button" class="sd-bhajan__link" data-action="bhajan-report" data-testid="report-open" aria-haspopup="dialog">Report a mistake</button> · <a class="sd-bhajan__reports-link" href="/my-reports">Your reports<span class="sd-badge sd-badge--dot" id="unreadReplyDot" hidden><span class="sd-visually-hidden">(a reply)</span></span></a></p>
+  </div>
 
-  <div class="sd-bhajan__report no-print">
-    <button type="button" class="sd-btn sd-btn--ghost" data-action="bhajan-report" data-testid="report-open" aria-haspopup="dialog"><%- icon("flag", { size: 18 }) %>Report a mistake</button>
-    <a class="sd-bhajan__reports-link" href="/my-reports">Your reports<span class="sd-badge sd-badge--dot" id="unreadReplyDot" hidden><span class="sd-visually-hidden">(a reply)</span></span></a>
+  <div class="sd-bhajan__foot no-print">
+    <% if (recording && recording.kind !== "link") { %>
+    <div class="sd-bhajan__dock" id="bhajanDock" data-role="dock" data-testid="bhajan-recording" data-kind="<%= recording.kind %>"<% if (recording.kind === "youtube") { %> data-embed="<%= recording.embed %>" data-title="<%= bhajan.title %>, the recording on YouTube"<% } %> hidden>
+      <div class="sd-bhajan__dock-head">
+        <p class="sd-bhajan__dock-title">The recording<% if (recording.from) { %>, from <%= recording.from %><% } %></p>
+        <% if (recording.kind === "youtube") { %><a href="<%= recording.href %>" target="_blank" rel="noopener noreferrer">YouTube<%- icon("external", { size: 14 }) %></a><% } else { %><span class="sd-caption"><%= recording.source %></span><% } %>
+        <button type="button" class="sd-icon-btn" data-action="bhajan-listen-close"><%- icon("x", { label: "Stop and close", size: 20 }) %></button>
+      </div>
+      <% if (recording.kind === "youtube") { %><div class="sd-bhajan__player" data-role="player"></div><% } else { %><audio class="sd-bhajan__audio" controls preload="none" src="<%= recording.src %>"></audio><% } %>
+    </div>
+    <% } %>
+    <nav class="sd-bhajan__bar" aria-label="This bhajan">
+      <a class="sd-btn sd-btn--primary" href="<%= markHref %>"><%- icon("mic", { size: 18 }) %>Mark it</a>
+      <button type="button" class="sd-icon-btn sd-bhajan__save" id="songbookBtn" data-action="bhajan-save" aria-haspopup="dialog" aria-pressed="<%= me && me.saved ? 'true' : 'false' %>"><span class="sd-bhajan__save-off"><%- icon("heart", { size: 20 }) %></span><span class="sd-bhajan__save-on"><%- icon("heart-fill", { size: 20 }) %></span><span class="sd-visually-hidden" id="songbookBtnText"><%= me && me.saved ? "Saved" : "Save" %></span></button>
+      <% if (hasWords) { %><button type="button" class="sd-btn sd-bhajan__sing" data-action="bhajan-sing" data-testid="bhajan-sing" aria-haspopup="dialog"><%- icon("wave", { size: 18 }) %>Sing</button><% } %>
+      <button type="button" class="sd-icon-btn" data-action="bhajan-more" aria-haspopup="dialog"><%- icon("dots", { label: "More", size: 20 }) %></button>
+    </nav>
   </div>
 
   <!-- Copy takes these: the title, the deity and the words exactly as stored. -->
   <template id="rawBhajanData" data-title="<%= bhajan.title %>" data-deity="<%= bhajan.deity || '' %>"><%= lyrics %></template>
+
+  <% if (hasWords) { %>
+  <!-- Sing: the words alone on the evening sky, the whole bhajan on one screen, the screen kept on. -->
+  <dialog class="sd-sing" id="bhajanSing" aria-labelledby="bhajanSingTitle" data-testid="sing-view">
+    <div class="sd-sing__top">
+      <p class="sd-sing__title" id="bhajanSingTitle"><%= bhajan.title %></p>
+      <button type="button" class="sd-sing__btn" data-action="sing-close"><%- icon("x", { label: "Close", size: 22 }) %></button>
+    </div>
+    <div class="sd-sing__body" data-role="sing-body">
+      <%- include('partials/bhajan-mala', { words, id: "" }) %>
+    </div>
+    <div class="sd-sing__bar">
+      <span class="sd-sing__sa" data-role="sing-sa"><%= pickedNote ? "Sa " + pickedNote + " · " + clean(picked.scale) : "" %></span>
+      <button type="button" class="sd-sing__tan" data-action="bhajan-tanpura" data-pitch="<%= pickedNote %>" aria-pressed="false" aria-label="<%= pickedNote ? 'Tanpura in ' + pickedNote : 'Tanpura' %>"<%= pickedNote ? "" : " disabled" %>><span class="sd-bhajan__tan-play"><%- icon("play", { size: 18 }) %></span><span class="sd-bhajan__tan-stop"><%- icon("pause", { size: 18 }) %></span>Tanpura</button>
+      <span class="sd-sing__size" role="group" aria-label="The words' size">
+        <button type="button" class="sd-sing__btn" data-action="sing-size" data-step="-1"><span aria-hidden="true">A−</span><span class="sd-visually-hidden">Smaller words</span></button>
+        <button type="button" class="sd-sing__btn" data-action="sing-size" data-step="1"><span aria-hidden="true">A+</span><span class="sd-visually-hidden">Larger words</span></button>
+      </span>
+    </div>
+    <p class="sd-sing__awake" data-role="sing-awake"><%- icon("sun", { size: 14 }) %>The screen stays on</p>
+  </dialog>
+  <% } %>
+
+  <!-- More: the sheet, print, copy, share, report. -->
+  <dialog class="sd-sheet sd-chrome sd-bhajan-sheet" id="bhajanMoreSheet" aria-labelledby="bhajanMoreTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <h2 class="sd-title-3" id="bhajanMoreTitle" tabindex="-1">More</h2>
+        <p class="sd-meta"><%= bhajan.title %></p>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <div class="sd-bhajan-more">
+      <% if (sheetHref) { %><a class="sd-bhajan-more__row" href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 20 }) %><span>The sheet (PDF)</span></a><% } %>
+      <button type="button" class="sd-bhajan-more__row" data-action="bhajan-print"><%- icon("print", { size: 20 }) %><span>Print</span></button>
+      <% if (hasWords) { %><button type="button" class="sd-bhajan-more__row" id="copyLyricsBtn" data-action="bhajan-copy"><%- icon("note", { size: 20 }) %><span>Copy the words</span></button><% } %>
+      <button type="button" class="sd-bhajan-more__row" data-action="bhajan-share"><%- icon("share", { size: 20 }) %><span>Share the link</span></button>
+      <button type="button" class="sd-bhajan-more__row" data-action="bhajan-report" aria-haspopup="dialog"><%- icon("flag", { size: 20 }) %><span>Report a mistake</span></button>
+    </div>
+  </dialog>
 
   <!-- Save: the bhajan in the singer's repertoire, with the pitch and notes they keep for it. -->
   <dialog class="sd-sheet sd-chrome sd-bhajan-sheet" id="songbookModal" aria-labelledby="songbookTitle">
@@ -251,7 +228,7 @@
       <div class="sd-field">
         <label class="sd-field__label" for="sbCustomScale">Your pitch for it</label>
         <input type="text" class="sd-input" id="sbCustomScale" value="<%= me.keptScale || (mine ? mine.scale : '') %>" placeholder="5P, 4.5 or G#" autocomplete="off" aria-describedby="sbScaleHint">
-        <p class="sd-field__hint" id="sbScaleHint">The bhajan's own pitch: gents <%= keyOf(gents) || "not given" %>, ladies <%= keyOf(ladies) || "not given" %>.</p>
+        <p class="sd-field__hint" id="sbScaleHint">The bhajan's own pitch: gents <%= gents ? gents + (noteOf(gents) ? " · " + noteOf(gents) : "") : "not given" %>, ladies <%= ladies ? ladies + (noteOf(ladies) ? " · " + noteOf(ladies) : "") : "not given" %>.</p>
       </div>
       <div class="sd-field">
         <label class="sd-field__label" for="sbNotes">Notes for practice (optional)</label>
@@ -322,7 +299,7 @@
     </div>
   </dialog>
 </article>
-<script src="/js/bhajan-page.js?v=2"></script>
+<script src="/js/bhajan-page.js?v=3"></script>
 
 <% if (!locals.isShellFragment) { %>
 <link rel="stylesheet" href="/css/tanpura.css?v=6.7">

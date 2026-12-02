@@ -985,52 +985,135 @@ async function adminDock(browser, adminPage) {
   }
 }
 
-// ---------------------------------------------------------------- a bhajan's recording
-// 2026-12-02: Jaya Sri Ganesha's page (its link is in the catalogue file) shows the recording's picture with a play
-// button; a tap puts YouTube's player (youtube-nocookie.com) in its place, at least 200 x 200 and with nothing over it,
-// within the page's security policy; closing the sheet takes it away. YouTube itself is not loaded in the test (its
-// requests are stopped): only that its player is put in place.
+// ---------------------------------------------------------------- a bhajan's page (R8) and its recording
+// Jaya Sri Ganesha's page (its recording link is in the catalogue file): Listen, in the shrine, docks YouTube's player
+// (youtube-nocookie.com) above the bar of buttons, at least 200 x 200, nothing over it, within the security policy; the
+// Sing view stops it (it would be out of sight); closing the sheet stops it. YouTube itself is not loaded in the test
+// (its requests are stopped): only that its player is put in place.
 async function recordingChecks(browser) {
   const page = await newPage(browser, MOBILE);
   try {
     await page.setRequestInterception(true);
     page.on("request", (req) => {
       const host = new URL(req.url()).hostname;
-      if (/(^|.)(youtube-nocookie.com|youtube.com|ytimg.com|googlevideo.com)$/.test(host)) req.abort().catch(() => {});
+      if (/(^|\.)(youtube-nocookie\.com|youtube\.com|ytimg\.com|googlevideo\.com)$/.test(host)) req.abort().catch(() => {});
       else req.continue().catch(() => {});
     });
     await page.goto(E.BASE + "/bhajan/383", { waitUntil: "load", timeout: 60000 });
-    const play = await page.waitForSelector(`${tid("detail-body")} ${tid("bhajan-recording-play")}`, { visible: true, timeout: 10000 }).catch(() => null);
-    record("recording", "Jaya Sri Ganesha's page shows its recording with a play button", Boolean(play));
-    if (!play) return;
-    await play.tap();
+    const listen = await page.waitForSelector(`${tid("detail-body")} ${tid("bhajan-recording-play")}`, { visible: true, timeout: 10000 }).catch(() => null);
+    record("recording", "Jaya Sri Ganesha's page has Listen by its title", Boolean(listen));
+    if (!listen) return;
+    await listen.tap();
     const player = await page.waitForSelector(tid("bhajan-recording-player"), { timeout: 5000 }).catch(() => null);
+    await sleep(300);
     const seen = await page.evaluate((sel) => {
       const f = document.querySelector(sel);
       if (!f) return null;
-      f.scrollIntoView({ block: "center" });
       const r = f.getBoundingClientRect();
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      const start = document.querySelector('[data-testid="bhajan-recording-play"]');
-      return { src: f.src, width: Math.round(r.width), height: Math.round(r.height), onTop: top === f, pictureHidden: Boolean(start && start.hidden), csp: window.__e2eCsp.slice() };
+      const pill = document.querySelector('[data-testid="bhajan-recording-play"]');
+      const bar = document.querySelector('[data-testid="detail-body"] .sd-bhajan__bar').getBoundingClientRect();
+      return { src: f.src, width: Math.round(r.width), height: Math.round(r.height), onTop: top === f, aboveTheBar: r.bottom <= bar.top + 1, inView: r.top >= 0 && r.bottom <= innerHeight, expanded: pill.getAttribute("aria-expanded"), csp: window.__e2eCsp.slice() };
     }, tid("bhajan-recording-player"));
     record(
       "recording",
-      "a tap puts YouTube's player in its place: youtube-nocookie.com, at least 200 x 200, nothing over it, within the security policy",
+      "Listen docks YouTube's player above the buttons: youtube-nocookie.com, at least 200 x 200, in view, nothing over it, within the security policy",
       Boolean(player && seen) &&
         seen.src.startsWith("https://www.youtube-nocookie.com/embed/pqgGpCGcyT0?autoplay=1") &&
-        seen.width >= 200 && seen.height >= 200 && seen.onTop && seen.pictureHidden && seen.csp.length === 0,
+        seen.width >= 200 && seen.height >= 200 && seen.onTop && seen.aboveTheBar && seen.inView && seen.expanded === "true" && seen.csp.length === 0,
       seen
     );
+    // The Sing view covers the page: the player stops first.
+    await page.tap(`${tid("detail-body")} ${tid("bhajan-sing")}`);
+    await page.waitForSelector(`${tid("sing-view")}[open]`, { timeout: 5000 }).catch(() => {});
+    const singStops = await page.evaluate((sel) => !document.querySelector(sel), tid("bhajan-recording-player"));
+    record("recording", "opening the Sing view stops the recording (YouTube's player must stay in sight)", singStops);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction((sel) => !document.querySelector(sel + "[open]"), { timeout: 5000 }, tid("sing-view")).catch(() => {});
+    await page.tap(`${tid("detail-body")} ${tid("bhajan-recording-play")}`);
+    await page.waitForSelector(tid("bhajan-recording-player"), { timeout: 5000 }).catch(() => {});
     await page.tap(`${tid("detail-sheet")} [data-action="detail-close"]`).catch(() => {});
     await page.waitForFunction((sel) => !document.querySelector(sel), { timeout: 5000 }, tid("bhajan-recording-player")).catch(() => {});
     const after = await page.evaluate((sel) => {
-      const start = document.querySelector('[data-testid="bhajan-recording-play"]');
-      return { playerGone: !document.querySelector(sel), pictureBack: Boolean(start && !start.hidden) };
+      const dock = document.querySelector('[data-testid="bhajan-recording"]');
+      const pill = document.querySelector('[data-testid="bhajan-recording-play"]');
+      return { playerGone: !document.querySelector(sel), dockHidden: Boolean(dock && dock.hidden), expanded: pill && pill.getAttribute("aria-expanded") };
     }, tid("bhajan-recording-player"));
-    record("recording", "closing the sheet stops it: the player goes and the picture comes back", after.playerGone && after.pictureBack, after);
+    record("recording", "closing the sheet stops it: the player goes and the dock folds away", after.playerGone && after.dockHidden && after.expanded === "false", after);
   } catch (e) {
     record("recording", "the recording check ran", false, e.message);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+// (Devi Durga Janani's page): the words as a mala, sized so most lines fit; the pitch control sets the tanpura and the
+// keyboard's Sa; Sing fills the screen with the whole bhajan, a tap marks a line, Escape closes it.
+async function bhajanPageChecks(browser) {
+  const page = await newPage(browser, MOBILE);
+  try {
+    await page.goto(E.BASE + "/bhajan/37", { waitUntil: "load", timeout: 60000 });
+    const root = await page.waitForSelector(`${tid("detail-body")} [data-bhajan-root]`, { visible: true, timeout: 10000 }).catch(() => null);
+    record("bhajan page", "Devi Durga Janani's page opens in the sheet", Boolean(root));
+    if (!root) return;
+    await sleep(500);
+    const words = await page.evaluate(() => {
+      const body = document.querySelector('[data-testid="detail-body"]');
+      const mala = body.querySelector("#lyricsContainer");
+      const lines = [...mala.querySelectorAll(".sd-mala__line")];
+      return {
+        size: parseFloat(mala.style.getPropertyValue("--sd-lyrics-size")),
+        lines: lines.length,
+        refrainFirst: lines[0].classList.contains("is-refrain"),
+        openingOnce: lines.filter((l) => /^\(Namo\) Devi Durga Janani/.test(l.textContent)).length,
+        wordsTop: Math.round(mala.getBoundingClientRect().top),
+        screen: innerHeight
+      };
+    });
+    record("bhajan page", "the words: a mala, the opening line once and first, sized so most lines fit (20 to 26 px), on the first screen", words.size >= 20 && words.size <= 26 && words.refrainFirst && words.openingOnce === 1 && words.wordsTop < words.screen, words);
+    await page.tap(`${tid("detail-body")} [data-action="bhajan-key"][data-voice="ladies"]`);
+    await sleep(200);
+    const key = await page.evaluate(() => {
+      const body = document.querySelector('[data-testid="detail-body"]');
+      return {
+        checked: body.querySelector('[data-action="bhajan-key"][aria-checked="true"]').dataset.voice,
+        tanpura: body.querySelector('[data-action="bhajan-tanpura"]').dataset.pitch,
+        sa: [...body.querySelectorAll(".sd-keys .is-sa")].map((r) => r.getAttribute("data-k")),
+        why: body.querySelector('[data-role="key-why"]').textContent
+      };
+    });
+    record("bhajan page", "picking Ladies sets the tanpura to G and the keyboard's Sa (the two G keys)", key.checked === "ladies" && key.tanpura === "G" && key.sa.join() === "7,19", key);
+    await page.tap(`${tid("detail-body")} ${tid("bhajan-sing")}`);
+    await page.waitForSelector(`${tid("sing-view")}[open]`, { timeout: 5000 }).catch(() => {});
+    await sleep(700);
+    const sing = await page.evaluate(() => {
+      const d = document.querySelector('[data-testid="sing-view"]');
+      const body = d.querySelector('[data-role="sing-body"]');
+      const mala = body.querySelector(".sd-mala");
+      const r = d.getBoundingClientRect();
+      return {
+        open: d.open,
+        full: Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight,
+        fits: mala.scrollHeight <= body.clientHeight,
+        size: parseFloat(mala.style.getPropertyValue("--sd-sing-size")),
+        sa: d.querySelector('[data-role="sing-sa"]').textContent
+      };
+    });
+    record("bhajan page", "Sing: the whole bhajan on one full screen, 16 to 34 px, with the picked Sa", sing.open && sing.full && sing.fits && sing.size >= 16 && sing.size <= 34 && sing.sa === "Sa G · 5P", sing);
+    const line = await page.$(`${tid("sing-view")} .sd-mala__line[data-i="2"]`);
+    if (line) await line.tap();
+    await sleep(200);
+    const marked = await page.evaluate(() => {
+      const mala = document.querySelector('[data-testid="sing-view"] .sd-mala');
+      return { here: [...mala.querySelectorAll(".is-here")].map((l) => l.dataset.i), dimmed: mala.classList.contains("has-here") };
+    });
+    record("bhajan page", "a tap marks the line being sung", marked.here.join() === "2" && marked.dimmed, marked);
+    await page.keyboard.press("Escape");
+    await sleep(300);
+    const closed = await page.evaluate(() => !document.querySelector('[data-testid="sing-view"]').open);
+    record("bhajan page", "Escape closes the Sing view", closed);
+  } catch (e) {
+    record("bhajan page", "the bhajan page check ran", false, e.message);
   } finally {
     await page.close().catch(() => {});
   }
@@ -1657,6 +1740,7 @@ async function designGuide(browser) {
     await adminDock(browser, adminPage);
     await veilChecks(browser);
     await recordingChecks(browser);
+    await bhajanPageChecks(browser);
     await designGuide(browser);
     await dockChecks(browser);
     await promptChecks(browser);

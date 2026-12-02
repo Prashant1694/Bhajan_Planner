@@ -86,6 +86,26 @@
   --sd-dot-rama: #2e9d58;
   --sd-dot-ganesha: #c27c08;
   --sd-dot-other: #7a4be0;
+
+  /* A bhajan's page (R8): the shrine at its top is lamp-lit in both modes (the deity's picture glows behind it) */
+  --sd-shrine: #130c27;
+  --sd-shrine-veil: linear-gradient(180deg, rgba(10, 6, 26, 0.1), rgba(10, 6, 26, 0.58));
+  --sd-shrine-ring: rgba(255, 212, 126, 0.95);
+  --sd-shrine-halo: rgba(255, 212, 126, 0.16);
+  --sd-shrine-chip: rgba(255, 255, 255, 0.14);
+  /* Its Sing view: the words alone on the evening sky, gold on the deep blue of dusk */
+  --sd-sing-sky: linear-gradient(180deg, #07061a 0%, #170f3d 45%, #2a1656 100%);
+  --sd-sing-ink: #f5efe0;
+  --sd-sing-ink-2: rgba(245, 239, 224, 0.68);
+  --sd-sing-gold: #ffd47e;
+  --sd-sing-thread: rgba(255, 212, 126, 0.36);
+  --sd-sing-rim: #1b1242;
+  --sd-sing-btn: rgba(255, 255, 255, 0.08);
+  --sd-sing-line: rgba(255, 255, 255, 0.2);
+  --sd-sing-glow: rgba(255, 212, 126, 0.24);
+  /* Its keyboard: the black keys and the letters on the keys */
+  --sd-key-black: #1c1730;
+  --sd-key-ink: #1c1730;
 }
 
 /* Day: Lavender */
@@ -163,6 +183,11 @@
   --sd-deity-other-ink: #6a3fd0;
   --sd-deity-other-tint: #efeafa;
   --sd-deity-ring: rgba(60, 30, 120, 0.08);
+  /* A bhajan's words (R8): the mala's thread and beads; the keyboard's white keys; letters on a deity-coloured key */
+  --sd-gold: #c98f2e;
+  --sd-gold-soft: rgba(201, 143, 46, 0.34);
+  --sd-key-white: #ffffff;
+  --sd-on-deity-ink: #ffffff;
 }
 
 /* Night: Midnight Aarti */
@@ -236,4 +261,8 @@
   --sd-deity-other-ink: #b9a0ff;
   --sd-deity-other-tint: #302d52;
   --sd-deity-ring: rgba(255, 255, 255, 0.07);
+  --sd-gold: #e2b457;
+  --sd-gold-soft: rgba(226, 180, 87, 0.32);
+  --sd-key-white: #e9e6f2;
+  --sd-on-deity-ink: #1c1730;
 }
