@@ -343,7 +343,9 @@ const MASTER_FIELD_RULES = {
   language: { label: "Language", max: 80 },
   lyrics: { label: "Lyrics", max: 30000 },
   // no path separators or markup characters ("…" and the like are fine: real files use them)
-  sheet_filename: { label: "Sheet file", max: 200, pattern: /^[\p{L}\p{N} _.()&,'…!?+-]*$/u }
+  sheet_filename: { label: "Sheet file", max: 200, pattern: /^[\p{L}\p{N} _.()&,'…!?+-]*$/u },
+  // a YouTube video, a sound file or a page, https only (services/recordingLink.js)
+  recording_url: { label: "Recording link", max: 500 }
 };
 
 function validateMasterBhajanFields(body, { requireTitle = false } = {}) {
@@ -362,6 +364,11 @@ function validateMasterBhajanFields(body, { requireTitle = false } = {}) {
   }
   if (requireTitle && !data.title) errors.push("Title is required.");
   if (data.title === "") errors.push("Title is required.");
+  if (data.recording_url && !errors.some((e) => e.startsWith("Recording link"))) {
+    const recording = require("./recordingLink").parseRecording(data.recording_url);
+    if (recording) data.recording_url = recording.canonical;
+    else errors.push("Recording link must be a whole web address starting https:// (a YouTube video, a sound file or a page).");
+  }
   return { valid: errors.length === 0, errors, data };
 }
 

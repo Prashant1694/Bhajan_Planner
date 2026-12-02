@@ -213,7 +213,8 @@ app.use(
           "https://accounts.google.com",
           "https://oauth2.googleapis.com"
         ],
-        frameSrc: ["'self'", "https://accounts.google.com"],
+        // Google's sign-in button, and YouTube's player for a bhajan's recording (youtube-nocookie.com only).
+        frameSrc: ["'self'", "https://accounts.google.com", "https://www.youtube-nocookie.com"],
         workerSrc: ["'self'"],
         manifestSrc: ["'self'"],
         baseUri: ["'self'"],

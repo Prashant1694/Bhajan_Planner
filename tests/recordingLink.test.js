@@ -1,0 +1,271 @@
+// A bhajan's recording (2026-12-02): an admin pastes one link per bhajan (a YouTube video, a sound file or a page),
+// it is kept in a tidy form, and the bhajan's page plays it without leaving the app: YouTube's own player from
+// youtube-nocookie.com on a tap, a sound file's player, or a link out. The catalogue file gave the first one.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const request = require("supertest");
+const { setupTestDb, sequelize } = require("./setup");
+const { parseRecording, seconds } = require("../services/recordingLink");
+
+process.env.BP_TEST_SHELL = "1";
+
+const ROOT = path.join(__dirname, "..");
+const GANESHA = 383; // Jaya Sri Ganesha Vighna Nasha Gajanana
+const GANESHA_LINK = "https://youtu.be/pqgGpCGcyT0";
+let app;
+
+function extractCsrf(html) {
+  const meta = html.match(/name="csrf-token"\s+content="([^"]+)"/i);
+  return meta ? meta[1] : "";
+}
+
+async function loginAsSuperAdmin() {
+  const agent = request.agent(app);
+  const page = await agent.get("/admin-login");
+  const res = await agent.post("/admin-login").type("form").send({
+    username: process.env.SUPER_ADMIN_USER,
+    password: process.env.SUPER_ADMIN_PASS,
+    _csrf: extractCsrf(page.text)
+  });
+  assert.equal(res.status, 200);
+  const dash = await agent.get("/admin");
+  return { agent, csrf: extractCsrf(dash.text) };
+}
+
+test.before(async () => {
+  await setupTestDb();
+  ({ app } = require("../app"));
+});
+
+test("a YouTube link in any of its forms becomes one video, with its start and end, from youtube-nocookie.com", () => {
+  const id = "pqgGpCGcyT0";
+  for (const link of [
+    "https://youtu.be/pqgGpCGcyT0",
+    "https://youtu.be/pqgGpCGcyT0?si=AbCdEf123",
+    "youtu.be/pqgGpCGcyT0",
+    "https://www.youtube.com/watch?v=pqgGpCGcyT0&list=PL123&index=4",
+    "https://m.youtube.com/watch?v=pqgGpCGcyT0",
+    "https://music.youtube.com/watch?v=pqgGpCGcyT0&feature=share",
+    "https://www.youtube.com/shorts/pqgGpCGcyT0",
+    "https://www.youtube.com/live/pqgGpCGcyT0?feature=shared",
+    "https://www.youtube.com/embed/pqgGpCGcyT0",
+    "https://www.youtube-nocookie.com/embed/pqgGpCGcyT0",
+    "  https://YOUTU.BE/pqgGpCGcyT0  "
+  ]) {
+    const r = parseRecording(link);
+    assert.ok(r, link);
+    assert.equal(r.kind, "youtube", link);
+    assert.equal(r.id, id, link);
+    assert.equal(r.canonical, GANESHA_LINK, link);
+    assert.equal(r.start, 0, link);
+  }
+  const r = parseRecording(GANESHA_LINK);
+  assert.equal(r.embed, "https://www.youtube-nocookie.com/embed/pqgGpCGcyT0?autoplay=1&playsinline=1&rel=0");
+  assert.equal(r.href, "https://www.youtube.com/watch?v=pqgGpCGcyT0");
+  assert.equal(r.thumb, "https://i.ytimg.com/vi/pqgGpCGcyT0/hqdefault.jpg");
+  assert.equal(r.source, "YouTube");
+
+  // A start time as YouTube writes it ("at" a moment), and an end when one video holds a whole session.
+  const at = parseRecording("https://youtu.be/pqgGpCGcyT0?si=x&t=95");
+  assert.equal(at.canonical, "https://youtu.be/pqgGpCGcyT0?t=95");
+  assert.equal(at.embed, "https://www.youtube-nocookie.com/embed/pqgGpCGcyT0?autoplay=1&playsinline=1&rel=0&start=95");
+  assert.equal(at.href, "https://www.youtube.com/watch?v=pqgGpCGcyT0&t=95s");
+  assert.equal(at.from, "1:35");
+  const part = parseRecording("https://www.youtube.com/watch?v=pqgGpCGcyT0&t=1h2m5s&end=4000");
+  assert.equal(part.canonical, "https://youtu.be/pqgGpCGcyT0?t=3725&end=4000");
+  assert.match(part.embed, /&start=3725&end=4000$/);
+  assert.equal(part.from, "1:02:05");
+  assert.equal(parseRecording("https://www.youtube.com/embed/pqgGpCGcyT0?start=30&end=10").canonical, "https://youtu.be/pqgGpCGcyT0?t=30", "an end before the start is dropped");
+  assert.equal(parseRecording("https://www.youtube.com/watch?v=pqgGpCGcyT0#t=1m").start, 60);
+  assert.deepEqual(["90", "90s", "1m30s", "1:30", "0:01:30", "", "abc", "-5", "999999"].map(seconds), [90, 90, 90, 90, 90, 0, 0, 0, 0]);
+});
+
+test("a sound file plays in the browser's player; any other page opens; anything else is refused", () => {
+  const mp3 = parseRecording("https://example.org/bhajans/ganesha%20bhajan.mp3");
+  assert.equal(mp3.kind, "audio");
+  assert.equal(mp3.src, "https://example.org/bhajans/ganesha%20bhajan.mp3");
+  assert.equal(mp3.source, "example.org");
+  assert.equal(parseRecording("https://cdn.example.org/a.M4A?x=1").kind, "audio");
+
+  const page = parseRecording("https://www.sssmediacentre.org/bhajans/738");
+  assert.equal(page.kind, "link");
+  assert.equal(page.source, "sssmediacentre.org");
+  // A YouTube page that is not one video (a channel, a playlist) is a link out.
+  assert.equal(parseRecording("https://www.youtube.com/@SriSathyaSaiBhajans").kind, "link");
+  assert.equal(parseRecording("https://www.youtube.com/playlist?list=PL123").kind, "link");
+  assert.equal(parseRecording("https://youtu.be/short").kind, "link", "not an 11-character video id");
+
+  for (const bad of [
+    "",
+    "   ",
+    null,
+    "http://example.org/a.mp3",
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "mailto:someone@example.org",
+    "https://user:pass@example.org/a.mp3",
+    "https://localhost/a.mp3",
+    "ftp://example.org/a.mp3",
+    "https://example.org/a b.mp3",
+    "https://example.org/" + "a".repeat(500)
+  ]) {
+    assert.equal(parseRecording(bad), null, String(bad));
+  }
+});
+
+test("the catalogue file gave Jaya Sri Ganesha its official recording; the page plays it in YouTube's player on a tap", async () => {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const row = await MasterBhajan.findByPk(GANESHA, { raw: true });
+  assert.equal(row.title, "Jaya Sri Ganesha Vighna Nasha Gajanana");
+  assert.equal(row.recording_url, GANESHA_LINK);
+
+  const res = await request(app).get(`/bhajan/${GANESHA}`).set("X-App-Shell", "1");
+  assert.equal(res.status, 200);
+  const at = res.text.indexOf('data-testid="bhajan-recording"');
+  assert.ok(at > 0, "the Listen card");
+  assert.ok(at > res.text.indexOf('data-action="bhajan-print"') && at < res.text.indexOf('id="bhajanWordsTitle"'), "between the buttons and the words");
+  const card = res.text.slice(res.text.lastIndexOf("<section", at), res.text.indexOf("</section>", at));
+  assert.match(card, /^<section class="sd-card sd-bhajan__listen no-print" aria-labelledby="bhajanListenTitle" data-testid="bhajan-recording" data-kind="youtube">/);
+  assert.match(card, /<h2 class="sd-heading" id="bhajanListenTitle">Listen<\/h2>/);
+  assert.match(card, /<a class="sd-bhajan__listen-out" href="https:\/\/www\.youtube\.com\/watch\?v=pqgGpCGcyT0" target="_blank" rel="noopener noreferrer">Open in YouTube<svg/);
+  assert.match(card, /<div class="sd-bhajan__player" data-embed="https:\/\/www\.youtube-nocookie\.com\/embed\/pqgGpCGcyT0\?autoplay=1&amp;playsinline=1&amp;rel=0" data-title="Jaya Sri Ganesha Vighna Nasha Gajanana, the recording on YouTube">/);
+  assert.match(card, /<button type="button" class="sd-bhajan__player-start" data-action="bhajan-listen" data-testid="bhajan-recording-play">/);
+  assert.match(card, /<img class="sd-bhajan__player-thumb" src="https:\/\/i\.ytimg\.com\/vi\/pqgGpCGcyT0\/hqdefault\.jpg" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">/);
+  assert.match(card, /<span class="sd-visually-hidden">Play the recording<\/span>/);
+  assert.match(card, /In YouTube's own player\. Keep the screen on while it plays\./);
+  assert.doesNotMatch(card, /<iframe/, "YouTube's player loads only on a tap");
+  assert.doesNotMatch(card, /\son[a-z]+=|\sstyle="/);
+
+  // A bhajan without a recording has no card.
+  const other = await MasterBhajan.findOne({ where: { is_active: true, recording_url: null }, raw: true });
+  const plain = await request(app).get(`/bhajan/${other.id}`).set("X-App-Shell", "1");
+  assert.equal(plain.status, 200);
+  assert.ok(!plain.text.includes('data-testid="bhajan-recording"'));
+
+  // YouTube's player may be framed, from youtube-nocookie.com only.
+  const csp = res.headers["content-security-policy"] || "";
+  assert.match(csp, /frame-src 'self' https:\/\/accounts\.google\.com https:\/\/www\.youtube-nocookie\.com;/);
+
+  // The Songbook's catalogue carries the link only where there is one (most bhajans have none).
+  const catalog = (await request(app).get("/api/master-bhajans/catalog.json")).body;
+  const withLink = catalog.bhajans.filter((b) => "recording_url" in b);
+  assert.deepEqual(withLink.map((b) => [b.id, b.recording_url]), [[GANESHA, GANESHA_LINK]]);
+});
+
+test("admins add, change and clear a recording link in the Songbook editor; it is kept tidy; a bad one is refused", async () => {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const { invalidateMasterCache } = require("../services/catalogCache");
+  const auth = await loginAsSuperAdmin();
+  const target = await MasterBhajan.findOne({ where: { is_active: true, recording_url: null }, order: [["id", "ASC"]], raw: true });
+  const update = (fields) =>
+    auth.agent
+      .post(`/api/admin/update-master-bhajan/${target.id}`)
+      .set("X-CSRF-Token", auth.csrf)
+      .set("Accept", "application/json")
+      .send(fields);
+  const page = async () => {
+    invalidateMasterCache();
+    return (await request(app).get(`/bhajan/${target.id}`).set("X-App-Shell", "1")).text;
+  };
+
+  // The editor has the field.
+  const bank = await auth.agent.get("/master-bank").set("X-App-Shell", "1");
+  assert.match(bank.text, /<input type="text" class="sd-input" id="editBhajanRecording" name="recording_url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="500" placeholder="https:\/\/youtu\.be\/…" aria-describedby="editBhajanRecordingHint">/);
+  const script = fs.readFileSync(path.join(ROOT, "public/js/songbook.js"), "utf8");
+  assert.match(script, /if \(recording\) recording\.value = adding \? "" : b\.recording_url \|\| "";/);
+  assert.match(script, /if \(recording\) payload\.recording_url = recording\.value\.trim\(\);/);
+
+  // A YouTube share link, kept as one tidy link with its start time; the page plays from there.
+  let res = await update({ recording_url: "https://youtu.be/pqgGpCGcyT0?si=TrackMe&t=95" });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.recording_url, "https://youtu.be/pqgGpCGcyT0?t=95");
+  assert.equal((await MasterBhajan.findByPk(target.id, { raw: true })).recording_url, "https://youtu.be/pqgGpCGcyT0?t=95");
+  let html = await page();
+  assert.match(html, /data-embed="https:\/\/www\.youtube-nocookie\.com\/embed\/pqgGpCGcyT0\?autoplay=1&amp;playsinline=1&amp;rel=0&amp;start=95"/);
+  assert.match(html, /Play the recording, from 1:35<\/span>/);
+  assert.match(html, /In YouTube's own player, from 1:35\./);
+
+  // A save of other fields leaves the link as it is.
+  res = await update({ tempo: "Slow" });
+  assert.equal(res.status, 200);
+  assert.equal((await MasterBhajan.findByPk(target.id, { raw: true })).recording_url, "https://youtu.be/pqgGpCGcyT0?t=95");
+
+  // A sound file: the browser's player. Another page: a link that opens it.
+  await update({ recording_url: "https://example.org/bhajans/one.mp3" });
+  html = await page();
+  assert.match(html, /<audio class="sd-bhajan__audio" controls preload="none" src="https:\/\/example\.org\/bhajans\/one\.mp3"><\/audio>/);
+  assert.match(html, /<p class="sd-caption">From example\.org\.<\/p>/);
+  await update({ recording_url: "https://www.sssmediacentre.org/bhajans/738" });
+  html = await page();
+  assert.match(html, /<a class="sd-btn sd-btn--block" href="https:\/\/www\.sssmediacentre\.org\/bhajans\/738" target="_blank" rel="noopener noreferrer"><svg[^>]*>.*?<\/svg>Open the recording<\/a>/s);
+
+  // Refused: not https, or not a web address; nothing changes.
+  for (const bad of ["http://example.org/one.mp3", "javascript:alert(1)", "not a link", "https://example.org/" + "a".repeat(520)]) {
+    res = await update({ recording_url: bad });
+    assert.equal(res.status, 400, bad);
+    assert.match(res.body.error, /Recording link must/, bad);
+  }
+  assert.equal((await MasterBhajan.findByPk(target.id, { raw: true })).recording_url, "https://www.sssmediacentre.org/bhajans/738");
+
+  // Empty: no recording, no card.
+  res = await update({ recording_url: "" });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.recording_url, "");
+  assert.equal((await MasterBhajan.findByPk(target.id, { raw: true })).recording_url, null);
+  assert.ok(!(await page()).includes('data-testid="bhajan-recording"'));
+
+  // A bhajan added with a link has it.
+  const added = await auth.agent
+    .post("/api/add-master-bhajan")
+    .set("X-CSRF-Token", auth.csrf)
+    .set("Accept", "application/json")
+    .send({ title: "Recording Test Bhajan", deity: "Sai", recording_url: "www.youtube.com/watch?v=pqgGpCGcyT0" });
+  assert.equal(added.status, 200);
+  assert.equal(added.body.bhajan.recording_url, GANESHA_LINK);
+});
+
+test("a recording link in the catalogue file reaches a corrected bhajan with none, never replaces an admin's own", async () => {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const { syncMasterBhajans } = require("../services/databaseInitializer");
+  const fileChanged = async () => {
+    await sequelize.query("DELETE FROM _app_meta WHERE key = 'master_bhajans_sha256'");
+    await syncMasterBhajans();
+  };
+  const link = async () => (await MasterBhajan.findByPk(GANESHA, { raw: true })).recording_url;
+
+  // Not corrected: the file's content, link and all.
+  await MasterBhajan.update({ recording_url: null }, { where: { id: GANESHA } });
+  await fileChanged();
+  assert.equal(await link(), GANESHA_LINK);
+
+  // Corrected by an admin, with no link: the file's link reaches it; the correction stays.
+  await MasterBhajan.update({ recording_url: null, admin_modified: true, raga: "Corrected raag" }, { where: { id: GANESHA } });
+  await fileChanged();
+  assert.equal(await link(), GANESHA_LINK);
+  assert.equal((await MasterBhajan.findByPk(GANESHA, { raw: true })).raga, "Corrected raag");
+
+  // An admin's own link stays.
+  await MasterBhajan.update({ recording_url: "https://youtu.be/AAAAAAAAAAA" }, { where: { id: GANESHA } });
+  await fileChanged();
+  assert.equal(await link(), "https://youtu.be/AAAAAAAAAAA");
+
+  // The file's links are tidy, and each one is a link the editor would take.
+  const seed = JSON.parse(fs.readFileSync(path.join(ROOT, "master_bhajans.json"), "utf8"));
+  const linked = seed.filter((b) => b.recording_url);
+  assert.ok(linked.length >= 1);
+  for (const b of linked) assert.equal(parseRecording(b.recording_url).canonical, b.recording_url, b.title);
+});
+
+test("the page script puts YouTube's player in the picture's place on a tap, and takes it away when the sheet closes", () => {
+  const script = fs.readFileSync(path.join(ROOT, "public/js/bhajan-page.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(script, /const PLAYER = \/\^https:\\\/\\\/www\\\.youtube-nocookie\\\.com\\\/embed\\\/\[A-Za-z0-9_-\]\{11\}\\\?\/;/);
+  assert.match(script, /frame\.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";/);
+  assert.match(script, /frame\.dataset\.testid = "bhajan-recording-player";/);
+  assert.match(script, /case "bhajan-listen":\n\s+listen\(el\);/);
+  assert.match(script, /window\.addEventListener\("bp:detailclose", stopListening\);/);
+  const router = fs.readFileSync(path.join(ROOT, "public/js/app-shell-router.js"), "utf8").replace(/\r\n/g, "\n");
+  const close = router.slice(router.indexOf("function closeDetailSheetDom()"), router.indexOf("function closeDetail()"));
+  assert.match(close, /window\.dispatchEvent\(new CustomEvent\("bp:detailclose"\)\);/);
+});

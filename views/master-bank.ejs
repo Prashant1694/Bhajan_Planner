@@ -341,6 +341,11 @@
         </div>
       </div>
       <div class="sd-field sd-bank-edit__wide">
+        <label class="sd-field__label" for="editBhajanRecording">Recording link</label>
+        <input type="text" class="sd-input" id="editBhajanRecording" name="recording_url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="500" placeholder="https://youtu.be/…" aria-describedby="editBhajanRecordingHint">
+        <p class="sd-field__hint" id="editBhajanRecordingHint">A YouTube video or a sound file (MP3) plays on the bhajan's page; any other link opens in a new tab. For a start time, copy YouTube's link "at" the moment. Empty for none.</p>
+      </div>
+      <div class="sd-field sd-bank-edit__wide">
         <label class="sd-field__label" for="editBhajanLyrics">Words</label>
         <textarea class="sd-input sd-bank-edit__lyrics" id="editBhajanLyrics" name="lyrics" rows="8" placeholder="One verse after another, with an empty line between them"></textarea>
       </div>
@@ -356,7 +361,7 @@
        (it was ~268 KB of JSON inline in every Songbook page; audit P4.6). -->
   <script id="allMasterBhajansData" type="application/json" data-src="/api/master-bhajans/catalog.json<%= typeof catalogVersion !== 'undefined' && catalogVersion ? '?v=' + catalogVersion : '' %>"></script>
 </div>
-<script src="/js/songbook.js?v=7"></script>
+<script src="/js/songbook.js?v=8"></script>
 
 <% if (!isFragment) { %>
 <link rel="stylesheet" href="/css/tanpura.css?v=6.7">

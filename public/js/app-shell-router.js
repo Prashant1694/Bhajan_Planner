@@ -1031,6 +1031,8 @@
     currentDetailTitle = "";
     syncNavIndicators(activeTab);
     syncContextualWidgets();
+    // What plays in the sheet stops with it (a bhajan's recording, public/js/bhajan-page.js).
+    window.dispatchEvent(new CustomEvent("bp:detailclose"));
   }
 
   // Close: back to the tab page under the sheet, however many detail pages were opened in it (Back goes one step).

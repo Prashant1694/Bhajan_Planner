@@ -14,6 +14,7 @@ const { validateMasterBhajanFields } = require("../services/validators");
 const { serverFailed } = require("../services/errorResponse");
 const SingerBookmark = require("../models/SingerBookmark");
 const { deityTone, deityKey } = require("../services/deityTone");
+const { parseRecording } = require("../services/recordingLink");
 
 // The signed-in singer's saved bhajans (their repertoire), newest first: the Songbook marks them in its rows and
 // shows the latest under "Keep practising" (redesign R2.5), with the pitch they keep for it when they set one.
@@ -139,7 +140,8 @@ exports.addMasterBhajan = async (req, res) => {
       shruti_female,
       language,
       lyrics,
-      sheet_filename
+      sheet_filename,
+      recording_url
     } = checked.data;
     const cleanDeity = normalizeDeityString(deity);
     const created = await MasterBhajan.create({
@@ -154,6 +156,7 @@ exports.addMasterBhajan = async (req, res) => {
       language,
       lyrics,
       sheet_filename: sheet_filename || null,
+      recording_url: recording_url || null,
       is_active: true,
       origin: "admin"
     });
@@ -184,7 +187,8 @@ exports.updateMasterBhajan = async (req, res) => {
       shruti_female,
       language,
       lyrics,
-      sheet_filename
+      sheet_filename,
+      recording_url
     } = checked.data;
 
     const updateFields = {
@@ -204,6 +208,9 @@ exports.updateMasterBhajan = async (req, res) => {
     if (sheet_filename !== undefined) {
       updateFields.sheet_filename = sheet_filename || null;
     }
+    if (recording_url !== undefined) {
+      updateFields.recording_url = recording_url || null;
+    }
 
     await MasterBhajan.update(updateFields, { where: { id: req.params.id } });
     invalidateMasterCache();
@@ -211,6 +218,8 @@ exports.updateMasterBhajan = async (req, res) => {
 
     // The deity as saved, its colour and its emblem, for the Songbook's row (redesign R2.5, R7.2).
     const saved = updateFields.deity === undefined ? {} : { deity: updateFields.deity, tone: deityTone(updateFields.deity), key: deityKey(updateFields.deity) };
+    // and the recording link in its tidy form, as the editor shows it next time.
+    if (recording_url !== undefined) saved.recording_url = recording_url || "";
     res.json({ success: true, message: "Bhajan updated successfully!", ...saved });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] updateMasterBhajan error:`, error);
@@ -275,7 +284,8 @@ exports.exportMaster = async (req, res) => {
         "Shruti (Gents)",
         "Shruti (Ladies)",
         "Language",
-        "Lyrics"
+        "Lyrics",
+        "Recording"
       ]);
       allBhajans.forEach((b) => {
         sheet.addRow([
@@ -288,7 +298,8 @@ exports.exportMaster = async (req, res) => {
           b.shruti,
           b.shruti_female,
           b.language,
-          b.lyrics
+          b.lyrics,
+          b.recording_url || ""
         ]);
       });
       const buffer = await workbook.xlsx.writeBuffer();
@@ -594,6 +605,7 @@ exports.showBhajanDetails = async (req, res) => {
       isAdmin,
       isSinger: Boolean(mine),
       mine,
+      recording: parseRecording(bhajan.recording_url),
       westernKey: getWesternScale
     });
   } catch (error) {

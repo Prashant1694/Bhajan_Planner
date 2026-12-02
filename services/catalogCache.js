@@ -143,6 +143,7 @@ async function loadMasterCache() {
       language: r.language || "",
       lyrics: r.lyrics || "",
       sheet_filename: r.sheet_filename || "",
+      recording_url: r.recording_url || "",
       is_active: Boolean(r.is_active),
       has_lyrics: hasLyrics
     };
@@ -159,6 +160,7 @@ async function loadMasterCache() {
       shruti_female: r.shruti_female || "",
       language: r.language || "",
       sheet_filename: r.sheet_filename || "",
+      recording_url: r.recording_url || "",
       is_active: true,
       has_lyrics: hasLyrics
     };
@@ -204,7 +206,9 @@ async function loadMasterCache() {
     level: b.level || "",
     language: b.language || "",
     sheet_filename: b.sheet_filename || "",
-    has_lyrics: !!b.has_lyrics
+    has_lyrics: !!b.has_lyrics,
+    // its recording link, for the admins' editor (only on the bhajans that have one: most have none)
+    ...(b.recording_url ? { recording_url: b.recording_url } : {})
   }));
   const catalogJson = JSON.stringify({ success: true, count: compactRows.length, bhajans: compactRows });
   const catalogVersion = require("node:crypto").createHash("sha256").update(catalogJson).digest("hex").slice(0, 16);

@@ -228,6 +228,9 @@ async function ensureMasterBhajanSchema() {
     if (columns && !columns.some((col) => col.name === "sheet_filename")) {
       await sequelize.query("ALTER TABLE master_bhajans ADD COLUMN sheet_filename VARCHAR(255)");
     }
+    if (columns && !columns.some((col) => col.name === "recording_url")) {
+      await sequelize.query("ALTER TABLE master_bhajans ADD COLUMN recording_url VARCHAR(500)");
+    }
     if (columns && !columns.some((col) => col.name === "is_active")) {
       await sequelize.query("ALTER TABLE master_bhajans ADD COLUMN is_active BOOLEAN DEFAULT 1");
     }
@@ -276,7 +279,8 @@ const SEED_CONTENT_FIELDS = [
   "shruti_female",
   "language",
   "lyrics",
-  "sheet_filename"
+  "sheet_filename",
+  "recording_url"
 ];
 const SEED_CHUNK_SIZE = 70;
 
@@ -324,7 +328,8 @@ function prepareSeedRow(item) {
     shruti_female: item.shruti_female || null,
     language: item.language || null,
     lyrics: item.lyrics || null,
-    sheet_filename: item.sheet_filename || null
+    sheet_filename: item.sheet_filename || null,
+    recording_url: item.recording_url || null
   };
 }
 
@@ -432,6 +437,21 @@ async function syncMasterBhajans() {
         });
       }
 
+      // A recording link in the file reaches a bhajan an admin corrected too, when it has none yet; a link an admin
+      // gave stays (2026-12-02).
+      let linked = 0;
+      if (fileChanged) {
+        for (const item of data) {
+          const row = byId.get(Number(item.id));
+          if (!item.recording_url || !row || row.origin !== "seed" || !row.admin_modified) continue;
+          const [n] = await MasterBhajan.update(
+            { recording_url: item.recording_url },
+            { where: { id: item.id, [Op.or]: [{ recording_url: null }, { recording_url: "" }] }, transaction }
+          );
+          linked += n;
+        }
+      }
+
       let archived = 0;
       if (fileChanged) {
         [archived] = await MasterBhajan.update(
@@ -456,6 +476,7 @@ async function syncMasterBhajans() {
         inserted: inserts.length,
         updated: updates.length,
         archived,
+        linked,
         keptEdits: fileChanged
           ? existing.filter((row) => row.origin === "seed" && row.admin_modified).length
           : 0,
@@ -473,7 +494,9 @@ async function syncMasterBhajans() {
     console.log(
       `✅ Master Bhajan Bank synchronized: ${activeCount} active bhajans ` +
         `(${result.inserted} added, ${result.updated} refreshed, ${result.archived} archived, ` +
-        `${result.keptEdits} admin corrections kept).`
+        `${result.keptEdits} admin corrections kept` +
+        (result.linked ? `, ${result.linked} given the catalogue's recording link` : "") +
+        `).`
     );
     if (result.idClashes > 0) {
       console.warn(

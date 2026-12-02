@@ -4,6 +4,9 @@
    - Save: a sheet with the pitch and notes the singer keeps for the bhajan (their repertoire), or sign-in.
    - Report a mistake: a sheet that ends with a ticket code, kept on the device to follow it (/my-reports); a dot on
      "Your reports" when the admins have replied to one.
+   - Listen (2026-12-02): a tap on the recording's picture puts YouTube's own player in its place (youtube-nocookie.com,
+     playing); it goes, and the picture comes back, when the app's detail sheet closes (bp:detailclose), and a sound
+     file's player pauses.
    window.BPBhajanPage.init(root) runs when the page is set up (script.js's initPageEnhancements): on a first load and
    each time the app shows a bhajan in its detail sheet. */
 (function () {
@@ -54,6 +57,43 @@
     if (window.BPUI && typeof window.BPUI.closeSheet === "function") window.BPUI.closeSheet(dialog);
     else if (dialog.open) dialog.close();
   }
+
+  // YouTube's player in the box, in place of its picture (YouTube's rules: the player stays visible, nothing over it).
+  const PLAYER = /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}\?/;
+  function listen(el) {
+    const box = el.closest(".sd-bhajan__player");
+    const src = box ? box.getAttribute("data-embed") || "" : "";
+    if (!PLAYER.test(src) || box.querySelector("iframe")) return;
+    const frame = document.createElement("iframe");
+    frame.className = "sd-bhajan__player-frame";
+    frame.src = src;
+    frame.title = box.getAttribute("data-title") || "The recording";
+    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.dataset.testid = "bhajan-recording-player";
+    el.hidden = true;
+    box.classList.add("is-playing");
+    box.appendChild(frame);
+    try {
+      frame.focus({ preventScroll: true });
+    } catch (_) {}
+  }
+
+  function stopListening() {
+    document.querySelectorAll(".sd-bhajan__player.is-playing").forEach((box) => {
+      box.querySelectorAll("iframe").forEach((frame) => frame.remove());
+      box.classList.remove("is-playing");
+      const start = box.querySelector("[data-action='bhajan-listen']");
+      if (start) start.hidden = false;
+    });
+    document.querySelectorAll("audio.sd-bhajan__audio").forEach((audio) => {
+      try {
+        audio.pause();
+      } catch (_) {}
+    });
+  }
+  window.addEventListener("bp:detailclose", stopListening);
 
   function readNumber(key, fallback) {
     try {
@@ -316,6 +356,9 @@
           break;
         case "bhajan-report":
           openReport(root, el);
+          break;
+        case "bhajan-listen":
+          listen(el);
           break;
         default:
           break;

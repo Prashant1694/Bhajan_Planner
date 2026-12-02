@@ -776,6 +776,8 @@
     f("editBhajanId").value = adding ? "" : String(b.id);
     f("editBhajanTitle").value = adding ? "" : b.title || "";
     EDIT_FIELDS.forEach(([fieldId, key]) => setSelect(f(fieldId), adding ? "" : b[key]));
+    const recording = f("editBhajanRecording");
+    if (recording) recording.value = adding ? "" : b.recording_url || "";
     const lyrics = f("editBhajanLyrics");
     delete lyrics.dataset.unknown;
     if (adding || typeof b.lyrics === "string") {
@@ -834,6 +836,8 @@
     EDIT_FIELDS.forEach(([fieldId, key]) => {
       payload[key] = f(fieldId).value.trim();
     });
+    const recording = f("editBhajanRecording");
+    if (recording) payload.recording_url = recording.value.trim();
     const lyrics = f("editBhajanLyrics");
     if (!lyrics.dataset.unknown) payload.lyrics = lyrics.value.trim();
     try {
@@ -861,6 +865,7 @@
           tone: data.tone || "other",
           key: data.key || "other",
           sheet_filename: made.sheet_filename || payload.sheet_filename || "",
+          recording_url: made.recording_url || "",
           lyrics: payload.lyrics || "",
           has_lyrics: Boolean(payload.lyrics)
         });
@@ -874,6 +879,7 @@
           if (data.deity) b.deity = data.deity;
           if (data.tone) b.tone = data.tone;
           if (data.key) b.key = data.key;
+          if (typeof data.recording_url === "string") b.recording_url = data.recording_url;
           b.wm = westernNote(b.shruti);
           b.wf = westernNote(b.shruti_female);
           page.catalog.splice(page.catalog.indexOf(b), 1);

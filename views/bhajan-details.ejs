@@ -2,8 +2,10 @@
   // A bhajan's page (redesign R2.5): opens in the app's detail sheet from the Songbook, the Live Plan and shared
   // links. The words as stored (romanized), the pitch for gents and ladies with the tanpura in that key and, for a
   // signed-in singer, their own pitch and how often they sang it here; Mark, Save (with the pitch and notes they keep),
-  // the sheet PDF, print, and a report when something is wrong. The behaviour is public/js/bhajan-page.js; no inline
-  // handler. On paper it prints the title, the pitches and the words in a frame (public/css/print.css).
+  // the sheet PDF, print, and a report when something is wrong. Its recording when an admin gave one (2026-12-02,
+  // services/recordingLink.js): YouTube's own player, loaded on a tap; a sound file's player; or a link out. The
+  // behaviour is public/js/bhajan-page.js; no inline handler. On paper it prints the title, the pitches and the words
+  // in a frame (public/css/print.css).
   const me = locals.mine || null;
   const clean = (v) => {
     const s = String(v == null ? "" : v).trim();
@@ -27,6 +29,8 @@
     return dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: thisYear ? undefined : "numeric", timeZone: "UTC" });
   };
   const timesWord = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
+  const recording = locals.recording || null;
+  const fromTime = recording && recording.from ? recording.from : "";
 
   const lyrics = String(bhajan.lyrics || "").trim();
   const stanzas = lyrics ? lyrics.split(/\r?\n\s*\r?\n/).map((st) => st.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)).filter((st) => st.length) : [];
@@ -142,6 +146,31 @@
     <% if (sheetHref) { %><a class="sd-btn" href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 18 }) %>Sheet</a><% } %>
     <button type="button" class="sd-btn" data-action="bhajan-print"><%- icon("print", { size: 18 }) %>Print</button>
   </div>
+
+  <% if (recording) { %>
+  <section class="sd-card sd-bhajan__listen no-print" aria-labelledby="bhajanListenTitle" data-testid="bhajan-recording" data-kind="<%= recording.kind %>">
+    <div class="sd-bhajan__listen-head">
+      <h2 class="sd-heading" id="bhajanListenTitle">Listen</h2>
+      <% if (recording.kind === "youtube") { %><a class="sd-bhajan__listen-out" href="<%= recording.href %>" target="_blank" rel="noopener noreferrer">Open in YouTube<%- icon("external", { size: 16 }) %></a><% } %>
+    </div>
+    <% if (recording.kind === "youtube") { %>
+    <div class="sd-bhajan__player" data-embed="<%= recording.embed %>" data-title="<%= bhajan.title %>, the recording on YouTube">
+      <button type="button" class="sd-bhajan__player-start" data-action="bhajan-listen" data-testid="bhajan-recording-play">
+        <img class="sd-bhajan__player-thumb" src="<%= recording.thumb %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+        <span class="sd-bhajan__player-play" aria-hidden="true"><%- icon("play", { size: 30 }) %></span>
+        <span class="sd-visually-hidden">Play the recording<%= fromTime ? ", from " + fromTime : "" %></span>
+      </button>
+    </div>
+    <p class="sd-caption">In YouTube's own player<%= fromTime ? ", from " + fromTime : "" %>. Keep the screen on while it plays.</p>
+    <% } else if (recording.kind === "audio") { %>
+    <audio class="sd-bhajan__audio" controls preload="none" src="<%= recording.src %>"></audio>
+    <p class="sd-caption">From <%= recording.source %>.</p>
+    <% } else { %>
+    <a class="sd-btn sd-btn--block" href="<%= recording.href %>" target="_blank" rel="noopener noreferrer"><%- icon("headphones", { size: 18 }) %>Open the recording</a>
+    <p class="sd-caption">On <%= recording.source %>; it opens in a new tab.</p>
+    <% } %>
+  </section>
+  <% } %>
 
   <section class="sd-card sd-bhajan__words" aria-labelledby="bhajanWordsTitle">
     <div class="sd-bhajan__words-head">
@@ -293,7 +322,7 @@
     </div>
   </dialog>
 </article>
-<script src="/js/bhajan-page.js?v=1"></script>
+<script src="/js/bhajan-page.js?v=2"></script>
 
 <% if (!locals.isShellFragment) { %>
 <link rel="stylesheet" href="/css/tanpura.css?v=6.7">

@@ -985,6 +985,57 @@ async function adminDock(browser, adminPage) {
   }
 }
 
+// ---------------------------------------------------------------- a bhajan's recording
+// 2026-12-02: Jaya Sri Ganesha's page (its link is in the catalogue file) shows the recording's picture with a play
+// button; a tap puts YouTube's player (youtube-nocookie.com) in its place, at least 200 x 200 and with nothing over it,
+// within the page's security policy; closing the sheet takes it away. YouTube itself is not loaded in the test (its
+// requests are stopped): only that its player is put in place.
+async function recordingChecks(browser) {
+  const page = await newPage(browser, MOBILE);
+  try {
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      const host = new URL(req.url()).hostname;
+      if (/(^|.)(youtube-nocookie.com|youtube.com|ytimg.com|googlevideo.com)$/.test(host)) req.abort().catch(() => {});
+      else req.continue().catch(() => {});
+    });
+    await page.goto(E.BASE + "/bhajan/383", { waitUntil: "load", timeout: 60000 });
+    const play = await page.waitForSelector(`${tid("detail-body")} ${tid("bhajan-recording-play")}`, { visible: true, timeout: 10000 }).catch(() => null);
+    record("recording", "Jaya Sri Ganesha's page shows its recording with a play button", Boolean(play));
+    if (!play) return;
+    await play.tap();
+    const player = await page.waitForSelector(tid("bhajan-recording-player"), { timeout: 5000 }).catch(() => null);
+    const seen = await page.evaluate((sel) => {
+      const f = document.querySelector(sel);
+      if (!f) return null;
+      f.scrollIntoView({ block: "center" });
+      const r = f.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const start = document.querySelector('[data-testid="bhajan-recording-play"]');
+      return { src: f.src, width: Math.round(r.width), height: Math.round(r.height), onTop: top === f, pictureHidden: Boolean(start && start.hidden), csp: window.__e2eCsp.slice() };
+    }, tid("bhajan-recording-player"));
+    record(
+      "recording",
+      "a tap puts YouTube's player in its place: youtube-nocookie.com, at least 200 x 200, nothing over it, within the security policy",
+      Boolean(player && seen) &&
+        seen.src.startsWith("https://www.youtube-nocookie.com/embed/pqgGpCGcyT0?autoplay=1") &&
+        seen.width >= 200 && seen.height >= 200 && seen.onTop && seen.pictureHidden && seen.csp.length === 0,
+      seen
+    );
+    await page.tap(`${tid("detail-sheet")} [data-action="detail-close"]`).catch(() => {});
+    await page.waitForFunction((sel) => !document.querySelector(sel), { timeout: 5000 }, tid("bhajan-recording-player")).catch(() => {});
+    const after = await page.evaluate((sel) => {
+      const start = document.querySelector('[data-testid="bhajan-recording-play"]');
+      return { playerGone: !document.querySelector(sel), pictureBack: Boolean(start && !start.hidden) };
+    }, tid("bhajan-recording-player"));
+    record("recording", "closing the sheet stops it: the player goes and the picture comes back", after.playerGone && after.pictureBack, after);
+  } catch (e) {
+    record("recording", "the recording check ran", false, e.message);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- loading veil
 // R7.8 (the user, 2026-12-01): the launch screen's animation whenever a page takes time to load, coming and going with
 // it, and fading into the page. A page made slow on purpose (1.5 s) shows it and is then left in view; a quick page
@@ -1605,6 +1656,7 @@ async function designGuide(browser) {
     await crawl(adminPage, "admin", adminRoutes);
     await adminDock(browser, adminPage);
     await veilChecks(browser);
+    await recordingChecks(browser);
     await designGuide(browser);
     await dockChecks(browser);
     await promptChecks(browser);

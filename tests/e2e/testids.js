@@ -44,6 +44,10 @@ module.exports = {
   "report-description": "views/bhajan-details.ejs",
   "report-submit": "views/bhajan-details.ejs",
   "report-ticket": "views/bhajan-details.ejs",
+  // A bhajan's recording (2026-12-02): the card, its play button, YouTube's player once tapped.
+  "bhajan-recording": "views/bhajan-details.ejs",
+  "bhajan-recording-play": "views/bhajan-details.ejs",
+  "bhajan-recording-player": "public/js/bhajan-page.js",
   "bhajan-details-link": "views/partials/bank-row.ejs",
   "bank-mark": "views/partials/bank-row.ejs",
   "bank-more": "views/partials/bank-row.ejs",
