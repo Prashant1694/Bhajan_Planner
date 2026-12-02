@@ -1090,6 +1090,43 @@ async function bhajanPageChecks(browser) {
       .then(() => true, () => false);
     const pianoErrors = await page.evaluate(() => (window.__e2eCsp || []).slice());
     record("bhajan page", "a tap on a key plays the grand piano's recorded note (fetched, within the security policy)", piano && pianoErrors.length === 0, { piano, pianoErrors });
+    // Several fingers at once (2026-12-02): two fingers on C and E play both (a chord); let go, the keys come up; the
+    // page does not zoom; only the keyboard takes the fingers (the words keep the page's own touch).
+    const spots = await page.evaluate(() => {
+      const body = document.querySelector('[data-testid="detail-body"]');
+      body.querySelector(".sd-keys").scrollIntoView({ block: "center" });
+      return true;
+    });
+    await sleep(400);
+    const chord = await page.evaluate(() => {
+      const body = document.querySelector('[data-testid="detail-body"]');
+      const at = (k) => {
+        const r = body.querySelector('.sd-keys [data-k="' + k + '"]').getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height * 0.85) };
+      };
+      return {
+        c: at(0),
+        e: at(4),
+        keys: getComputedStyle(body.querySelector(".sd-keys")).touchAction,
+        words: getComputedStyle(body.querySelector("#lyricsContainer")).touchAction
+      };
+    });
+    const touch = await page.createCDPSession();
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: chord.c.x, y: chord.c.y, id: 1 }, { x: chord.e.x, y: chord.e.y, id: 2 }] });
+    await sleep(150);
+    const held = await page.evaluate(() => [...document.querySelectorAll('[data-testid="detail-body"] .sd-keys .is-down')].map((k) => k.getAttribute("data-k")).sort().join());
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    const both = await page
+      .waitForFunction(() => ["/audio/piano/c4.wav", "/audio/piano/e4.wav"].every((f) => performance.getEntriesByType("resource").some((r) => r.name.includes(f))), { timeout: 8000 })
+      .then(() => true, () => false);
+    const after = await page.evaluate(() => ({ up: document.querySelectorAll('[data-testid="detail-body"] .sd-keys .is-down').length === 0, zoom: window.visualViewport ? window.visualViewport.scale : 1 }));
+    await touch.detach().catch(() => {});
+    record(
+      "bhajan page",
+      "two fingers on C and E play both at once (a chord), the keys come up when let go, the page does not zoom; only the keyboard takes the fingers",
+      spots && held === "0,4" && both && after.up && after.zoom === 1 && chord.keys === "pan-y" && chord.words === "auto",
+      { chord, held, both, after }
+    );
     await page.tap(`${tid("detail-body")} ${tid("bhajan-sing")}`);
     await page.waitForSelector(`${tid("sing-view")}[open]`, { timeout: 5000 }).catch(() => {});
     await sleep(700);

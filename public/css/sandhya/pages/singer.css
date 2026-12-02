@@ -1978,11 +1978,16 @@ a.sd-plan__title:hover {
   margin: 0;
 }
 
+/* Several fingers play a chord here, and only here: a finger on the keys never starts a zoom (pinch or double tap),
+   while a swipe up or down still scrolls the page; a long press selects nothing and opens no menu. */
 .sd-keys {
   display: block;
   width: 100%;
   height: auto;
-  touch-action: manipulation;
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .sd-keys__w {
@@ -2020,6 +2025,13 @@ a.sd-plan__title:hover {
 
 .sd-keys__label.on-ink {
   fill: var(--sd-on-deity-ink);
+}
+
+/* A key held down: dimmer, ringed (seen on every key, by day and at night). */
+.sd-keys .is-down {
+  opacity: 0.6;
+  stroke: var(--sd-focus);
+  stroke-width: 2.5;
 }
 
 .sd-bhajan__scale {

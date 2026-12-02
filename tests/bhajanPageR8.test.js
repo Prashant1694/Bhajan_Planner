@@ -142,6 +142,35 @@ test("the look: the tokens it uses, YouTube's least player size, the Sing view f
   assert.match(print, /\.sd-bhajan-sheet,\n\.sd-sing \{\n  display: none !important;/);
 });
 
+// The user (2026-12-02): "allow multi finger tap, only in the piano section, so its possible to play multiple keys,
+// but only the section of piano should have the multi touch not the whole app".
+test("several fingers at once play a chord on the raag's keyboard, and only the keyboard takes them", () => {
+  const js = read("public/js/bhajan-page.js");
+  // Each finger plays its key as it goes down; the click that a single tap makes plays nothing more.
+  assert.match(js, /board\.addEventListener\("pointerdown", pressKey\);/);
+  assert.match(js, /board\.addEventListener\("pointerup", liftKey\);/);
+  assert.match(js, /board\.addEventListener\("pointercancel", liftKey\);/);
+  assert.match(js, /fingers\.set\(e\.pointerId, \{ key, held: playNote\(60 \+ Number\(key\.getAttribute\("data-k"\)\)\) \}\);/);
+  assert.match(js, /if \(!window\.PointerEvent\) playNote\(60 \+ Number\(key\.getAttribute\("data-k"\)\)\);/);
+  assert.equal((js.match(/playNote\(60 \+ Number\(key\.getAttribute\("data-k"\)\)\)/g) || []).length, 2, "a key plays once: as it is pressed, or on the click where there are no pointer events");
+  // A note the browser takes back to scroll the page fades; a lifted finger lets a phone start the sound.
+  assert.match(js, /if \(e\.type === "pointercancel"\) cutNote\(finger\.held\);/);
+  assert.match(js, /if \(e\.type === "pointerup"\) sound\(\);/);
+  // Only the keyboard: no zoom starts from a finger on the keys, a swipe there still scrolls the page.
+  const css = read("public/css/sandhya/pages/singer.css");
+  assert.match(css, /\.sd-keys \{\n  display: block;\n  width: 100%;\n  height: auto;\n  touch-action: pan-y;\n  -webkit-touch-callout: none;\n  -webkit-user-select: none;\n  user-select: none;\n\}/);
+  assert.match(css, /\.sd-keys \.is-down \{\n  opacity: 0\.6;\n  stroke: var\(--sd-focus\);/);
+  // The rest of the app keeps its zoom: no rule for the whole page takes the fingers, the viewport allows zooming.
+  for (const file of ["public/css/sandhya/base.css", "public/css/sandhya/components.css", "public/css/sandhya/pages/singer.css"]) {
+    assert.doesNotMatch(read(file), /(^|\n)(html|body|\*|:root)[^{\n]*\{[^}]*touch-action:\s*(none|pan-)/, file);
+  }
+  for (const view of ["views/app-shell.ejs", "views/layouts/main.ejs"]) {
+    const html = read(view);
+    assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1\.0, maximum-scale=5\.0, viewport-fit=cover">/, view);
+    assert.doesNotMatch(html, /user-scalable\s*=\s*no/, view);
+  }
+});
+
 // Found on the development site (2026-12-02): Jaya Sri Ganesha's stored words there have "[ Jaya Sri ... ]" on a line
 // of its own, which drew a bead with no words. A line that is only a mark or a count belongs to the line before it.
 test("a line that is only a repeat mark or a count joins the sung line before it", () => {

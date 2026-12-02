@@ -7,7 +7,7 @@
    - Sing: the words alone on the evening sky in a full-screen dialog, sized so the whole bhajan fits, two columns
      sideways when it is long; the screen kept on (Wake Lock) while it is open; a tap marks a line.
    - The raag on a keyboard: two octaves from C, Sa in gold, the raag's notes (the deity's colour) where the Songbook
-     has them, else Pa; a tap on a key or a note plays it.
+     has them, else Pa; a tap on a key or a note plays it, and several fingers on the keys play a chord.
    - Listen: the recording in a dock above the buttons (YouTube's own player from youtube-nocookie.com, or a sound
      file's player); it stops when the app's detail sheet closes (bp:detailclose) or the Sing view opens (YouTube's
      player must stay in sight while it plays).
@@ -375,12 +375,15 @@
     return base;
   }
 
+  // Plays a key; what it gives back lets the note be cut (cutNote).
   function playNote(midi) {
+    const held = { level: null, cut: false };
     const ctx = sound();
-    if (!ctx) return;
+    if (!ctx) return held;
     const base = pianoBase(midi);
     pianoNote(ctx, base)
       .then((buffer) => {
+        if (held.cut) return;
         const voice = ctx.createBufferSource();
         voice.buffer = buffer;
         voice.playbackRate.value = Math.pow(2, (midi - base) / 12);
@@ -390,8 +393,55 @@
         level.connect(ctx.destination);
         level.connect(roomOf(ctx));
         voice.start();
+        held.level = level;
       })
       .catch(() => {});
+    return held;
+  }
+
+  // A note fades out in 80 ms (a finger the browser took back to scroll the page).
+  function cutNote(held) {
+    held.cut = true;
+    if (!held.level || !audio) return;
+    const gain = held.level.gain;
+    const now = audio.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(0, now + 0.08);
+  }
+
+  // Several fingers at once (2026-12-02, the user: "allow multi finger tap, only in the piano section, so its possible
+  // to play multiple keys, but only the section of piano should have the multi touch not the whole app"). A key plays
+  // as a finger (or the mouse button) goes down on it, each finger its own key, so a chord sounds; a single tap's
+  // click plays nothing more. Only the keyboard is touched: its CSS (touch-action: pan-y) keeps fingers on the keys
+  // from zooming the page, while a swipe up or down there still scrolls it, and a note the browser takes back for
+  // that scroll (pointercancel) fades at once. The rest of the app keeps its pinch-zoom and its taps.
+  const fingers = new Map();
+
+  function pressKey(e) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const board = e.currentTarget;
+    const key = e.target && e.target.closest ? e.target.closest("[data-k]") : null;
+    if (!key || !board.contains(key)) return;
+    // The pointer's later events come to the keyboard, wherever the finger or the mouse is let go.
+    try {
+      board.setPointerCapture(e.pointerId);
+    } catch (_) {}
+    const was = fingers.get(e.pointerId);
+    if (was) was.key.classList.remove("is-down");
+    key.classList.add("is-down");
+    fingers.set(e.pointerId, { key, held: playNote(60 + Number(key.getAttribute("data-k"))) });
+  }
+
+  function liftKey(e) {
+    // A phone's browser lets sound start when a finger is lifted (not when it lands): the first note of a visit that
+    // began with a tap on a key sounds then.
+    if (e.type === "pointerup") sound();
+    const finger = fingers.get(e.pointerId);
+    if (!finger) return;
+    fingers.delete(e.pointerId);
+    finger.key.classList.remove("is-down");
+    if (e.type === "pointercancel") cutNote(finger.held);
   }
 
   function svg(name, attrs, text) {
@@ -714,9 +764,10 @@
         markLine(root, line);
         return;
       }
+      // The keys play as they are pressed (pressKey); a browser without pointer events plays them on the click.
       const key = e.target.closest(".sd-keys [data-k]");
       if (key && root.contains(key)) {
-        playNote(60 + Number(key.getAttribute("data-k")));
+        if (!window.PointerEvent) playNote(60 + Number(key.getAttribute("data-k")));
         return;
       }
       const el = e.target.closest("[data-action]");
@@ -782,6 +833,12 @@
       }
     });
     root.addEventListener("keydown", (e) => keyArrows(root, e));
+    const board = root.querySelector("[data-role='keyboard']");
+    if (board && window.PointerEvent) {
+      board.addEventListener("pointerdown", pressKey);
+      board.addEventListener("pointerup", liftKey);
+      board.addEventListener("pointercancel", liftKey);
+    }
     const sing = root.querySelector("#bhajanSing");
     if (sing) {
       sing.addEventListener("close", () => {
