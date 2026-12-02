@@ -113,8 +113,9 @@ function painter(on) {
   return { green: paint("32"), red: paint("31"), yellow: paint("33"), grey: paint("90"), bold: paint("1"), cyan: paint("36") };
 }
 
-// A question on the terminal; a hidden one shows nothing of what is typed.
-function ask(question, hidden) {
+// A question on the terminal; a hidden one shows nothing of what is typed. exact: the answer as typed (a password:
+// the site does not trim it either), else without spaces around it.
+function ask(question, hidden, exact) {
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     if (hidden) {
@@ -125,15 +126,15 @@ function ask(question, hidden) {
     rl.question(question, (answer) => {
       rl.close();
       if (hidden) process.stdout.write("\n");
-      resolve(answer.trim());
+      resolve(exact ? answer.replace(/[\r\n]+$/, "") : answer.trim());
     });
   });
 }
 
-async function needed(value, question, hidden, envName) {
+async function needed(value, question, hidden, envName, exact = false) {
   if (value) return value;
   if (!process.stdin.isTTY) throw new Stop(envName + " is not set (and there is no terminal to ask on).");
-  const answer = await ask(question, hidden);
+  const answer = await ask(question, hidden, exact);
   if (!answer) throw new Stop("Nothing given for " + envName + ".");
   return answer;
 }
@@ -336,7 +337,9 @@ async function signIn(ctx) {
   const formToken = (html.match(/name="_csrf" value="([^"]+)"/) || [])[1];
   if (!formToken) throw new Stop("The site's sign-in page has no form token (HTTP " + res.status + "): is " + site.base + " the Bhajan Planner?");
   res = await site.request("POST", "/admin-login", { form: { _csrf: formToken, username: ctx.user, password: ctx.pass, next: "/admin" } });
-  if (res.status === 401) throw new Stop("The site refused the username or password.");
+  if (res.status === 401) {
+    throw new Stop("The site refused the username or password. Each site has its own admin accounts (the development site, the live site and an app on this computer each keep theirs): check that this one signs in at " + site.base + "/admin-login.");
+  }
   if (res.status === 429) throw new Stop("Too many sign-in attempts from this address: the site waits 15 minutes.");
   if (res.status !== 200) throw new Stop("Signing in failed (HTTP " + res.status + ").");
   res = await site.request("GET", "/admin");
@@ -422,7 +425,7 @@ async function run(options) {
   ctx.key = await needed(options.key || process.env.YOUTUBE_API_KEY, "YouTube Data API key: ", true, "YOUTUBE_API_KEY");
   if (!ctx.dryRun) {
     ctx.user = await needed(options.user || process.env.BP_ADMIN_USER, "Admin username on the site: ", false, "BP_ADMIN_USER");
-    ctx.pass = await needed(options.pass || process.env.BP_ADMIN_PASS, "Password: ", true, "BP_ADMIN_PASS");
+    ctx.pass = await needed(options.pass || process.env.BP_ADMIN_PASS, "Password: ", true, "BP_ADMIN_PASS", true);
   }
 
   log(c.bold("Step 1 of 5: the bank"));

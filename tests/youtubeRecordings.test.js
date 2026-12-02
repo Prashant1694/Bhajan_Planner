@@ -484,7 +484,8 @@ test("the script, from start to end: says each bhajan's result, links the found 
     // What stops it, said plainly: a wrong key, a wrong password, no address.
     const stopped = (p) => p.then(() => "ran", (e) => e.message);
     assert.match(await stopped(run({ ...base, key: "wrong", refresh: true, dryRun: true, log: () => {} })), /^YouTube refused the key: check the YouTube Data API key \(YOUTUBE_API_KEY\)\.$/);
-    assert.match(await stopped(run({ ...base, pass: "not-the-password", log: () => {} })), /^The site refused the username or password\.$/);
+    assert.match(await stopped(run({ ...base, pass: "not-the-password", log: () => {} })), /^The site refused the username or password\. Each site has its own admin accounts .*: check that this one signs in at http:\/\/127\.0\.0\.1:\d+\/admin-login\.$/);
+    assert.match(await stopped(run({ ...base, pass: " AdminPass#12345 ", log: () => {} })), /^The site refused the username or password\./, "a password is sent as typed, spaces too");
     assert.match(await stopped(run({ ...base, site: "", log: () => {} })), /^Give the site's address with --site/);
   } finally {
     await MasterBhajan.update({ recording_url: null }, { where: { id: [655, 1201, 993, 1101] } });
