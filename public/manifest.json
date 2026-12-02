@@ -14,8 +14,8 @@
   ],
   "orientation": "any",
   "prefer_related_applications": false,
-  "theme_color": "#f7f3fe",
-  "background_color": "#f7f3fe",
+  "theme_color": "#0b0c1d",
+  "background_color": "#0b0c1d",
   "categories": [
     "lifestyle",
     "utilities"

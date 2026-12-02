@@ -111,20 +111,26 @@ test("Native Layer: Service Worker precache list has Sandhya's base sheet and na
 });
 
 // The browser bar takes the page's own background (Day; Night once the theme script runs), so on a phone the status
-// bar runs into the app bar (redesign R1): the manifest (installed app, splash) and every layout start with Day's.
-test("Native Layer: Manifest and meta theme-color are the Day page colour", () => {
+// bar runs into the app bar (redesign R1): every layout starts with Day's.
+// The manifest has Night's. Android's Chrome paints an installed app's bottom navigation bar (and, on Android 15 and
+// later, the window behind it) with the manifest's theme_color and background_color, copied once at install: the page
+// cannot change them, nor draw under that bar. So the bar matches the page by night and is the usual dark system bar
+// by day, instead of a white band under the Night pages.
+test("Native Layer: meta theme-color is the Day page colour, the manifest's is Night's", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(__dirname, "../public/manifest.json"), "utf8")
   );
   const devManifest = JSON.parse(fs.readFileSync(path.join(__dirname, "../public/manifest.dev.json"), "utf8"));
   const mainLayout = fs.readFileSync(path.join(__dirname, "../views/layouts/main.ejs"), "utf8");
   const tokens = fs.readFileSync(path.join(__dirname, "../public/css/sandhya/tokens.css"), "utf8");
-  const day = (tokens.match(/--sd-theme-color:\s*(#[0-9a-f]{6})/) || [])[1];
-  assert.strictEqual(day, (tokens.match(/--sd-bg:\s*(#[0-9a-f]{6})/) || [])[1], "the bar colour is the page colour");
+  const [day, night] = [...tokens.matchAll(/--sd-theme-color:\s*(#[0-9a-f]{6})/g)].map((m) => m[1]);
+  const [dayPage, nightPage] = [...tokens.matchAll(/--sd-bg:\s*(#[0-9a-f]{6})/g)].map((m) => m[1]);
+  assert.strictEqual(day, dayPage, "the bar colour is the page colour");
+  assert.strictEqual(night, nightPage, "the bar colour is the page colour");
 
   for (const m of [manifest, devManifest]) {
-    assert.strictEqual(m.theme_color, day);
-    assert.strictEqual(m.background_color, day);
+    assert.strictEqual(m.theme_color, night);
+    assert.strictEqual(m.background_color, night);
   }
   for (const rel of ["views/layouts/main.ejs", "views/app-shell.ejs", "views/layouts/sandhya.ejs"]) {
     const layout = fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
