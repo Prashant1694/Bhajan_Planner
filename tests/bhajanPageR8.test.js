@@ -141,3 +141,21 @@ test("the look: the tokens it uses, YouTube's least player size, the Sing view f
   assert.match(print, /\.sd-bhajan \.sd-mala \{\n  display: grid;\n  gap: 0\.4em;\n  padding: 22pt 20pt !important;\n  border: 2pt solid #c59929;/, "the words in a gold frame on paper");
   assert.match(print, /\.sd-bhajan-sheet,\n\.sd-sing \{\n  display: none !important;/);
 });
+
+// Found on the development site (2026-12-02): Jaya Sri Ganesha's stored words there have "[ Jaya Sri ... ]" on a line
+// of its own, which drew a bead with no words. A line that is only a mark or a count belongs to the line before it.
+test("a line that is only a repeat mark or a count joins the sung line before it", () => {
+  const ganesha = layoutLyrics("Jaya Sri Ganesha Vighna Nasha Gajanana\nVidya Buddhi Sarva Siddhi Suranjana\n [ Jaya Sri ... ]\nJaya Heramba Sri Jagadamba Nandana");
+  assert.equal(ganesha.lines, 3);
+  assert.deepEqual(ganesha.stanzas[0][1], { i: 1, refrain: false, parts: [{ text: "Vidya Buddhi Sarva Siddhi Suranjana" }], again: "Jaya Sri" });
+  assert.equal(ganesha.stanzas[0][2].i, 2);
+  // A count on its own line; a mark at the start of a stanza goes to the last line of the one before.
+  const counted = layoutLyrics("Om Namah Shivaya\n(3)\n\n[ Om Namah ... ]\nHara Hara");
+  assert.deepEqual(counted.stanzas[0][0], { i: 0, refrain: true, parts: [{ text: "Om Namah Shivaya" }, { times: 3 }], again: "Om Namah" });
+  assert.deepEqual(counted.stanzas[1], [{ i: 1, refrain: false, parts: [{ text: "Hara Hara" }], again: "" }]);
+  // The first stanza's first sung line is the refrain even after a note.
+  const noted = layoutLyrics("(slowly)\nSai Ram");
+  assert.deepEqual(noted.stanzas[0], [{ note: "slowly" }, { i: 0, refrain: true, parts: [{ text: "Sai Ram" }], again: "" }]);
+  // Nothing before it: a mark alone stays a line of its own.
+  assert.equal(layoutLyrics("[ Sai Ram ... ]\nSai Ram").lines, 2);
+});
