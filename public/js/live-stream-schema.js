@@ -1,17 +1,16 @@
 /**
- * Versioned storage formats for the studio, shared by the browser and the server (UMD):
- *   - Live console settings: presets (DB), the console state, and copies embedded in project manifests.
- *   - DAW project manifests: StudioProject rows (DB) and project.json on the SSD.
- * Every reader runs migrateStudioConfig / migrateDawProject, so data saved by older versions keeps loading
- * as the format evolves, and malformed values (NaN, strings, out-of-range numbers) never reach the DSP.
+ * The live console settings' versioned format, shared by the browser and the server (UMD): presets (DB), the
+ * console state, and the copy saved with each recording on the SSD. Every reader runs migrateStudioConfig, so
+ * settings saved by older versions keep loading as the format evolves, and malformed values (NaN, strings,
+ * out-of-range numbers) never reach the DSP.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("./live-stream-dsp"));
+    module.exports = factory();
   } else {
-    root.LiveStreamSchema = factory(root.LiveStreamDsp);
+    root.LiveStreamSchema = factory();
   }
-})(typeof globalThis !== "undefined" ? globalThis : self, function (Dsp) {
+})(typeof globalThis !== "undefined" ? globalThis : self, function () {
   "use strict";
 
   /* ------------------------------------------------------------------ helpers */
@@ -206,117 +205,6 @@
     return migrateStudioConfig(raw).config;
   }
 
-  /* -------------------------------------------------------- DAW project files */
-
-  // v1 = unversioned, v2 = schemaVersion "2.0", v3 = validated FX racks + embedded console config.
-  const DAW_PROJECT_VERSION = 4;
-
-  // Repairs one FX slot. Unknown plugin types are dropped (and reported) because they cannot be
-  // processed; known params with bad values fall back to the plugin default. Extra fields are kept.
-  function sanitizeFxSlot(slot, dropped) {
-    if (!isPlainObject(slot)) return null;
-    const def = Dsp && Dsp.FX_CATALOG ? Dsp.FX_CATALOG[slot.type] : null;
-    if (!def) {
-      dropped.push(String(slot.name || slot.type || "unknown plugin"));
-      return null;
-    }
-    const srcParams = isPlainObject(slot.params) ? slot.params : {};
-    const params = Object.assign({}, srcParams);
-    Object.keys(def.defaultParams).forEach((k) => {
-      const d = def.defaultParams[k];
-      const n = Number(srcParams[k]);
-      params[k] = isBlank(srcParams[k]) || !Number.isFinite(n) ? d : n;
-    });
-    return Object.assign({}, slot, {
-      type: def.type,
-      name: typeof slot.name === "string" && slot.name ? slot.name : def.name,
-      enabled: slot.enabled !== false,
-      wetDry: num(slot.wetDry, 100, 0, 100),
-      params
-    });
-  }
-
-  function sanitizeTrack(track, dropped) {
-    if (!isPlainObject(track)) return null;
-    const out = Object.assign({}, track);
-    if (!isBlank(track.gain)) out.gain = num(track.gain, 100, 0, 400);
-    if (!isBlank(track.pan)) out.pan = num(track.pan, 0, -100, 100);
-    if (Array.isArray(track.fxRack)) {
-      out.fxRack = track.fxRack.map((s) => sanitizeFxSlot(s, dropped)).filter(Boolean);
-    }
-    return sanitizeStrip(out);
-  }
-
-  const DAW_PROJECT_MIGRATIONS = {
-    // 1 -> 2: unversioned manifests had the same layout; only the version marker is added.
-    1: (m) => Object.assign({}, m),
-    // 2 -> 3: FX racks are validated below; console settings embedded by the recorder are versioned.
-    2: (m) => Object.assign({}, m),
-    // 3 -> 4: mixer routing (buses, sends, output routing, post-fader strip) and automation clips. A v3
-    // project has none of these; every track keeps playing straight into the master, as before.
-    3: (m) => Object.assign({}, m, {
-      buses: Array.isArray(m.buses) ? m.buses : [],
-      automationClips: Array.isArray(m.automationClips) ? m.automationClips : []
-    })
-  };
-
-  function sanitizeStrip(out) {
-    if (!isBlank(out.faderDb)) out.faderDb = num(out.faderDb, 0, -96, 12);
-    if (!isBlank(out.postPan)) out.postPan = num(out.postPan, 0, -100, 100);
-    if (!isBlank(out.stereoSeparation)) out.stereoSeparation = num(out.stereoSeparation, 0, -100, 100);
-    if (Array.isArray(out.sends)) {
-      out.sends = out.sends
-        .filter((s) => isPlainObject(s) && typeof s.to === "string" && s.to)
-        .map((s) => Object.assign({}, s, { levelDb: num(s.levelDb, -6, -96, 12), enabled: s.enabled !== false }));
-    }
-    return out;
-  }
-
-  function sanitizeAutomationClip(clip) {
-    if (!isPlainObject(clip) || !isPlainObject(clip.target)) return null;
-    if (typeof clip.target.ownerId !== "string" || typeof clip.target.param !== "string") return null;
-    const points = (Array.isArray(clip.points) ? clip.points : [])
-      .filter((p) => isPlainObject(p) && Number.isFinite(Number(p.t)) && Number.isFinite(Number(p.v)))
-      .map((p) => Object.assign({}, p, { t: Math.max(0, Number(p.t)), v: Number(p.v) }))
-      .sort((a, b) => a.t - b.t);
-    return Object.assign({}, clip, { enabled: clip.enabled !== false, points });
-  }
-
-  function dawVersionOf(manifest) {
-    if (!isPlainObject(manifest) || isBlank(manifest.schemaVersion)) return 1;
-    return versionOf(manifest);
-  }
-
-  function migrateDawProject(manifest) {
-    if (!isPlainObject(manifest)) {
-      return { manifest: null, fromVersion: 0, migrated: false, newerThanSupported: false, droppedPlugins: [] };
-    }
-    const fromVersion = dawVersionOf(manifest);
-    if (fromVersion > DAW_PROJECT_VERSION) {
-      return { manifest, fromVersion, migrated: false, newerThanSupported: true, droppedPlugins: [] };
-    }
-    let cur = manifest;
-    for (let v = fromVersion; v < DAW_PROJECT_VERSION; v += 1) {
-      if (DAW_PROJECT_MIGRATIONS[v]) cur = DAW_PROJECT_MIGRATIONS[v](cur);
-    }
-    // Validation runs on every load (also for current-version files), so damaged data is repaired.
-    const dropped = [];
-    const out = Object.assign({}, cur, { schemaVersion: DAW_PROJECT_VERSION });
-    if (Array.isArray(cur.tracks)) out.tracks = cur.tracks.map((t) => sanitizeTrack(t, dropped)).filter(Boolean);
-    if (isPlainObject(cur.masterTrack)) out.masterTrack = sanitizeTrack(cur.masterTrack, dropped);
-    out.buses = (Array.isArray(cur.buses) ? cur.buses : []).map((b) => sanitizeTrack(b, dropped)).filter(Boolean);
-    out.automationClips = (Array.isArray(cur.automationClips) ? cur.automationClips : []).map(sanitizeAutomationClip).filter(Boolean);
-    if (isPlainObject(cur.activeFxConfig)) out.activeFxConfig = normalizeStudioConfig(cur.activeFxConfig);
-    if (fromVersion < DAW_PROJECT_VERSION) out.migratedFromVersion = fromVersion;
-    return {
-      manifest: out,
-      fromVersion,
-      migrated: fromVersion < DAW_PROJECT_VERSION,
-      newerThanSupported: false,
-      droppedPlugins: dropped
-    };
-  }
-
   function newerVersionMessage(kind, version) {
     return `This ${kind} was saved by a newer version of Bhajan Planner Studio (format v${version}). ` +
       "Update the app to open it; it has not been changed.";
@@ -325,11 +213,8 @@
   return {
     STUDIO_CONFIG_VERSION,
     STUDIO_CONFIG_MAX_BYTES,
-    DAW_PROJECT_VERSION,
     normalizeStudioConfig,
     migrateStudioConfig,
-    migrateDawProject,
-    sanitizeFxSlot,
     newerVersionMessage
   };
 });

@@ -29,7 +29,7 @@ the server stay in `local_asio_bridge.py` (ASIO workers re-launch that file by p
 | 2 | Version + capabilities in the hello, capture stats in `input-levels` and `pong`. |
 | 3 | Bit-exact stem recording in the bridge and the recordings-folder storage channel (`?mode=storage`); `storage` and `recording` in the hello, `recording` in the capture stats; origin check. |
 
-- Additive fields and capabilities don't change the version (`vst3`, `hash`, `capture-on-demand` and `shutdown` were added to the capabilities that way). Bump `PROTOCOL_VERSION` (Python) and `BRIDGE_PROTOCOL_VERSION`
+- Additive fields and capabilities don't change the version (`hash`, `capture-on-demand` and `shutdown` were added to the capabilities that way; `vst3`, the plugin host of the studio's former DAW, was removed the same way on 2026-12-04). Bump `PROTOCOL_VERSION` (Python) and `BRIDGE_PROTOCOL_VERSION`
   (JS) together when the contract changes in a way the other side must know about; a test fails if they
   differ.
 - The studio warns once per bridge version: an older bridge asks you to update the script (git pull and
@@ -54,8 +54,7 @@ restarts. The bridge listens on `127.0.0.1` only: `--host` with any other addres
 **Slow connections and long requests** (bridge 2026.11.30.3). Each capture or monitor connection has a queue of
 its own, sent in order by a task of its own: one connection that cannot keep up no longer holds up the others'
 audio. A connection whose oldest waiting message is 2 s old (or that has 16 MB waiting) is closed, and the studio
-connects again. On the storage connection, requests that can take long (`choose-folder`, `vst3-editor`,
-`vst3-scan`, `vst3-add-folder`, `vst3-describe`, `hash`, `copy`) run beside the others, so their answers can come
+connects again. On the storage connection, requests that can take long (`choose-folder`, `hash`, `copy`) run beside the others, so their answers can come
 after the answers of later requests: every answer carries its request `id`. File writes and reads keep their order.
 
 **Reconnecting** (the studio). A capture, monitor or storage connection that drops is opened again by the studio
@@ -184,8 +183,10 @@ CH2 blocks of the capture callback (the same samples that go into the BPAS packe
 - **Fingerprinted**: the writer keeps a SHA-256 of each stem's PCM as it writes it (`pcmSha256` in
   `bridge-recording.json` and in the `record-stop` answer's `files`). At Stop the studio asks the bridge to
   hash the files on disk (`hash`) and compares: equal means the stems hold exactly what was captured.
-- The browser writes everything else of the session into the same folder: `project.json`, the live stream
-  copy `Live_Reference.mp3`, waveform caches, the DAW project and the rendered final master.
+- The browser writes everything else of the session into the same folder: `project.json` (with the markers
+  taken live), the live stream copy `Live_Reference.mp3`, the markers CSV and `session-journal.json`. The stems
+  are edited in the user's own DAW; the final MP3 is published from the studio's Publish tab and never stored
+  here by the studio.
 
 **Requests** (text, studio -> bridge): `{"type": "req", "id": n, "op": ..., ...}`, answered by
 `{"type": "res", "id": n, "ok": true|false, ...}` (`error` and `code` when not ok: `not_found`,
@@ -206,7 +207,7 @@ relative to the root (letters, digits, `space _ . ( ) -`; nothing can leave the 
 | `choose-folder` | | opens the folder dialog on the laptop; `changed`, `storage` |
 | `trash` | `path` = `Recordings/<date>/<uid>` | the studio's "Delete": moves the session to `Deleted/<date>/<uid>` (then `_2`, `_3`, ...) in one rename, nothing is erased; `path` of the new place. Never the folder being recorded (`busy`). Capability `trash` |
 | `adopt-swaps` | `path` = a `<stem>.parts` folder | crash recovery of browser-written stems: a `<part>.<random>.bpswap` (a part that was still open when the page died) whose part is missing or shorter becomes the part; `adopted`. Capability `adopt-swaps` |
-| `shutdown` | | the bridge stops (`stopping: true`). Capability `shutdown`; only for a connection **without an Origin header** (a program on this laptop: the launcher), never while it records or a VST3 render runs (`forbidden` / `busy`) |
+| `shutdown` | | the bridge stops (`stopping: true`). Capability `shutdown`; only for a connection **without an Origin header** (a program on this laptop: the launcher), never while it records (`forbidden` / `busy`) |
 
 **Binary frames**: `BPFR` | u32 id | bytes (read reply); `BPFW` | u32 id | u32 json length | `{"path", "offset"}` |
 bytes (write, answered with `res`). The studio's folder handles (`live-stream-bridge-storage.js`) write to a
@@ -226,39 +227,3 @@ browser's own file streams.
 (seed 0x2545F491) at about -18 dBFS, exact 16-bit values paced in real time. Tests regenerate it and compare
 every recorded sample.
 
-## VST3 plugins
-
-The bridge can host VST3 plugins for the DAW (capability `vst3`). It needs the `pedalboard` package in the
-bridge's Python (`pip install pedalboard`); without it everything else works and `vst3-status` says why
-plugins are unavailable.
-
-- **One process per plugin.** Each plugin is loaded in a worker process (`bp_bridge/vst3_worker.py`). A
-  plugin that crashes or stops answering (120 s per chunk) only ends its own session; the bridge and any
-  recording carry on. At most 8 sessions; one idle for 5 minutes is closed.
-- **Which files may load.** Only `.vst3` plugins inside the standard folders
-  (`%CommonProgramFiles%\VST3`, `%LOCALAPPDATA%\Programs\Common\VST3`) or a folder added with
-  `vst3-add-folder`, which opens a folder dialog of its own on the laptop and is remembered in the bridge
-  config (`vst3Dirs`). A page cannot name an arbitrary file. A plugin folder never overlaps the recordings
-  folder (which pages can write to): such a folder is refused, an older one that came to overlap it is left
-  out, no plugin inside the recordings folder ever loads, and a recordings folder that overlaps a plugin
-  folder is refused too.
-- **State.** `state` is the plugin's complete saved state, base64; `params` is `{parameter id: 0..1}`
-  applied on top. The DAW stores both in the rack slot, so a project reopens with the plugin as it was.
-
-Requests on the storage channel (`?mode=storage`), same `req` / `res` shape as above; error codes
-`unavailable`, `forbidden`, `busy`, `closed`, `crashed`, `timeout`, `plugin`, `invalid`:
-
-| `op` | Fields | Answer |
-|---|---|---|
-| `vst3-status` | | `vst3 {available, reason, folders, sessions}` (also in the storage hello) |
-| `vst3-scan` | | `plugins [{path, name}]` |
-| `vst3-add-folder` | | folder dialog on the laptop; `changed`, `vst3` |
-| `vst3-describe` | `path`, `state?`, `params?`, `pluginName?` | `plugin {name, manufacturer, version, isEffect, latencySamples, parameters [{id, name, value, text, units}], state}` |
-| `vst3-editor` | same | opens the plugin's own window on the laptop; answers with `plugin` when it is closed |
-| `vst3-open` | same + `sampleRate`, `channels` | `session`, `plugin` |
-| `vst3-close` | `session` | `closed` |
-
-**Audio**: `BPFW` | u32 id | u32 json length | `{"op": "vst3-process", "session", "last"}` | interleaved
-float32 frames (at most 64 MB), answered by `BPFR` | u32 id | interleaved float32. A plugin with latency
-returns fewer frames than it was given until the chunk marked `last`, which flushes the rest: the total
-returned equals the total sent and is aligned with the input (the plugin's latency is already removed).

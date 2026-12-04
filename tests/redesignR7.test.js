@@ -236,28 +236,14 @@ test("R7.5: a pause by the phone itself (a call) shows as paused; an element tha
   assert.equal(stuck.t.playsThrough(), "webaudio", "Web Audio from then on");
 });
 
-test("R7.6: the studio's finishing row guides through Verify, Mix, Render, Preview, Upload and presses nothing", () => {
+// R7.6's finishing row (Verify, Mix, Render, Preview, Upload) guided through the studio's DAW; the DAW was removed
+// (2026-12-04: the stems are edited in the user's own DAW) and Publish numbers its own steps, 1 to 4.
+test("R7.6 (replaced): Publish numbers its steps, from the final MP3 to Cloudflare, and the old row is gone", () => {
   const view = read("views/admin-live-stream.ejs");
-  const at = view.indexOf('<ol class="ls-finish-row" id="lsFinishRow">');
-  assert.ok(at > view.indexOf('id="lsDawMasterExportDockWrap"'), "in the DAW's master export dock");
-  const steps = [...view.slice(at, view.indexOf("</ol>", at)).matchAll(/data-finish-step="([a-z]+)"><span class="ls-finish-num" aria-hidden="true">(\d)<\/span><span class="ls-finish-name">([A-Za-z]+)<\/span>/g)];
-  assert.deepEqual(steps.map((m) => m[3]), ["Verify", "Mix", "Render", "Preview", "Upload"]);
-  assert.match(view, /<nav class="ls-finish" aria-label="Finishing the session">/);
-  assert.match(view, /<p class="ls-finish-armed" id="lsFinishArmed" aria-live="polite"><\/p>/);
-  assert.match(view, /<script src="\/js\/live-stream-finish-row\.js\?v=\d+"><\/script>/);
-
-  // A guide only: the two taps it makes are on tabs (the console, then its R2 panel); never Upload or any step's own
-  // control, and no network.
-  const src = read("public/js/live-stream-finish-row.js");
-  const clicks = [...src.matchAll(/(\w+)\.click\(\)/g)].map((m) => m[1]);
-  assert.deepEqual(clicks, ["live", "r2"]);
-  assert.match(src, /var live = \$\("lsTabLiveBtn"\);/);
-  assert.match(src, /var r2 = document\.querySelector\('\[data-rec-tab-btn="r2"\]'\);/);
-  assert.doesNotMatch(src, /fetch\(|XMLHttpRequest|sendBeacon|dispatchEvent|\.onclick|publish\(/);
-  // The studio tells it when the final mix has gone up, after its own success steps.
-  const studio = read("public/js/live-stream-studio.js");
-  assert.match(studio, /markExportedClean\(\);\s*\}\s*\/\/[^\n]*\n\s*window\.dispatchEvent\(new CustomEvent\("ls:final-mix-published"\)\);/);
-  assert.doesNotMatch(read("public/css/live-stream-studio.css"), /!important/);
+  const titles = [...view.matchAll(/<span>(\d) · ([^<]+)/g)].map((m) => `${m[1]} ${m[2]}`);
+  assert.deepEqual(titles, ["1 The final recording", "2 Put a marker where each bhajan begins", "3 Bhajan markers (", "4 Publish to Cloudflare"]);
+  assert.doesNotMatch(view, /ls-finish|live-stream-finish-row/);
+  assert.ok(!fs.existsSync(path.join(__dirname, "..", "public", "js", "live-stream-finish-row.js")));
 });
 
 // R7.8 (the user, 2026-12-01): the launch screen's animation whenever a page takes time to load, coming and going with

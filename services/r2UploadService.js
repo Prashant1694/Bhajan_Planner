@@ -8,7 +8,6 @@ const sequelize = require("../config/database");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
-const StudioProject = require("../models/StudioProject");
 const ActivityLog = require("../models/ActivityLog");
 const audioStorageService = require("./audioStorageService");
 const notificationService = require("./notificationService");
@@ -303,8 +302,8 @@ async function abortUpload(input) {
 
 /**
  * Records a published final master for a session date: upserts SessionAudio (idempotent on retry),
- * replaces / preserves the bhajan timestamps (linked to the plan by submission_id), keeps the StudioProject
- * revision history, logs the activity and optionally notifies devotees.
+ * replaces / preserves the bhajan timestamps (linked to the plan by submission_id), logs the activity and
+ * optionally notifies devotees.
  */
 async function publishSessionAudio(input, ctx) {
   const {
@@ -318,10 +317,8 @@ async function publishSessionAudio(input, ctx) {
     notify_devotees,
     timestamps,
     clear_timestamps,
-    project_uid,
     checksum_sha256,
-    artifact_role,
-    r2_keys
+    artifact_role
   } = input || {};
 
   const cleanDate = session_date ? String(session_date).trim() : "";
@@ -528,66 +525,6 @@ async function publishSessionAudio(input, ctx) {
   });
   const { existingBefore, audio, idempotentRetry, createdTimestamps, preservedTimestamps } = outcome;
 
-  let revisionsCount = 0;
-  if (project_uid) {
-    const cleanUid = String(project_uid).trim();
-    const linkedProj = await StudioProject.findOne({ where: { project_uid: cleanUid } }).catch(() => null);
-    if (linkedProj) {
-      let existingKeys = {};
-      try {
-        existingKeys = linkedProj.r2_keys_json ? JSON.parse(linkedProj.r2_keys_json) : {};
-      } catch {
-        existingKeys = {};
-      }
-      const mergedKeys = Object.assign(
-        {},
-        existingKeys,
-        r2_keys && typeof r2_keys === "object" ? r2_keys : {}
-      );
-      if (cleanKey) {
-        if (role === "live_ref") mergedKeys.live_ref_key = cleanKey;
-        else if (role === "final_master") mergedKeys.final_master_key = cleanKey;
-        mergedKeys.latest_key = cleanKey;
-        mergedKeys.latest_url = resolvedUrl;
-      }
-      const prevRevisions = Array.isArray(mergedKeys.revisions) ? mergedKeys.revisions : [];
-      const revSig = `${role}::${cleanKey || resolvedUrl}::${cleanChecksum || ""}`;
-      const alreadyRecorded = prevRevisions.some(
-        (r) => `${r.artifact_role || ""}::${r.key || r.url || ""}::${r.checksum_sha256 || ""}` === revSig
-      );
-      if (!alreadyRecorded) {
-        prevRevisions.push({
-          artifact_role: role,
-          key: cleanKey,
-          url: resolvedUrl,
-          duration_seconds: cleanDuration,
-          file_size_bytes: cleanSize,
-          checksum_sha256: cleanChecksum,
-          published_at: new Date().toISOString()
-        });
-      }
-      mergedKeys.revisions = prevRevisions.slice(-25);
-      revisionsCount = mergedKeys.revisions.length;
-
-      const projectUpdate = {
-        publication_status: "published",
-        title: cleanTitle,
-        r2_keys_json: JSON.stringify(mergedKeys),
-        updated_at: new Date()
-      };
-      if (cleanChecksum) projectUpdate.checksum_sha256 = cleanChecksum;
-      await linkedProj.update(projectUpdate).catch(() => { });
-    } else {
-      await StudioProject.update(
-        {
-          publication_status: "published",
-          updated_at: new Date()
-        },
-        { where: { project_uid: cleanUid } }
-      ).catch(() => { });
-    }
-  }
-
   try {
     await ActivityLog.create({
       action: "LIVE_STUDIO_PUBLISH_AUDIO",
@@ -626,7 +563,6 @@ async function publishSessionAudio(input, ctx) {
     idempotentRetry,
     replaced: Boolean(existingBefore && existingBefore.audio_url && existingBefore.audio_url !== resolvedUrl),
     preservedTimestamps,
-    revisionsCount,
     artifactRole: role,
     audio: {
       id: audio.id,

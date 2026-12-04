@@ -112,7 +112,6 @@ test("P7.12: Cancel stops the upload at once; the parts sent stay for the next U
   const Up = freshUploads();
   const store = await journalStore();
   const file = masterFile(41); // 6 parts of 8 MB
-  await store.update((j, c) => J.recordRender(j, { file: file.name, format: { id: "flac_24" }, bytes: file.size, sha256: "ab".repeat(32) }, c));
   const cloud = fakeCloud(() => 1500);
   await withFakes(cloud, async () => {
     const ctl = new AbortController();

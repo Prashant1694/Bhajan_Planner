@@ -41,11 +41,8 @@
     // The bridge's recordings folder (a BridgeDirectoryHandle) while the local audio bridge is connected.
     let bridgeRootHandle = null;
     let bridgeStorageInfo = null;
-    // Two separate session folders: a recording writes only into its own (recordingState.targetDir), and
-    // the DAW and the studio's session tools work on the session that is open (dawSession). One shared
-    // handle once let a recording's files land in the session the DAW had open, and the DAW's renders in
-    // the folder being recorded.
-    let dawSession = null; // { sessionDate, sessionUid, dir }
+    // A recording writes only into its own folder (recordingState.targetDir). (A shared "open session" handle
+    // once let a recording's files land in the session the studio's former DAW had open.)
     let lastRecordedSession = null; // the recording that stopped last: { sessionDate, sessionUid, dir }
     let testOpfsRootOverride = null;
     let persistRequested = false;
@@ -628,21 +625,15 @@
       }
     }
 
-    // The folder the DAW and the studio's session tools work in: the open session, else the chosen folder.
-    function workDir() {
-      return (dawSession && dawSession.dir) || selectedDirHandle;
-    }
-
     function sameSession(a, sessionDate, sessionUid) {
       return Boolean(a && a.sessionUid === sessionUid && (!sessionDate || !a.sessionDate || a.sessionDate === sessionDate));
     }
 
-    // A session's folder by date and id (never created): the recording's own, the open one, the one just
-    // recorded, else looked up in the recordings folders.
+    // A session's folder by date and id (never created): the recording's own, the one just recorded, else
+    // looked up in the recordings folders.
     async function findSessionDir(sessionDate, sessionUid) {
       if (!sessionUid) return null;
       if (recordingState && recordingState.targetDir && sameSession(recordingState, sessionDate, sessionUid)) return recordingState.targetDir;
-      if (dawSession && sameSession(dawSession, sessionDate, sessionUid)) return dawSession.dir;
       if (lastRecordedSession && lastRecordedSession.dir && sameSession(lastRecordedSession, sessionDate, sessionUid)) return lastRecordedSession.dir;
       if (!sessionDate) return null;
       for (const { root } of await getVaultRoots()) {
@@ -667,125 +658,6 @@
       } catch (err) {
         console.warn("[LiveRecorder] Could not write session artifact:", filename, err.message);
         return false;
-      }
-    }
-
-    async function writeFileInSessionDir(filename, content) {
-      return writeFileIn(workDir(), filename, content);
-    }
-
-    /**
-     * The session the DAW works on from now on (its renders, project, journal and caches go there). The
-     * session being recorded cannot be opened: its files are still being written.
-     */
-    async function openSessionForEditing(sessionDate, sessionUid) {
-      if (isSessionBeingRecorded(sessionDate, sessionUid)) {
-        throw new Error("This session is being recorded right now. Open it after Stop Recording.");
-      }
-      const dir = await findSessionDir(sessionDate, sessionUid);
-      if (!dir) throw new Error(`Recording ${sessionDate}/${sessionUid} was not found.`);
-      dawSession = { sessionDate, sessionUid, dir };
-      lastSessionUid = sessionUid;
-      return { sessionDate, sessionUid };
-    }
-
-    function getOpenSession() {
-      return dawSession ? { sessionDate: dawSession.sessionDate, sessionUid: dawSession.sessionUid } : null;
-    }
-
-    // The DAW works on something without a session folder (a recording kept in memory only).
-    function closeSession() {
-      dawSession = null;
-    }
-
-    // opts.lazy: read on demand when the folder allows it (the bridge's), as the stems always are.
-    // opts.sessionDate / opts.sessionUid: read from that session instead of the open one.
-    async function readFileFromSessionDir(filename, opts = {}) {
-      const dir = opts.sessionUid ? await findSessionDir(opts.sessionDate, opts.sessionUid) : workDir();
-      if (!dir || typeof dir.getFileHandle !== "function") return null;
-      try {
-        const fh = await dir.getFileHandle(filename, { create: false });
-        return /^Ch[12]_.*_DRY\.wav$/i.test(filename) || opts.lazy ? await openStemFile(fh) : await fh.getFile();
-      } catch (_) { }
-      // A later take of a broadcast lives in a folder of its own; the stream copy is in the first take's.
-      if (filename === LIVE_COPY_FILENAME && !opts.noLink) {
-        const manifest = await readVaultJsonSafe(dir, "project.json");
-        const link = manifest && manifest.liveReferenceSession;
-        if (link && link.sessionUid && link.sessionUid !== opts.sessionUid) {
-          return readFileFromSessionDir(filename, { lazy: opts.lazy, sessionDate: link.sessionDate, sessionUid: link.sessionUid, noLink: true });
-        }
-      }
-      return null;
-    }
-
-    /**
-     * Writes a session file piece by piece (a long master is too big to build in memory first):
-     * { write(bytes), close() -> the file (read on demand for the bridge's folder), abort() }, or null when
-     * there is no session folder. The file appears only on close().
-     */
-    async function removeArtifactFile(filename) {
-      const dir = workDir();
-      if (!dir || typeof dir.removeEntry !== "function") return false;
-      try {
-        await dir.removeEntry(filename);
-        return true;
-      } catch (_) {
-        return false;
-      }
-    }
-
-    async function openArtifactWriter(filename) {
-      const dir = workDir();
-      if (!dir || typeof dir.getFileHandle !== "function") return null;
-      const fh = await dir.getFileHandle(filename, { create: true });
-      const wr = await fh.createWritable();
-      return {
-        write: (data) => wr.write(data),
-        // Overwrites bytes written earlier (a header whose sizes are known only at the end), then carries on
-        // at endPosition.
-        writeAt: async (position, data, endPosition) => {
-          await wr.write({ type: "write", position, data });
-          await wr.seek(endPosition);
-        },
-        close: async () => {
-          await wr.close();
-          return typeof fh.getLazyFile === "function" ? fh.getLazyFile() : fh.getFile();
-        },
-        abort: async () => {
-          try {
-            await wr.abort();
-          } catch (_) { }
-        }
-      };
-    }
-
-    async function saveWaveformCache(cacheKey, cacheObj) {
-      const dir = workDir();
-      if (!dir || typeof dir.getDirectoryHandle !== "function") return false;
-      try {
-        const cacheDir = await dir.getDirectoryHandle("waveform-cache", { create: true });
-        const safeKey = String(cacheKey || "stems").replace(/[^a-zA-Z0-9._-]/g, "_") + ".json";
-        const fh = await cacheDir.getFileHandle(safeKey, { create: true });
-        const wr = await fh.createWritable();
-        await wr.write(JSON.stringify(cacheObj));
-        await wr.close();
-        return true;
-      } catch (_) {
-        return false;
-      }
-    }
-
-    async function loadWaveformCache(cacheKey) {
-      const dir = workDir();
-      if (!dir || typeof dir.getDirectoryHandle !== "function") return null;
-      try {
-        const cacheDir = await dir.getDirectoryHandle("waveform-cache", { create: false });
-        const safeKey = String(cacheKey || "stems").replace(/[^a-zA-Z0-9._-]/g, "_") + ".json";
-        const fh = await cacheDir.getFileHandle(safeKey, { create: false });
-        const file = await fh.getFile();
-        return JSON.parse(await file.text());
-      } catch (_) {
-        return null;
       }
     }
 
@@ -1058,7 +930,7 @@
           if (recordingState !== st || !st.active) return;
           enqueueWrite(async () => {
             if (recordingState !== st) return;
-            // Into the recording's own folder, whatever session the DAW has open.
+            // Into the recording's own folder.
             await writeFileIn(
               st.targetDir,
               "project.checkpoint.json",
@@ -1364,7 +1236,7 @@
       let dryCh1File = null;
       let dryCh2File = null;
       if (st.externalStems && st.targetDir) {
-        // The bridge has closed its stems (record-stop) before this runs: read them for the DAW.
+        // The bridge has closed its stems (record-stop) before this runs: read them for the stem check.
         dryCh1File = st.recordDryCh1 ? await readFileIn(st.targetDir, st.ch1Filename) : null;
         dryCh2File = st.recordDryCh2 ? await readFileIn(st.targetDir, st.ch2Filename) : null;
         if (st.recordDryCh1 && !dryCh1File) {
@@ -1546,7 +1418,7 @@
     }
 
     // Stems in the bridge's folder are opened without copying them into the browser (a two-hour stem is a
-    // gigabyte): the DAW reads them in slices. Raw stems are never uploaded, so nothing needs a real Blob
+    // gigabyte): the stem check reads them in slices. Raw stems are never uploaded, so nothing needs a real Blob
     // except a download link, which asks for one (toBlob) when clicked.
     async function openStemFile(fh) {
       return typeof fh.getLazyFile === "function" ? fh.getLazyFile() : fh.getFile();
@@ -1603,9 +1475,8 @@
       return Array.isArray(manifest.markers) ? manifest.markers : [];
     }
 
-    // ---- Session journal (Phase 8): one store per session, shared by the studio and the DAW ----------
-    // Keyed by date and id (not by "the folder that is open"): the studio finishing a recording and the
-    // DAW editing another session each get their own session's journal.
+    // ---- Session journal (Phase 8): one store per session ---------------------------------------------------
+    // Keyed by date and id (not by "the folder that is open"): each session has its own journal.
     const journalCache = new Map(); // "date/uid" -> { store, problems, existed }
     let lastJournalKey = null;
     function journalIo(dir) {
@@ -1630,8 +1501,8 @@
     }
 
     /**
-     * The journal of a session: meta.sessionDate + meta.sessionUid name it (a recording just made), else it
-     * is the session open in the DAW. A LiveStreamSessionJournal store, or null without a session folder.
+     * The journal of a session: meta.sessionDate + meta.sessionUid name it (a recording just made). A
+     * LiveStreamSessionJournal store, or null without one or without a session folder.
      */
     async function sessionJournal(meta = {}) {
       const J = window.LiveStreamSessionJournal;
@@ -1642,11 +1513,9 @@
       if (sessionUid) {
         dir = await findSessionDir(sessionDate, sessionUid);
         if (!sessionDate) {
-          const known = [recordingState, dawSession, lastRecordedSession].find((s) => sameSession(s, null, sessionUid));
+          const known = [recordingState, lastRecordedSession].find((s) => sameSession(s, null, sessionUid));
           sessionDate = known ? known.sessionDate : null;
         }
-      } else if (dawSession) {
-        ({ sessionDate, sessionUid, dir } = dawSession);
       }
       if (!dir || typeof dir.getFileHandle !== "function") return null;
       const key = `${sessionDate || ""}/${sessionUid || ""}`;
@@ -1822,10 +1691,10 @@
       }
     }
 
-    // opts.open === false: only read it (a download), without making it the session the DAW works on.
-    async function loadVaultSession(sessionDate, sessionUid, overrideRoot, opts = {}) {
-      const open = opts.open !== false;
-      if (open && isSessionBeingRecorded(sessionDate, sessionUid)) {
+    // Reads a recorded session (its stems for "Save Stems", its markers); nothing in it changes but a crashed
+    // stem's header. The session being recorded is not read: its files are still being written.
+    async function loadVaultSession(sessionDate, sessionUid, overrideRoot) {
+      if (isSessionBeingRecorded(sessionDate, sessionUid)) {
         throw new Error("This session is being recorded right now. Open it after Stop Recording.");
       }
       let sessDir = null;
@@ -1846,10 +1715,6 @@
             ? `Recording ${sessionDate}/${sessionUid} was not found in the SSD folder or the default vault.`
             : "No recordings directory found in the SSD folder or the default vault."
         );
-      }
-      if (open) {
-        dawSession = { sessionDate, sessionUid, dir: sessDir };
-        lastSessionUid = sessionUid;
       }
       try {
         await recoverSessionFiles(sessDir, sessionUid);
@@ -1977,7 +1842,6 @@
         } catch (_) { }
       }
       if (!found) return false;
-      if (dawSession && sameSession(dawSession, sessionDate, sessionUid)) dawSession = null;
       journalCache.delete(`${sessionDate}/${sessionUid}`);
       // The bridge moves the folder on the laptop's disk in one step.
       if (found.root.isBridgeStorage && typeof found.root.trashSession === "function") {
@@ -2022,20 +1886,10 @@
       getStats,
       getDiskEstimate,
       buildStructuredR2Key: Uploads.buildStructuredR2Key,
-      writeFileInSessionDir,
-      saveArtifactFile: writeFileInSessionDir,
-      openSessionForEditing,
-      getOpenSession,
-      closeSession,
       planTake,
       noteFreeSpace,
       sessionJournal,
       sessionJournalProblems,
-      openArtifactWriter,
-      removeArtifactFile,
-      readFileFromSessionDir,
-      saveWaveformCache,
-      loadWaveformCache,
       getPendingUploads: Uploads.getPendingUploads,
       computeSha256Hex: Uploads.computeSha256Hex,
       startRecording,

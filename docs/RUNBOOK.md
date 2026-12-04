@@ -58,4 +58,4 @@ Secrets never go into the repository (it is public). `.env` is for a local copy 
 The audio bridge runs on the studio laptop, not on Railway: one-time setup with
 `scripts\setup-bridge-launcher.cmd` (per Windows user, no administrator rights). Python 3.9 or later; on
 Windows it needs nothing else, and `python -m pip install -r scripts/requirements.txt` adds the optional extras
-(faster stem writing, VST3 effects). Its protocol is described in [bridge-protocol.md](bridge-protocol.md).
+(faster stem writing). Its protocol is described in [bridge-protocol.md](bridge-protocol.md).

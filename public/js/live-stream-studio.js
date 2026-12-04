@@ -41,10 +41,7 @@
   let presets = Array.isArray(boot.presets) ? boot.presets.slice() : [];
   let streamState = boot.streamState || { isLive: false, listenerCount: 0 };
   let bhajansList = Array.isArray(boot.bhajans) ? boot.bhajans.slice() : [];
-  let bhajansListDate = boot.sessionDate || "";
   let unexportedRecordingGuard = false;
-  // The final mix's upload in progress: its Cancel (audit P7.12).
-  let r2UploadAbort = null;
   let refreshGuardOpen = false;
   let bypassUnloadOnce = false;
   let pendingGuardAction = null;
@@ -188,12 +185,10 @@
   let backupDownloadUrl = null;
   let eventSource = null;
 
-  // Milestone 1: Multitrack SSD Recording, Auto-Timestamps & Cloudflare R2 Publish
+  // SSD recording and the bhajan markers taken while it runs ("Set Live"). The final MP3 is published from the
+  // Publish module (public/js/live-stream-publish.js).
   let capturedTimestamps = [];
   let lastRecordedResult = null;
-  let customPublishFile = null;
-  let publishDurationSec = 0;
-  let customPublishMeta = {}; // from the DAW render: quality gate, checksum, whether the file is in the session folder
   let recStatsTimer = null;
   // Stop Recording is running: the bridge reporting "idle" meanwhile is that stop, not one by itself.
   let stoppingRecording = false;
@@ -398,22 +393,6 @@
     }
   }
 
-  // Opens a recording in the DAW; the button that asked waits (disabled) until it is open, and a failure is said
-  // instead of lost (audit P7.2).
-  async function openRecordingInDaw(recResult, btn) {
-    const daw = window.LiveStudioDaw;
-    if (!daw || typeof daw.openFromRecording !== "function") return false;
-    if (btn) btn.disabled = true;
-    try {
-      return await daw.openFromRecording(recResult);
-    } catch (err) {
-      showStudioMessage("Could not open the recording in the DAW: " + (err && err.message ? err.message : err), true);
-      return false;
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-
   function buildImpulseResponse(ctx, seconds) {
     return Graph.buildReverbImpulse(ctx, activeConfig.reverb || {}, seconds, customReverbIrBuffer);
   }
@@ -508,7 +487,7 @@
     return Graph.resolvePinIndicesForRoute(spec);
   }
 
-  // Raw per-pin audio (BPMC) from the bridge -> multichannel subscribers (pin meters, DAW input).
+  // Raw per-pin audio (BPMC) from the bridge -> multichannel subscribers (none now: the tap stays off).
   function dispatchBpmcBinaryPacket(buf) {
     const pkt = BridgeProto.parseBridgePacket(buf);
     if (!pkt || pkt.kind !== "bpmc") return false;
@@ -526,19 +505,6 @@
       } catch (_) { }
     });
     return true;
-  }
-
-  function syncBridgeMultichannelTap() {
-    const enabled = rawMcSubscribers.size > 0;
-    const msg = JSON.stringify({ type: "set-multichannel-tap", enabled });
-    if (asioSocket && asioSocket.readyState === 1) {
-      try { asioSocket.send(msg); } catch (_) { }
-    }
-    if (bridgeMonitorSocket && bridgeMonitorSocket.readyState === 1) {
-      try { bridgeMonitorSocket.send(msg); } catch (_) { }
-    } else if (enabled) {
-      connectPassiveBridgeMonitor();
-    }
   }
 
   function updateSelectorLiveOptionLabels(sel, forceUpdate) {
@@ -1020,7 +986,7 @@
     }
   }
 
-  // The DAW reaches the bridge through this (VST3 hosting): the open storage connection, or null.
+  // The open storage connection to the bridge, or null; and whether the live input bypasses this page.
   window.LiveStudioBridgeLink = {
     storage: () => (bridgeStorage && bridgeStorage.isOpen() ? bridgeStorage : null),
     // True while the live input's audio bypasses this page's main thread (see openBridgeInputSocket).
@@ -1029,7 +995,7 @@
 
   /**
    * The bridge's live-input socket. It runs in a worker (live-stream-bridge-socket-worker.js), which hands
-   * the audio straight to the input worklet, so a long task on this page (a DAW render, loading a session,
+   * the audio straight to the input worklet, so a long task on this page (decoding the final MP3 in Publish,
    * a background tab) cannot starve the live stream or the monitor. The object returned behaves like a
    * WebSocket for the rest of this file, plus attachPcmPort(node, channels). Without workers it is a plain
    * WebSocket, and the page forwards the audio itself as before.
@@ -2205,7 +2171,7 @@
 
   // ---- Live meters (audit P7.4) ----
   // 30 times a second while the live console shows (it ran at the display's rate, 60 to 144 times a second, also on
-  // the DAW tab). On the DAW tab only the input pins are measured, 4 times a second, and only while the DAW's
+  // the other tab). On the Publish tab only the input pins are measured, 4 times a second, and only while an input
   // Detect listens to them. The bars move by transform, and a value is written only when it changes.
   const METER_FRAME_MS = 1000 / 30;
   const METER_HIDDEN_FRAME_MS = 250;
@@ -2223,7 +2189,7 @@
 
   function livePaneShown() {
     const pane = $("lsTabLivePane");
-    return !pane || pane.style.display !== "none";
+    return !pane || !pane.classList.contains("ls-is-hidden");
   }
 
   // A level bar: the fill is the unlit part of the lit scale (over its top, or its right end), shrunk as the
@@ -2711,11 +2677,11 @@
     await audioCtx.audioWorklet.addModule("/js/live-stream-dsp.js?v=7.7");
     // The FX core brings the live loudness target; the console still works if it fails to load.
     try {
-      await audioCtx.audioWorklet.addModule("/js/live-stream-fx-core.js?v=1.2");
+      await audioCtx.audioWorklet.addModule("/js/live-stream-fx-core.js?v=1.3");
     } catch (err) {
       console.warn("[Studio] FX core did not load in the audio thread; live loudness target unavailable.", err);
     }
-    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.5");
+    await audioCtx.audioWorklet.addModule("/js/live-stream-worklet.js?v=2.6");
 
     let source;
     if (mode === "file") {
@@ -3226,14 +3192,10 @@
     );
   }
 
-  // The bhajan plan of one session date: the Now Singing picker, DAW marker suggestions and publish links.
+  // The bhajan plan of one session date, for the Now Singing picker.
   async function loadPlanForDate(date) {
     const d = String(date || "").trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return bhajansList;
-    const titleEl = $("lsR2TitleInput");
-    if (titleEl && (!titleEl.value.trim() || /^Bhajan Session – \d{4}-\d{2}-\d{2}$/.test(titleEl.value.trim()))) {
-      titleEl.value = `Bhajan Session – ${d}`;
-    }
     try {
       const res = await fetch(`/api/admin/live-stream/bhajans?date=${encodeURIComponent(d)}`, {
         credentials: "same-origin"
@@ -3241,29 +3203,10 @@
       const data = await res.json();
       if (res.ok && data.success) {
         bhajansList = data.bhajans || [];
-        bhajansListDate = d;
         renderBhajanPickerList(streamState.nowSinging ? streamState.nowSinging.submissionId : null);
       }
     } catch (_) { }
     return bhajansList;
-  }
-
-  // A recording opened for editing keeps its own session date: the publish date, the R2 key and the
-  // plan links follow it, not the date the page happened to open on.
-  async function adoptSessionDate(date) {
-    const d = String(date || "").trim();
-    const input = $("lsSessionDateInput");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !input) return false;
-    const changed = input.value !== d;
-    if (changed) {
-      input.value = d;
-      // timestamps are stored per session date: switch to the adopted date's own list
-      capturedTimestamps = [];
-      loadTimestampsFromLocal();
-      renderTimestampsEditor();
-    }
-    if (changed || bhajansListDate !== d) await loadPlanForDate(d);
-    return changed;
   }
 
   function renderBhajanPickerList(activeSubmissionId) {
@@ -3360,7 +3303,7 @@
     if (capturedTimestamps.length === 0) {
       const empty = document.createElement("div");
       empty.className = "ls-hero-sub";
-      empty.textContent = 'Click "Set Live" during recording (or "+ Add Timestamp") to capture bhajan markers.';
+      empty.textContent = 'Press "Set Live" in Now Singing while recording (or "+ Marker") to mark where each bhajan begins.';
       listEl.appendChild(empty);
       return;
     }
@@ -4658,7 +4601,8 @@
         const recOptions = {
           sessionDate: d,
           bitDepth: Number($("lsDryBitDepthSelect")?.value || 24),
-          publishBitrateKbps: Number($("lsPublishBitrateSelect")?.value || 112),
+          // The live stream copy is the broadcast's MP3: its file name says its bitrate.
+          publishBitrateKbps: Number($("lsBitrateSelect")?.value || 320),
           sampleRate: (audioCtx && audioCtx.sampleRate) || 48000,
           hardwareCaptureFormat: activeHardwareCaptureFormat,
           recordDryCh1: Boolean($("lsRecDryCh1Check")?.checked),
@@ -4761,84 +4705,6 @@
     }
 
 
-    // The session an upload belongs to, for the date the studio shows: the session open in the DAW, else
-    // the recording just made, and only when it is from that date (a render of another day's session once
-    // went up as this session's master).
-    function sessionUidForDate(sDate) {
-      const R = window.LiveStudioRecorder;
-      const open = R && typeof R.getOpenSession === "function" ? R.getOpenSession() : null;
-      if (open && open.sessionDate === sDate) return open.sessionUid;
-      if (lastRecordedResult && lastRecordedResult.sessionDate === sDate) return lastRecordedResult.projectUid;
-      return null;
-    }
-
-    function resolveStructuredR2Key(artifactName, meta) {
-      const m = meta || {};
-      const sDate = m.sessionDate || ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-      const sUid = m.sessionUid || sessionUidForDate(sDate) || `session-${sDate || new Date().toISOString().slice(0, 10)}`;
-      if (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.buildStructuredR2Key === "function") {
-        return window.LiveStudioRecorder.buildStructuredR2Key(sDate, sUid, artifactName);
-      }
-      return `recordings/${sDate || "session"}/${sUid}/${artifactName}`;
-    }
-
-    async function syncInitialStudioProject(res) {
-      try {
-        const sDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-        const title = ($("lsR2TitleInput")?.value || $("lsTitleInput")?.value || `Bhajan Session – ${sDate}`).trim();
-        const manifest = {
-          version: 1,
-          projectUid: res.projectUid,
-          sessionDate: sDate,
-          title,
-          sampleRate: res.sampleRate || 48000,
-          bitDepth: 24,
-          channelConfig: res.channelConfig || "dual_mono_split",
-          durationSeconds: res.durationSeconds || 0,
-          localFiles: {
-            ch1DryWav: res.dryCh1File ? res.dryCh1File.name : null,
-            ch2DryWav: res.dryCh2File ? res.dryCh2File.name : null,
-            liveRefMp3: res.masterFile ? res.masterFile.name : null
-          },
-          timestamps: capturedTimestamps.slice(),
-          activeFxConfig: activeConfig ? JSON.parse(JSON.stringify(activeConfig)) : null,
-          publicationStatus: "draft"
-        };
-        const saved = await fetch("/api/admin/live-stream/projects", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: apiHeaders(),
-          body: JSON.stringify({
-            project_uid: res.projectUid,
-            session_date: sDate,
-            title,
-            sample_rate: manifest.sampleRate,
-            bit_depth: 24,
-            channel_config: manifest.channelConfig,
-            duration_seconds: manifest.durationSeconds,
-            local_files: manifest.localFiles,
-            publication_status: "draft",
-            manifest
-          })
-        });
-        // The answer was not looked at: a refused request (signed out, say) left the server without the
-        // project, without a word (audit P7.5).
-        if (!saved.ok) {
-          let why = `HTTP ${saved.status}`;
-          try {
-            why = (await saved.json()).error || why;
-          } catch { }
-          throw new Error(why);
-        }
-      } catch (err) {
-        showStudioMessage(
-          `The stems are saved on this laptop, but the server did not record the session's project (${err.message}). ` +
-            "Save the project from the DAW later.",
-          true
-        );
-      }
-    }
-
     // SHA-256 of a stem's PCM: the bridge hashes files in its folder itself; others are read in 8 MB slices.
     async function hashStemPcm(file, header) {
       if (typeof file.sha256 === "function") {
@@ -4860,7 +4726,7 @@
      * bridge took while recording; the result and the console settings of the session go into its journal.
      */
     async function checkStemsAndStartJournal(res, bridgeStop) {
-      const FS = window.LiveStreamFinishSession;
+      const FS = window.LiveStreamStemCheck;
       const J = window.LiveStreamSessionJournal;
       if (!FS || !J || !window.LiveStudioRecorder || typeof window.LiveStudioRecorder.sessionJournal !== "function") return null;
       try {
@@ -4885,7 +4751,8 @@
         showStudioMessage(
           verification.ok
             ? `Stems checked: ${verification.bitExact ? "bit-exact, " : ""}sample-aligned (${Number(frames || 0).toLocaleString("en-US")} frames each)` +
-              (matched ? `, ${matched === 2 ? "both" : "one"} identical to what the bridge recorded.` : ".") + " Ready for the DAW."
+              (matched ? `, ${matched === 2 ? "both" : "one"} identical to what the bridge recorded.` : ".") +
+              " Ready to edit in your DAW; then publish the final MP3 in Publish."
             : `Stem check: ${verification.problems.join(" ")}`,
           !verification.ok
         );
@@ -4937,13 +4804,7 @@
         if (!res) return;
 
         lastRecordedResult = res;
-        // Raw stems stay on the SSD. Publishing unlocks only after a final mix is rendered in the DAW.
-        if ($("lsR2SourceLabel") && !customPublishFile) {
-          $("lsR2SourceLabel").textContent = "Raw stems saved on the SSD. Edit and render the final mix in the DAW, preview it, then upload.";
-        }
-        if ($("lsDawAutoLoadRecBtn")) {
-          $("lsDawAutoLoadRecBtn").disabled = !(res.dryCh1File || res.dryCh2File || res.masterFile);
-        }
+        // Raw stems stay on the SSD: they are edited in the user's own DAW, and only the final MP3 is published.
 
         const integrityIssues = [];
         if (res.droppedFrames > 0 || res.writeErrorCount > 0) {
@@ -4964,19 +4825,9 @@
         if (res.dryCh1File && res.dryCh1File.size < 44) integrityIssues.push("Ch1 WAV empty");
         if (res.dryCh2File && res.dryCh2File.size < 44) integrityIssues.push("Ch2 WAV empty");
 
-        syncInitialStudioProject(res);
-
         const dlList = $("lsFallbackDownloadsList");
         if (dlList) {
           dlList.innerHTML = "";
-          if (res.dryCh1File || res.dryCh2File || res.masterFile) {
-            const openDawBtn = document.createElement("button");
-            openDawBtn.type = "button";
-            openDawBtn.className = "ls-btn ls-btn-primary";
-            openDawBtn.textContent = "Edit in Post-Production DAW →";
-            openDawBtn.onclick = () => openRecordingInDaw(res, openDawBtn);
-            dlList.appendChild(openDawBtn);
-          }
           if (Array.isArray(res.fallbackDownloads)) {
             res.fallbackDownloads.forEach((item) => {
               const a = document.createElement("a");
@@ -5034,27 +4885,23 @@
         }
 
         if (integrityIssues.length > 0) {
-          showStudioMessage(`Recording stopped with integrity warning (${integrityIssues.join(", ")}). Please inspect stems in DAW before publishing.`, true);
+          showStudioMessage(`Recording stopped with integrity warning (${integrityIssues.join(", ")}). Please inspect the stems in your DAW before editing.`, true);
         } else {
           showStudioMessage(
             res.savedToBridgeFolder
-              ? `Saved ${res.stemsBitExact ? "bit-exact " : ""}stems + project.json to "${res.savedToBridgeFolder}" on this laptop. Ready for the DAW.`
+              ? `Saved ${res.stemsBitExact ? "bit-exact " : ""}stems + project.json to "${res.savedToBridgeFolder}" on this laptop. Edit them in your DAW.`
               : res.savedToFolder
-              ? `Saved verified stems + project.json directly to folder "${res.savedToFolder}". Ready for DAW mastering & Cloudflare R2!`
+              ? `Saved verified stems + project.json directly to folder "${res.savedToFolder}". Edit them in your DAW.`
               : (res.savedToDefaultVault
-                ? `Saved verified stems to Default SSD Vault ("${res.vaultPath}") & started Downloads backup. Ready for DAW or Cloudflare R2!`
-                : "Recording finalized & verified! Save stems to Downloads, edit in the DAW, or upload to Cloudflare R2 below."),
+                ? `Saved verified stems to Default SSD Vault ("${res.vaultPath}") & started Downloads backup. Edit them in your DAW.`
+                : "Recording finalized & verified! Save the stems to Downloads and edit them in your DAW."),
             false
           );
         }
 
-        // Finish Session, step 1: check the stems and start the session's journal (before the DAW opens them).
+        // Check the stems and start the session's journal.
         if (res.dryCh1File || res.dryCh2File) {
           await checkStemsAndStartJournal(res, bridgeStop);
-        }
-
-        if ($("lsAutoOpenDawCheck")?.checked && window.LiveStudioDaw && (res.dryCh1File || res.dryCh2File || res.masterFile)) {
-          openRecordingInDaw(res, null);
         }
         updateResourceStrip();
       } catch (err) {
@@ -5118,35 +4965,6 @@
       $("lsStopRecBtn").onclick = stopRecordingWorkflow;
     }
 
-    if ($("lsR2CustomFileInput")) {
-      $("lsR2CustomFileInput").onchange = function () {
-        let file = this.files && this.files[0] ? this.files[0] : null;
-        if (file && window.LiveStudioRecorder) {
-          try {
-            window.LiveStudioRecorder.assertFinalAudioUpload(file, "final_master");
-          } catch (guardErr) {
-            showStudioMessage(guardErr.message, true);
-            this.value = "";
-            file = null;
-          }
-        }
-        customPublishFile = file;
-        publishDurationSec = 0;
-        customPublishMeta = {};
-        if (file) {
-          const extMatch = file.name.toLowerCase().match(/\.(mp3|wav|flac|m4a|aac|opus|ogg)$/);
-          const artifactName = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
-          if ($("lsR2SourceLabel")) {
-            $("lsR2SourceLabel").textContent = `Selected Master: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
-          }
-          if ($("lsR2KeyInput")) {
-            $("lsR2KeyInput").value = resolveStructuredR2Key(artifactName);
-          }
-          if ($("lsPublishR2Btn")) $("lsPublishR2Btn").disabled = false;
-        }
-      };
-    }
-
     if ($("lsAddManualTsBtn")) {
       $("lsAddManualTsBtn").onclick = async () => {
         // The recording's time when the button was pressed (it goes on while the question is open).
@@ -5194,237 +5012,14 @@
       };
     }
 
-    if ($("lsPublishR2Btn")) {
-      $("lsPublishR2Btn").onclick = async function () {
-        // Only a final rendered master (from the DAW, or a mastered file the user picks) can be uploaded.
-        // Raw stems and the live stream copy never go to Cloudflare.
-        const fileToUpload = customPublishFile;
-        if (!fileToUpload) {
-          showStudioMessage("Render the edited mix in the DAW (or pick a mastered file), preview it, then upload.", true);
-          return;
-        }
-        try {
-          window.LiveStudioRecorder.assertFinalAudioUpload(fileToUpload, "final_master");
-        } catch (guardErr) {
-          showStudioMessage(guardErr.message, true);
-          return;
-        }
-        // A render carries the session it was made from; it only goes up as that session's master.
-        const typedDate = ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim();
-        const renderSession = customPublishMeta && customPublishMeta.sessionUid
-          ? { sessionDate: customPublishMeta.sessionDate || null, sessionUid: customPublishMeta.sessionUid }
-          : null;
-        if (renderSession && renderSession.sessionDate && renderSession.sessionDate !== typedDate) {
-          showStudioMessage(
-            `This final mix was rendered from the session of ${renderSession.sessionDate} (${renderSession.sessionUid}), ` +
-            `but the studio is set to ${typedDate || "no date"}. Open that session in the DAW again, or render this session's mix, then upload.`,
-            true
-          );
-          return;
-        }
-
-        // The quality gate (from the render) and the markers as they are now: ask before uploading a problem.
-        const gate = customPublishMeta && customPublishMeta.gate;
-        // A render offered again from the journal carries its checks, not the failures list.
-        const failed = gate ? (Array.isArray(gate.failures) ? gate.failures : (gate.checks || []).filter((c) => c.status === "fail")) : [];
-        const problems = failed.map((c) => `- ${c.label}: ${c.detail}${c.fix ? ` (${c.fix})` : ""}`);
-        if (window.LiveStreamMarkers) {
-          const mc = window.LiveStreamMarkers.checkMarkers(capturedTimestamps, { plan: bhajansList, durationSec: publishDurationSec || 0 });
-          mc.issues.filter((x) => x.type === "outside").forEach((x) => problems.push(`- Bhajan markers: ${x.message}`));
-        }
-        if (problems.length && !(await UiKit.confirmInPage(`The quality checks found problems:\n${problems.join("\n")}\n\nUpload anyway?`, {
-          title: "Upload with these problems?",
-          okLabel: "Upload anyway",
-          danger: true
-        }))) {
-          showStudioMessage("Upload cancelled. Fix the issues listed and render again.", true);
-          return;
-        }
-
-        const btn = this;
-        btn.disabled = true;
-        // Cancel stops the upload; the parts already sent stay recorded for the next Upload (audit P7.12).
-        r2UploadAbort = new AbortController();
-        const cancelBtn = $("lsCancelR2UploadBtn");
-        if (cancelBtn) {
-          cancelBtn.classList.remove("ls-is-hidden");
-          cancelBtn.disabled = false;
-        }
-        const progressWrap = $("lsR2ProgressWrap");
-        const progressFill = $("lsR2ProgressFill");
-        const statusText = $("lsR2StatusText");
-        if (progressWrap) progressWrap.style.display = "block";
-        if (progressFill) progressFill.style.width = "2%";
-
-        let durationSec = publishDurationSec || 0;
-        // (A file read on demand from the bridge's folder is not a Blob; the DAW always passes its length.)
-        if (!durationSec && typeof Blob !== "undefined" && fileToUpload instanceof Blob) {
-          durationSec = await new Promise((resolve) => {
-            const tempAudio = document.createElement("audio");
-            const objUrl = URL.createObjectURL(fileToUpload);
-            tempAudio.preload = "metadata";
-            tempAudio.onloadedmetadata = () => {
-              const dur = Math.round(tempAudio.duration || 0);
-              URL.revokeObjectURL(objUrl);
-              resolve(dur);
-            };
-            tempAudio.onerror = () => {
-              URL.revokeObjectURL(objUrl);
-              resolve(0);
-            };
-            tempAudio.src = objUrl;
-          });
-        }
-
-        // (Never "whatever session was used last": that can be another day's.)
-        const sUid = renderSession ? renderSession.sessionUid : sessionUidForDate(typedDate);
-        const pubDate = renderSession && renderSession.sessionDate ? renderSession.sessionDate : typedDate;
-        const J = window.LiveStreamSessionJournal;
-        const journalStore = J && typeof window.LiveStudioRecorder.sessionJournal === "function"
-          ? await window.LiveStudioRecorder.sessionJournal({ sessionDate: pubDate, sessionUid: sUid }).catch(() => null)
-          : null;
-        // Unfinished uploads a newer render made obsolete: cancel them on R2 first.
-        if (journalStore && typeof window.LiveStudioR2Upload?.abortMultipartUpload === "function") {
-          for (const old of journalStore.current().abandonedUploads || []) {
-            try {
-              await window.LiveStudioR2Upload.abortMultipartUpload({ key: old.key, uploadId: old.uploadId, csrfToken });
-              await journalStore.update((j, c) => J.clearAbandoned(j, old.uploadId, c));
-            } catch (_) { }
-          }
-        }
-        const inSessionFolder = Boolean(fileToUpload.lazy || customPublishMeta.savedOnDisk);
-
-        try {
-          const pubResult = await window.LiveStudioRecorder.uploadFileToR2AndPublish({
-            journal: journalStore ? J.uploadAdapter(journalStore) : null,
-            checksumSha256: customPublishMeta.sha256 || null,
-            fileRef: inSessionFolder ? { sessionDate: pubDate, sessionUid: sUid, name: fileToUpload.name } : null,
-            file: fileToUpload,
-            sessionDate: pubDate,
-            sessionUid: sUid,
-            title: ($("lsR2TitleInput")?.value || "Bhajan Session").trim(),
-            storageKey: ($("lsR2KeyInput")?.value || "").trim(),
-            durationSeconds: durationSec,
-            timestamps: capturedTimestamps,
-            isPublished: true,
-            notifyDevotees: Boolean($("lsR2NotifyDevoteesCheck")?.checked),
-            artifactRole: "final_master",
-            csrfToken,
-            signal: r2UploadAbort.signal,
-            onProgress: (info) => {
-              if (progressFill) progressFill.style.width = `${info.pct || 0}%`;
-              if (statusText) statusText.textContent = info.message || "";
-            }
-          });
-          showStudioMessage(
-            `Published "${pubResult.audio.title}" to Cloudflare R2 for ${pubResult.audio.session_date} with ` +
-            `${pubResult.timestampCount} bhajan timestamps` +
-            (typeof pubResult.linkedTimestampCount === "number"
-              ? ` (${pubResult.linkedTimestampCount} linked to that day's plan` +
-                (pubResult.linkedTimestampCount < pubResult.timestampCount
-                  ? `; ${pubResult.timestampCount - pubResult.linkedTimestampCount} titles did not match a planned bhajan)`
-                  : ")")
-              : "") +
-            "!",
-            false
-          );
-          unexportedRecordingGuard = false;
-          if (journalStore) {
-            await journalStore.update((j, c) => J.recordPublish(j, {
-              key: pubResult.storageKey,
-              url: pubResult.audioUrl,
-              audioId: pubResult.audio && pubResult.audio.id,
-              title: pubResult.audio && pubResult.audio.title,
-              timestampCount: pubResult.timestampCount,
-              linkedCount: pubResult.linkedTimestampCount,
-              sha256: pubResult.checksumSha256,
-              file: fileToUpload.name
-            }, c));
-            await journalStore.flush();
-          }
-          if (window.LiveStudioDaw && typeof window.LiveStudioDaw.markExportedClean === "function") {
-            window.LiveStudioDaw.markExportedClean();
-          }
-          // The finishing row (R7.6) marks Upload done; nothing listens to it but that guide.
-          window.dispatchEvent(new CustomEvent("ls:final-mix-published"));
-        } catch (err) {
-          if (journalStore) await journalStore.flush().catch(() => { });
-          if (statusText) statusText.textContent = err.message;
-          showStudioMessage(err.cancelled ? err.message : "Cloudflare R2 Publish failed: " + err.message, !err.cancelled);
-        } finally {
-          r2UploadAbort = null;
-          if (cancelBtn) cancelBtn.classList.add("ls-is-hidden");
-          btn.disabled = false;
-          updateResourceStrip();
-        }
-      };
-    }
-    if ($("lsCancelR2UploadBtn")) {
-      $("lsCancelR2UploadBtn").onclick = function () {
-        if (!r2UploadAbort) return;
-        this.disabled = true;
-        if ($("lsR2StatusText")) $("lsR2StatusText").textContent = "Cancelling the upload...";
-        r2UploadAbort.abort();
-      };
-    }
-
-    if ($("lsRetryQueuedUploadsBtn")) {
-      $("lsRetryQueuedUploadsBtn").onclick = async function () {
-        if (!window.LiveStudioRecorder || typeof window.LiveStudioRecorder.retryPendingUploads !== "function") return;
-        const btn = this;
-        btn.disabled = true;
-        try {
-          const J = window.LiveStreamSessionJournal;
-          const activeUid = (lastRecordedResult && lastRecordedResult.projectUid) || window.LiveStudioRecorder.getState().projectUid || null;
-          const results = await window.LiveStudioRecorder.retryPendingUploads({
-            // A file in the session folder that is open now is read from the SSD (no copy was kept).
-            resolveFile: async (item) => (item.fileRef && item.fileRef.sessionUid === activeUid
-              ? window.LiveStudioRecorder.readFileFromSessionDir(item.fileRef.name)
-              : null),
-            journalFor: async (item) => {
-              if (!J || !item.fileRef || item.fileRef.sessionUid !== activeUid) return null;
-              const store = await window.LiveStudioRecorder.sessionJournal({ sessionDate: item.sessionDate, sessionUid: item.sessionUid });
-              return store ? J.uploadAdapter(store) : null;
-            },
-            csrfToken,
-            onProgress: (info) => {
-              if ($("lsR2ProgressWrap")) $("lsR2ProgressWrap").style.display = "block";
-              if ($("lsR2ProgressFill")) $("lsR2ProgressFill").style.width = `${info.pct || 0}%`;
-              if ($("lsR2StatusText")) $("lsR2StatusText").textContent = info.message || "";
-            }
-          });
-          const okCount = results.filter((r) => r.success).length;
-          showStudioMessage(
-            okCount > 0
-              ? `Retried & published ${okCount} queued upload(s) to Cloudflare R2!`
-              : "No queued uploads completed (check connection or re-select file).",
-            okCount === 0
-          );
-        } catch (err) {
-          showStudioMessage("Retry queued uploads failed: " + err.message, true);
-        } finally {
-          updateResourceStrip();
-        }
-      };
-    }
-
-    window.addEventListener("online", () => {
-      updateResourceStrip();
-      const pending = window.LiveStudioRecorder ? window.LiveStudioRecorder.getPendingUploads() : [];
-      if (pending.length > 0 && $("lsR2StatusText")) {
-        $("lsR2StatusText").textContent = `Connection restored — ${pending.length} queued upload(s) ready. Click Retry Queued.`;
-      }
-    });
-
-    // The header decorations pause while the studio is busy (the audio engine running, on air, recording, DAW
-    // playback) or hidden: see .ls-decor-paused in live-stream-studio.css. With the engine running the meters draw
-    // 30 frames a second, and every running decoration added style work to each of them (audit P7.4).
+    // The header decorations pause while the studio is busy (the audio engine running, on air, recording, Publish
+    // playing the final MP3) or hidden: see .ls-decor-paused in live-stream-studio.css. With the engine running the
+    // meters draw 30 frames a second, and every running decoration added style work to each of them (audit P7.4).
     function syncDecorPause() {
       const recording = Boolean(window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording());
-      const dawPlaying = Boolean(
-        window.LiveStudioDaw && typeof window.LiveStudioDaw.isPlaying === "function" && window.LiveStudioDaw.isPlaying()
-      );
-      const busy = isLive || recording || dawPlaying || Boolean(audioCtx) || document.visibilityState === "hidden";
+      const pub = window.LiveStudioPublish;
+      const publishPlaying = Boolean(pub && typeof pub.isPlaying === "function" && pub.isPlaying());
+      const busy = isLive || recording || publishPlaying || Boolean(audioCtx) || document.visibilityState === "hidden";
       const root = document.documentElement;
       if (root && root.classList) root.classList.toggle("ls-decor-paused", busy);
     }
@@ -5449,63 +5044,19 @@
       // Observable studio state (broadcast, recording, engine, config) for UI components.
       store: studioStore,
       getTimestamps: () => capturedTimestamps.slice(),
-      setTimestamps: (nextList) => {
-        capturedTimestamps = Array.isArray(nextList) ? nextList.slice() : [];
-        saveTimestampsToLocal();
-        renderTimestampsEditor();
-      },
-      // file null: disarm Upload (a session was opened in the DAW, or its render is gone). meta carries the
-      // render's session (sessionDate, sessionUid), the quality gate and the checksum.
-      setReadyPublishFile: (file, durationSec, meta = {}) => {
-        if (!file) {
-          customPublishFile = null;
-          publishDurationSec = 0;
-          customPublishMeta = {};
-          if ($("lsPublishR2Btn")) $("lsPublishR2Btn").disabled = true;
-          if ($("lsR2KeyInput")) $("lsR2KeyInput").value = "";
-          if ($("lsR2CustomFileInput")) $("lsR2CustomFileInput").value = "";
-          if ($("lsR2SourceLabel")) {
-            $("lsR2SourceLabel").textContent = "No final mix for this session yet: render it in the DAW, preview it, then press Upload.";
-          }
-          return;
-        }
-        customPublishFile = file;
-        publishDurationSec = Number(durationSec) || 0;
-        customPublishMeta = Object.assign({}, meta || {});
-        if (file) {
-          const extMatch = file.name.toLowerCase().match(/\.(mp3|wav|flac|m4a|aac|opus|ogg)$/);
-          const artifactName = `final-master.${extMatch ? extMatch[1] : "mp3"}`;
-          if ($("lsR2SourceLabel")) {
-            const gate = customPublishMeta.gate;
-            $("lsR2SourceLabel").textContent =
-              `Final mix ready: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB). ` +
-              (gate ? `Quality checks: ${gate.summary} ` : "") + "Preview it, then press Upload.";
-          }
-          if ($("lsR2KeyInput")) {
-            $("lsR2KeyInput").value = resolveStructuredR2Key(artifactName, customPublishMeta);
-          }
-          if ($("lsPublishR2Btn")) $("lsPublishR2Btn").disabled = false;
-        }
-      },
-      getActiveFxConfig: () => JSON.parse(JSON.stringify(activeConfig)),
       getSessionDate: () => ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim(),
-      // The plan of the current session date, and switching to a recording's own date (DAW edits).
+      // The plan of the current session date.
       getSessionBhajans: () => bhajansList.map((b) => Object.assign({}, b)),
-      adoptSessionDate: (date) => adoptSessionDate(date),
-      getSessionMeta: () => ({
-        sessionDate: ($("lsSessionDateInput")?.value || boot.sessionDate || "").trim(),
-        title: ($("lsR2TitleInput")?.value || $("lsTitleInput")?.value || "Bhajan Session").trim(),
-        r2Key: ($("lsR2KeyInput")?.value || "").trim(),
-        projectUid:
-          sessionUidForDate(($("lsSessionDateInput")?.value || boot.sessionDate || "").trim()) ||
-          (window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getState === "function"
-            ? window.LiveStudioRecorder.getState().projectUid
-            : null)
-      }),
-      getSelectedDirHandleName: () =>
-        window.LiveStudioRecorder && typeof window.LiveStudioRecorder.getState === "function"
-          ? window.LiveStudioRecorder.getState().folderName
-          : null,
+      // The markers taken live on a date ("Set Live" while recording), in the recording's time: Publish can
+      // start from them.
+      getLiveMarkersFor: (date) => {
+        try {
+          const list = JSON.parse(window.localStorage.getItem(`bp_studio_timestamps_${String(date || "").trim()}`) || "[]");
+          return Array.isArray(list) ? list : [];
+        } catch (_) {
+          return [];
+        }
+      },
       getInputChannelCatalog: () => getActiveChannelCatalog(),
       getInputRouting: () => ({
         ch1: activeConfig.ch1InputSource,
@@ -5513,47 +5064,6 @@
       }),
       isBridgeStandby: () => bridgeStandbyMode,
       getLivePinLevels: () => ({ ...livePinLevels }),
-      subscribeRawMultiChannel: (fn) => {
-        if (typeof fn !== "function") return;
-        rawMcSubscribers.add(fn);
-        syncBridgeMultichannelTap();
-      },
-      unsubscribeRawMultiChannel: (fn) => {
-        rawMcSubscribers.delete(fn);
-        syncBridgeMultichannelTap();
-      },
-      setMultichannelTapEnabled: (enabled) => {
-        if (!enabled) rawMcSubscribers.clear();
-        syncBridgeMultichannelTap();
-      },
-      startTrackAutoDetect: async (onDetected, targetLabel) => {
-        stopInputAutoDetect(true);
-        const isBridgeMonitoring = Boolean(
-          (asioSocket && asioSocket.readyState === 1) ||
-          (bridgeMonitorSocket && bridgeMonitorSocket.readyState === 1)
-        );
-        if (!audioCtx && !isBridgeMonitoring) {
-          await probeLocalAudioBridge(true);
-        }
-        inputLearnState = {
-          targetBus: "daw-track",
-          startedAt: Date.now(),
-          streakPin: -1,
-          streakCount: 0,
-          onDetected,
-          timer: setTimeout(() => {
-            if (inputLearnState && inputLearnState.targetBus === "daw-track") {
-              stopInputAutoDetect(true);
-              showStudioMessage(
-                `No live signal detected for ${targetLabel || "DAW Track"} within 7s.`,
-                true
-              );
-            }
-          }, 7000)
-        };
-        renderLivePinDetectionUi(true);
-      },
-      stopTrackAutoDetect: () => stopInputAutoDetect(true),
       cleanHardwareDeviceLabel,
       buildDetectedChannelCatalog,
       getBhajans: () => bhajansList.slice()
@@ -5619,7 +5129,10 @@
         $("lsResPendingUploads").textContent = qCount > 0 ? `${qCount} queued` : (isLive ? "Live Streaming" : "0 queued");
       }
       if ($("lsQueuedCountBadge")) $("lsQueuedCountBadge").textContent = String(qCount);
-      if ($("lsRetryQueuedUploadsBtn")) $("lsRetryQueuedUploadsBtn").disabled = qCount === 0;
+      if ($("lsRetryQueuedUploadsBtn")) {
+        $("lsRetryQueuedUploadsBtn").disabled = qCount === 0;
+        $("lsRetryQueuedUploadsBtn").classList.toggle("ls-is-hidden", qCount === 0);
+      }
       if ($("lsResHeap") && window.performance && window.performance.memory) {
         const mb = Math.round(window.performance.memory.usedJSHeapSize / (1024 * 1024));
         $("lsResHeap").textContent = `${mb} MB`;
@@ -5628,12 +5141,6 @@
 
     pageLifecycle.setInterval(updateResourceStrip, 2500);
     updateResourceStrip();
-
-    if ($("lsDawAutoLoadRecBtn")) {
-      $("lsDawAutoLoadRecBtn").onclick = () => {
-        if (lastRecordedResult) openRecordingInDaw(lastRecordedResult, $("lsDawAutoLoadRecBtn"));
-      };
-    }
 
     function setProcTab(tabName) {
       activeProcTab = tabName || "vocal";
@@ -5736,8 +5243,64 @@
     document.querySelectorAll("[data-live-ws-btn]").forEach((btn) => {
       btn.addEventListener("click", () => setLiveWorkspaceFocus(btn.dataset.liveWsBtn));
     });
-    window.addEventListener("ls-select-live-ws", (ev) => {
-      setLiveWorkspaceFocus((ev && ev.detail && ev.detail.section) || "all");
+
+    // The studio's two modules: the live console, and Publish (the final MP3 from the user's own DAW, its
+    // bhajan markers, Cloudflare R2). The header's two buttons and the workspace pills both switch them;
+    // "#publish" in the address opens Publish again after a reload.
+    let studioTab = "live";
+    function switchStudioTab(which) {
+      const publish = which === "publish";
+      studioTab = publish ? "publish" : "live";
+      [["lsTabLiveBtn", !publish], ["lsTabPublishBtn", publish]].forEach(([id, on]) => {
+        const btn = $(id);
+        if (!btn) return;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      document.querySelectorAll("[data-studio-ws]").forEach((btn) => {
+        const on = (btn.dataset.studioWs === "publish") === publish;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      if ($("lsTabLivePane")) $("lsTabLivePane").classList.toggle("ls-is-hidden", publish);
+      if ($("lsTabPublishPane")) $("lsTabPublishPane").classList.toggle("ls-is-hidden", !publish);
+      const wrap = document.querySelector(".ls-studio-wrap");
+      if (wrap) wrap.classList.toggle("is-publish-tab", publish);
+      try {
+        const url = publish ? "#publish" : window.location.pathname + window.location.search;
+        if ((window.location.hash === "#publish") !== publish) window.history.replaceState(window.history.state, "", url);
+      } catch (_) { }
+      window.dispatchEvent(new CustomEvent("ls:studio-tab", { detail: { tab: studioTab } }));
+      if (!publish) {
+        window.requestAnimationFrame(() => {
+          drawEqAndSpectrum();
+          drawChannelProcCanvas();
+          if (typeof syncRotaryVisuals === "function") syncRotaryVisuals();
+        });
+      }
+    }
+    if ($("lsTabLiveBtn")) $("lsTabLiveBtn").addEventListener("click", () => switchStudioTab("live"));
+    if ($("lsTabPublishBtn")) $("lsTabPublishBtn").addEventListener("click", () => switchStudioTab("publish"));
+    document.querySelectorAll("[data-studio-ws]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const spec = String(btn.dataset.studioWs || "live:all");
+        if (spec === "publish") {
+          switchStudioTab("publish");
+        } else {
+          switchStudioTab("live");
+          setLiveWorkspaceFocus(spec.split(":")[1] || "all");
+        }
+      });
+    });
+    document.querySelectorAll("[data-open-publish]").forEach((btn) => {
+      btn.addEventListener("click", () => switchStudioTab("publish"));
+    });
+    window.LiveStudioTabs = { show: switchStudioTab, current: () => studioTab };
+    if (window.location && window.location.hash === "#publish") switchStudioTab("publish");
+    // A link to #publish (or Back to the console) on the page that is open switches the tab too.
+    window.addEventListener("hashchange", () => {
+      const want = window.location.hash === "#publish" ? "publish" : "live";
+      if (want !== studioTab) switchStudioTab(want);
     });
 
     function wireEqCanvasInteraction() {
@@ -5995,7 +5558,7 @@
     }
 
     // Slider fills: every .ls-range paints its filled part from --fill, kept in step with its value.
-    // Values also change without an input event (presets, imports, undo, re-rendered DAW strips),
+    // Values also change without an input event (presets, imports, undo),
     // so a light sweep re-syncs them while the page is visible.
     const syncRangeFill = (el) => {
       const min = el.min === "" ? 0 : Number(el.min);
@@ -6110,52 +5673,15 @@
         }
         banner.classList.remove("ls-is-hidden");
 
-        const openBtn = $("lsVaultRecoverDawBtn");
         const dlBtn = $("lsVaultDownloadBtn");
         const delBtn = $("lsVaultDeleteBtn");
-
-        if (openBtn) {
-          openBtn.onclick = async () => {
-            // Opening it switches the session the recorder works on: not while another one is still opening.
-            if (window.LiveStudioDaw && typeof window.LiveStudioDaw.isOpening === "function" && window.LiveStudioDaw.isOpening()) {
-              showStudioMessage("A session is still opening in the DAW. Wait for it to finish.", true);
-              return;
-            }
-            openBtn.disabled = true;
-            try {
-              // The DAW's pending edits go into the session open until now, before it switches.
-              if (window.LiveStudioDaw && typeof window.LiveStudioDaw.flushAutosave === "function") {
-                await window.LiveStudioDaw.flushAutosave();
-              }
-              const loaded = await window.LiveStudioRecorder.loadVaultSession(latest.dirNameDate, latest.dirNameUid);
-              lastRecordedResult = loaded;
-              await adoptSessionDate(loaded.sessionDate);
-              if (loaded.timestamps && loaded.timestamps.length > 0 && capturedTimestamps.length === 0) {
-                capturedTimestamps = loaded.timestamps.slice();
-                saveTimestampsToLocal();
-                renderTimestampsEditor();
-              }
-              if ($("lsDawAutoLoadRecBtn")) {
-                $("lsDawAutoLoadRecBtn").disabled = !(loaded.dryCh1File || loaded.dryCh2File || loaded.masterFile);
-              }
-              if (window.LiveStudioDaw && typeof window.LiveStudioDaw.openFromRecording === "function") {
-                if ((await window.LiveStudioDaw.openFromRecording(loaded)) === false) return;
-              }
-              showStudioMessage(`Recovered recording "${latest.sessionUid}" from the ${latest.storage === "user_folder" ? "chosen SSD folder" : "Default SSD Vault"} into the DAW (session date ${loaded.sessionDate}).`, false);
-            } catch (err) {
-              showStudioMessage("Failed to recover vault session: " + err.message, true);
-            } finally {
-              openBtn.disabled = false;
-            }
-          };
-        }
 
         if (dlBtn) {
           dlBtn.onclick = async () => {
             dlBtn.disabled = true;
             try {
-              // Read only: saving copies does not change the session the DAW works on.
-              const loaded = await window.LiveStudioRecorder.loadVaultSession(latest.dirNameDate, latest.dirNameUid, undefined, { open: false });
+              // Read only: saving copies changes nothing in the session's folder.
+              const loaded = await window.LiveStudioRecorder.loadVaultSession(latest.dirNameDate, latest.dirNameUid);
               triggerStemDownloads(loaded.fallbackDownloads || []);
               unexportedRecordingGuard = false;
               showStudioMessage(`Saving ${loaded.fallbackDownloads.length} recovered file(s) from SSD Vault to Downloads...`, false);
@@ -6237,20 +5763,14 @@
 
     function getStudioProtectionStatus() {
       const recActive = Boolean(window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording());
-      const dawDirty = Boolean(
-        window.LiveStudioDaw &&
-        typeof window.LiveStudioDaw.hasUnsavedChanges === "function" &&
-        window.LiveStudioDaw.hasUnsavedChanges()
-      );
       const reasons = [];
       if (isLive) reasons.push("Live broadcast is currently ON AIR");
       if (recActive) reasons.push("Multitrack recording is actively writing stems");
-      if (!recActive && unexportedRecordingGuard) reasons.push("Recorded session stems have not been published or saved");
-      if (dawDirty) reasons.push("DAW project has unexported edits");
+      if (!recActive && unexportedRecordingGuard) reasons.push("Recorded session stems have not been saved");
       // Work that a reload or a closed tab would cut off half-way (audit P7.12).
-      if (r2UploadAbort) reasons.push("The final mix is being uploaded to Cloudflare R2");
-      if (window.LiveStudioDaw && typeof window.LiveStudioDaw.isRendering === "function" && window.LiveStudioDaw.isRendering()) {
-        reasons.push("The final mix is being rendered");
+      const pub = window.LiveStudioPublish;
+      if (pub && typeof pub.isUploading === "function" && pub.isUploading()) {
+        reasons.push("The final MP3 is being uploaded to Cloudflare R2");
       }
       if (stoppingRecording) reasons.push("The recording is being saved");
 
@@ -6297,7 +5817,7 @@
         if (bodyEl) bodyEl.classList.add("ls-screen-frozen");
         frozenInertElements = [];
         const candidates = document.querySelectorAll(
-          ".sidebar, .topbar, .ls-console-topbar, #lsResourceStrip, #lsIoRibbonDetails, #lsTabLivePane, #lsTabDawPane"
+          ".sidebar, .topbar, .ls-console-topbar, #lsResourceStrip, #lsIoRibbonDetails, #lsTabLivePane, #lsTabPublishPane"
         );
         candidates.forEach((el) => {
           if (!el || el.closest("#lsRefreshGuardDialog")) return;

@@ -152,7 +152,7 @@ test("P2.3: stored pitch, tempo and deity never reach a handler or a class name 
   assert.ok(details.includes('data-voice="ladies" data-scale="6P" data-pitch="A"'), "the ladies' 6P plays A from its data-pitch (R8: the pitch control)");
 });
 
-test("P2.3: client-side lists build stored text as text (cards, markers, timestamps, DAW, Diwali, greeting)", () => {
+test("P2.3: client-side lists build stored text as text (cards, markers, timestamps, Publish, Diwali, greeting)", () => {
   const fs = require("fs");
   const path = require("path");
   const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
@@ -172,8 +172,10 @@ test("P2.3: client-side lists build stored text as text (cards, markers, timesta
   assert.ok(sessionScript.includes('row.querySelector(".ts-deity").value = t.deity || "";'));
   assert.ok(!sessionScript.includes("innerHTML"), "the session console builds no HTML from strings");
   assert.ok(!/<script>/.test(read("views/admin-session-view.ejs")), "and has no inline script");
-  const daw = read("public/js/live-stream-daw-ui.js");
-  assert.ok(daw.includes("${escapeText(track.name)}") && daw.includes("No FX inserted on ${escapeText(tr.name)}."));
+  // The studio's Publish section lists the plan's bhajans and the markers as text.
+  const publish = read("public/js/live-stream-publish.js");
+  assert.ok(!publish.includes("innerHTML"), "Publish builds no HTML from strings");
+  assert.ok(publish.includes("strong.textContent = p.title;") && publish.includes("o.textContent = text;"));
   // The Diwali import (redesign R4.6) builds its rows from a template and puts the sheet's words in as text.
   const diwaliImport = read("views/diwali/import.ejs");
   const diwaliImportScript = read("public/js/diwali-import.js");
@@ -581,10 +583,9 @@ test("P2.6: signing in as an admin neither creates a singer nor acts as one whos
   }
 });
 
-test("P2.8: only super admins delete singers, notify every device, replace or remove a recording or delete a project; each is audit-logged", async () => {
+test("P2.8: only super admins delete singers, notify every device, replace or remove a recording; each is audit-logged", async () => {
   const Singer = require("../models/Singer");
   const SessionAudio = require("../models/SessionAudio");
-  const StudioProject = require("../models/StudioProject");
   const AdminAuditLog = require("../models/AdminAuditLog");
   const regular = await loginAs("regular_admin", "AdminPass#12345", "10.28.1.1");
   const superAdmin = await loginAs(process.env.SUPER_ADMIN_USER, process.env.SUPER_ADMIN_PASS, "10.28.1.2");
@@ -662,17 +663,12 @@ test("P2.8: only super admins delete singers, notify every device, replace or re
     env.forEach((k, i) => (savedEnv[i] === undefined ? delete process.env[k] : (process.env[k] = savedEnv[i])));
   }
 
-  // Deleting a studio project.
-  await StudioProject.create({ project_uid: "proj-p28", session_date: date, title: "P2.8 project", project_state_json: "{}" });
-  const removeProject = (who) => who.agent.delete("/api/admin/live-stream/projects/proj-p28").set("Accept", "application/json").set("X-CSRF-Token", who.csrf);
-  assert.equal((await removeProject(regular)).status, 403);
-  assert.equal(await StudioProject.count({ where: { project_uid: "proj-p28" } }), 1);
-  assert.equal((await removeProject(superAdmin)).status, 200);
+  // (Deleting a studio project was the fourth: the projects went with the studio's DAW, 2026-12-04.)
 
   // Every one of them is in the audit log, with who did it; only super admins read it.
   const rows = await AdminAuditLog.findAll({ raw: true });
   const actions = new Set(rows.map((r) => r.action));
-  for (const a of ["SINGER_DELETE", "NOTIFY_ONE_SINGER", "NOTIFY_ALL_DEVICES", "RECORDING_REPLACE", "RECORDING_REMOVE", "STUDIO_PROJECT_DELETE", "SINGER_SETUP_CODE", "SINGER_PIN_RESET", "SINGER_PIN_SET"]) {
+  for (const a of ["SINGER_DELETE", "NOTIFY_ONE_SINGER", "NOTIFY_ALL_DEVICES", "RECORDING_REPLACE", "RECORDING_REMOVE", "SINGER_SETUP_CODE", "SINGER_PIN_RESET", "SINGER_PIN_SET"]) {
     assert.ok(actions.has(a), a);
   }
   const removal = rows.find((r) => r.action === "SINGER_DELETE");
@@ -682,7 +678,7 @@ test("P2.8: only super admins delete singers, notify every device, replace or re
   assert.equal(rows.find((r) => r.action === "NOTIFY_ONE_SINGER").admin_role, "admin");
   const view = await superAdmin.agent.get("/admin/audit-log");
   assert.equal(view.status, 200);
-  assert.ok(view.text.includes("STUDIO_PROJECT_DELETE"));
+  assert.ok(view.text.includes("RECORDING_REMOVE"));
   assert.ok(view.text.includes("P2.8 &lt;b&gt;all&lt;/b&gt;") && !view.text.includes("P2.8 <b>all</b>"), "shown as text");
   assert.equal((await regular.agent.get("/admin/audit-log")).status, 403);
 });
@@ -910,24 +906,13 @@ test("P2.13: limits fit a samiti on one Wi-Fi: failures only for sign-in, per si
   for (let i = 0; i < 60 && last !== 429; i++) last = (await pdf()).status;
   assert.equal(last, 429, "a PDF flood from one address is cut off");
 
-  // A studio project (2 MB of JSON) is read only after the admin check.
-  const visitor = singerClient("10.213.0.3");
-  await visitor.open();
-  const anon = await visitor.agent
-    .post("/api/admin/live-stream/projects")
-    .set("X-CSRF-Token", visitor.csrf)
-    .set("Content-Type", "application/json")
-    .send("{not json");
-  assert.equal(anon.status, 401, "refused before its body is parsed (a parse error would be 400)");
+  // The studio's 2 MB project route went with its DAW (2026-12-04): every studio body is held to 100 KB, and the
+  // route is gone.
   const superAdmin = await loginAs(process.env.SUPER_ADMIN_USER, process.env.SUPER_ADMIN_PASS, "10.213.0.4");
-  const big = await superAdmin.postJson("/api/admin/live-stream/projects", { manifest: { title: "Big", notes: "a".repeat(300000) } });
-  assert.notEqual(big.status, 413, "an admin's large project is still accepted for parsing");
-  const bad = await superAdmin.agent
-    .post("/api/admin/live-stream/projects")
-    .set("X-CSRF-Token", superAdmin.csrf)
-    .set("Content-Type", "application/json")
-    .send("{not json");
-  assert.equal(bad.status, 400);
+  const big = await superAdmin.postJson("/api/admin/live-stream/presets", { name: "Big", config: { notes: "a".repeat(300000) } });
+  assert.equal(big.status, 413, "a body over 100 KB is refused before it is read");
+  const gone = await superAdmin.postJson("/api/admin/live-stream/projects", { manifest: { title: "Old DAW project" } });
+  assert.equal(gone.status, 404, "the DAW's project route is gone");
 });
 
 test("P2.14: Secure cookies over HTTPS, no tokens from the address, POST-only sign-out, admin sessions that end", async () => {

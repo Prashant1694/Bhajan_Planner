@@ -313,7 +313,7 @@ test("Milestone 1 static guarantees: dry worklet, SSD recorder & zero CSS !impor
 
   assert.ok(workletSrc.includes('"bp-dry-capture"'));
   assert.ok(studioEjs.includes('id="lsPickSsdFolderBtn"'));
-  assert.ok(studioEjs.includes('id="lsPublishR2Btn"'));
+  assert.ok(studioEjs.includes('id="lsPubPublishBtn"'));
   assert.ok(studioEjs.includes("live-stream-wav-utils.js"));
   assert.ok(studioEjs.includes("live-stream-recorder.js"));
   assert.strictEqual((studioCss.match(/!important/g) || []).length, 0);

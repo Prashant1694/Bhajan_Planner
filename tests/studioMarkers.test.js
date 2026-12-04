@@ -1,4 +1,4 @@
-// Phase 8: bhajan markers suggested from the gaps in the instruments channel and checked before publishing
+// Bhajan markers suggested from the gaps in the recording and checked before publishing
 // (public/js/live-stream-markers.js).
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -130,47 +130,6 @@ test("checks before publishing name what a listener would notice", () => {
   assert.deepEqual(M.checkMarkers([], { plan }).issues.map((i) => i.type), ["none"]);
 });
 
-test("DAW engine: markers keep their end and suggested flag through edits, undo and the project file", () => {
-  const Engine = require("../public/js/live-stream-daw-engine");
-  const st = Engine.createInitialState();
-  const src = Engine.addSource(st, { id: "main", name: "Stems", duration: 600 });
-  Engine.appendClip(st, { sourceId: src, duration: 600 });
-  Engine.setMarkers(st, [
-    { bhajan_title: "One", start_seconds: 10, end_seconds: 200, suggested: true, submission_id: 11 },
-    { bhajan_title: "Two", start_seconds: 230, end_seconds: 400, suggested: true },
-    { bhajan_title: "Three", start_seconds: 420, end_seconds: 590 },
-    { bhajan_title: "Bad end", start_seconds: 595, end_seconds: 590 }
-  ]);
-  assert.equal(st.markers[3].end_seconds, undefined, "an end before the start is dropped");
-  assert.equal(Engine.confirmMarkers(st, [st.markers[0].id]), 1);
-  assert.deepEqual(st.markers.map((m) => Boolean(m.suggested)), [false, true, false, false]);
-  assert.ok(Engine.updateMarker(st, st.markers[1].id, { bhajan_title: "Two (renamed)", submission_id: 12, end_seconds: 410 }));
-  assert.deepEqual([st.markers[1].bhajan_title, st.markers[1].submission_id, st.markers[1].end_seconds], ["Two (renamed)", 12, 410]);
-  assert.ok(Engine.updateMarker(st, st.markers[1].id, { end_seconds: null }));
-  assert.equal(st.markers[1].end_seconds, undefined);
-  Engine.undo(st);
-  assert.equal(st.markers[1].end_seconds, 410);
-
-  // Cut the talk 200..235: One's end stays, Two (230) keeps its marker at the cut point, the rest moves up.
-  assert.ok(Engine.rippleDeleteRange(st, 200, 235, { joinCrossfadeSec: 0 }));
-  const by = (t) => st.markers.find((m) => m.bhajan_title.startsWith(t));
-  assert.deepEqual([by("One").start_seconds, by("One").end_seconds], [10, 200]);
-  assert.deepEqual([by("Two").start_seconds, by("Two").end_seconds], [200, 375]);
-  assert.deepEqual([by("Three").start_seconds, by("Three").end_seconds], [385, 555]);
-  // A cut that holds a whole bhajan removes its marker.
-  assert.ok(Engine.rippleDeleteRange(st, 380, 560, { joinCrossfadeSec: 0 }));
-  assert.equal(by("Three"), undefined);
-  // Trimming the front moves the markers and their ends with the audio.
-  const clipId = st.clips[0].id;
-  assert.ok(Engine.trimClip(st, clipId, { newSourceStart: 5 }));
-  assert.deepEqual([by("One").start_seconds, by("One").end_seconds], [5, 195]);
-
-  const manifest = Engine.exportProjectManifest(st, {});
-  const back = Engine.createInitialState();
-  Engine.importProjectManifest(back, JSON.parse(JSON.stringify(manifest)));
-  assert.deepEqual(back.markers.map((m) => [m.bhajan_title, m.end_seconds, Boolean(m.suggested)]), st.markers.map((m) => [m.bhajan_title, m.end_seconds, Boolean(m.suggested)]));
-});
-
 test("end times: up to the next bhajan, or to the gap before it", () => {
   const list = [{ start_seconds: 100 }, { start_seconds: 10 }, { start_seconds: 300, end_seconds: 350 }];
   assert.deepEqual(M.fillEndTimes(list, 400).map((m) => [m.start_seconds, m.end_seconds]), [[10, 100], [100, 300], [300, 350]]);
@@ -178,4 +137,18 @@ test("end times: up to the next bhajan, or to the gap before it", () => {
   assert.deepEqual(M.fillEndTimes(list, 400, gaps).map((m) => m.end_seconds), [80.5, 250.5, 350]);
   assert.equal(M.formatTime(3725), "1:02:05");
   assert.equal(M.formatTime(65), "1:05");
+});
+
+test("suggestions from a level envelope alone (the final MP3, built a minute at a time) match those from samples", () => {
+  // An edited recording: the talk between bhajans was cut, so only music and the quiet after it are left.
+  const s = session({ bhajans: [240, 300, 200, 260], gaps: [20, 15, 25] });
+  const mixed = new Float32Array(s.ch2.length);
+  for (let i = 0; i < mixed.length; i++) mixed[i] = s.ch2[i] * 0.9;
+  const fromSamples = M.suggestMarkers({ instruments: mixed, sampleRate: SR, plan: PLAN });
+  const env = M.levelEnvelope(mixed, SR, 0.5);
+  const fromEnvelope = M.suggestMarkers({ envelope: env, durationSec: s.durationSec, plan: PLAN });
+  assert.deepEqual(fromEnvelope.markers, fromSamples.markers);
+  assert.equal(fromEnvelope.markers.length, 4);
+  fromEnvelope.markers.forEach((m, i) => assert.ok(Math.abs(m.start_seconds - s.starts[i]) <= 1.5, `${m.bhajan_title} at ${m.start_seconds}, sung at ${s.starts[i]}`));
+  assert.deepEqual(M.suggestMarkers({ envelope: new Float32Array(0), plan: PLAN }).markers, []);
 });

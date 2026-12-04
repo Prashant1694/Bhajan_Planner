@@ -1,9 +1,9 @@
 /**
  * The session journal: `session-journal.json` in a session's folder on the SSD. A small record of what has
- * happened to a recording on its way to publication: the stems checked, the live console settings it was
- * recorded with, the DAW project saved, the final render (format, checksum, loudness, quality checks), an
- * upload in progress (so a dropped connection or a page reload carries on where it stopped) and the publish.
- * The recordings list reads it to show each session's state.
+ * happened to a recording: the stems checked, the live console settings it was recorded with, an upload in
+ * progress (so a dropped connection or a page reload carries on where it stopped) and the publish. The
+ * recordings list reads it to show each session's state. The Publish section keeps one per session date in the
+ * browser for its upload of the final MP3 (the stems are edited in the user's own DAW).
  *
  * Pure functions that return a new journal, plus a store that writes it one change at a time (the folder
  * handles commit a file only on close, so a crash leaves the previous version). DOM-free; tested in
@@ -22,6 +22,8 @@
   const KIND = "bhajan-planner-session-journal";
   const SCHEMA = 1;
   const MAX_HISTORY = 200;
+  // "reference", "project" and "render" were written by the studio's former DAW: kept when an older journal
+  // is read, never written now.
   const SECTIONS = ["stems", "console", "reference", "project", "render", "upload", "publish"];
 
   const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
@@ -157,60 +159,6 @@
     }, clock);
   }
 
-  function recordReference(j, ref, clock) {
-    const r = ref || {};
-    return change(j, "reference-aligned", { offsetSec: num(r.offsetSec), confidence: num(r.confidence) }, (n) => {
-      n.reference = {
-        file: str(r.file, 200),
-        offsetSec: num(r.offsetSec) || 0,
-        confidence: num(r.confidence),
-        method: str(r.method, 40),
-        alignedAt: iso(clock)
-      };
-    }, clock);
-  }
-
-  function recordProject(j, info, clock) {
-    const p = info || {};
-    return change(j, "project-saved", { markers: num(p.markerCount) }, (n) => {
-      n.project = { file: str(p.file, 200) || "daw-project.json", savedAt: iso(clock), markerCount: num(p.markerCount) };
-    }, clock);
-  }
-
-  /**
-   * A new final render. An upload still in progress for a different file can never be completed now: it is
-   * moved to `abandonedUploads` so the studio can cancel it on R2 (it is not charged for, but it is clutter).
-   * render: { file, format: { id, container, codec, bitDepth?, kbps?, sampleRate }, bytes, sha256, durationSec,
-   * loudness, gate: { pass, checks }, markers }
-   */
-  function recordRender(j, render, clock) {
-    const r = render || {};
-    return change(j, "rendered", { file: str(r.file, 200), pass: r.gate ? Boolean(r.gate.pass) : null }, (n) => {
-      const up = n.upload;
-      if (up && !up.completedAt && (up.fileSha256 !== r.sha256 || up.fileBytes !== num(r.bytes) || up.file !== r.file)) {
-        n.abandonedUploads = (n.abandonedUploads || []).concat([{ key: up.key, uploadId: up.uploadId }]).slice(-20);
-        n.upload = null;
-      }
-      n.render = {
-        at: iso(clock),
-        file: str(r.file, 200),
-        format: clone(r.format || {}),
-        bytes: num(r.bytes),
-        sha256: str(r.sha256, 64),
-        durationSec: num(r.durationSec),
-        loudness: clone(r.loudness || null),
-        gate: clone(r.gate || null),
-        markers: Array.isArray(r.markers) ? clone(r.markers) : null
-      };
-    }, clock);
-  }
-
-  function recordGate(j, gate, clock) {
-    return change(j, "quality-checked", { pass: Boolean(gate && gate.pass) }, (n) => {
-      if (n.render) n.render.gate = clone(gate);
-    }, clock);
-  }
-
   /** upload: { key, uploadId, partSize, totalParts, file, fileBytes, fileSha256, contentType } */
   function startUpload(j, upload, clock) {
     const u = upload || {};
@@ -343,36 +291,25 @@
 
   /**
    * Where the session stands, for the recordings list and the "what next" line:
-   * { stage, label, next } with stage one of recorded | problem | verified | editing | rendered |
-   * gate-failed | uploading | uploaded | published | changed.
+   * { stage, label, next } with stage one of recorded | problem | verified | uploading | uploaded | published.
    */
   function status(j) {
-    if (!j) return { stage: "recorded", label: "Recorded", next: "Open it in the DAW." };
-    const r = j.render;
+    const edit = "Edit the stems in your DAW, then publish the final MP3 in Publish.";
+    if (!j) return { stage: "recorded", label: "Recorded", next: edit };
     const pub = j.publish;
-    if (pub && r && pub.sha256 && r.sha256 && pub.sha256 !== r.sha256) {
-      return { stage: "changed", label: "Edited since it was published", next: "Upload the new render to replace the published audio." };
-    }
     if (pub) return { stage: "published", label: `Published${pub.title ? `: ${pub.title}` : ""}`, next: "" };
     const up = j.upload;
-    if (up && up.completedAt) return { stage: "uploaded", label: "Uploaded, not yet published", next: "Press Upload to finish publishing." };
+    if (up && up.completedAt) return { stage: "uploaded", label: "Uploaded, not yet published", next: "Press Publish to finish publishing." };
     if (up) {
       return {
         stage: "uploading",
         label: `Upload stopped at ${up.parts.length} of ${up.totalParts} parts`,
-        next: "Press Upload: it continues with the parts already sent."
+        next: "Press Publish: it continues with the parts already sent."
       };
     }
-    if (r) {
-      if (r.gate && r.gate.pass === false) {
-        return { stage: "gate-failed", label: "Rendered, quality checks failed", next: "Fix the issues listed, render again, or upload anyway." };
-      }
-      return { stage: "rendered", label: `Rendered (${(r.format && r.format.label) || r.file})`, next: "Preview it, then press Upload." };
-    }
-    if (j.project) return { stage: "editing", label: "Being edited", next: "Render the final mix." };
     if (j.stems && !j.stems.ok) return { stage: "problem", label: "Stem check failed", next: (j.stems.problems || [])[0] || "Check the stems." };
-    if (j.stems) return { stage: "verified", label: j.stems.bitExact ? "Stems verified (bit-exact)" : "Stems verified", next: "Open it in the DAW." };
-    return { stage: "recorded", label: "Recorded", next: "Open it in the DAW." };
+    if (j.stems) return { stage: "verified", label: j.stems.bitExact ? "Stems verified (bit-exact)" : "Stems verified", next: edit };
+    return { stage: "recorded", label: "Recorded", next: edit };
   }
 
   /**
@@ -468,10 +405,6 @@
     serialize,
     recordStems,
     recordConsole,
-    recordReference,
-    recordProject,
-    recordRender,
-    recordGate,
     startUpload,
     recordPart,
     completeUpload,

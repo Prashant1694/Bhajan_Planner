@@ -3,7 +3,7 @@
  * 1. "bp-pcm-capture"  - MPEG-frame-aligned master stereo capture -> Web Worker MP3
  * 2. "bp-dry-capture"  - Pre-FX lossless float PCM capture + sample frame clock & dual-input telemetry
  * 3. "bp-asio-ingest"  - Bridge audio ingest: jitter buffer + clock-drift compensation (LiveStreamDsp)
- * 4. "bp-pro-dsp"      - Strip dynamics (gate, de-esser, comp, limiter) from LiveStreamDsp (shared with DAW render)
+ * 4. "bp-pro-dsp"      - Strip dynamics (gate, de-esser, comp, limiter) from LiveStreamDsp (shared with its offline render)
  *
  * Requires live-stream-dsp.js to be added to the AudioWorklet first.
  */
@@ -13,7 +13,7 @@ function clampUnit(v) {
 }
 
 // Shared DSP (filters, K-weighting, BS.1770 true-peak kernels, strip dynamics) lives in live-stream-dsp.js,
-// which the studio adds to this AudioWorkletGlobalScope first. One implementation for live and DAW render.
+// which the studio adds to this AudioWorkletGlobalScope first. One implementation for live and offline processing.
 const WorkletDsp = globalThis.LiveStreamDsp;
 if (!WorkletDsp || typeof WorkletDsp.createStripDynamicsProcessor !== "function") {
   throw new Error("live-stream-dsp.js must be added to the AudioWorklet before live-stream-worklet.js");
@@ -398,7 +398,7 @@ registerProcessor("bp-asio-ingest", BpAsioIngestProcessor);
 
 /**
  * Real-time channel/master strip dynamics (gate, de-esser, compressor, lookahead true-peak limiter).
- * The algorithm lives in LiveStreamDsp.createStripDynamicsProcessor so the DAW renders it identically.
+ * The algorithm lives in LiveStreamDsp.createStripDynamicsProcessor so an offline render is identical.
  */
 class BpProDspProcessor extends AudioWorkletProcessor {
   constructor() {

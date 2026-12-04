@@ -132,7 +132,7 @@
     const ch2FromR = ch2PinGains[1] || null;
 
     // Both channels use the same order: Trim -> HPF1/HPF2 -> LPF -> 3-band EQ -> Dynamics -> Fader -> Mute -> Pan.
-    // Dynamics = the shared strip processor (gate, de-esser, comp, limiter; same code as the DAW render).
+    // Dynamics = the shared strip processor (gate, de-esser, comp, limiter; the same code as the offline render in LiveStreamDsp).
     // The native de-esser/compressor are only connected as a fallback when AudioWorklet is unavailable,
     // never in series with it (a neutralised DynamicsCompressor still adds ~6 ms look-ahead delay).
     const vocalTrimGain = ctx.createGain();
@@ -373,8 +373,8 @@
     stereoPassGain.connect(m80);
     reverbAnalyser.connect(m80);
 
-    // Master: 5-band EQ -> dynamics (glue comp + true-peak limiter in the shared strip processor, so the DAW
-    // renders the same). Native glue/limiter only as a fallback when AudioWorklet is unavailable.
+    // Master: 5-band EQ -> dynamics (glue comp + true-peak limiter in the shared strip processor, so an offline render
+    // sounds the same). Native glue/limiter only as a fallback when AudioWorklet is unavailable.
     let masterLimChain = m80.connect(m250).connect(m1k).connect(m3k5).connect(m10k);
     if (masterLevelerNode) masterLimChain = masterLimChain.connect(masterLevelerNode);
     masterLimChain = masterProDspNode
@@ -589,7 +589,7 @@
       const instSign = inst.polarity ? -1 : 1;
       ramp(nodes.instTrimGain.gain, instSign * dbToLinearGain(inst.trimDb || 0));
     }
-    // EQ + dynamics values come from the shared mapping, so the DAW import gets exactly the same strip.
+    // EQ + dynamics values come from the shared mapping, so an offline copy of the strip is exactly the same.
     const instStrip = Dsp.mapLiveChannelToStrip("inst", inst);
     applyStripEqToNodes(ramp, instStrip.eq, nodes.instHpf, nodes.instHpf2, nodes.instLpf, nodes.instEqLow, nodes.instEqMid, nodes.instEqHigh);
     if (nodes.instProDspNode && nodes.instProDspNode.port) {

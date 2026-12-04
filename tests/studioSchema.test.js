@@ -1,13 +1,11 @@
-// Versioned studio formats: live console settings (presets) and DAW project manifests.
-// Old data keeps loading (migrations), bad values are repaired before they reach the DSP, and files from
-// a newer app version are refused instead of being partially read.
+// The live console settings' versioned format (presets, the console state, the copy saved with each recording).
+// Old data keeps loading (migrations), bad values are repaired before they reach the DSP, and settings from a
+// newer app version are refused instead of being partially read. (The DAW project format went with the DAW.)
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { setupTestDb } = require("./setup");
 
 const Schema = require("../public/js/live-stream-schema");
-const Engine = require("../public/js/live-stream-daw-engine");
-const Dsp = require("../public/js/live-stream-dsp");
 const liveStreamService = require("../services/liveStreamService");
 
 function makeMockRes() {
@@ -88,64 +86,6 @@ test("console settings migrate from the unversioned format and are idempotent", 
   assert.equal(Schema.migrateStudioConfig({ schemaVersion: 99 }).newerThanSupported, true);
 });
 
-test("DAW projects: v2 files upgrade, damaged plugin data is repaired, unknown plugins are reported", () => {
-  const eq = Dsp.createDefaultFxSlot("eq", { id: "eq-1" });
-  eq.params.b1k = "not-a-number";
-  eq.customLabel = "Vocal EQ";
-  const v2 = {
-    schemaVersion: "2.0",
-    projectUid: "proj-x",
-    tracks: [
-      { id: "t1", role: "ch1", gain: "NaN", pan: 30, fxRack: [eq, { id: "old", type: "vst_old", name: "Old VST" }] },
-      { id: "t2", role: "ch2", fxRack: [{ id: "cd", type: "console_dynamics", params: { compEnabled: 1 } }] }
-    ],
-    masterTrack: { id: "master", fxRack: [Dsp.createDefaultFxSlot("limiter", { id: "lim" })] },
-    activeFxConfig: { swapChannels: true }
-  };
-  const res = Schema.migrateDawProject(v2);
-  assert.equal(res.fromVersion, 2);
-  assert.equal(res.manifest.schemaVersion, Schema.DAW_PROJECT_VERSION);
-  assert.equal(res.manifest.migratedFromVersion, 2);
-  assert.deepEqual(res.droppedPlugins, ["Old VST"]);
-  const t1 = res.manifest.tracks[0];
-  assert.equal(t1.fxRack.length, 1);
-  assert.equal(t1.fxRack[0].params.b1k, Dsp.FX_CATALOG.eq.defaultParams.b1k, "bad param falls back to default");
-  assert.equal(t1.fxRack[0].customLabel, "Vocal EQ", "extra slot fields are kept");
-  assert.equal(t1.gain, 100);
-  assert.equal(t1.pan, 30);
-  const cd = res.manifest.tracks[1].fxRack[0];
-  assert.equal(cd.params.compEnabled, 1);
-  assert.equal(cd.params.compRatio, Dsp.FX_CATALOG.console_dynamics.defaultParams.compRatio, "missing params filled");
-  assert.equal(res.manifest.activeFxConfig.ch1InputSource, "1");
-  assert.equal(v2.tracks[0].fxRack.length, 2, "input manifest is not mutated");
-
-  const again = Schema.migrateDawProject(res.manifest);
-  assert.equal(again.migrated, false);
-  assert.deepEqual(again.manifest.tracks, res.manifest.tracks, "idempotent");
-});
-
-test("DAW engine: export stamps the current format, import upgrades and refuses newer files", () => {
-  const st = Engine.createInitialState();
-  const manifest = Engine.exportProjectManifest(st, { sessionDate: "2026-11-27" });
-  assert.equal(manifest.schemaVersion, Schema.DAW_PROJECT_VERSION);
-  const report = Engine.importProjectManifest(Engine.createInitialState(), manifest);
-  assert.equal(report.ok, true);
-  assert.equal(report.migrated, false);
-
-  const legacy = Object.assign({}, manifest, { schemaVersion: "2.0" });
-  legacy.tracks = legacy.tracks.map((t, i) => (i === 0 ? Object.assign({}, t, { fxRack: [{ type: "gone", name: "Gone FX" }] }) : t));
-  const st2 = Engine.createInitialState();
-  const r2 = Engine.importProjectManifest(st2, legacy);
-  assert.equal(r2.migrated, true);
-  assert.deepEqual(r2.droppedPlugins, ["Gone FX"]);
-  assert.equal(st2.tracks[0].fxRack.length, 0);
-
-  assert.throws(
-    () => Engine.importProjectManifest(Engine.createInitialState(), Object.assign({}, manifest, { schemaVersion: 99 })),
-    /newer version/
-  );
-});
-
 test("server: presets are validated and upgraded on save and on read", async () => {
   await setupTestDb();
   const LiveStreamPreset = require("../models/LiveStreamPreset");
@@ -189,35 +129,8 @@ test("server: presets are validated and upgraded on save and on read", async () 
   await LiveStreamPreset.destroy({ where: { name: "Schema Test Preset" } }).catch(() => {});
 });
 
-test("server: studio projects are upgraded on save and read; newer formats are refused", async () => {
-  await setupTestDb();
-  const StudioProject = require("../models/StudioProject");
+test("the DAW project format and its server routes are gone", () => {
+  assert.equal(Schema.migrateDawProject, undefined);
   const liveCtrl = require("../controllers/liveStreamController");
-  await StudioProject.destroy({ where: { project_uid: "proj-schema-test" } }).catch(() => {});
-
-  const manifest = Engine.exportProjectManifest(Engine.createInitialState(), { projectUid: "proj-schema-test", sessionDate: "2026-11-27" });
-  manifest.tracks[0].fxRack = [{ id: "x", type: "removed_plugin", name: "Removed Plugin" }];
-  const saveRes = makeMockRes();
-  await liveCtrl.saveStudioProject({ body: { project_uid: "proj-schema-test", session_date: "2026-11-27", manifest } }, saveRes);
-  assert.equal(saveRes.statusCode, 200);
-  assert.deepEqual(saveRes.body.droppedPlugins, ["Removed Plugin"]);
-
-  // Simulate a row saved by the previous app version.
-  const legacy = Object.assign({}, manifest, { schemaVersion: "2.0" });
-  delete legacy.migratedFromVersion;
-  await StudioProject.update({ project_state_json: JSON.stringify(legacy) }, { where: { project_uid: "proj-schema-test" } });
-  const getRes = makeMockRes();
-  await liveCtrl.getStudioProject({ params: { idOrDate: "proj-schema-test" } }, getRes);
-  assert.equal(getRes.statusCode, 200);
-  assert.equal(getRes.body.project.manifest.schemaVersion, Schema.DAW_PROJECT_VERSION);
-  assert.equal(getRes.body.project.manifest.tracks[0].fxRack.length, 0);
-
-  const newerRes = makeMockRes();
-  await liveCtrl.saveStudioProject({
-    body: { project_uid: "proj-schema-test", session_date: "2026-11-27", manifest: Object.assign({}, manifest, { schemaVersion: 99 }) }
-  }, newerRes);
-  assert.equal(newerRes.statusCode, 400);
-  assert.match(newerRes.body.error, /newer version/);
-
-  await StudioProject.destroy({ where: { project_uid: "proj-schema-test" } }).catch(() => {});
+  ["listStudioProjects", "getStudioProject", "saveStudioProject", "deleteStudioProject"].forEach((n) => assert.equal(liveCtrl[n], undefined, n));
 });

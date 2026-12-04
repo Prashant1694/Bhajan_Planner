@@ -28,7 +28,6 @@ const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const LiveStream = require("../models/LiveStream");
 require("../models/LiveStreamPreset");
-require("../models/StudioProject");
 require("../models/AdminAuditLog"); // so sequelize.sync() creates admin_audit_log (audit P2.8)
 require("../models/NotificationTombstone"); // and notification_tombstones (audit P3.9)
 
@@ -939,9 +938,6 @@ async function initializeDatabase() {
     const { runDiwaliMigration } = require("./diwaliMigration");
     await runDiwaliMigration();
     await ensureDatabaseIndexes();
-    await sequelize.query(
-      "CREATE INDEX IF NOT EXISTS idx_studio_projects_session_date ON studio_projects (session_date)"
-    );
 
     await initializeSuperAdmin();
     await migrateLegacySubmissions();

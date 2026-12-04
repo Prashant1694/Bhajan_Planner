@@ -214,65 +214,6 @@ function parseTimestampToSeconds(input) {
   return 0;
 }
 
-function validateSessionManifest(manifest) {
-  const errors = [];
-  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
-    return { valid: false, errors: ["Manifest must be a JSON object."] };
-  }
-
-  const sessionDate = manifest.session_date || manifest.sessionDate;
-  if (sessionDate != null && !/^\d{4}-\d{2}-\d{2}$/.test(String(sessionDate).trim())) {
-    errors.push("session_date must use YYYY-MM-DD format.");
-  }
-
-  const projectUid = manifest.project_uid || manifest.projectUid;
-  if (projectUid != null) {
-    const uidStr = String(projectUid).trim();
-    if (!uidStr || uidStr.length > 96) {
-      errors.push("project_uid must be between 1 and 96 characters.");
-    }
-  }
-
-  const sr = manifest.sample_rate ?? manifest.sampleRate;
-  if (sr != null) {
-    const numSr = Number(sr);
-    if (!Number.isFinite(numSr) || numSr < 8000 || numSr > 384000) {
-      errors.push("sample_rate must be between 8000 and 384000 Hz.");
-    }
-  }
-
-  const bd = manifest.bit_depth ?? manifest.bitDepth;
-  if (bd != null && ![16, 24, 32].includes(Number(bd))) {
-    errors.push("bit_depth must be 16, 24, or 32.");
-  }
-
-  const duration = manifest.duration_seconds ?? manifest.durationSeconds;
-  if (duration != null && (!Number.isFinite(Number(duration)) || Number(duration) < 0)) {
-    errors.push("duration_seconds must be a non-negative number.");
-  }
-
-  const markers = Array.isArray(manifest.timestamps)
-    ? manifest.timestamps
-    : Array.isArray(manifest.markers)
-      ? manifest.markers
-      : null;
-  if (markers) {
-    for (let i = 0; i < markers.length; i++) {
-      const m = markers[i];
-      if (!m || typeof m !== "object") {
-        errors.push(`Marker at index ${i} must be an object.`);
-        continue;
-      }
-      const startVal = m.start_seconds ?? m.startSeconds ?? m.timeSeconds ?? m.time;
-      if (startVal != null && (!Number.isFinite(Number(startVal)) && typeof startVal !== "string")) {
-        errors.push(`Marker at index ${i} has invalid start time.`);
-      }
-    }
-  }
-
-  return { valid: errors.length === 0, errors };
-}
-
 function sanitizeR2StorageKey(rawKey, fallbackDate) {
   const safeDate =
     fallbackDate && /^\d{4}-\d{2}-\d{2}$/.test(String(fallbackDate).trim())
@@ -551,6 +492,5 @@ module.exports = {
   abortMultipartUpload,
   formatSecondsToTimestamp,
   parseTimestampToSeconds,
-  validateSessionManifest,
   __setS3ClientForTest
 };

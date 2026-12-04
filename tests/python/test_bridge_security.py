@@ -21,11 +21,10 @@ SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "..", "scripts")
 sys.path.insert(0, SCRIPTS)
 
 from bp_bridge import origin as origin_mod  # noqa: E402
-from bp_bridge import storage, vst3_host  # noqa: E402
+from bp_bridge import storage  # noqa: E402
 from bp_bridge.origin import OriginPolicy  # noqa: E402
 from bp_bridge.routing import route_channels_frame  # noqa: E402
 from bp_bridge.storage import RecordingsStore, StemRecorder, StorageError  # noqa: E402
-from bp_bridge.vst3_host import Vst3Error, Vst3Host  # noqa: E402
 
 PLENTY = mock.Mock(free=50 * 1024 ** 3)
 
@@ -96,7 +95,6 @@ class OriginPromptTests(unittest.TestCase):
     def test_no_is_the_default_button(self):
         src = Path(origin_mod.__file__).read_text(encoding="utf-8")
         self.assertIn("default=messagebox.NO", src)
-        self.assertIn("def tk_choose_vst3_folder", src, "the plugin folder has a dialog of its own")
 
 
 class StorageBoundsTests(unittest.TestCase):
@@ -213,42 +211,6 @@ class ActiveTakeTests(unittest.TestCase):
         self.rec.stop()
         s.copy(stem, self.sess + ["copy-of-ch1.wav"])  # after the take: copies are fine
         self.assertEqual(s.stat(self.sess + ["copy-of-ch1.wav"])["kind"], "file")
-
-
-class Vst3FolderTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        base = Path(self.tmp.name)
-        self.recordings = base / "BhajanPlanner"
-        (self.recordings / "Recordings").mkdir(parents=True)
-        self.plugins = base / "MyPlugins"
-        self.plugins.mkdir()
-
-    def test_a_plugin_folder_never_overlaps_the_recordings_folder(self):
-        host = Vst3Host(search_dirs=[], forbidden_roots=lambda: [self.recordings])
-        for bad in (self.recordings, self.recordings / "Recordings", self.recordings.parent):
-            with self.assertRaises(Vst3Error, msg=str(bad)) as ctx:
-                host.add_dir(str(bad))
-            self.assertEqual(ctx.exception.code, "forbidden")
-        self.assertEqual(host.add_dir(str(self.plugins)), [str(self.plugins.resolve())])
-        self.assertTrue(host.overlaps_plugin_folder(str(self.plugins / "sub")), "the recordings chooser refuses it")
-        self.assertFalse(host.overlaps_plugin_folder(str(self.recordings)))
-
-    def test_no_plugin_loads_from_the_recordings_folder(self):
-        planted = self.recordings / "Recordings" / "Evil.vst3"
-        planted.write_bytes(b"x")
-        # Even when the recordings folder sits inside a standard plugin folder:
-        host = Vst3Host(search_dirs=[self.recordings], forbidden_roots=lambda: [self.recordings])
-        real = vst3_host.availability
-        vst3_host.availability = lambda: {"available": True, "reason": ""}
-        self.addCleanup(lambda: setattr(vst3_host, "availability", real))
-        with self.assertRaises(Vst3Error) as ctx:
-            host.open(str(planted))
-        self.assertEqual(ctx.exception.code, "forbidden")
-        # And an added folder that later came to overlap it is left out.
-        old = Vst3Host(search_dirs=[], extra_dirs=[str(self.recordings)], forbidden_roots=lambda: [self.recordings])
-        self.assertEqual(old.dirs(), [])
 
 
 class RoutingAndHostTests(unittest.TestCase):

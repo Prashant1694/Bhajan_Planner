@@ -1,11 +1,10 @@
 // Behaviour tests for the Phase 1 studio rules:
 //  - raw stems are written in committed segments and survive a crash (recovered on next load)
 //  - the live stream copy is saved byte-exact on the SSD and shares the recording's session folder
-//  - only a final rendered master can be uploaded, directly to R2 (no byte proxy through the server)
+//  - only the final edited recording can be uploaded, directly to R2 (no byte proxy through the server)
 /* global Blob, File, Response, setImmediate */
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { dawSource } = require("./helpers/studioSources");
 const path = require("node:path");
 
 const RECORDER_PATH = path.join(__dirname, "../public/js/live-stream-recorder.js");
@@ -290,7 +289,7 @@ test("upload guard: raw stems, live copy and non-final roles are refused before 
         artifactRole: "live_ref",
         csrfToken: "t"
       }),
-      /final rendered master/
+      /final edited recording/
     );
     assert.equal(calls.length, 0);
     assert.doesNotThrow(() => rec.assertFinalAudioUpload(new File([], "2026-11-27_Edited_Master.flac"), "final_master"));
@@ -361,11 +360,7 @@ test("final master upload goes browser -> R2 directly (multipart via presigned p
   }
 });
 
-test("recording manifest and DAW project are separate files; older overwritten sessions keep their timestamps", async () => {
-  const dawUi = dawSource();
-  assert.ok(dawUi.includes('const DAW_PROJECT_FILENAME = "daw-project.json"'));
-  assert.ok(!dawUi.includes('saveArtifactFile("project.json"'), "the DAW must not overwrite the recording manifest");
-
+test("older sessions whose project.json a former DAW overwrote keep their timestamps", async () => {
   const root = makeDir("opfs-root");
   const rec = freshRecorder();
   rec.setTestOpfsRoot(root);

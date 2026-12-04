@@ -68,13 +68,12 @@ from bp_bridge.storage import (  # noqa: E402
     resolve_root,
     save_config,
 )
-from bp_bridge.origin import OriginPolicy, tk_allow_prompt, tk_choose_folder, tk_choose_vst3_folder  # noqa: E402
-from bp_bridge.vst3_host import Vst3Error, Vst3Host  # noqa: E402
+from bp_bridge.origin import OriginPolicy, tk_allow_prompt, tk_choose_folder  # noqa: E402
 from urllib.parse import parse_qs, urlsplit  # noqa: E402
 
 DEFAULT_HOST = "127.0.0.1"
 # The bridge listens on this laptop only: on any other address the whole network would get its rights
-# (recordings, the audio interface, plugins). Audit P2.9.
+# (recordings, the audio interface). Audit P2.9.
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DEFAULT_PORT = 17940
 DEFAULT_RATE = 48000
@@ -2303,13 +2302,6 @@ async def run_bridge(
         store = RecordingsStore(default_root())
     recorder = StemRecorder()
     store.recorder = recorder  # the take being recorded cannot be changed through the store
-    # VST3 plugins for the DAW run in worker processes of their own (bp_bridge/vst3_host.py). Nothing in
-    # the recordings folder (which pages can write) is ever loaded as a plugin.
-    vst3 = Vst3Host(
-        extra_dirs=[d for d in (cfg.get("vst3Dirs") or []) if isinstance(d, str)],
-        allow_builtin=os.environ.get("BP_VST3_ALLOW_BUILTIN") == "1",
-        forbidden_roots=lambda: [store.root],
-    )
     _STEM_SINK = recorder.feed
     policy = OriginPolicy(allowed_origins, config=cfg, save=save_config, prompt=tk_allow_prompt if origin_prompt else None)
     storage_clients = set()
@@ -2587,7 +2579,6 @@ async def run_bridge(
                 "type": "storage-info",
                 "storage": storage_summary(),
                 "recording": recorder.status(),
-                "vst3": vst3.status(),
                 **capture_fields(),
                 **version_fields(),
             }
@@ -2696,13 +2687,11 @@ async def run_bridge(
 
     def request_shutdown(client):
         """The launcher's Stop / Restart. Only a program on this laptop may ask (web pages always send an
-        Origin), and never while stems are being recorded or a plugin render is running."""
+        Origin), and never while stems are being recorded."""
         if client not in local_programs:
             raise StorageError("Only a program on this laptop can stop the bridge.", "forbidden")
         if recorder.state != "idle":
             raise StorageError("The bridge is recording stems. Stop the recording in the studio first.", "busy")
-        if vst3.status().get("sessions"):
-            raise StorageError("A VST3 plugin is rendering for the DAW. Try again when the export is done.", "busy")
         print("[BhajanPlanner Audio Bridge] Stopping (asked by the launcher).")
         loop.call_later(0.3, stop_event.set)
         return {"stopping": True}
@@ -2713,41 +2702,11 @@ async def run_bridge(
         chosen = await asyncio.to_thread(tk_choose_folder, str(store.root.parent))
         if not chosen:
             return {"changed": False, "storage": storage_summary()}
-        if vst3.overlaps_plugin_folder(chosen):
-            raise StorageError("That folder overlaps a VST3 plugin folder. Choose a folder of its own for recordings.", "forbidden")
         await asyncio.to_thread(store.set_root, chosen)
         cfg["recordingsDir"] = str(store.root)
         save_config(cfg)
         print(f"[BhajanPlanner Audio Bridge] Recordings folder: {store.root}")
         return {"changed": True, "storage": storage_summary()}
-
-    async def choose_vst3_folder():
-        chosen = await asyncio.to_thread(tk_choose_vst3_folder, str(vst3.dirs()[0]) if vst3.dirs() else "")
-        if not chosen:
-            return {"changed": False, "vst3": vst3.status()}
-        cfg["vst3Dirs"] = await asyncio.to_thread(vst3.add_dir, chosen)
-        save_config(cfg)
-        return {"changed": True, "vst3": vst3.status()}
-
-    async def vst3_op(op, req):
-        plugin_args = (req.get("path"), req.get("state"), req.get("params"))
-        if op == "vst3-status":
-            return {"vst3": vst3.status()}
-        if op == "vst3-scan":
-            return {"plugins": await asyncio.to_thread(vst3.scan), "vst3": vst3.status()}
-        if op == "vst3-add-folder":
-            return await choose_vst3_folder()
-        if op == "vst3-describe":
-            return {"plugin": await asyncio.to_thread(vst3.describe, *plugin_args, req.get("pluginName"))}
-        if op == "vst3-editor":
-            return {"plugin": await asyncio.to_thread(vst3.editor, *plugin_args, req.get("pluginName"))}
-        if op == "vst3-open":
-            return await asyncio.to_thread(
-                vst3.open, *plugin_args, req.get("sampleRate", 48000), req.get("channels", 2), req.get("pluginName")
-            )
-        if op == "vst3-close":
-            return await asyncio.to_thread(vst3.close, req.get("session"))
-        raise Vst3Error(f"Unknown VST3 operation: {op[:40]}", "invalid")
 
     async def handle_storage_text(client, raw_text):
         try:
@@ -2775,20 +2734,17 @@ async def run_bridge(
                 result = await choose_recordings_folder()
             elif op == "shutdown":
                 result = request_shutdown(client)
-            elif op.startswith("vst3-"):
-                result = await vst3_op(op, req)
             else:
                 result = await asyncio.to_thread(_fs_op, op, req)
             await storage_reply(client, rid, True, **result)
-        except (StorageError, Vst3Error) as err:
+        except StorageError as err:
             await storage_reply(client, rid, False, error=str(err), code=err.code)
         except Exception as err:
             await storage_reply(client, rid, False, error=str(err), code="io")
 
-    # Requests that can take long (a dialog, a plugin's editor window, scanning plugins, hashing or copying a
-    # big file) run beside the others: they held up every later request on the same connection, record start
+    # Requests that can take long (a dialog, hashing or copying a big file) run beside the others: they held up every later request on the same connection, record start
     # and stop included (audit P3.5). Replies carry the request id, so their order does not matter.
-    LONG_STORAGE_OPS = {"choose-folder", "vst3-editor", "vst3-scan", "vst3-add-folder", "vst3-describe", "hash", "copy"}
+    LONG_STORAGE_OPS = {"choose-folder", "hash", "copy"}
 
     async def dispatch_storage_text(client, raw_text, background):
         try:
@@ -2812,16 +2768,6 @@ async def run_bridge(
             return
         header, data = parsed
         rid = header.get("id")
-        if header.get("op") == "vst3-process":
-            # Audio for a hosted plugin: interleaved float32 in, the processed audio back the same way.
-            try:
-                out = await asyncio.to_thread(vst3.process, header.get("session"), data, bool(header.get("last")))
-                await send_binary_to_client(client, pack_file_read_reply(rid or 0, out))
-            except Vst3Error as err:
-                await storage_reply(client, rid, False, error=str(err), code=err.code)
-            except Exception as err:
-                await storage_reply(client, rid, False, error=str(err), code="vst3")
-            return
         try:
             result = await asyncio.to_thread(store.write, header.get("path") or [], header.get("offset", 0), data)
             await storage_reply(client, rid, True, **result)
@@ -3177,7 +3123,6 @@ async def run_bridge(
         if recorder.state != "idle":
             recorder.stop()  # waits while the writer closes both stems
         _STEM_SINK = None
-        vst3.close_all()
         stop_event.set()
         if release_state["task"] is not None:
             release_state["task"].cancel()

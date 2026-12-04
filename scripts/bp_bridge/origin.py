@@ -197,9 +197,3 @@ def _tk_folder_dialog(title, initial_dir):
 def tk_choose_folder(initial_dir):
     """Native folder picker for the recordings folder. Returns the chosen path or None."""
     return _tk_folder_dialog("Choose where Bhajan Planner saves recordings (a local folder, not OneDrive)", initial_dir)
-
-
-def tk_choose_vst3_folder(initial_dir):
-    """Native folder picker for VST3 plugins: a dialog of its own, so it is never mistaken for the
-    recordings one (a plugin folder must not overlap the recordings folder)."""
-    return _tk_folder_dialog("Choose a folder that holds VST3 plugins (not the recordings folder)", initial_dir)

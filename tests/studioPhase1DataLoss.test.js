@@ -1,15 +1,14 @@
 // Phase 1 (stop data loss), the studio side:
 //  P1.1 a second take never goes into the first take's folder (and never replaces its stems)
 //  P1.2 "Delete" moves a session to Deleted/ and refuses the session being written
-//  P1.5 the recording and the DAW each write only into their own session's folder
+//  P1.5 the recording writes only into its own session's folder; reading another one switches nothing
 //  P1.7 a failed segment write or close keeps the audio (retried, else stitched from memory), and a
 //       segment lost in a crash becomes silence of exactly its length: the stems stay aligned
-//  P1.15 every project change bumps a revision (the autosave and "unsaved changes" compare it)
 /* global Blob, setImmediate */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { dawSource, studioSource } = require("./helpers/studioSources");
+const { publishSource, studioSource } = require("./helpers/studioSources");
 
 const RECORDER_PATH = path.join(__dirname, "../public/js/live-stream-recorder.js");
 
@@ -189,11 +188,7 @@ test("P1.1: while live, the first take shares the stream copy's folder and every
   const manifest2 = await readJson(dir2, "project.json");
   assert.deepEqual(manifest2.liveReferenceSession, { sessionDate: "2026-11-28", sessionUid: live.sessionUid });
 
-  // The DAW opening take 2 finds the stream copy in take 1's folder through that link.
   await rec.stopStreamCopy();
-  await rec.openSessionForEditing("2026-11-28", res2.sessionUid);
-  const copy = await rec.readFileFromSessionDir("Live_Reference.mp3");
-  assert.equal(copy && copy.size, 3000);
   rec.setTestOpfsRoot(null);
 });
 
@@ -215,44 +210,39 @@ test("P1.1: a folder that holds a take is never recorded into again", async () =
   rec.setTestOpfsRoot(null);
 });
 
-test("P1.5: the recording writes only into its own folder while the DAW works on another session", async () => {
+test("P1.5: the recording writes only into its own folder; another session is read without switching anything", async () => {
   globalThis.LiveStreamSessionJournal = require("../public/js/live-stream-session-journal.js");
   try {
     const root = makeDir("opfs-root");
     const rec = freshRecorder();
     rec.setTestOpfsRoot(root);
-    // Session A exists and is open in the DAW.
     await rec.startRecording({ sessionDate: "2026-11-21", sessionUid: "session_A", sampleRate: SR, bitDepth: 16 });
     await record(rec, 4000, 4000);
     await rec.stopRecording([]);
-    await rec.loadVaultSession("2026-11-21", "session_A");
-    assert.deepEqual(rec.getOpenSession(), { sessionDate: "2026-11-21", sessionUid: "session_A" });
 
-    // Recording session B starts: the DAW keeps working on A.
+    // Recording session B; A is read meanwhile (Save Stems), B is not until it stops.
     await rec.startRecording({ sessionDate: "2026-11-28", sessionUid: "session_B", sampleRate: SR, bitDepth: 16 });
     await record(rec, 4000, 4000);
-    assert.equal(await rec.writeFileInSessionDir("daw-project.json", "{\"from\":\"daw\"}"), true);
+    const loadedA = await rec.loadVaultSession("2026-11-21", "session_A");
+    assert.equal(loadedA.sessionUid, "session_A");
     await assert.rejects(rec.loadVaultSession("2026-11-28", "session_B"), /being recorded/);
-    await assert.rejects(rec.openSessionForEditing("2026-11-28", "session_B"), /being recorded/);
-    const journalA = await rec.sessionJournal();
+    const journalA = await rec.sessionJournal({ sessionDate: "2026-11-21", sessionUid: "session_A" });
     const journalB = await rec.sessionJournal({ sessionDate: "2026-11-28", sessionUid: "session_B" });
     assert.ok(journalA && journalB && journalA !== journalB, "one journal per session");
     assert.equal(journalA.current().sessionUid, "session_A");
     assert.equal(journalB.current().sessionUid, "session_B");
-    const res = await rec.stopRecording([{ bhajan_title: "Ganesha", start_seconds: 0 }]);
+    assert.equal(await rec.sessionJournal(), null, "a journal is always named by its session");
+    await rec.stopRecording([{ bhajan_title: "Ganesha", start_seconds: 0 }]);
 
     const dirA = await sessionDir(root, "2026-11-21", "session_A");
     const dirB = await sessionDir(root, "2026-11-28", "session_B");
-    assert.equal((await readJson(dirA, "daw-project.json")).from, "daw", "the DAW's file is in A");
-    assert.ok(!dirB.map.has("daw-project.json"), "and not in the folder being recorded");
     assert.equal((await readJson(dirB, "project.json")).projectUid, "session_B", "B's manifest is in B");
     assert.equal((await readJson(dirA, "project.json")).projectUid, "session_A", "A's manifest is not replaced");
     assert.ok(dirB.map.has("2026-11-28_Audition_Markers.csv") && !dirA.map.has("2026-11-28_Audition_Markers.csv"));
-    assert.deepEqual(rec.getOpenSession(), { sessionDate: "2026-11-21", sessionUid: "session_A" }, "Stop does not switch the DAW");
-
-    // Opening the new recording switches the DAW to it.
-    await rec.openSessionForEditing(res.sessionDate, res.sessionUid);
-    assert.deepEqual(rec.getOpenSession(), { sessionDate: "2026-11-28", sessionUid: "session_B" });
+    // No session is "open for editing": the stems are edited in the user's own DAW.
+    ["openSessionForEditing", "getOpenSession", "writeFileInSessionDir", "readFileFromSessionDir", "openArtifactWriter"].forEach((n) => {
+      assert.equal(rec[n], undefined, n);
+    });
     rec.setTestOpfsRoot(null);
   } finally {
     delete globalThis.LiveStreamSessionJournal;
@@ -344,39 +334,14 @@ test("P1.7: parts are exactly 30 s, so a part lost in a crash becomes silence of
   after.setTestOpfsRoot(null);
 });
 
-test("P1.15: every project change bumps the revision; the DAW autosaves daw-project.json and compares revisions", () => {
-  const Engine = require("../public/js/live-stream-daw-engine.js");
-  const state = Engine.createInitialState();
-  const r0 = Number(state.revision) || 0;
-  Engine.pushUndo(state, "Edit 1");
-  Engine.pushUndo(state, "Edit 2");
-  assert.equal(state.revision, r0 + 2);
-  Engine.undo(state);
-  assert.equal(state.revision, r0 + 3, "undo is a change too");
-  Engine.redo(state);
-  assert.equal(state.revision, r0 + 4);
-  // Capped undo stack + undo + edit: the length says "nothing changed", the revision does not.
-  const len = state.undoStack.length;
-  Engine.undo(state);
-  Engine.pushUndo(state, "Edit 3");
-  assert.equal(state.undoStack.length, len);
-  assert.equal(state.revision, r0 + 6);
-
-  const daw = dawSource();
-  assert.ok(daw.includes("return projectRevision() !== savedRevision;"), "unsaved changes come from the revision");
-  assert.ok(daw.includes("rec.saveArtifactFile(DAW_PROJECT_FILENAME"), "the autosave writes daw-project.json");
-  assert.ok(/!== autosaveKey\) return false/.test(daw), "a pending autosave never goes into another session");
-  assert.ok(daw.includes("await flushAutosave();"), "the open session's edits are saved before another opens");
-});
-
-test("P1.2 / P1.4 studio wiring: Delete asks in the page; a render only uploads as its own session's master", () => {
+test("P1.2 / P1.4 studio wiring: Delete asks in the page; the final MP3 goes up only as the chosen date's recording", () => {
   const studio = studioSource();
-  const daw = dawSource();
+  const publish = publishSource();
   assert.ok(!studio.includes("deleteVaultSession(d, uid)"), "a failed bridge start never deletes a session folder");
   assert.ok(studio.includes('$("lsVaultDeleteConfirm")') && studio.includes("may be the only copy"));
   assert.ok(studio.includes("Not while recording or live."));
-  assert.ok(studio.includes("This final mix was rendered from the session of"), "Upload refuses another session's render");
-  assert.ok(/if \(!file\) \{\s*customPublishFile = null;/.test(studio), "setReadyPublishFile(null) disarms Upload");
-  assert.ok(daw.includes("disarmRender();") && daw.includes("setReadyPublishFile(null)"), "opening a session disarms the last render");
-  assert.ok(/sessionUid: renderSession \? renderSession\.sessionUid : null/.test(daw), "the render carries its session");
+  // Publish: the key is built from the date shown, which cannot change while the upload runs.
+  assert.ok(publish.includes("const key = Model.storageKeyFor(date, sha, file.name);"));
+  assert.ok(publish.includes("if (el.date) el.date.disabled = S.uploading;"));
+  assert.ok(publish.includes("sessionDate: date,"));
 });

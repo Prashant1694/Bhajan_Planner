@@ -1,5 +1,5 @@
-// Source-contract tests read the studio / DAW UI files together with the logic modules extracted from
-// them (Phase 3), so moving code between these files doesn't break the contracts.
+// Source-contract tests read the live console's files and the Publish section's together with the logic modules
+// extracted from them (Phase 3), so moving code between these files doesn't break the contracts.
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -15,11 +15,9 @@ const STUDIO_FILES = [
   "live-stream-ui-kit.js"
 ];
 
-const DAW_FILES = [
-  "live-stream-daw-ui.js",
-  "live-stream-daw-media.js",
-  "live-stream-export.js",
-  "live-stream-export-sinks.js",
+const PUBLISH_FILES = [
+  "live-stream-publish.js",
+  "live-stream-publish-model.js",
   "live-stream-ui-kit.js"
 ];
 
@@ -33,7 +31,7 @@ function readSet(files) {
 
 module.exports = {
   STUDIO_FILES,
-  DAW_FILES,
+  PUBLISH_FILES,
   studioSource: () => readSet(STUDIO_FILES),
-  dawSource: () => readSet(DAW_FILES)
+  publishSource: () => readSet(PUBLISH_FILES)
 };

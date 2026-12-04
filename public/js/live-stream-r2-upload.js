@@ -1,10 +1,10 @@
 /**
- * Cloudflare R2 publishing for the final rendered master (split out of live-stream-recorder.js, which
- * keeps everything that stays on the SSD). Audio goes browser -> R2 directly through presigned URLs;
- * raw stems, the live stream copy and project files are refused before any network call. Large files go
- * up in parts, four at a time; with the session journal an interrupted upload continues where it stopped.
- * Failed uploads are queued for "Retry Queued Uploads" (the file is reopened from the session folder; only
- * small files without one are kept in IndexedDB).
+ * Cloudflare R2 publishing for the final MP3 (the session as edited in the user's own DAW; split out of
+ * live-stream-recorder.js, which keeps everything that stays on the SSD). Audio goes browser -> R2 directly
+ * through presigned URLs; raw stems, the live stream copy and project files are refused before any network
+ * call. Large files go up in parts, four at a time; with a journal (live-stream-session-journal.js) an
+ * interrupted upload continues where it stopped. Failed uploads are queued for "Retry queued uploads" (only
+ * small files are kept in IndexedDB; a larger one is chosen again).
  */
 (function (rootScope, factory) {
   const api = factory(rootScope);
@@ -160,7 +160,7 @@
       } catch (_) { }
     }
 
-    // ---- Cloudflare R2 upload: final rendered audio only -------------------------------------------
+    // ---- Cloudflare R2 upload: the final audio only ------------------------------------------------
     // Raw stems, the live stream copy and project files never leave the laptop. Audio bytes go straight
     // from the browser to R2 through presigned URLs; Railway only signs URLs and stores DB rows.
     // Multipart uploads need the bucket CORS policy to allow PUT from this origin and expose "ETag".
@@ -180,13 +180,13 @@
 
     function assertFinalAudioUpload(file, artifactRole) {
       if (artifactRole && artifactRole !== FINAL_ARTIFACT_ROLE) {
-        throw new Error("Only the final rendered master can be uploaded to Cloudflare R2.");
+        throw new Error("Only the final edited recording can be uploaded to Cloudflare R2.");
       }
       const name = String((file && file.name) || "");
       if (NON_FINAL_NAME_PATTERN.test(name)) {
         throw new Error(
           `"${name}" looks like a raw stem or the live stream copy. Those stay on the SSD. ` +
-          "Render the edited mix in the DAW and upload that."
+          "Export the final mix from your DAW and choose that file (or give it a name without \"raw\", \"dry\" or \"stem\")."
         );
       }
       if (name && !FINAL_AUDIO_EXT_PATTERN.test(name)) {
@@ -458,10 +458,10 @@
       storageKey,
       durationSeconds,
       timestamps = [],
+      clearTimestamps = false,
       isPublished = true,
       notifyDevotees = true,
       artifactRole = FINAL_ARTIFACT_ROLE,
-      r2Keys = null,
       csrfToken,
       onProgress,
       journal = null,
@@ -498,10 +498,10 @@
         storageKey: targetStorageKey,
         durationSeconds,
         timestamps,
+        clearTimestamps,
         isPublished,
         notifyDevotees,
         artifactRole: FINAL_ARTIFACT_ROLE,
-        r2Keys,
         filename: file.name,
         size: file.size,
         fileRef: fileRef || null
@@ -509,7 +509,7 @@
 
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         queuePendingUpload(queuePayload, file);
-        throw new Error("Offline: the rendered file is kept locally. Reconnect and click Retry Queued Uploads.");
+        throw new Error("Offline: nothing was sent. Reconnect and press Upload & publish again.");
       }
 
       emit({ stage: "checksum", pct: 1, message: "Computing the file's checksum..." });
@@ -641,7 +641,6 @@
       try {
         pubData = await postStudioJson("/api/admin/live-stream/r2/publish", {
           session_date: sessionDate,
-          project_uid: sessionUid || null,
           title,
           storage_key: cleanKey,
           audio_url: finalUrl,
@@ -651,8 +650,9 @@
           is_published: isPublished,
           notify_devotees: notifyDevotees,
           artifact_role: FINAL_ARTIFACT_ROLE,
-          r2_keys: Object.assign({}, r2Keys || {}),
-          timestamps
+          timestamps,
+          // A new file's markers replace the old ones, also when it has none (they would point into another edit).
+          clear_timestamps: Boolean(clearTimestamps)
         }, csrfToken);
       } catch (err) {
         queuePendingUpload({ ...queuePayload, storageKey: cleanKey }, file);
@@ -665,7 +665,7 @@
       return Object.assign({}, pubData, { storageKey: cleanKey, audioUrl: finalUrl, checksumSha256: checksum });
     }
 
-    // Cancels an unfinished multipart upload on R2 (one a new render made obsolete).
+    // Cancels an unfinished multipart upload on R2 (one a newer file made obsolete).
     async function abortMultipartUpload({ key, uploadId, csrfToken }) {
       if (!key || !uploadId) return false;
       await postStudioJson("/api/admin/live-stream/r2/upload-abort", { key, uploadId }, csrfToken);
@@ -717,9 +717,9 @@
             storageKey: item.storageKey,
             durationSeconds: item.durationSeconds || 0,
             timestamps: item.timestamps || [],
+            clearTimestamps: Boolean(item.clearTimestamps),
             isPublished: item.isPublished !== false,
             notifyDevotees: Boolean(item.notifyDevotees),
-            r2Keys: item.r2Keys || null,
             csrfToken,
             onProgress,
             fileRef: item.fileRef || null,

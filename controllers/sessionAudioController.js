@@ -60,8 +60,12 @@ exports.getSessionAudioData = async (req, res) => {
       list_order: b.list_order
     }));
 
-    // 3. Fetch Cloudflare R2 files list
-    const r2Result = await audioStorageService.listR2AudioFiles();
+    // 3. Fetch Cloudflare R2 files list (?files=0 leaves it out: the studio's Publish section needs only the
+    // recording and its markers, and listing the bucket is a round trip to Cloudflare)
+    const r2Result =
+      req.query && req.query.files === "0"
+        ? { configured: audioStorageService.isCloudflareConfigured(), message: "", files: [] }
+        : await audioStorageService.listR2AudioFiles();
 
     res.json({
       success: true,

@@ -126,11 +126,10 @@ test("a file the bridge can hash is not read by the page", async () => {
   assert.equal(reads.length, 0);
 });
 
-test("a paused upload continues with the parts already sent; a new render abandons it", async () => {
+test("a paused upload continues with the parts already sent", async () => {
   const Up = freshUploads();
   const store = await journalStore();
-  const { file, sha } = masterFile(41);
-  await store.update((j, c) => J.recordRender(j, { file: file.name, format: { id: "flac_24" }, bytes: file.size, sha256: sha }, c));
+  const { file } = masterFile(41);
   let broken = true;
   const cloud = fakeCloud({ failPart: (n) => broken && n === 4 });
   const orig = globalThis.fetch;

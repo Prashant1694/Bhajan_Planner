@@ -1,8 +1,8 @@
 /**
  * FX core: one stateful block processor per effect.
  *
- * The mixer engine (live-stream-mix-engine.js) runs these for both preview and export, so what you hear is
- * what you render, sample for sample. Each processor keeps its state between blocks (filters, envelopes,
+ * In the live console's AudioWorklet the loudness leveler below is the stream's loudness target; the studio's
+ * former DAW also ran these for its preview and export. Each processor keeps its state between blocks (filters, envelopes,
  * delay lines, reverb tails), accepts parameter changes without a reset (automation), reports its latency
  * for plugin delay compensation, and can take an external sidechain where that makes sense.
  *
@@ -11,9 +11,9 @@
  *  - convolution reverb through a zero-latency FFT-partitioned convolver (the direct form was 0.1x realtime),
  *  - a causal look-ahead true-peak limiter (the offline one needs the whole file),
  *  - an optional high-quality oversampled saturation (4x polyphase FIR, ~85 dB alias rejection),
- *  - a loudness leveler (gated BS.1770 loudness follower) for the live stream and as a DAW insert.
+ *  - a loudness leveler (gated BS.1770 loudness follower) for the live stream (and as an offline insert).
  *
- * Buffers may be Float32Array or Float64Array; the mixer uses Float64Array throughout (64-bit bus).
+ * Buffers may be Float32Array or Float64Array.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {

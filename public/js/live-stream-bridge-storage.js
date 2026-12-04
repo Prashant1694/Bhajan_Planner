@@ -4,7 +4,7 @@
  * The bridge keeps every session in a visible folder on this laptop (E:\BhajanPlanner by default, never
  * OneDrive) and records the CH1 / CH2 stems there itself, bit-exact. This module talks to it over
  * ws://127.0.0.1:17940/?mode=storage and exposes that folder as File System Access-style handles, so the
- * recorder, the session vault and the DAW use it exactly like a folder picked with showDirectoryPicker,
+ * recorder and the session vault use it exactly like a folder picked with showDirectoryPicker,
  * without any prompt. Writes go to a swap file that is fsynced and renamed into place on close(), the same
  * commit-on-close behaviour as the browser's own writable streams.
  */

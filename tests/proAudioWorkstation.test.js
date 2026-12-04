@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { studioSource, dawSource } = require("./helpers/studioSources");
+const { studioSource, publishSource } = require("./helpers/studioSources");
 const fs = require("node:fs");
 const path = require("node:path");
 const request = require("supertest");
@@ -24,7 +24,6 @@ const SUPER_ADMIN_SESSION = { adminUserId: 1, admin: { id: 1, username: "testadm
 const Dsp = require("../public/js/live-stream-dsp");
 const WavUtils = require("../public/js/live-stream-wav-utils");
 const Soundcheck = require("../public/js/live-stream-soundcheck");
-const Engine = require("../public/js/live-stream-daw-engine");
 const audioStorageService = require("../services/audioStorageService");
 
 const ROOT = path.join(__dirname, "..");
@@ -354,62 +353,6 @@ test("Soundcheck verifies 2-channel isolation and flags duplicated mono inputs",
   assert.equal(monoAccepted.ready, true);
 });
 
-test("DAW Engine: Vocals Ch1 / Instruments Ch2 mapping, slip, nudge, snap, normalize, loop & automation", () => {
-  const st = Engine.createInitialState();
-  assert.equal(st.tracks[0].role, "ch1");
-  assert.ok(/Vocal/i.test(st.tracks[0].name));
-  assert.equal(st.tracks[1].role, "ch2");
-  assert.ok(/Instrument/i.test(st.tracks[1].name));
-
-  const s1 = Engine.addSource(st, { id: "src-1", name: "vocal.wav", duration: 60 });
-  const clip = Engine.appendClip(st, {
-    sourceId: s1,
-    trackId: st.tracks[0].id
-  });
-  assert.equal(Engine.trimClip(st, clip.id, { newSourceStart: 10, newSourceEnd: 30 }), true);
-
-  // Slip moves sourceStart/End while holding duration constant
-  assert.equal(Engine.slipClip(st, clip.id, 3), true);
-  assert.equal(clip.sourceStart, 13);
-  assert.equal(clip.sourceEnd, 33);
-
-  // Nudge updates timelineOffsetSec on track clip
-  assert.equal(Engine.nudgeClip(st, clip.id, 2.5), true);
-  assert.equal(clip.timelineOffsetSec, 2.5);
-
-  // Snap to marker
-  Engine.addMarker(st, { bhajan_title: "Aarti", start_seconds: 15.0 });
-  assert.equal(Engine.snapTime(st, 14.85, { markersEnabled: true, toleranceSec: 0.3 }), 15.0);
-
-  // Duplicate + Normalize clip
-  const dup = Engine.duplicateClip(st, clip.id);
-  assert.ok(dup && dup.id !== clip.id);
-  assert.equal(Engine.normalizeClip(st, dup.id, -1.0, -8.5), true);
-  assert.equal(dup.gainDb, 7.5);
-
-  // Duplicate FX slot
-  const eq = Engine.addTrackFx(st, st.tracks[0].id, "eq", { b80: 2 });
-  const eqClone = Engine.duplicateTrackFx(st, st.tracks[0].id, eq.id);
-  assert.ok(eqClone && eqClone.id !== eq.id && eqClone.params.b80 === 2);
-
-  // Automation lane add, evaluate, sample & manifest roundtrip
-  const pt1 = Engine.addAutomationPoint(st, st.tracks[0].id, "gain", 0, 100);
-  const pt2 = Engine.addAutomationPoint(st, st.tracks[0].id, "gain", 10, 50);
-  assert.ok(pt1 && pt2);
-  assert.equal(Engine.evaluateAutomation(st.tracks[0].automation.gain, 5, 100), 75);
-  const envSamples = Engine.sampleAutomationEnvelope(st.tracks[0].automation.gain, 0, 5, 8000, 100);
-  assert.equal(envSamples.length, 5);
-  assert.ok(Math.abs(envSamples[0] - 100) < 0.01);
-
-  Engine.setLoopRegion(st, { enabled: true, startSec: 4, endSec: 18 });
-  const manifest = Engine.exportProjectManifest(st, { sessionDate: "2026-11-25" });
-  const targetState = Engine.createInitialState();
-  Engine.importProjectManifest(targetState, manifest);
-  assert.equal(targetState.loopRegion.enabled, true);
-  assert.equal(targetState.loopRegion.endSec, 18);
-  assert.equal(targetState.tracks[0].automation.gain.length, 2);
-});
-
 test("AWS SigV4 R2 Presigner generates compliant signed PUT URL", async () => {
   process.env.CLOUDFLARE_R2_ACCOUNT_ID = "example-account-123";
   process.env.CLOUDFLARE_R2_BUCKET_NAME = "bhajan-audio";
@@ -426,7 +369,7 @@ test("AWS SigV4 R2 Presigner generates compliant signed PUT URL", async () => {
   assert.equal(signed.key, "recordings/2026-11-25/session-master.mp3");
 });
 
-test("StudioProject CRUD API, Auto end_seconds calculation & CSS/CSP guardrails", async (testCtx) => {
+test("Publish: end_seconds follow from the next marker and the recording's length; studio markup & CSS guardrails", async (testCtx) => {
   // Publishing by storage key needs the bucket's public address (audit P3.6).
   useCdnPublicUrl(testCtx);
   const css = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
@@ -439,32 +382,10 @@ test("StudioProject CRUD API, Auto end_seconds calculation & CSS/CSP guardrails"
   assert.ok(html.includes('id="lsResourceStrip"'));
   assert.ok(html.includes('id="lsCaptureBackendSelect"'));
   assert.ok(html.includes('id="lsSoundcheckDrawer"'));
-  assert.ok(html.includes('id="lsDawLoopBtn"'));
-  assert.ok(html.includes('id="lsDawAutoToggleBtn"'));
-  assert.ok(html.includes('id="lsDawExportFormatSelect"'));
-
-  // StudioProject Save / Get / List / Delete
-  const st = Engine.createInitialState();
-  const manifest = Engine.exportProjectManifest(st, { sessionDate: "2026-11-25" });
-  const saveRes = await agent
-    .post("/api/admin/live-stream/projects")
-    .set("X-CSRF-Token", csrf)
-    .send({
-      projectUid: "qa-proj-001",
-      sessionDate: "2026-11-25",
-      title: "Thursday Mandir Studio",
-      manifest
-    });
-  assert.equal(saveRes.status, 200);
-  assert.equal(saveRes.body.success, true);
-
-  const getRes = await agent.get("/api/admin/live-stream/projects/qa-proj-001");
-  assert.equal(getRes.status, 200);
-  assert.equal(getRes.body.project.project_uid, "qa-proj-001");
-
-  const listRes = await agent.get("/api/admin/live-stream/projects");
-  assert.equal(listRes.status, 200);
-  assert.ok(listRes.body.projects.some((p) => p.project_uid === "qa-proj-001"));
+  assert.ok(html.includes('id="lsPubFileInput"'));
+  assert.ok(html.includes('id="lsPubPublishBtn"'));
+  assert.ok(!html.includes("lsDaw"), "no DAW control is left");
+  assert.equal((await agent.get("/api/admin/live-stream/projects")).status, 404, "the DAW's projects are gone");
 
   // Publish R2 metadata computes sequential end_seconds cleanly
   const pubRes = await agent
@@ -477,7 +398,6 @@ test("StudioProject CRUD API, Auto end_seconds calculation & CSS/CSP guardrails"
       file_size_bytes: 2450000,
       duration_seconds: 900,
       is_published: true,
-      project_uid: "qa-proj-001",
       timestamps: [
         { bhajan_title: "Ganesha Vandana", singer_name: "Singer A", start_seconds: 15 },
         { bhajan_title: "Sai Ram Dhun", singer_name: "Singer B", start_seconds: 320 }
@@ -494,11 +414,6 @@ test("StudioProject CRUD API, Auto end_seconds calculation & CSS/CSP guardrails"
   assert.equal(rows.length, 2);
   assert.equal(rows[0].end_seconds, 320);
   assert.equal(rows[1].end_seconds, 900);
-
-  const delRes = await agent
-    .delete("/api/admin/live-stream/projects/qa-proj-001")
-    .set("X-CSRF-Token", csrf);
-  assert.equal(delRes.status, 200);
 });
 
 test("Phase 2: Discrete dual-input AudioWorklet, sample-clock sync, hard preflight block, Resource UI & Python bridge", async (t) => {
@@ -735,7 +650,7 @@ ${workletSrc}`, wCtx);
   assert.equal((cssSrc.match(/!important/g) || []).length, 0);
 });
 
-test("Phase 4: All 10 DSP plugins offline parity, Linear-Phase FIR EQ, DAW_CHAIN_PRESETS, and custom UI contracts", () => {
+test("Phase 4: All 10 DSP plugins offline parity, Linear-Phase FIR EQ and the chain presets of the shared DSP", () => {
   const sr = 48000;
   const rms = (arr, start = 4000) => {
     let s = 0;
@@ -924,130 +839,12 @@ test("Phase 4: All 10 DSP plugins offline parity, Linear-Phase FIR EQ, DAW_CHAIN
   assert.equal(Object.keys(Dsp.FX_CATALOG).length, 14);
   assert.ok(Dsp.FX_CATALOG.console_eq && Dsp.FX_CATALOG.console_dynamics);
 
-  const dawUiSrc = dawSource();
-  const ejsSrc = fs.readFileSync(path.join(__dirname, "../views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(__dirname, "../public/css/live-stream-studio.css"), "utf8");
-  assert.ok(dawUiSrc.includes("setWetDry("));
-  assert.ok(dawUiSrc.includes("DAW_CHAIN_PRESETS"));
-  assert.ok(dawUiSrc.includes("ls-eq-band-strip-grid"));
-  assert.ok(ejsSrc.includes("lsDawChainPresetSelect") && ejsSrc.includes("lsDawApplyChainPresetBtn") && ejsSrc.includes("lsDawSaveChainPresetBtn"));
-  assert.ok(cssSrc.includes(".ls-eq-band-strip-grid") && cssSrc.includes(".ls-plugin-param-grid"));
   assert.equal((cssSrc.match(/!important/g) || []).length, 0);
 });
 
-test("Phase 5: Advanced Multitrack DAW — latency compensation, 7 automation lanes, cut/join/range gain, grouping, bar/beat snap, history & UI contracts", () => {
-  // 1. Insert latency compensation calculation for Linear-Phase FIR EQ
-  assert.equal(typeof Dsp.getFxRackLatencySamples, "function");
-  assert.equal(Dsp.getFxRackLatencySamples([
-    { type: "eq", enabled: true, params: { linearPhase: 0 } },
-    { type: "compressor", enabled: true, params: {} }
-  ], 48000), 0);
-  assert.equal(Dsp.getFxRackLatencySamples([
-    { type: "eq", enabled: true, params: { linearPhase: 1 } },
-    { type: "eq", enabled: false, params: { linearPhase: 1 } }
-  ], 48000), 256);
-
-  // 2. 7 Automation lanes & clearAutomationLane
-  const st = Engine.createInitialState();
-  const expectedLanes = ["gain", "pan", "clipGain", "eqPresenceDb", "compThreshold", "reverbSend", "fxWetDry"];
-  expectedLanes.forEach((lane) => {
-    assert.ok(Engine.AUTOMATION_LANES[lane], `Missing AUTOMATION_LANES.${lane}`);
-    assert.ok(Array.isArray(st.tracks[0].automation[lane]));
-  });
-  const autoPt = Engine.addAutomationPoint(st, "track-1", "eqPresenceDb", 2.5, 4.0);
-  assert.ok(autoPt && st.tracks[0].automation.eqPresenceDb.length === 1);
-  assert.equal(Engine.evaluateAutomation(st.tracks[0].automation.eqPresenceDb, 2.5, 0), 4.0);
-  assert.equal(Engine.clearAutomationLane(st, "track-1", "eqPresenceDb"), true);
-  assert.equal(st.tracks[0].automation.eqPresenceDb.length, 0);
-
-  // 3. Bar/Beat snap + Sample-accurate quantization + TimelineConfig roundtrip
-  Engine.setTimelineConfig(st, { rulerMode: "bars", bpm: 120, beatsPerBar: 4, sampleRate: 48000 });
-  const snappedBeat = Engine.snapTime(st, 1.48, { gridEnabled: true, markersEnabled: false });
-  assert.ok(Math.abs(snappedBeat - 1.5) < 1e-4);
-
-  // 4. Split -> Join, Cut -> Paste, and Range-Based Gain
-  const srcId = Engine.addSource(st, { id: "src-p5", name: "bhajan_dry.wav", duration: 12, sampleRate: 48000 });
-  const clip = Engine.appendClip(st, { sourceId: srcId, trackId: "track-1", timelineOffsetSec: 0, label: "Lead" });
-  assert.equal(Engine.splitAt(st, 6.0, "track-1"), true);
-  assert.equal(st.clips.length, 2);
-
-  const joined = Engine.joinClips(st, [st.clips[0].id, st.clips[1].id]);
-  assert.ok(joined && st.clips.length === 1);
-  assert.ok(Math.abs(joined.sourceStart - 0) < 1e-3 && Math.abs(joined.sourceEnd - 12) < 1e-3);
-
-  const rangeMod = Engine.applyRangeGain(st, 2.0, 5.0, 3.5, "track-1");
-  assert.equal(rangeMod, 1);
-  assert.equal(st.clips.length, 3);
-  assert.equal(st.clips[1].gainDb, 3.5);
-  assert.equal(st.clips[0].gainDb, 0);
-  assert.equal(st.clips[2].gainDb, 0);
-
-  const cutCount = Engine.cutClips(st, [st.clips[1].id]);
-  assert.equal(cutCount, 1);
-  assert.equal(st.clips.length, 2);
-  const pasted = Engine.pasteClips(st, 4.0, "track-1");
-  assert.equal(pasted.length, 1);
-  assert.equal(st.clips.length, 3);
-
-  // 5. Track Grouping linked gain/mute/solo
-  Engine.setTrackGroup(st, "track-1", "A");
-  Engine.setTrackGroup(st, "track-2", "A");
-  Engine.updateTrackProps(st, "track-1", { gain: 115, mute: true });
-  assert.equal(Engine.getTrackById(st, "track-2").gain, 115);
-  assert.equal(Engine.getTrackById(st, "track-2").mute, true);
-
-  // 6. Labeled History Browser & Multi-Step Jump + Manifest Roundtrip
-  const hist = Engine.getHistoryList(st);
-  assert.ok(hist.undoItems.length >= 4);
-  assert.ok(hist.undoItems.some((u) => u.label === "Range Gain"));
-  const jumped = Engine.jumpToHistoryStep(st, "undo", 2);
-  assert.equal(jumped, 2);
-  assert.equal(Engine.getHistoryList(st).redoItems.length, 2);
-
-  const manifest = Engine.exportProjectManifest(st, { sessionDate: "2026-11-25" });
-  assert.equal(manifest.timelineConfig.bpm, 120);
-  assert.equal(manifest.timelineConfig.rulerMode, "bars");
-  const st2 = Engine.createInitialState();
-  Engine.importProjectManifest(st2, manifest);
-  assert.equal(st2.timelineConfig.bpm, 120);
-
-  // 7. Static Recorder / UI / EJS / CSS Phase 5 Contracts
-  const dspSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-dsp.js"), "utf8");
-  const recSrc = fs.readFileSync(path.join(__dirname, "../public/js/live-stream-recorder.js"), "utf8");
-  const dawUiSrc = dawSource();
-  const ejsSrc = fs.readFileSync(path.join(__dirname, "../views/admin-live-stream.ejs"), "utf8");
-  const cssSrc = fs.readFileSync(path.join(__dirname, "../public/css/live-stream-studio.css"), "utf8");
-
-  assert.ok(dspSrc.includes("automationTargets"));
-  assert.ok(recSrc.includes("saveArtifactFile:") && recSrc.includes("readFileFromSessionDir"));
-  assert.ok(dawUiSrc.includes("renderSingleTrackBufferOffline") && dawUiSrc.includes("freezeOrUnfreezeTrack") && dawUiSrc.includes("getOrBuildPyramid"));
-  [
-    "lsDawRulerModeSelect", "lsDawBpmInput", "lsDawJoinClipsBtn", "lsDawCutClipBtn",
-    "lsDawCopyClipBtn", "lsDawPasteClipBtn", "lsDawRangeNormBtn", "lsDawPrevMarkerBtn",
-    "lsDawNextMarkerBtn", "lsDawAutoClearBtn", "lsDawHistoryBtn", "lsDawHistoryMenu",
-    "lsDawTrackHeightBtn", "lsDawWaveScaleBtn", "lsDawImportProjectInput",
-    "lsDawSlipBackBtn", "lsDawSlipFwdBtn"
-  ].forEach((id) => {
-    assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Phase 5 DAW element #${id}`);
-  });
-  assert.ok(cssSrc.includes(".ls-daw-history-popover") && cssSrc.includes(".ls-daw-track-box.is-frozen"));
-  assert.equal((cssSrc.match(/!important/g) || []).length, 0);
-  void clip;
-});
-
-test("Phase 6: Mastering Engine & Offline Rendering — 9-stage master chain, 7-metric loudness, dynamics guard, stateful chunked DSP, stereo Sinc SRC & TPDF Int16", () => {
+test("Phase 6: the shared DSP's mastering helpers — 7-metric loudness, dynamics guard, stateful chunked DSP, stereo Sinc SRC & TPDF Int16", () => {
   const sr = 48000;
-
-  // 1. Default Master Track includes modular mastering stages (some optional bypassed) + inputTrimDb
-  const st = Engine.createInitialState();
-  assert.equal(st.masterTrack.inputTrimDb, 0);
-  assert.ok(st.masterTrack.fxRack.length >= 6);
-  assert.equal(st.masterTrack.fxRack.find((s) => s.id === "fx-master-eq")?.enabled, true);
-  assert.equal(st.masterTrack.fxRack.find((s) => s.id === "fx-master-glue")?.enabled, true);
-  assert.equal(st.masterTrack.fxRack.find((s) => s.id === "fx-master-lim")?.enabled, true);
-  assert.equal(st.masterTrack.fxRack.find((s) => s.id === "fx-master-sat")?.enabled, false);
-  Engine.updateTrackProps(st, "master", { inputTrimDb: -3.5 });
-  assert.equal(st.masterTrack.inputTrimDb, -3.5);
 
   // 2. Delivery profiles & Smart Dynamics Guard prevents excessive >6dB limiting crush
   assert.ok(Dsp.MASTERING_DELIVERY_PROFILES.streaming_14.targetLufs === -14);
@@ -1099,24 +896,12 @@ test("Phase 6: Mastering Engine & Offline Rendering — 9-stage master chain, 7-
   const ditheredInt16 = WavUtils.floatToInt16Dithered(res441.left, { dither: true, seed: 42 });
   assert.ok(ditheredInt16 instanceof Int16Array && ditheredInt16.length === res441.left.length);
 
-  // 6. Static Mastering Dock UI & CSS Contracts (0 !important)
-  const dawUiSrc = dawSource();
+  // 6. No mastering dock is left on the page (the final mix is made in the user's own DAW).
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
-  assert.ok(dawUiSrc.includes("renderTimelineInChunksOffline") && dawUiSrc.includes("renderLoudnessReportCard") && dawUiSrc.includes("analyzeMixOffline"));
-  assert.ok(dawUiSrc.includes("resampleStereoSinc") && dawUiSrc.includes("floatToInt16Dithered"));
-  [
-    "lsDawExportSampleRateSelect", "lsDawMasterTrimInput", "lsDawCustomLufsWrap",
-    "lsDawCustomLufsInput", "lsDawCustomCeilingInput", "lsDawProtectDynamicsCheck",
-    "lsDawLoudnessReportCard", "lsDawAnalyzeMixBtn"
-  ].forEach((id) => {
-    assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Phase 6 element #${id}`);
-  });
-  assert.ok(cssSrc.includes(".ls-loudness-report-card") && cssSrc.includes(".ls-loudness-advisory"));
-  assert.equal((cssSrc.match(/!important/g) || []).length, 0);
+  assert.ok(!/lsDaw[A-Z]/.test(ejsSrc));
 });
 
-test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestamp parsing, idempotent republish & revision history, manifest validation & UI contracts", async (testCtx) => {
+test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestamp parsing, idempotent republish & UI contracts", async (testCtx) => {
   useCdnPublicUrl(testCtx);
   // 1. Decimal-safe timestamp parsing
   assert.equal(audioStorageService.parseTimestampToSeconds("125.75"), 125);
@@ -1125,30 +910,8 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   assert.equal(audioStorageService.parseTimestampToSeconds(-10), 0);
   assert.equal(audioStorageService.parseTimestampToSeconds(""), 0);
 
-  // 2. Session manifest schema validator
-  const okManifest = audioStorageService.validateSessionManifest({
-    project_uid: "proj-2026-11-26-phase7",
-    session_date: "2026-11-26",
-    sample_rate: 48000,
-    bit_depth: 24,
-    duration_seconds: 1840,
-    timestamps: [{ bhajan_title: "Jai Sai Ram", start_seconds: 12 }]
-  });
-  assert.equal(okManifest.valid, true);
-  assert.equal(okManifest.errors.length, 0);
-
-  const badManifest = audioStorageService.validateSessionManifest({
-    session_date: "bad-date",
-    sample_rate: 1200,
-    bit_depth: 12,
-    duration_seconds: -5
-  });
-  assert.equal(badManifest.valid, false);
-  assert.ok(badManifest.errors.length >= 4);
-
-  // 3. Controller idempotency, revision history & timestamp preservation with SQLite test DB
+  // 3. Controller idempotency & timestamp preservation with SQLite test DB
   await setupTestDb();
-  const StudioProject = require("../models/StudioProject");
   const SessionAudio = require("../models/SessionAudio");
   const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
   const prevAudio = await SessionAudio.findOne({ where: { session_date: "2026-11-26" } });
@@ -1156,7 +919,6 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
     await SessionAudioTimestamp.destroy({ where: { session_audio_id: prevAudio.id } }).catch(() => {});
     await prevAudio.destroy().catch(() => {});
   }
-  await StudioProject.destroy({ where: { project_uid: "proj-phase7-test" } }).catch(() => {});
   const liveCtrl = require("../controllers/liveStreamController");
 
   const makeMockRes = () => {
@@ -1165,36 +927,6 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
     out.json = (payload) => { out.body = payload; return out; };
     return out;
   };
-
-  // Invalid manifest blocked with 400
-  const invalidProjRes = makeMockRes();
-  await liveCtrl.saveStudioProject({
-    body: {
-      project_uid: "proj-phase7-test",
-      session_date: "2026-11-26",
-      sample_rate: 500,
-      bit_depth: 11,
-      manifest: { session_date: "2026-11-26", sample_rate: 500, bit_depth: 11 }
-    }
-  }, invalidProjRes);
-  assert.equal(invalidProjRes.statusCode, 400);
-  assert.equal(invalidProjRes.body.success, false);
-
-  // Create initial StudioProject
-  const saveProjRes = makeMockRes();
-  await liveCtrl.saveStudioProject({
-    body: {
-      project_uid: "proj-phase7-test",
-      session_date: "2026-11-26",
-      title: "Phase 7 Test Session",
-      sample_rate: 48000,
-      bit_depth: 24,
-      duration_seconds: 620,
-      manifest: { projectUid: "proj-phase7-test", sessionDate: "2026-11-26", sampleRate: 48000, bitDepth: 24 }
-    }
-  }, saveProjRes);
-  assert.equal(saveProjRes.statusCode, 200);
-  assert.equal(saveProjRes.body.success, true);
 
   // Live stream copies / raw stems can never be published (they stay on the SSD)
   const liveRefRejectRes = makeMockRes();
@@ -1216,7 +948,6 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
     session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-26",
-      project_uid: "proj-phase7-test",
       title: "Phase 7 Test Session",
       storage_key: "recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
       audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
@@ -1233,7 +964,6 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   }, pub1Res);
   assert.equal(pub1Res.body.success, true);
   assert.equal(pub1Res.body.timestampCount, 2);
-  assert.equal(pub1Res.body.revisionsCount, 1);
 
   // Exact retry should detect idempotency & not duplicate revisions
   const retryRes = makeMockRes();
@@ -1242,7 +972,6 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
     session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-26",
-      project_uid: "proj-phase7-test",
       title: "Phase 7 Test Session",
       storage_key: "recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
       audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/final-master-v1.mp3",
@@ -1255,7 +984,6 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   assert.equal(retryRes.body.success, true);
   assert.equal(retryRes.body.idempotentRetry, true);
   assert.equal(retryRes.body.preservedTimestamps, true);
-  assert.equal(retryRes.body.revisionsCount, 1);
 
   // Second publish (final_master) without timestamps preserves existing SessionAudioTimestamps
   const pub2Res = makeMockRes();
@@ -1264,7 +992,6 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
     session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-26",
-      project_uid: "proj-phase7-test",
       title: "Phase 7 Mastered",
       storage_key: "recordings/2026-11-26/proj-phase7-test/final-master.mp3",
       audio_url: "https://cdn.example.com/recordings/2026-11-26/proj-phase7-test/final-master.mp3",
@@ -1277,33 +1004,15 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   assert.equal(pub2Res.body.success, true);
   assert.equal(pub2Res.body.preservedTimestamps, true);
   assert.equal(pub2Res.body.timestampCount, 2);
-  assert.equal(pub2Res.body.revisionsCount, 2);
-
-  // Saving project again afterwards preserves published revisions history
-  const saveProj2 = makeMockRes();
-  await liveCtrl.saveStudioProject({
-    body: {
-      project_uid: "proj-phase7-test",
-      session_date: "2026-11-26",
-      sample_rate: 48000,
-      bit_depth: 24,
-      manifest: { projectUid: "proj-phase7-test", sessionDate: "2026-11-26", sampleRate: 48000, bitDepth: 24 }
-    }
-  }, saveProj2);
-  assert.equal(saveProj2.statusCode, 200);
-  const reloadedProj = await StudioProject.findOne({ where: { project_uid: "proj-phase7-test" } });
-  const parsedKeys = JSON.parse(reloadedProj.r2_keys_json);
-  assert.equal(parsedKeys.revisions.length, 2);
-  assert.equal(parsedKeys.final_master_key, "recordings/2026-11-26/proj-phase7-test/final-master.mp3");
   const tsCount = await SessionAudioTimestamp.count({ where: { session_audio_id: pub2Res.body.audio.id } });
   assert.equal(tsCount, 2);
 
-  // 4. Client recorder, studio, DAW bridge & EJS contracts
+  // 4. Client recorder, studio, Publish & EJS contracts
   // Recorder (SSD) + its Cloudflare upload module
   const recSrc = fs.readFileSync(path.join(ROOT, "public/js/live-stream-recorder.js"), "utf8") +
     fs.readFileSync(path.join(ROOT, "public/js/live-stream-r2-upload.js"), "utf8");
   const studioSrc = studioSource();
-  const dawUiSrc = dawSource();
+  const publishSrc = publishSource();
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   // Controller + the R2 upload service it delegates to (Phase 5)
   const ctrlSrc = fs.readFileSync(path.join(ROOT, "controllers/liveStreamController.js"), "utf8") +
@@ -1312,12 +1021,12 @@ test("Phase 7: Automated Cloud Workflow — structured R2 keys, decimal timestam
   assert.ok(recSrc.includes("buildStructuredR2Key") && recSrc.includes("bp_studio_uploads_v1"));
   assert.ok(recSrc.includes("retryPendingUploads") && recSrc.includes("assertFinalAudioUpload"));
   assert.ok(!recSrc.includes("backupDryStemsToR2") && !recSrc.includes("uploadAuxObjectToR2") && !recSrc.includes("upload-part"));
-  assert.ok(studioSrc.includes("syncInitialStudioProject") && studioSrc.includes("sample_frame"));
+  assert.ok(!studioSrc.includes("syncInitialStudioProject") && studioSrc.includes("sample_frame"));
   assert.ok(!studioSrc.includes("lsBackupDryStemsR2Btn") && studioSrc.includes("lsRetryQueuedUploadsBtn"));
-  assert.ok(dawUiSrc.includes('artifactRole: "final_master"') && dawUiSrc.includes("projectManifest: exportManifest"));
+  assert.ok(publishSrc.includes('artifactRole: "final_master"') && publishSrc.includes("clearTimestamps: true"));
   assert.ok(ctrlSrc.includes("rejectNonFinalUpload") && !ctrlSrc.includes("r2UploadPart") && ctrlSrc.includes("idempotentRetry"));
   [
-    "lsAutoOpenDawCheck", "lsRetryQueuedUploadsBtn", "lsQueuedCountBadge"
+    "lsRetryQueuedUploadsBtn", "lsQueuedCountBadge"
   ].forEach((id) => {
     assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Phase 7 element #${id}`);
   });
@@ -1327,7 +1036,7 @@ test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS is
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const studioSrc = studioSource();
-  const dawUiSrc = dawSource();
+  const publishSrc = publishSource();
 
   // 1. Strict 0 !important rule
   assert.equal((cssSrc.match(/!important/g) || []).length, 0);
@@ -1356,7 +1065,7 @@ test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS is
   const usedTokens = new Set([
     ...[...cssSrc.matchAll(/var\((--studio-[a-z0-9-]+)/g)].map((m) => m[1]),
     ...[...studioSrc.matchAll(/--studio-[a-z0-9-]+/g)].map((m) => m[0]),
-    ...[...dawUiSrc.matchAll(/--studio-[a-z0-9-]+/g)].map((m) => m[0])
+    ...[...publishSrc.matchAll(/--studio-[a-z0-9-]+/g)].map((m) => m[0])
   ]);
   for (const tok of usedTokens) {
     assert.ok(lightDefs.has(tok), `Referenced ${tok} missing in Light theme tokens`);
@@ -1389,13 +1098,13 @@ test("Phase 8: Dual-Theme Studio UI — semantic token 1:1 parity, global CSS is
   // 5. Phase 8 markup & JS component contracts
   [
     "lsStudioThemeToggleBtn", "lsListenerChip", "lsIoRibbonDetails", "lsIoSummaryTag",
-    "lsDawWorkspaceViewBar", "lsReverbDecayChip"
+    "lsPubOverview", "lsPubDetail", "lsReverbDecayChip"
   ].forEach((id) => {
     assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Phase 8 element #${id}`);
   });
   assert.ok(ejsSrc.includes('data-rotary-for="lsVocalPan"') && ejsSrc.includes('data-rotary-for="lsInstPan"') && ejsSrc.includes('data-rotary-for="lsReverbDecay"'));
   assert.ok(studioSrc.includes("prepareHiDpiCanvas") && studioSrc.includes("wireRotaryKnobs") && studioSrc.includes("syncRotaryVisuals"));
-  assert.ok(dawUiSrc.includes("prepareHiDpiCanvas") && dawUiSrc.includes("ls-daw-tracks-corner") && dawUiSrc.includes("ls-fx-cat-tag") && dawUiSrc.includes("data-daw-view-btn"));
+  assert.ok(publishSrc.includes("UiKit.prepareHiDpiCanvas") && publishSrc.includes("UiKit.readStudioPalette") && publishSrc.includes("data-pub-zoom"));
 });
 
 test("Phase 9A: Part 14 Full 10-Signal Audio Regression Corpus, THD, Noise Floor, Linear-Phase Latency Alignment, A/B Comparator & Python BPAS Protocol", (t) => {
@@ -1483,7 +1192,7 @@ test("Phase 9A: Part 14 Full 10-Signal Audio Regression Corpus, THD, Noise Floor
   });
 });
 
-test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundcheck -> Untouched 24-bit Dry Stems -> Timestamps -> DAW Ripple Edit, Presets & Automation -> Master WAV & LAME MP3 -> R2 Presign & SessionAudio Republish -> Reopen Roundtrip", async (testCtx) => {
+test("Phase 9B: End-to-End Mandir Workflow — Soundcheck -> Untouched 24-bit Dry Stems -> edited in the user's own DAW -> final MP3 -> markers in Publish -> R2 Presign & SessionAudio Republish", async (testCtx) => {
   useCdnPublicUrl(testCtx);
   const crypto = require("node:crypto");
   const { generateReferenceCorpus, decodeWavBufferToFloat32 } = require("../scripts/verify_audio_workstation");
@@ -1515,50 +1224,19 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
   const drySha1Before = crypto.createHash("sha256").update(dryCh1Wav).digest("hex");
   const drySha2Before = crypto.createHash("sha256").update(dryCh2Wav).digest("hex");
 
-  // Steps 10-16: Open decoded dry stems in DAW, capture markers, ripple-cut silence/intro, apply Part 12 presets & automation
+  // Steps 10-16: the stems go to the user's own DAW (outside the app); a plain mix stands in for its export here.
   const decVocal = decodeWavBufferToFloat32(dryCh1Wav);
   const decInst = decodeWavBufferToFloat32(dryCh2Wav);
-  const daw = Engine.createInitialState();
-  const srcV = Engine.addSource(daw, { id: "src-vocal", name: "vocals-dry.wav", duration: 5.0 });
-  const srcI = Engine.addSource(daw, { id: "src-inst", name: "instruments-dry.wav", duration: 5.0 });
-  Engine.appendClip(daw, { sourceId: srcV, trackId: daw.tracks[0].id });
-  Engine.appendClip(daw, { sourceId: srcI, trackId: daw.tracks[1].id });
-
-  Engine.addMarker(daw, { bhajan_title: "Ganesha Stuti", singer_name: "Samiti Lead", start_seconds: 0.5 });
-  Engine.addMarker(daw, { bhajan_title: "Sai Ram Dhun", singer_name: "Chorus", start_seconds: 3.5 });
-  assert.equal(Engine.rippleDeleteRange(daw, 1.0, 2.0, { joinCrossfadeSec: 0.15 }), true);
-
-  // Markers after the cut range shift earlier by ~1.0s while pre-cut marker stays anchored
-  const shiftedSecondMarker = daw.markers.find((m) => m.bhajan_title === "Sai Ram Dhun");
-  assert.ok(shiftedSecondMarker && Math.abs(shiftedSecondMarker.start_seconds - 2.5) <= 0.25);
-
-  const chainPresets = Object.values(Dsp.DAW_CHAIN_PRESETS || {});
-  const vocalPreset = chainPresets.find((p) => /vocal/i.test(p.label || p.id || ""));
-  const masterPreset = chainPresets.find((p) => /master/i.test(p.label || p.id || ""));
-  if (vocalPreset) {
-    vocalPreset.slots.forEach((s) => Engine.addTrackFx(daw, daw.tracks[0].id, s.type, s.params));
-  }
-  if (masterPreset) {
-    masterPreset.slots.forEach((s) => Engine.addTrackFx(daw, "master", s.type, s.params));
-  }
-  Engine.addAutomationPoint(daw, daw.tracks[0].id, "gain", 0, 100);
-  Engine.addAutomationPoint(daw, daw.tracks[0].id, "gain", 4, 110);
-
-  // Step 17: Offline Track + Master DSP mixdown -> 24-bit Master WAV + LAME MP3
-  const vFx = Dsp.processFxRackOffline(decVocal.left, null, daw.tracks[0].fxRack, sr);
-  const iFx = Dsp.processFxRackOffline(decInst.left, null, daw.tracks[1].fxRack, sr);
-  const mixL = new Float32Array(vFx.left.length);
-  const mixR = new Float32Array(vFx.left.length);
+  const mixL = new Float32Array(decVocal.left.length);
+  const mixR = new Float32Array(decVocal.left.length);
   for (let i = 0; i < mixL.length; i += 1) {
-    mixL[i] = vFx.left[i] * 0.65 + (iFx.left[i] || 0) * 0.5;
-    mixR[i] = vFx.left[i] * 0.65 + (iFx.right ? iFx.right[i] : (iFx.left[i] || 0)) * 0.5;
+    mixL[i] = decVocal.left[i] * 0.65 + (decInst.left[i] || 0) * 0.5;
+    mixR[i] = decVocal.left[i] * 0.65 + (decInst.left[i] || 0) * 0.45;
   }
   const mastered = Dsp.normalizeToTargetLufs(mixL, mixR, { targetLufs: -14.0, ceilingDb: -1.0, sampleRate: sr });
   assert.ok(Dsp.measureTruePeakDb(mastered.left, mastered.right) <= -0.95);
 
-  const masterWav24 = WavUtils.encodeStereoWavBuffer({ left: mastered.left, right: mastered.right, sampleRate: sr, bitDepth: 24 });
-  assert.equal(WavUtils.verifyWavHeaderAndSize(masterWav24).valid, true);
-
+  // Step 17: the final MP3 (LAME), as the user's DAW exports it
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const mp3Enc = new Mp3Encoder(2, sr, 192);
   const intL = WavUtils.floatToInt16Dithered(mastered.left, { dither: true, seed: 9 });
@@ -1577,19 +1255,29 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
   assert.equal(masterMp3Buf[0], 0xff);
   assert.equal((masterMp3Buf[1] & 0xe0) === 0xe0, true);
 
-  // Steps 18-21: AWS SigV4 Presign, StudioProject save, Live Ref + Final Master republish, Reopen Roundtrip & Dry Immutability
+  // Publish: a marker where each bhajan begins on the final MP3 (the Publish section's model)
+  const Pub = require("../public/js/live-stream-publish-model");
+  let markers = Pub.addMarker([], 0.5, [], 5).list;
+  markers = Pub.assignMarker(markers, markers[0].id, null, { title: "Ganesha Stuti", singer: "Samiti Lead" });
+  const second = Pub.addMarker(markers, 2.6, [], 5);
+  markers = Pub.assignMarker(second.list, second.marker.id, null, { title: "Sai Ram Dhun", singer: "Chorus" });
+  const timestamps = Pub.toTimestamps(markers, 5);
+  assert.deepEqual(timestamps.map((t) => [t.bhajan_title, t.start_seconds, t.end_seconds]), [["Ganesha Stuti", 0, 2], ["Sai Ram Dhun", 2, 5]]);
+
+  // Steps 18-21: AWS SigV4 Presign, first publish, a corrected MP3 republished over it, dry stems untouched
   process.env.CLOUDFLARE_R2_ACCOUNT_ID = "phase9-account";
   process.env.CLOUDFLARE_R2_BUCKET_NAME = "bhajan-audio";
   process.env.CLOUDFLARE_R2_ACCESS_KEY_ID = "AKIAEXAMPLEKEY999";
   process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY = "SecretExampleKeyValueForPhase9E2ETest";
 
-  const liveRefKey = "recordings/2026-11-27/proj-phase9-e2e/final-master-v1.mp3";
-  const finalMasterKey = "recordings/2026-11-27/proj-phase9-e2e/final-master.mp3";
-  const presignedFinal = audioStorageService.createPresignedR2Url({ key: finalMasterKey, expiresIn: 900 });
+  const sha = crypto.createHash("sha256").update(masterMp3Buf).digest("hex");
+  const firstKey = Pub.storageKeyFor("2026-11-27", sha, "Thursday final.mp3");
+  assert.equal(firstKey, `recordings/2026-11-27/session-2026-11-27/final-master-${sha.slice(0, 12)}.mp3`);
+  const correctedKey = Pub.storageKeyFor("2026-11-27", "f".repeat(64), "Thursday final v2.mp3");
+  const presignedFinal = audioStorageService.createPresignedR2Url({ key: firstKey, expiresIn: 900 });
   assert.ok(presignedFinal.url.includes("X-Amz-Signature="));
 
   await setupTestDb();
-  const StudioProject = require("../models/StudioProject");
   const SessionAudio = require("../models/SessionAudio");
   const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
   const liveCtrl = require("../controllers/liveStreamController");
@@ -1599,7 +1287,6 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
     await SessionAudioTimestamp.destroy({ where: { session_audio_id: prevAudio.id } }).catch(() => {});
     await prevAudio.destroy().catch(() => {});
   }
-  await StudioProject.destroy({ where: { project_uid: "proj-phase9-e2e" } }).catch(() => {});
 
   const makeMockRes = () => {
     const out = { statusCode: 200, body: null };
@@ -1608,76 +1295,46 @@ test("Phase 9B: Part 16 Complete 21-Step End-to-End Mandir Workflow — Soundche
     return out;
   };
 
-  const manifestOut = Engine.exportProjectManifest(daw, {
-    projectUid: "proj-phase9-e2e",
-    sessionDate: "2026-11-27",
-    localFiles: { ch1DryWav: "vocals-dry.wav", ch2DryWav: "instruments-dry.wav" }
-  });
-
-  const saveRes = makeMockRes();
-  await liveCtrl.saveStudioProject({
-    body: {
-      project_uid: "proj-phase9-e2e",
-      session_date: "2026-11-27",
-      title: "Phase 9 Mandir Workflow",
-      sample_rate: sr,
-      bit_depth: 24,
-      duration_seconds: 4,
-      manifest: manifestOut
-    }
-  }, saveRes);
-  assert.equal(saveRes.statusCode, 200);
-
-  const pubLiveRes = makeMockRes();
+  const pubFirstRes = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
     session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-27",
-      project_uid: "proj-phase9-e2e",
-      title: "Phase 9 First Render",
-      storage_key: liveRefKey,
-      audio_url: `https://cdn.example.com/${liveRefKey}`,
+      title: "Phase 9 First Publish",
+      storage_key: firstKey,
+      audio_url: `https://cdn.example.com/${firstKey}`,
       duration_seconds: 5,
       file_size_bytes: masterMp3Buf.byteLength,
       artifact_role: "final_master",
-      timestamps: daw.markers
+      timestamps,
+      clear_timestamps: true
     }
-  }, pubLiveRes);
-  assert.equal(pubLiveRes.body.success, true);
-  assert.equal(pubLiveRes.body.timestampCount, 2);
+  }, pubFirstRes);
+  assert.equal(pubFirstRes.body.success, true);
+  assert.equal(pubFirstRes.body.timestampCount, 2);
 
-  const pubFinalRes = makeMockRes();
+  // A corrected file with no markers yet: its markers replace the old ones (none), never keep another edit's.
+  const pubCorrectedRes = makeMockRes();
   await liveCtrl.r2PublishSession({
     ip: "127.0.0.1",
     session: SUPER_ADMIN_SESSION,
     body: {
       session_date: "2026-11-27",
-      project_uid: "proj-phase9-e2e",
-      title: "Phase 9 Final Mastered",
-      storage_key: finalMasterKey,
-      audio_url: `https://cdn.example.com/${finalMasterKey}`,
+      title: "Phase 9 Corrected",
+      storage_key: correctedKey,
+      audio_url: `https://cdn.example.com/${correctedKey}`,
       duration_seconds: 4,
       file_size_bytes: masterMp3Buf.byteLength,
-      artifact_role: "final_master"
+      artifact_role: "final_master",
+      timestamps: [],
+      clear_timestamps: true
     }
-  }, pubFinalRes);
-  assert.equal(pubFinalRes.body.success, true);
-  assert.equal(pubFinalRes.body.preservedTimestamps, true);
-  assert.equal(pubFinalRes.body.revisionsCount, 2);
-  assert.equal(pubFinalRes.body.audio.storage_key, finalMasterKey);
-
-  // Reopen StudioProject manifest and verify exact edit state roundtrip
-  const getRes = makeMockRes();
-  await liveCtrl.getStudioProject({ params: { idOrDate: "proj-phase9-e2e" } }, getRes);
-  assert.equal(getRes.statusCode, 200);
-  assert.equal(getRes.body.project.r2_keys.revisions.length, 2);
-
-  const reopened = Engine.createInitialState();
-  Engine.importProjectManifest(reopened, getRes.body.project.manifest);
-  assert.equal(reopened.markers.length, 2);
-  assert.equal(reopened.tracks[0].automation.gain.length, 2);
-  assert.ok(reopened.tracks[0].fxRack.length >= 1);
+  }, pubCorrectedRes);
+  assert.equal(pubCorrectedRes.body.success, true);
+  assert.equal(pubCorrectedRes.body.replaced, true);
+  assert.equal(pubCorrectedRes.body.timestampCount, 0);
+  assert.equal(pubCorrectedRes.body.audio.storage_key, correctedKey);
 
   // Verify original dry 24-bit WAV buffers remained bit-exact throughout
   const drySha1After = crypto.createHash("sha256").update(dryCh1Wav).digest("hex");
@@ -1867,7 +1524,7 @@ test("Default OPFS SSD Vault recording, interrupted WAV header recovery, and scr
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const studioSrc = studioSource();
-  const dawUiSrc = dawSource();
+  const publishSrc = publishSource();
 
   assert.equal(cssSrc.includes("!important"), false, "CSS must maintain zero !important declarations");
   [
@@ -1876,7 +1533,6 @@ test("Default OPFS SSD Vault recording, interrupted WAV header recovery, and scr
     "lsGuardSaveStemsBtn",
     "lsGuardConfirmLeaveBtn",
     "lsVaultRecoveryBanner",
-    "lsVaultRecoverDawBtn",
     "lsVaultDownloadBtn",
     "lsVaultDeleteBtn",
     "lsAutoExportDownloadsCheck"
@@ -1890,7 +1546,8 @@ test("Default OPFS SSD Vault recording, interrupted WAV header recovery, and scr
       studioSrc.includes("trapGuardKeydown") &&
       studioSrc.includes("el.inert = true")
   );
-  assert.ok(dawUiSrc.includes("hasUnsavedChanges"));
+  assert.ok(!ejsSrc.includes("lsVaultRecoverDawBtn"), "no Open in DAW: the stems are edited in the user's own DAW");
+  assert.ok(studioSrc.includes("The final MP3 is being uploaded to Cloudflare R2") && publishSrc.includes("isUploading: () => S.uploading"));
 });
 
 test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge channel catalog & live routing contracts", (t) => {
@@ -1936,7 +1593,6 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const studioSrc = studioSource();
-  const dawUiSrc = dawSource();
 
   assert.equal(cssSrc.includes("!important"), false, "CSS must maintain zero !important declarations");
   assert.ok(ejsSrc.includes('id="lsVocalInputChannelSelect"'));
@@ -1949,7 +1605,6 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
   assert.ok(ejsSrc.includes('id="lsOpenAsioPanelBtn"'));
   assert.equal(ejsSrc.includes("[01M] Input 1"), false, "EJS must not hardcode fake [01M] Input 1 before probing");
   assert.equal(ejsSrc.includes("[02M] Input 2"), false, "EJS must not hardcode fake [02M] Input 2 before probing");
-  assert.equal(dawUiSrc.includes("[01M] Input 1"), false, "DAW UI must not fall back to fake [01M] Input 1");
   assert.ok(cssSrc.includes(".ls-vstrip-route-select") && cssSrc.includes(".ls-live-pin-chip"));
   assert.ok(
     studioSrc.includes("probeLocalAudioBridge") &&
@@ -1959,7 +1614,6 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
       studioSrc.includes("rawPinAnalysers") &&
       studioSrc.includes("toggleInputChannelAutoDetect")
   );
-  assert.ok(dawUiSrc.includes("ls-daw-track-input-select") && dawUiSrc.includes("ls-hardware-catalog-changed"));
 
   // Execute cleanHardwareDeviceLabel & buildDetectedChannelCatalog from live-stream-studio.js
   const docMock = {
@@ -2060,11 +1714,10 @@ test("Audition-style per-channel hardware routing ([01M]/[02M]/[01S]), bridge ch
   }
 });
 
-test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor, BPMC, and DAW multitrack I/O", (t) => {
+test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor and BPMC", (t) => {
   const { execFileSync } = require("child_process");
   const bridgeSrc = fs.readFileSync(path.join(ROOT, "scripts/local_asio_bridge.py"), "utf8");
   const studioSrc = studioSource();
-  const dawUiSrc = dawSource();
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
 
@@ -2135,140 +1788,18 @@ test("Hardcoded device elimination, bridge Standby & hotplug, adaptive SNR floor
     t.diagnostic("skipped the Python bridge part: needs Windows and Python 3");
   }
 
-  // 3. DAW Engine track I/O state persistence
-  const dawSt = Engine.createInitialState();
-  assert.equal(dawSt.tracks[0].role, "ch1");
-  assert.equal(dawSt.tracks[1].role, "ch2");
-  assert.equal(dawSt.tracks[0].inputSource, "none");
-  assert.equal(dawSt.tracks[0].recordArmed, false);
-  assert.equal(dawSt.tracks[0].inputMonitor, false);
-  assert.equal(dawSt.tracks[0].polarity, false);
-  Engine.updateTrackProps(dawSt, dawSt.tracks[0].id, {
-    inputSource: "0",
-    recordArmed: true,
-    inputMonitor: true,
-    polarity: true
-  });
-  const tr0 = dawSt.tracks[0];
-  assert.equal(tr0.inputSource, "0");
-  assert.equal(tr0.recordArmed, true);
-  assert.equal(tr0.inputMonitor, true);
-  assert.equal(tr0.polarity, true);
-  const manifest = Engine.exportProjectManifest(dawSt, {});
-  const dawSt2 = Engine.createInitialState();
-  Engine.importProjectManifest(dawSt2, manifest);
-  assert.equal(dawSt2.tracks[0].inputSource, "0");
-  assert.equal(dawSt2.tracks[0].recordArmed, true);
-  assert.equal(dawSt2.tracks[0].inputMonitor, true);
-  assert.equal(dawSt2.tracks[0].polarity, true);
-
-  // 4. UI / CSS / Studio Bridge hooks & parity
-  assert.ok(ejsSrc.includes('id="lsDawRecordBtn"'), "DAW toolbar must include #lsDawRecordBtn");
-  assert.ok(studioSrc.includes("subscribeRawMultiChannel") && studioSrc.includes("startTrackAutoDetect") && studioSrc.includes("isBridgeStandby"));
-  assert.ok(dawUiSrc.includes("startDawMultitrackRecording") && dawUiSrc.includes("ls-daw-track-detect-btn") && dawUiSrc.includes("ls-daw-track-meter-fill"));
+  // 3. UI / CSS / Studio Bridge hooks
+  assert.ok(studioSrc.includes("isBridgeStandby") && studioSrc.includes("getInputChannelCatalog"));
+  assert.ok(!studioSrc.includes("subscribeRawMultiChannel") && !studioSrc.includes("startTrackAutoDetect"), "the DAW's track inputs are gone");
+  assert.ok(!ejsSrc.includes("lsDawRecordBtn"));
   assert.equal(cssSrc.includes("!important"), false, "CSS must keep zero !important");
-  assert.ok(cssSrc.includes(".ls-daw-rec-btn") && cssSrc.includes(".ls-btn-mini.is-rec-armed") && cssSrc.includes(".ls-btn-mini.is-mon-active") && cssSrc.includes(".ls-daw-track-meter-fill"));
 });
 
-test("Phase 10: Adobe Audition CC Multitrack Workstation engine, UI, tools & theme parity", () => {
-  const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
-  const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
-  const dawUiSrc = dawSource();
-
-  // 1. Engine: moveClip (coalesced recordUndo: false + cross-track move), splitAllAt + single undo, deleteClipNonRipple vs rippleDeleteClip, updateClipProps recordUndo: false
-  const st = Engine.createInitialState();
-  const srcA = Engine.addSource(st, { name: "Vocals Stem", duration: 10, sampleRate: 48000 });
-  const srcB = Engine.addSource(st, { name: "Inst Stem", duration: 10, sampleRate: 48000 });
-  const clipA1 = Engine.appendClip(st, { sourceId: srcA, trackId: "track-1", timelineOffsetSec: 0, label: "V1", duration: 10 });
-  const clipA2 = Engine.appendClip(st, { sourceId: srcA, trackId: "track-1", timelineOffsetSec: 12, label: "V2", duration: 8 });
-  const clipB1 = Engine.appendClip(st, { sourceId: srcB, trackId: "track-2", timelineOffsetSec: 0, label: "I1", duration: 10 });
-
-  // Coalesced move + cross-track move
-  const undoBeforeMove = st.undoStack.length;
-  assert.equal(Engine.moveClip(st, clipA1.id, 1.5, null, { recordUndo: true }), true);
-  assert.equal(st.undoStack.length, undoBeforeMove + 1);
-  assert.equal(Engine.moveClip(st, clipA1.id, 2.0, "track-2", { recordUndo: false }), true);
-  assert.equal(st.undoStack.length, undoBeforeMove + 1, "recordUndo: false must coalesce continuous drag moves");
-  assert.equal(st.clips.find((c) => c.id === clipA1.id).trackId, "track-2");
-  assert.ok(Math.abs(st.clips.find((c) => c.id === clipA1.id).timelineOffsetSec - 2.0) < 0.001);
-  // Move back to track-1 @ 0s for splitAllAt test
-  assert.equal(Engine.moveClip(st, clipA1.id, 0, "track-1", { recordUndo: false }), true);
-
-  // updateClipProps coalesced
-  const undoBeforeProp = st.undoStack.length;
-  Engine.updateClipProps(st, clipA1.id, { fadeInSec: 1.5 }, { recordUndo: false });
-  assert.equal(st.undoStack.length, undoBeforeProp, "updateClipProps recordUndo: false must not push undo");
-  assert.equal(st.clips.find((c) => c.id === clipA1.id).fadeInSec, 1.5);
-
-  // splitAllAt splits overlapping multi-track clips with 1 undo entry
-  const countBeforeSplit = st.clips.length; // 3 clips
-  const undoBeforeSplit = st.undoStack.length;
-  const splitMatches = Engine.splitAllAt(st, 5.0);
-  assert.equal(splitMatches, 2, "splitAllAt(5.0) should split both track-1 and track-2 clips");
-  assert.equal(st.clips.length, countBeforeSplit + 2);
-  assert.equal(st.undoStack.length, undoBeforeSplit + 1, "splitAllAt must create a single Undo step");
-  assert.equal(Engine.undo(st), true);
-  assert.equal(st.clips.length, countBeforeSplit, "Single undo must restore pre-split clip count");
-
-  // deleteClipNonRipple leaves later clip timestamps untouched; rippleDeleteClip shifts them earlier
-  const a2Before = st.clips.find((c) => c.id === clipA2.id).timelineOffsetSec;
-  assert.equal(Engine.deleteClipNonRipple(st, clipA1.id), true);
-  assert.equal(st.clips.find((c) => c.id === clipA1.id), undefined);
-  assert.ok(Math.abs(st.clips.find((c) => c.id === clipA2.id).timelineOffsetSec - a2Before) < 0.001, "Non-ripple delete must not shift later clips");
-  assert.equal(Engine.undo(st), true);
-  assert.equal(Engine.rippleDeleteClip(st, clipA1.id, { joinCrossfadeSec: 0 }), true);
-  assert.ok(Math.abs(st.clips.find((c) => c.id === clipA2.id).timelineOffsetSec - 2.0) < 0.001, "Ripple delete must close gap on track");
-  assert.ok(st.clips.find((c) => c.id === clipB1.id), "Other tracks remain intact");
-
-  // 2. Audition CC Workstation DOM IDs in views/admin-live-stream.ejs
-  [
-    "lsDawModeMultitrackBtn",
-    "lsDawModeMixerBtn",
-    "lsDawToolMoveBtn",
-    "lsDawToolRazorBtn",
-    "lsDawToolSlipBtn",
-    "lsDawToolTimeBtn",
-    "lsDawNavigatorCanvas",
-    "lsDawMixerView",
-    "lsDawContextMenu",
-    "lsDawShortcutsDialog",
-    "lsDawShuttleRevBtn",
-    "lsDawShuttleFwdBtn",
-    "lsDawTransportMeterL",
-    "lsDawTransportMeterR",
-    "lsDawZoomSelBtn"
-  ].forEach((id) => {
-    assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Audition DOM element #${id}`);
-  });
-
-  // 3. Audition CC UI helpers in live-stream-daw-ui.js
-  [
-    "setAuditionTool",
-    "setAuditionLeftTab",
-    "setAuditionCenterMode",
-    "stepShuttle",
-    "drawNavigatorCanvas",
-    "renderMixerConsole"
-  ].forEach((fn) => {
-    assert.ok(dawUiSrc.includes(fn), `Missing Audition DAW UI helper ${fn}`);
-  });
-
-  // 4. Zero !important and 1:1 Light/Dark --studio-* token parity
-  assert.equal((cssSrc.match(/!important/g) || []).length, 0, "CSS must contain zero !important");
-  const lightStart = cssSrc.indexOf(".ls-studio-wrap {");
-  const darkStart = cssSrc.indexOf('[data-theme="dark"] .ls-studio-wrap');
-  const postDark = cssSrc.indexOf(".ls-studio-wrap *,");
-  const extractDefs = (block) => new Set([...block.matchAll(/(--studio-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
-  const lightDefs = extractDefs(cssSrc.slice(lightStart, darkStart));
-  const darkDefs = extractDefs(cssSrc.slice(darkStart, postDark));
-  assert.deepEqual([...lightDefs].sort(), [...darkDefs].sort(), "Light & Dark --studio-* tokens must have 1:1 parity");
-});
-
-test("Phase 11: Cosmic Devotional Studio UI — free Swami photo, sky art, 2-track Gold/Violet DAW, 5 workspaces & zero regression", () => {
+test("Phase 11: Cosmic Devotional Studio UI — free Swami photo, sky art, the live console and Publish & zero regression", () => {
   const cssSrc = fs.readFileSync(path.join(ROOT, "public/css/live-stream-studio.css"), "utf8");
   const ejsSrc = fs.readFileSync(path.join(ROOT, "views/admin-live-stream.ejs"), "utf8");
   const studioSrc = studioSource();
-  const dawUiSrc = dawSource();
+  const publishSrc = publishSource();
 
   // 1. The header shows the studio's own colour portrait (restored and kept by the user's decision, 2026-12-01); the
   //    photos it and the mandir art were made from and the portrait's sources and scripts stay out of the repo (R6.2).
@@ -2301,27 +1832,24 @@ test("Phase 11: Cosmic Devotional Studio UI — free Swami photo, sky art, 2-tra
   assert.ok(/@keyframes lsCloudDrift\s*\{\s*from\s*\{\s*transform: translateX\(0\);/.test(cssSrc), "Clouds drift by transform (compositor only)");
   assert.ok(/prefers-reduced-motion[\s\S]*\.ls-cloud-layer > span[\s\S]*animation: none/.test(cssSrc), "Clouds stay still for reduced motion");
 
-  // 2. Immersive devotional header (website nav removed), authentic image tags, 3-column desk & 5 workspaces
+  // 2. Immersive devotional header (website nav removed), authentic image tags, 3-column desk & 2 workspaces
   [
     "lsCosmicHeader",
     "lsHeaderCompactBtn",
     "lsAuthenticSwamiImg",
-    "lsWsArrangeBtn",
-    "lsWsRecordingBtn",
-    "lsWsMixingBtn",
-    "lsWsMasteringBtn",
     "lsWsBroadcastBtn",
+    "lsWsPublishBtn",
+    "lsTabLiveBtn",
+    "lsTabPublishBtn",
     "lsVocalMiniCurveCanvas",
     "lsInstMiniCurveCanvas",
     "lsConsoleMasterMeterL",
     "lsConsoleMasterMeterR",
     "lsConsoleMasterDbVal",
     "lsToggleDeepDspBtn",
-    "lsDawRightInspector",
-    "lsDawInspInputSelect",
-    "lsDawInspGainRange",
-    "lsDawInspPanRange",
-    "lsDawInspFxSummaryList"
+    "lsTabPublishPane",
+    "lsPubPlanList",
+    "lsPubMarkerList"
   ].forEach((id) => {
     assert.ok(ejsSrc.includes(`id="${id}"`), `Missing Cosmic Studio element #${id}`);
   });
@@ -2336,12 +1864,10 @@ test("Phase 11: Cosmic Devotional Studio UI — free Swami photo, sky art, 2-tra
   assert.ok(ejsSrc.includes('data-live-ws-btn="broadcast"') && ejsSrc.includes('data-live-ws-btn="channels"') && ejsSrc.includes('data-live-ws-btn="vault"'));
   assert.ok(ejsSrc.includes('class="ls-lc-studio-desk"') && ejsSrc.includes('class="ls-hstrips-deck"') && ejsSrc.includes("ls-lc-bottom-bar"));
 
-  // 3. Strictly 2-track default workstation + workspace / mini-curve / deep-DSP / inspector JS functions
-  const st = Engine.createInitialState();
-  assert.equal(st.tracks.length, 2);
-  assert.equal(st.tracks[0].role, "ch1");
-  assert.equal(st.tracks[1].role, "ch2");
-  assert.ok(dawUiSrc.includes("setDawWorkspace") && dawUiSrc.includes("renderRightTrackInspector") && dawUiSrc.includes('setAttribute("data-daw-page"'));
+  // 3. The two modules switch in the studio script; Publish draws its own track; live workspace / mini-curve / deep-DSP
+  assert.ok(studioSrc.includes("function switchStudioTab(which)") && studioSrc.includes('window.location.hash === "#publish") switchStudioTab("publish")'));
+  assert.ok(publishSrc.includes("function drawOverview()") && publishSrc.includes("function drawDetail()"));
+  assert.ok(!/data-studio-ws="daw:/.test(ejsSrc), "no DAW workspace is left");
   assert.ok(studioSrc.includes("setLiveWorkspaceFocus") && studioSrc.includes("drawMiniChannelCurve") && studioSrc.includes("openDeepDspDrawer"));
   assert.ok(studioSrc.includes("syncRangeFill") && studioSrc.includes("bp-studio-header-compact"), "Slider fills and the foldable header artwork");
   assert.equal(studioSrc.includes("syncCosmicDaylightState"), false, "Cosmic dark mode must be unconditional (no daylight override)");

@@ -1,7 +1,6 @@
 const BhajanSubmission = require("../models/BhajanSubmission");
 const MasterBhajan = require("../models/MasterBhajan");
 const LiveStreamPreset = require("../models/LiveStreamPreset");
-const StudioProject = require("../models/StudioProject");
 const audioStorageService = require("../services/audioStorageService");
 const liveStreamService = require("../services/liveStreamService");
 const notificationService = require("../services/notificationService");
@@ -121,11 +120,13 @@ exports.showStudio = async (req, res) => {
       page: "live-stream",
       pageCSS: "live-stream-studio.css",
       // the studio stylesheet changes with its markup: its own revision keeps a cached copy from pairing with new markup
-      pageCSSRev: "studio-ui-22",
+      pageCSSRev: "studio-ui-23",
       sessionDate,
       scheduledBhajans: bhajans,
       presets: presetList,
       streamState: liveStreamService.getPublicState(),
+      // Replacing a session's published recording is for super admins (audit P2.8): Publish says so up front.
+      canReplaceRecording: isSuperAdmin(req),
       r2Status: {
         configured: audioStorageService.isCloudflareConfigured(),
         bucketName: process.env.CLOUDFLARE_R2_BUCKET_NAME || "",
@@ -502,206 +503,3 @@ exports.r2PresignUpload = (req, res) =>
   respondWithUpload(res, "r2PresignUpload", "Failed to generate direct R2 upload URL.", () =>
     r2Upload.presignUploadFor(req.body, uploadCtx(req))
   );
-
-exports.listStudioProjects = async (req, res) => {
-  try {
-    const rows = await StudioProject.findAll({
-      order: [["updated_at", "DESC"]],
-      limit: 50,
-      raw: true
-    });
-    const projects = rows.map((r) => ({
-      id: r.id,
-      project_uid: r.project_uid,
-      session_date: r.session_date,
-      title: r.title,
-      sample_rate: r.sample_rate,
-      bit_depth: r.bit_depth,
-      channel_config: r.channel_config,
-      duration_seconds: r.duration_seconds,
-      publication_status: r.publication_status,
-      updated_at: r.updated_at
-    }));
-    res.json({ success: true, projects });
-  } catch (err) {
-    console.error("listStudioProjects error:", err);
-    res.status(500).json({ success: false, error: "Failed to list studio projects." });
-  }
-};
-
-exports.getStudioProject = async (req, res) => {
-  try {
-    const param = String(req.params.idOrDate || "").trim();
-    if (!param) return res.status(400).json({ success: false, error: "Project ID or date required." });
-
-    let row = null;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(param)) {
-      row = await StudioProject.findOne({
-        where: { session_date: param },
-        order: [["updated_at", "DESC"]],
-        raw: true
-      });
-    } else if (/^\d+$/.test(param)) {
-      row = await StudioProject.findByPk(Number(param), { raw: true });
-    } else {
-      row = await StudioProject.findOne({ where: { project_uid: param }, raw: true });
-    }
-
-    if (!row) {
-      return res.status(404).json({ success: false, error: "Studio project not found." });
-    }
-
-    let manifest = null;
-    try {
-      manifest = JSON.parse(row.project_state_json);
-    } catch {
-      manifest = null;
-    }
-    if (manifest) {
-      const migratedRow = StudioSchema.migrateDawProject(manifest);
-      // A newer-format project is returned untouched; the DAW refuses it with a clear message.
-      if (!migratedRow.newerThanSupported && migratedRow.manifest) manifest = migratedRow.manifest;
-    }
-
-    return res.json({
-      success: true,
-      project: {
-        id: row.id,
-        project_uid: row.project_uid,
-        session_date: row.session_date,
-        title: row.title,
-        sample_rate: row.sample_rate,
-        bit_depth: row.bit_depth,
-        channel_config: row.channel_config,
-        duration_seconds: row.duration_seconds,
-        publication_status: row.publication_status,
-        checksum_sha256: row.checksum_sha256,
-        local_files: row.local_files_json ? JSON.parse(row.local_files_json) : {},
-        r2_keys: row.r2_keys_json ? JSON.parse(row.r2_keys_json) : {},
-        manifest
-      }
-    });
-  } catch (err) {
-    console.error("getStudioProject error:", err);
-    return res.status(500).json({ success: false, error: "Failed to load studio project." });
-  }
-};
-
-exports.saveStudioProject = async (req, res) => {
-  try {
-    const body = req.body || {};
-    const incomingManifest = body.manifest || body;
-    const migratedProject = StudioSchema.migrateDawProject(incomingManifest);
-    if (migratedProject.newerThanSupported) {
-      return res.status(400).json({
-        success: false,
-        error: StudioSchema.newerVersionMessage("project", migratedProject.fromVersion)
-      });
-    }
-    const manifest = migratedProject.manifest || incomingManifest;
-    const rawDate = String(body.session_date || body.sessionDate || manifest.sessionDate || getLocalDateStr()).trim();
-    const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getLocalDateStr();
-    const projectUid = String(body.project_uid || body.projectUid || manifest.projectUid || `proj-${cleanDate}`).trim().slice(0, 96);
-    const title = String(body.title || manifest.title || `Bhajan Session – ${cleanDate}`).trim().slice(0, 160);
-    const sampleRate = parseInt(body.sample_rate || body.sampleRate || manifest.sampleRate || 48000, 10) || 48000;
-    const rawBitDepth = body.bit_depth || body.bitDepth || manifest.bitDepth || 24;
-    const validation = audioStorageService.validateSessionManifest(Object.assign({}, manifest, {
-      session_date: cleanDate,
-      project_uid: projectUid,
-      sample_rate: sampleRate,
-      bit_depth: Number(rawBitDepth),
-      duration_seconds: Number(body.duration_seconds ?? body.durationSeconds ?? manifest.durationSeconds ?? 0)
-    }));
-    if (!validation.valid) {
-      return res.status(400).json({
-        success: false,
-        error: validation.errors.join(" "),
-        errors: validation.errors
-      });
-    }
-    const bitDepth = [16, 24, 32].includes(Number(rawBitDepth)) ? Number(rawBitDepth) : 24;
-    const channelConfig = String(body.channel_config || body.channelConfig || manifest.channelConfig || "dual_mono_split").slice(0, 64);
-    const durationSeconds = Math.max(0, Number(body.duration_seconds ?? body.durationSeconds ?? manifest.durationSeconds ?? 0) || 0);
-    const pubStatus = String(body.publication_status || body.publicationStatus || manifest.publicationStatus || "draft").slice(0, 32);
-    const checksum = (body.checksum_sha256 || body.checksumSha256)
-      ? String(body.checksum_sha256 || body.checksumSha256).trim().slice(0, 64)
-      : null;
-    const now = new Date();
-
-    const existing = await StudioProject.findOne({ where: { project_uid: projectUid } });
-    let existingR2Keys = {};
-    if (existing && existing.r2_keys_json) {
-      try {
-        existingR2Keys = JSON.parse(existing.r2_keys_json) || {};
-      } catch {
-        existingR2Keys = {};
-      }
-    }
-    const incomingR2Keys = body.r2_keys || body.r2Keys || manifest.r2Keys || {};
-    const mergedR2Keys = Object.assign({}, existingR2Keys, incomingR2Keys);
-    if (!Array.isArray(incomingR2Keys.revisions) && Array.isArray(existingR2Keys.revisions)) {
-      mergedR2Keys.revisions = existingR2Keys.revisions;
-    }
-
-    const payload = {
-      project_uid: projectUid,
-      session_date: cleanDate,
-      title,
-      sample_rate: Math.max(8000, sampleRate),
-      bit_depth: bitDepth,
-      channel_config: channelConfig,
-      duration_seconds: durationSeconds,
-      local_files_json: JSON.stringify(body.local_files || body.localFiles || manifest.localFiles || {}),
-      r2_keys_json: JSON.stringify(mergedR2Keys),
-      project_state_json: JSON.stringify(manifest),
-      publication_status: pubStatus,
-      checksum_sha256: checksum,
-      updated_at: now
-    };
-
-    let saved;
-    if (existing) {
-      await existing.update(payload);
-      saved = existing;
-    } else {
-      saved = await StudioProject.create(Object.assign({ created_at: now }, payload));
-    }
-
-    return res.json({
-      success: true,
-      project: {
-        id: saved.id,
-        project_uid: saved.project_uid,
-        session_date: saved.session_date,
-        title: saved.title,
-        publication_status: saved.publication_status,
-        duration_seconds: saved.duration_seconds,
-        updated_at: saved.updated_at
-      },
-      droppedPlugins: migratedProject.droppedPlugins
-    });
-  } catch (err) {
-    console.error("saveStudioProject error:", err);
-    return res.status(500).json({ success: false, error: "Failed to save studio project." });
-  }
-};
-
-exports.deleteStudioProject = async (req, res) => {
-  try {
-    const param = String(req.params.id || "").trim();
-    if (!param) {
-      return res.status(400).json({ success: false, error: "Invalid project ID." });
-    }
-    const where = /^\d+$/.test(param) ? { id: Number(param) } : { project_uid: param };
-    const project = await StudioProject.findOne({ where, attributes: ["id", "project_uid", "session_date", "title"] });
-    const deleted = project ? await StudioProject.destroy({ where: { id: project.id } }) : 0;
-    if (!deleted) {
-      return res.status(404).json({ success: false, error: "Project not found." });
-    }
-    await recordAudit(req, "STUDIO_PROJECT_DELETE", `project ${project.project_uid}`, `"${project.title}" (session ${project.session_date})`);
-    return res.json({ success: true });
-  } catch (err) {
-    console.error("deleteStudioProject error:", err);
-    return res.status(500).json({ success: false, error: "Failed to delete studio project." });
-  }
-};

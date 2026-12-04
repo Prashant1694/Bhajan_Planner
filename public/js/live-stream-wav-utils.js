@@ -114,7 +114,7 @@
       if (s > 1) s = 1;
       else if (s < -1) s = -1;
       // One scale (2^23) for both signs: the exact inverse of reading 24-bit PCM as k / 2^23 (Web Audio, the
-      // interface driver path, the DAW decoder), so raw stems keep the interface's samples bit-for-bit.
+      // interface driver path, the stem check), so raw stems keep the interface's samples bit-for-bit.
       let val = Math.round(s * 8388608);
       if (val > 8388607) val = 8388607;
       else if (val < -8388608) val = -8388608;

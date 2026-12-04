@@ -1,5 +1,5 @@
 /**
- * Small UI helpers shared by the live console and the DAW (previously duplicated in both files):
+ * Small UI helpers shared by the live console and Publish:
  * colour alpha mixing, HiDPI canvas setup, pan labels, theme palette reading from CSS variables, and
  * questions asked inside the page. Each view passes its own palette spec, so the shared code never changes a
  * view's colours.
@@ -76,9 +76,9 @@
 
   // ---- Questions asked inside the page (audit P7.3) ----
   // window.prompt and window.confirm stop the page's scripts while they are open: the live broadcast's audio
-  // piled up unsent and the DAW preview stopped. These ask in a modal <dialog> placed in the studio instead (it
+  // piled up unsent and the playback stopped. These ask in a modal <dialog> placed in the studio instead (it
   // has the studio's theme, and shows above the app's header). One question at a time: a new one cancels one
-  // still open. Keys typed in it do not reach the DAW's shortcuts.
+  // still open. Keys typed in it do not reach the page's shortcuts.
   let openAsk = null;
   let askCount = 0;
 
@@ -173,7 +173,7 @@
       cancelBtn.addEventListener("click", cancel);
       dlg.addEventListener("close", cancel); // Escape, or closed some other way
       dlg.addEventListener("keydown", (ev) => {
-        ev.stopPropagation(); // not the DAW's shortcuts (Space plays, Delete cuts)
+        ev.stopPropagation(); // not the page's shortcuts (in Publish, Space plays and M adds a marker)
         if (ev.key === "Enter" && ev.target && ev.target.tagName === "INPUT") {
           ev.preventDefault();
           accept();

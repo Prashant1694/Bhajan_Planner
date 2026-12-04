@@ -22,7 +22,11 @@ creates the clean state/logic layer the future UI will bind to. No feature remov
 | 9 | Long sessions: exports 27% faster (reverb 2.2x, 44.1 kHz conversion 31x), stems at half the memory, the same sound (section 5e) | Done (`e6e7f0e`) |
 | 10 | Final engine phase before the UI redesign: the bridge starts with one click (or at sign-in) and holds the interface only while used; exports on several cores (20 min: 128 s -> 80 s, the same master); VST3 streamed on whole sessions; two hours end to end (section 5f) | Done |
 
-Details for each finished phase are in section 5b. How the system works today: [architecture.md](architecture.md).
+| 11 | **The DAW removed** (2026-12-04, the user: "I would edit the raw recorded stems in my licensed DAW as it's actually easier"): the multitrack editor, its engine, mixer, renders and exports, the quality gate, the finishing row, the server's studio projects and the bridge's VST3 host are gone. The live console, the broadcast, the bit-exact stems and the stem check stay as they were. In the DAW's place, **Publish**: load the final MP3, put the bhajan markers on it, upload it to Cloudflare R2 linked to the session's plan with those timestamps | Done |
+
+Phases 7a-d, 7e (DAW parts), 8 (render, gate), 9 (export speed) and 10 (multi-core export, VST3) describe code that was
+removed in phase 11; their sections below are history. Details for each finished phase are in section 5b. How the system
+works today: [architecture.md](architecture.md).
 
 ## 0. Requirements traceability (what exists vs. what must change)
 

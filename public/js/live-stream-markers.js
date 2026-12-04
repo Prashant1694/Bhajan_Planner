@@ -1,12 +1,13 @@
 /**
- * Bhajan markers after a session: suggestions from the recording itself, and checks before publishing.
+ * Bhajan markers on a session's recording: suggestions from the recording itself, and checks before publishing.
  *
- * Between two bhajans the instruments stop (harmonium, tabla), even when someone speaks into the vocal mic,
- * so the gaps in the instruments channel (CH2) mark where one bhajan ends and the next begins. The session's
- * plan says how many bhajans there were and in which order, so each piece of music between two gaps is given
- * the next planned bhajan. The result is a starting point the user confirms ("suggested" until then).
+ * Between two bhajans the music stops (harmonium, tabla): the quiet stretches of the final edited recording
+ * mark where one bhajan ends and the next begins. The session's plan says how many bhajans there were and in
+ * which order, so each piece of music between two gaps is given the next planned bhajan. The result is a
+ * starting point the user confirms ("suggested" until then).
  *
- * DOM-free; works on plain Float32Arrays (the DAW's decoded stems). Tested in tests/studioMarkers.test.js.
+ * DOM-free; works on plain Float32Arrays, or on a level envelope built piece by piece (the Publish section
+ * decodes a long MP3 a minute at a time). Tested in tests/studioMarkers.test.js.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
@@ -76,9 +77,10 @@
   }
 
   /**
-   * Suggested markers for the session plan. options: { instruments: Float32Array (CH2), vocals: Float32Array
-   * (CH1, used only when there is no instruments channel), sampleRate, durationSec, plan: [{ id, title,
-   * singer_name, deity }], windowSec (0.5), minGapSec (3), minBhajanSec (60), preRollSec (0.5) }
+   * Suggested markers for the session plan. options: { envelope: levelEnvelope(...) of the recording, or
+   * instruments: Float32Array (CH2) / vocals: Float32Array (CH1, used only when there is no instruments
+   * channel), sampleRate, durationSec (required with an envelope alone), plan: [{ id, title, singer_name,
+   * deity }], windowSec (0.5, the envelope's), minGapSec (3), minBhajanSec (60), preRollSec (0.5) }
    * -> { markers, segments, gaps, unassignedPlan, mergedSegments }
    */
   function suggestMarkers(options = {}) {
@@ -87,13 +89,14 @@
     const useInstruments = Boolean(options.instruments && options.instruments.length);
     const source = useInstruments ? options.instruments : options.vocals;
     const scale = Number(useInstruments ? options.instrumentsScale : options.vocalsScale) || 1;
-    const durationSec = Number(options.durationSec) || (source ? source.length / sr : 0);
+    const given = options.envelope && options.envelope.length ? options.envelope : null;
+    const durationSec = Number(options.durationSec) || (source ? source.length / sr : given ? given.length * windowSec : 0);
     const plan = Array.isArray(options.plan) ? options.plan : [];
     const minBhajanSec = options.minBhajanSec == null ? 60 : Number(options.minBhajanSec);
     const preRoll = options.preRollSec == null ? 0.5 : Number(options.preRollSec);
-    if (!source || !source.length) return { markers: [], segments: [], gaps: [], unassignedPlan: plan.slice(), mergedSegments: 0 };
+    if (!given && (!source || !source.length)) return { markers: [], segments: [], gaps: [], unassignedPlan: plan.slice(), mergedSegments: 0 };
 
-    const env = options.envelope || levelEnvelope(source, sr, windowSec, scale);
+    const env = given || levelEnvelope(source, sr, windowSec, scale);
     const { gaps } = findGaps(env, { windowSec, minGapSec: options.minGapSec, dropDb: options.dropDb });
 
     // Music between the gaps.

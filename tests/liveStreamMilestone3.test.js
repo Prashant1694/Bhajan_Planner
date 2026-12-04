@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { studioSource, dawSource } = require("./helpers/studioSources");
+const { studioSource, publishSource } = require("./helpers/studioSources");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -122,48 +122,36 @@ test("Built-in studio presets include deesser and glueComp mastering parameters"
   assert.equal(flat.config.master.glueComp, false);
 });
 
-test("Milestone 3 Studio & DAW markup, styles, and scripts are wired cleanly", () => {
+test("Milestone 3 studio markup, styles, and scripts are wired cleanly (the DAW is gone: Publish took its place)", () => {
   const ejsPath = path.join(__dirname, "../views/admin-live-stream.ejs");
   const cssPath = path.join(__dirname, "../public/css/live-stream-studio.css");
 
   const ejs = fs.readFileSync(ejsPath, "utf8");
   const css = fs.readFileSync(cssPath, "utf8");
   const studioJs = studioSource();
-  const dawUi = dawSource();
+  const publishJs = publishSource();
 
-  // Script load order
-  const dspIdx = ejs.indexOf("/js/live-stream-dsp.js");
-  const dawIdx = ejs.indexOf("/js/live-stream-daw-ui.js");
-  const studioIdx = ejs.indexOf("/js/live-stream-studio.js");
-  assert.ok(dspIdx > 0 && dspIdx < dawIdx && dspIdx < studioIdx);
+  // Script load order: the shared DSP, the live console, then Publish (it reads the console's bridge object).
+  const dspIdx = ejs.indexOf('<script src="/js/live-stream-dsp.js');
+  const studioIdx = ejs.indexOf('<script src="/js/live-stream-studio.js');
+  const publishIdx = ejs.indexOf('<script src="/js/live-stream-publish.js');
+  assert.ok(dspIdx > 0 && dspIdx < studioIdx && studioIdx < publishIdx);
+  assert.doesNotMatch(ejs, /live-stream-daw-|lsTabDaw|lsDaw/, "no DAW markup or script is left");
 
-  // Studio & DAW UI controls present
-  [
-    "lsVocalDeesser",
-    "lsVocalGrBar",
-    "lsGlueCompBtn",
-    "lsLimiterGrBar",
-    "lsEqSpectrumCanvas",
-    "lsDawNoiseGateCheck",
-    "lsDawLufsSelect",
-    "lsDawLoudnessReport"
-  ].forEach((id) => {
+  // Live console controls present
+  ["lsVocalDeesser", "lsVocalGrBar", "lsGlueCompBtn", "lsLimiterGrBar", "lsEqSpectrumCanvas"].forEach((id) => {
     assert.ok(ejs.includes(`id="${id}"`), `Missing control #${id} in admin-live-stream.ejs`);
   });
-  assert.ok(!ejs.includes("id=\"lsDawApplyFxCheck\""), "retired: the hidden studio FX bus double-processed tracks");
 
   // Studio JS integration
   assert.ok(studioJs.includes("vocalDeesser"));
   assert.ok(studioJs.includes("glueComp"));
   assert.ok(studioJs.includes("drawEqAndSpectrum"));
-  assert.ok(studioJs.includes("getActiveFxConfig"));
+  assert.doesNotMatch(studioJs, /LiveStudioDaw/);
 
-  // DAW UI DSP integration
-  assert.ok(!dawUi.includes("buildChannelAndMasterDsp"), "no hidden second copy of the live chain in the DAW");
-  assert.ok(dawUi.includes("console_dynamics"));
-  assert.ok(dawUi.includes("applyNoiseGateOffline"));
-  assert.ok(dawUi.includes("normalizeToTargetLufs"));
-  assert.ok(dawUi.includes('addEventListener("keydown"'));
+  // Publish: its own keys, and the marker suggestions from the shared markers module
+  assert.ok(publishJs.includes('document.addEventListener("keydown"'));
+  assert.ok(publishJs.includes("Markers.suggestMarkers"));
 
   // CSS rules must have zero !important
   assert.equal((css.match(/!important/g) || []).length, 0);

@@ -230,7 +230,6 @@ def bridge_status(host=DEFAULT_HOST, port=DEFAULT_PORT, timeout=2.0):
         return {"running": False, "portBusy": True}
     rec = info.get("recording") if isinstance(info.get("recording"), dict) else {}
     storage = info.get("storage") if isinstance(info.get("storage"), dict) else {}
-    vst3 = info.get("vst3") if isinstance(info.get("vst3"), dict) else {}
     return {
         "running": True,
         "bridgeVersion": info.get("bridgeVersion"),
@@ -238,7 +237,6 @@ def bridge_status(host=DEFAULT_HOST, port=DEFAULT_PORT, timeout=2.0):
         "recording": rec.get("state", "idle"),
         "captureOpen": bool(info.get("captureOpen")),
         "recordingsFolder": storage.get("path"),
-        "vst3": bool(vst3.get("available")),
         "capabilities": list(info.get("capabilities") or []),
     }
 
@@ -508,7 +506,7 @@ def main(argv=None):
         st = bridge_status(port=launcher_settings()["port"])
         result = dict(st, ok=True, message=(
             f"The audio bridge {st.get('bridgeVersion', '')} is running. Recording: {st.get('recording')}. "
-            f"Interface open: {'yes' if st.get('captureOpen') else 'no'}. VST3: {'yes' if st.get('vst3') else 'no'}."
+            f"Interface open: {'yes' if st.get('captureOpen') else 'no'}."
             if st["running"] else "The audio bridge is not running."
         ))
     if sys.stdout is not None and (as_json or not quiet):

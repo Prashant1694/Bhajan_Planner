@@ -269,18 +269,13 @@ app.post(
   }
 );
 
-// Reject oversized payloads before they can consume server resources. A studio project (up to 2 MB of
-// JSON) is parsed in routes/liveStream.js after the admin check: before, anyone could make the server
-// parse 2 MB (audit P2.13).
-const STUDIO_PROJECTS_PATH = "/api/admin/live-stream/projects";
-// A whole year's Diwali import is several hundred KB of JSON: its route reads it the same way (audit P6.12: past
-// about 360 bhajans the import failed with "Unexpected token 'R'").
+// Reject oversized payloads before they can consume server resources. A whole year's Diwali import is several
+// hundred KB of JSON: its route reads it after the admin check (audit P2.13; P6.12: past about 360 bhajans the
+// import failed with "Unexpected token 'R'").
 const DIWALI_IMPORT_CONFIRM_PATH = "/admin/diwali/import/confirm";
 const parseJson = express.json({ limit: "100kb" });
 app.use(express.urlencoded({ extended: true, limit: "100kb", parameterLimit: 100 }));
-app.use((req, res, next) =>
-  req.path.startsWith(STUDIO_PROJECTS_PATH) || req.path === DIWALI_IMPORT_CONFIRM_PATH ? next() : parseJson(req, res, next)
-);
+app.use((req, res, next) => (req.path === DIWALI_IMPORT_CONFIRM_PATH ? next() : parseJson(req, res, next)));
 app.use(sanitizeInputs);
 app.use(blockCrossSiteWrites);
 app.use((req, res, next) => {

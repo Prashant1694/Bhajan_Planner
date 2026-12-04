@@ -28,7 +28,6 @@ CAPABILITIES = (
     "capture-stats",
     "record-stems",
     "storage",
-    "vst3",
     "hash",
     "capture-on-demand",  # the interface opens while a studio is connected or a recording runs
     "shutdown",           # the launcher may ask the bridge to stop (local programs only, never while recording)
