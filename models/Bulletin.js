@@ -45,6 +45,13 @@ const Bulletin = sequelize.define(
     admin_id: {
       type: DataTypes.INTEGER,
       allowNull: true
+    },
+    // The Hindi and Gujarati title and words (multilingual module L7), a JSON text:
+    // { "hi": { "title", "content" }, "gu": { ... } }; null when the bulletin is in English only.
+    // Read through services/bulletinText.js.
+    translations: {
+      type: DataTypes.TEXT,
+      allowNull: true
     }
   },
   {

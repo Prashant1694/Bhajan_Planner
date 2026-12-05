@@ -1,6 +1,9 @@
 <%
   // A bulletin (redesign R3.1; a detail page from Home, the bulletins and the notifications): its category, title,
-  // date and words (escaped, with their line breaks: formatContent).
+  // date and words (escaped, with their line breaks: formatContent), in the reader's language where the coordinators
+  // wrote it (`text`, multilingual module L7); English words say so in Hindi and Gujarati.
+  const own = locals.text || { title: bulletin.title, content: bulletin.content, titleLang: "en", contentLang: "en" };
+  const langOf = (l) => (l && l !== locale ? ` lang="${l}"` : "");
   const info = CATEGORY_INFO[bulletin.category] || CATEGORY_INFO.announcement;
   const isNew = bulletin.published_at && Date.now() - new Date(bulletin.published_at).getTime() < 5 * 24 * 60 * 60 * 1000;
   const label = i18n.has("common.bulletin.category." + bulletin.category) ? t("common.bulletin.category." + bulletin.category) : info.label;
@@ -14,12 +17,13 @@
         <% if (bulletin.is_pinned) { %><span class="sd-status sd-status--locked"><%- icon("pin", { size: 14 }) %><%= t("home.news.pinned") %></span><% } %>
         <% if (isNew) { %><span class="sd-status sd-status--open"><%= t("news.new") %></span><% } %>
       </span>
-      <h1 class="sd-title-2 sd-news__headline"><%= bulletin.title %></h1>
+      <h1 class="sd-title-2 sd-news__headline"<%- langOf(own.titleLang) %>><%= own.title %></h1>
       <% if (bulletin.published_at) { %><p class="sd-meta"><%= i18n.date(new Date(bulletin.published_at), "long") %></p><% } %>
     </div>
   </header>
 
-  <div class="sd-card sd-card--pad sd-news__body"><%- formatContent(bulletin.content) %></div>
+  <% if (locale !== "en" && own.contentLang === "en") { %><p class="sd-caption" data-testid="bulletin-in-english"><%= t("news.inEnglish") %></p><% } %>
+  <div class="sd-card sd-card--pad sd-news__body"<%- langOf(own.contentLang) %>><%- formatContent(own.content) %></div>
 
   <a class="sd-btn sd-btn--ghost sd-btn--sm sd-news__all" href="/bulletins"><%- icon("chevron-left", { size: 18 }) %><%= t("news.all") %></a>
 </article>

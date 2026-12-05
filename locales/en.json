@@ -806,6 +806,7 @@
   "news.all": "All bulletins",
   "news.empty.text": "News from the coordinators shows here.",
   "news.empty.title": "No bulletins now",
+  "news.inEnglish": "This bulletin is in English only.",
   "news.lead": "News and notices from the coordinators.",
   "news.new": "New",
   "notFound.message": "It may have been moved or archived.",

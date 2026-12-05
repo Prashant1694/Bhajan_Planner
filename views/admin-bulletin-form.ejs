@@ -1,58 +1,84 @@
 <%
-  // A bulletin's editor (redesign R4.3; /admin/bulletins/new and /admin/bulletins/:id/edit): its title and words,
-  // its category, whether it is out, until when, pinned or not, and (when publishing) a push to everyone. A plain
-  // form: no script, inline handler or style.
+  // A bulletin's editor (redesign R4.3; /admin/bulletins/new and /admin/bulletins/:id/edit): its title and words in
+  // English, and (multilingual module L7) in Hindi and Gujarati if someone writes them; its category, whether it is
+  // out, until when, pinned or not, and (when publishing) a push to everyone. Singers read the language they chose,
+  // the English for a field left empty (services/bulletinText.js). A plain form: no script, inline handler or style.
   const b = locals.bulletin || null;
+  const tx = locals.translations || {};
   const cats = ["announcement", "update", "event", "bhajan_info"];
   const status = b ? b.status : "draft";
+  const OTHER = [["hi", "Hindi", "हिन्दी"], ["gu", "Gujarati", "ગુજરાતી"]];
 %>
 <div class="sd-chrome sd-page sd-admin-form" data-testid="admin-bulletin-form">
   <a class="sd-btn sd-btn--ghost sd-btn--sm sd-admin-form__back" href="/admin/bulletins"><%- icon("chevron-left", { size: 18 }) %>All bulletins</a>
   <h1 class="sd-title-2"><%= b ? "Edit the bulletin" : "A new bulletin" %></h1>
 
-  <form class="sd-card sd-card--pad sd-admin-form__card" method="POST" action="<%= b ? `/admin/bulletins/${b.id}` : '/admin/bulletins' %>">
+  <form class="sd-admin-form__stack" method="POST" action="<%= b ? `/admin/bulletins/${b.id}` : '/admin/bulletins' %>">
     <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
-    <div class="sd-field">
-      <label class="sd-field__label" for="bulletinTitle">Title</label>
-      <input type="text" class="sd-input" id="bulletinTitle" name="title" required maxlength="200" value="<%= b ? b.title : '' %>">
-    </div>
-    <div class="sd-field">
-      <label class="sd-field__label" for="bulletinContent">The words</label>
-      <textarea class="sd-input sd-admin-form__text" id="bulletinContent" name="content" required maxlength="5000" rows="8" aria-describedby="bulletinContentHint"><%= b ? b.content : '' %></textarea>
-      <p class="sd-field__hint" id="bulletinContentHint">Line breaks show as they are typed.</p>
-    </div>
-    <div class="sd-admin-form__pair">
+    <section class="sd-card sd-card--pad sd-admin-form__card" aria-labelledby="bulletinEnglishTitle">
+      <h2 class="sd-console__heading" id="bulletinEnglishTitle">In English</h2>
       <div class="sd-field">
-        <label class="sd-field__label" for="bulletinCategory">Category</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="bulletinCategory" name="category">
-            <% cats.forEach((c) => { %>
-            <option value="<%= c %>"<%= (b ? b.category === c : c === "announcement") ? " selected" : "" %>><%= CATEGORY_INFO[c].label %></option>
-            <% }) %>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
+        <label class="sd-field__label" for="bulletinTitle">Title</label>
+        <input type="text" class="sd-input" id="bulletinTitle" name="title" required maxlength="200" value="<%= b ? b.title : '' %>">
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="bulletinContent">The words</label>
+        <textarea class="sd-input sd-admin-form__text" id="bulletinContent" name="content" required maxlength="5000" rows="8" aria-describedby="bulletinContentHint"><%= b ? b.content : '' %></textarea>
+        <p class="sd-field__hint" id="bulletinContentHint">Line breaks show as they are typed.</p>
+      </div>
+    </section>
+
+    <% OTHER.forEach(([code, name, own]) => { const one = tx[code] || {}; %>
+    <section class="sd-card sd-card--pad sd-admin-form__card" aria-labelledby="bulletin-<%= code %>-heading" data-testid="bulletin-form-<%= code %>">
+      <h2 class="sd-console__heading" id="bulletin-<%= code %>-heading">In <%= name %> · <span lang="<%= code %>"><%= own %></span></h2>
+      <p class="sd-field__hint" id="bulletin-<%= code %>-hint">Optional. Singers who chose <%= name %> read this; a field left empty shows the English.</p>
+      <div class="sd-field">
+        <label class="sd-field__label" for="bulletinTitle-<%= code %>">Title in <%= name %></label>
+        <input type="text" class="sd-input" id="bulletinTitle-<%= code %>" name="title_<%= code %>" lang="<%= code %>" maxlength="200" value="<%= one.title || '' %>" aria-describedby="bulletin-<%= code %>-hint">
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="bulletinContent-<%= code %>">The words in <%= name %></label>
+        <textarea class="sd-input sd-admin-form__text" id="bulletinContent-<%= code %>" name="content_<%= code %>" lang="<%= code %>" maxlength="5000" rows="8"><%= one.content || '' %></textarea>
+      </div>
+    </section>
+    <% }) %>
+
+    <section class="sd-card sd-card--pad sd-admin-form__card" aria-labelledby="bulletinWhenTitle">
+      <h2 class="sd-console__heading" id="bulletinWhenTitle">Where and when</h2>
+      <div class="sd-admin-form__pair">
+        <div class="sd-field">
+          <label class="sd-field__label" for="bulletinCategory">Category</label>
+          <div class="sd-select-wrap">
+            <select class="sd-select" id="bulletinCategory" name="category">
+              <% cats.forEach((c) => { %>
+              <option value="<%= c %>"<%= (b ? b.category === c : c === "announcement") ? " selected" : "" %>><%= CATEGORY_INFO[c].label %></option>
+              <% }) %>
+            </select>
+            <%- icon("chevron-down", { size: 16 }) %>
+          </div>
+        </div>
+        <div class="sd-field">
+          <label class="sd-field__label" for="bulletinStatus">Shown to everyone?</label>
+          <div class="sd-select-wrap">
+            <select class="sd-select" id="bulletinStatus" name="status">
+              <option value="draft"<%= status === "draft" ? " selected" : "" %>>Not yet (a draft)</option>
+              <option value="published"<%= status === "published" ? " selected" : "" %>>Yes, published</option>
+            </select>
+            <%- icon("chevron-down", { size: 16 }) %>
+          </div>
         </div>
       </div>
       <div class="sd-field">
-        <label class="sd-field__label" for="bulletinStatus">Shown to everyone?</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="bulletinStatus" name="status">
-            <option value="draft"<%= status === "draft" ? " selected" : "" %>>Not yet (a draft)</option>
-            <option value="published"<%= status === "published" ? " selected" : "" %>>Yes, published</option>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
-        </div>
+        <label class="sd-field__label" for="bulletinExpiry">Shown until (optional)</label>
+        <input type="datetime-local" class="sd-input" id="bulletinExpiry" name="expires_at" value="<%= b && b.expires_at ? toDateTimeInputValue(b.expires_at) : '' %>" aria-describedby="bulletinExpiryHint">
+        <p class="sd-field__hint" id="bulletinExpiryHint">India time. Empty: until it is archived.</p>
       </div>
-    </div>
-    <div class="sd-field">
-      <label class="sd-field__label" for="bulletinExpiry">Shown until (optional)</label>
-      <input type="datetime-local" class="sd-input" id="bulletinExpiry" name="expires_at" value="<%= b && b.expires_at ? toDateTimeInputValue(b.expires_at) : '' %>" aria-describedby="bulletinExpiryHint">
-      <p class="sd-field__hint" id="bulletinExpiryHint">India time. Empty: until it is archived.</p>
-    </div>
-    <label class="sd-toggle"><input type="checkbox" id="bulletinPinned" name="is_pinned"<%= b && b.is_pinned ? " checked" : "" %>><span>Pin it: first on Home and the bulletins page</span></label>
-    <% if (!b || b.status !== "published") { %>
-    <label class="sd-toggle"><input type="checkbox" id="bulletinNotify" name="send_notification"><span>Also send a notification to everyone when it is published</span></label>
-    <% } %>
+      <label class="sd-toggle"><input type="checkbox" id="bulletinPinned" name="is_pinned"<%= b && b.is_pinned ? " checked" : "" %>><span>Pin it: first on Home and the bulletins page</span></label>
+      <% if (!b || b.status !== "published") { %>
+      <label class="sd-toggle"><input type="checkbox" id="bulletinNotify" name="send_notification"><span>Also send a notification to everyone when it is published</span></label>
+      <% } %>
+    </section>
+
     <div class="sd-admin-form__actions">
       <a class="sd-btn" href="/admin/bulletins">Cancel</a>
       <button type="submit" class="sd-btn sd-btn--primary"><%= b ? "Save the bulletin" : "Create the bulletin" %></button>

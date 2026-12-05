@@ -8,6 +8,10 @@ const notificationService = require("../services/notificationService");
 const { Sequelize } = require("sequelize");
 const { sendError, serverFailed } = require("../services/errorResponse");
 const i18n = require("../services/i18n");
+const bulletinText = require("../services/bulletinText");
+
+// The reader's language (the page's translator; English where the language middleware has not run).
+const readerLang = (res) => (res.locals.i18n && res.locals.i18n.lang) || i18n.DEFAULT_LOCALE;
 
 // ── Sanitize content to prevent XSS ──────────────────────────
 function sanitizeHtml(str) {
@@ -50,8 +54,11 @@ exports.listBulletins = async (req, res) => {
       ]
     });
 
+    const lang = readerLang(res);
     res.render("bulletins", {
       bulletins,
+      // Each bulletin's title and words in the reader's language, the English where none was written (L7).
+      textOf: (b) => bulletinText.inLanguage(b, lang),
       CATEGORY_INFO,
       formatContent,
       pageTitle: (res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE)).t("common.nav.bulletins")
@@ -75,11 +82,13 @@ exports.bulletinDetail = async (req, res) => {
       });
     }
 
+    const text = bulletinText.inLanguage(bulletin, readerLang(res));
     res.render("bulletin-detail", {
       bulletin,
+      text,
       CATEGORY_INFO,
       formatContent,
-      pageTitle: bulletin.title
+      pageTitle: text.title
     });
   } catch (error) {
     serverFailed(req, res, error, "load this bulletin");
@@ -98,6 +107,7 @@ exports.adminListBulletins = async (req, res) => {
 
     res.render("admin-bulletins", {
       bulletins,
+      languagesOf: bulletinText.languagesOf,
       CATEGORY_INFO,
       page: "bulletins",
       pageTitle: "Bulletins"
@@ -111,6 +121,7 @@ exports.adminListBulletins = async (req, res) => {
 exports.adminNewBulletin = (req, res) => {
   res.render("admin-bulletin-form", {
     bulletin: null,
+    translations: {},
     CATEGORY_INFO,
     page: "bulletins",
     pageTitle: "A new bulletin"
@@ -134,7 +145,8 @@ exports.adminCreateBulletin = async (req, res) => {
       is_pinned: is_pinned === "on" || is_pinned === true,
       published_at: publishedAt,
       expires_at: expires_at || null,
-      admin_id: adminId
+      admin_id: adminId,
+      translations: bulletinText.fromForm(req.body) || null
     });
 
     // Send notification if requested and bulletin is published
@@ -162,6 +174,7 @@ exports.adminEditBulletin = async (req, res) => {
 
     res.render("admin-bulletin-form", {
       bulletin,
+      translations: bulletinText.translationsOf(bulletin),
       CATEGORY_INFO,
       page: "bulletins",
       pageTitle: "Edit the bulletin"
@@ -183,6 +196,8 @@ exports.adminUpdateBulletin = async (req, res) => {
     const wasPublished = bulletin.status === "published";
     const nowPublished = status === "published";
     const publishedAt = !wasPublished && nowPublished ? new Date() : bulletin.published_at;
+    // The Hindi and Gujarati text; a form without those fields (an older page) keeps what is stored.
+    const translations = bulletinText.fromForm(req.body);
 
     await bulletin.update({
       title: cleanTitle,
@@ -191,7 +206,8 @@ exports.adminUpdateBulletin = async (req, res) => {
       status: status || bulletin.status,
       is_pinned: is_pinned === "on" || is_pinned === true,
       published_at: publishedAt,
-      expires_at: expires_at || null
+      expires_at: expires_at || null,
+      ...(translations === undefined ? {} : { translations })
     });
 
     // Send notification only when first publishing with notification checkbox

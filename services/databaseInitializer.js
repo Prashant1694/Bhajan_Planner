@@ -727,6 +727,11 @@ async function ensureNotificationTables() {
     await NotificationRead.sync();
     await PushSubscription.sync();
     await Bulletin.sync();
+    // A bulletin's Hindi and Gujarati text (multilingual module L7): one additive column.
+    const [bulletinCols] = await sequelize.query("PRAGMA table_info(bulletins)");
+    if (bulletinCols && !bulletinCols.some((col) => col.name === "translations")) {
+      await sequelize.query("ALTER TABLE bulletins ADD COLUMN translations TEXT");
+    }
     await BhajanReport.sync();
     await SingerBookmark.sync();
     await SessionAudio.sync();

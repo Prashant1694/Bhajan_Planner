@@ -1,4 +1,5 @@
 const { getLatestBulletins, CATEGORY_INFO } = require("./bulletinController");
+const bulletinText = require("../services/bulletinText");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionPermission = require("../models/SessionPermission");
 const SessionMeta = require("../models/SessionMeta");
@@ -187,18 +188,22 @@ exports.home = async (req, res) => {
     pageTitle: t("common.tab.home"),
     page: "home",
     pageCSS: null,
-    bulletins: bulletins.slice(0, 3).map((b) => ({
-      id: b.id,
-      title: b.title,
-      category: b.category,
-      categoryLabel: CATEGORY_INFO[b.category] ? t(`common.bulletin.category.${b.category}`) : t("common.bulletin.category.notice"),
-      isPinned: Boolean(b.is_pinned),
-      date: b.published_at ? tr.date(b.published_at, "dayMonthShort") : "",
-      summary: (() => {
-        const text = plainText(b.content);
-        return text.length > 140 ? `${text.slice(0, 137).trimEnd()}…` : text;
-      })()
-    })),
+    bulletins: bulletins.slice(0, 3).map((b) => {
+      // In the reader's language where the coordinators wrote it, else the English (L7).
+      const own = bulletinText.inLanguage(b, tr.lang);
+      const text = plainText(own.content);
+      return {
+        id: b.id,
+        title: own.title,
+        titleLang: own.titleLang,
+        summaryLang: own.contentLang,
+        category: b.category,
+        categoryLabel: CATEGORY_INFO[b.category] ? t(`common.bulletin.category.${b.category}`) : t("common.bulletin.category.notice"),
+        isPinned: Boolean(b.is_pinned),
+        date: b.published_at ? tr.date(b.published_at, "dayMonthShort") : "",
+        summary: text.length > 140 ? `${text.slice(0, 137).trimEnd()}…` : text
+      };
+    }),
     CATEGORY_INFO,
     upcomingSession,
     upcomingSessions,

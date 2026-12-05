@@ -148,8 +148,8 @@
               <span class="sd-tile-icon <%= look[1] %>" aria-hidden="true"><%- icon(look[0]) %></span>
               <a class="sd-row__body sd-row__link" href="/bulletins/<%= b.id %>">
                 <span class="sd-caption"><%= b.categoryLabel %><%= b.date ? " · " + b.date : "" %><%= b.isPinned ? " · " + t("home.news.pinned") : "" %></span>
-                <span class="sd-home__news-title"><%= b.title %></span>
-                <% if (b.summary) { %><span class="sd-home__news-text"><%= b.summary %></span><% } %>
+                <span class="sd-home__news-title"<%- b.titleLang && b.titleLang !== locale ? ` lang="${b.titleLang}"` : "" %>><%= b.title %></span>
+                <% if (b.summary) { %><span class="sd-home__news-text"<%- b.summaryLang && b.summaryLang !== locale ? ` lang="${b.summaryLang}"` : "" %>><%= b.summary %></span><% } %>
               </a>
             </div>
           </li>

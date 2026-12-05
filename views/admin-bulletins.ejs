@@ -1,8 +1,11 @@
 <%
   // The bulletins for the admins (redesign R4.3; /admin/bulletins): every bulletin with its category, where it stands
   // and its date; pin it, publish or unpublish it, archive it; a tap opens the editor. The behaviour is
-  // public/js/admin-bulletins.js; no inline handler or style.
+  // public/js/admin-bulletins.js; no inline handler or style. Each says the languages it is written in besides
+  // English (multilingual module L7).
   const list = locals.bulletins || [];
+  const LANG_NAMES = { hi: "Hindi", gu: "Gujarati" };
+  const alsoIn = (b) => (locals.languagesOf ? locals.languagesOf(b) : ["en"]).filter((l) => LANG_NAMES[l]).map((l) => LANG_NAMES[l]);
   const STATE = { published: ["sd-status--published", "Published"], draft: ["sd-status--locked", "Draft"], archived: ["", "Archived"] };
   const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 %>
@@ -26,6 +29,7 @@
             <span class="sd-status <%= st[0] %>"><%= st[1] %></span>
             <% if (b.is_pinned) { %><span class="sd-status sd-status--locked"><%- icon("pin", { size: 14 }) %>Pinned</span><% } %>
             <span class="sd-caption"><%= info.label %><%= b.published_at ? ` · ${day(b.published_at)}` : "" %></span>
+            <% const also = alsoIn(b); if (also.length) { %><span class="sd-caption" data-testid="bulletin-languages">Also in <%= also.join(" and ") %></span><% } %>
           </span>
           <span class="sd-news__title"><%= b.title %></span>
         </a>

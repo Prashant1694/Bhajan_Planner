@@ -1,7 +1,10 @@
 <%
   // The bulletins (redesign R3.1, from Home's "See all"; a detail page): every published notice, pinned ones first,
-  // with its category, date and the start of its words. A tap opens the bulletin.
+  // with its category, date and the start of its words, in the reader's language where the coordinators wrote it
+  // (textOf, multilingual module L7; a field in English says so with its lang). A tap opens the bulletin.
   const list = locals.bulletins || [];
+  const textOf = locals.textOf || ((b) => ({ title: b.title, content: b.content, titleLang: "en", contentLang: "en" }));
+  const langOf = (l) => (l && l !== locale ? ` lang="${l}"` : "");
   const FIVE_DAYS = 5 * 24 * 60 * 60 * 1000;
   const summary = (text) => {
     const t = String(text || "").replace(/\s+/g, " ").trim();
@@ -18,7 +21,7 @@
 
   <% if (list.length) { %>
   <ul class="sd-card sd-list" role="list">
-    <% list.forEach((b) => { const info = CATEGORY_INFO[b.category] || CATEGORY_INFO.announcement; const isNew = b.published_at && Date.now() - new Date(b.published_at).getTime() < FIVE_DAYS; %>
+    <% list.forEach((b) => { const info = CATEGORY_INFO[b.category] || CATEGORY_INFO.announcement; const isNew = b.published_at && Date.now() - new Date(b.published_at).getTime() < FIVE_DAYS; const own = textOf(b); %>
     <li class="sd-row">
       <div class="sd-row__main sd-news__row">
         <span class="sd-tile-icon sd-tone-<%= info.tone || 'other' %>" aria-hidden="true"><%- icon(info.icon || "megaphone") %></span>
@@ -28,8 +31,8 @@
             <% if (b.is_pinned) { %><span class="sd-status sd-status--locked"><%- icon("pin", { size: 14 }) %><%= t("home.news.pinned") %></span><% } %>
             <% if (isNew) { %><span class="sd-status sd-status--open"><%= t("news.new") %></span><% } %>
           </span>
-          <span class="sd-news__title"><%= b.title %></span>
-          <% if (b.content) { %><span class="sd-news__text"><%= summary(b.content) %></span><% } %>
+          <span class="sd-news__title"<%- langOf(own.titleLang) %>><%= own.title %></span>
+          <% if (own.content) { %><span class="sd-news__text"<%- langOf(own.contentLang) %>><%= summary(own.content) %></span><% } %>
         </a>
       </div>
     </li>
