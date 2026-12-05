@@ -34,7 +34,8 @@ test("R1: the app bar names the organisation and holds the LIVE badge, the bell 
   assert.equal(res.status, 200);
   const frame = frameOf(res.text);
   assert.match(frame, /<header class="sd-shell-bar sd-chrome shell-top-header" id="shellTopHeader" data-testid="app-header">/);
-  assert.match(frame, /<span class="sd-shell-bar__org">SSSSO Gandhinagar<\/span>/);
+  // The organisation's name is the same in every language (marked English, so a reader speaks it as such).
+  assert.match(frame, /<span class="sd-shell-bar__org" lang="en">SSSSO Gandhinagar<\/span>/);
   assert.match(frame, /id="shellLivePill" data-testid="live-pill" hidden/, "the LIVE badge waits for a stream");
   assert.match(frame, /id="shellNotifBtn" data-testid="header-notifications" aria-label="Notifications"/);
   assert.match(frame, /id="shellNotifBadge" hidden/);

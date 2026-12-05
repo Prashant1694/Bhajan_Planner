@@ -13,7 +13,7 @@ module.exports = {
   "detail-body": "views/app-shell.ejs",
   "now-playing": "views/app-shell.ejs",
   "now-playing-toggle": "views/app-shell.ejs",
-  // The dock's tabs are built from one list in the template: their hooks are written as "<%= t.testid %>" there.
+  // The dock's tabs are built from one list in the template: their hooks are written as "<%= tab.testid %>" there.
   "nav-home": "services/appTabs.js",
   "nav-songbook": "services/appTabs.js",
   "nav-mark": "views/app-shell.ejs",
@@ -69,6 +69,14 @@ module.exports = {
   "prompt-reminders": "views/partials/shell-prompts.ejs",
   "prompt-whats-new": "views/partials/shell-prompts.ejs",
   "prompt-whats-new-ok": "views/partials/shell-prompts.ejs",
+  // The language prompt (its buttons are reached inside it, by their value) and the language switch where it is
+  // (multilingual module L1).
+  "prompt-language": "views/partials/shell-prompts.ejs",
+  "language-switch-rail": "views/app-shell.ejs",
+  "language-switch-card": "views/singer-login.ejs",
+  "language-switch-row": "views/singer-hub.ejs",
+  "language-switch-sheet": "views/partials/notification-bell.ejs",
+  "hub-language": "views/singer-hub.ejs",
   "notifications-sheet": "views/partials/notification-bell.ejs",
   // The welcome screen (redesign R2.1).
   "signin-name": "views/singer-login.ejs",

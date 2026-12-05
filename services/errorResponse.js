@@ -14,16 +14,21 @@ const crypto = require("crypto");
 const logger = require("./logger");
 const { safeRedirect } = require("./securityHelpers");
 
-const TEXT = {
-  400: ["Something in the request was wrong", "Check what you entered and try again."],
-  401: ["Please sign in", "Your session has ended. Sign in again to continue."],
-  403: ["Not allowed", "You do not have permission to do this."],
-  404: ["Page not found", "This page does not exist, may have moved, or the link is outdated."],
-  413: ["Too large", "What you sent is larger than this page accepts."],
-  429: ["Too many attempts", "Please wait a little and try again."],
-  500: ["Something went wrong", "The problem has been recorded. Try again in a moment."],
-  503: ["Busy right now", "The app is busy. Please try again in a moment."]
-};
+// The title and message for each status, in the request's language (locales/*.json: error.<status>.*).
+const STATUSES = new Set([400, 401, 403, 404, 413, 429, 500, 503]);
+
+// The phrase function of the request's language. An error answered before the language middleware ran (an expired
+// form token) works it out from the request itself (multilingual module).
+function phrases(req) {
+  if (typeof req.t === "function") return req.t;
+  try {
+    const { applyLanguageLocals, quickLocale } = require("../middleware/language");
+    return applyLanguageLocals(req, { locals: null }, quickLocale(req)).t;
+  } catch {
+    const i18n = require("./i18n");
+    return (key, params) => i18n.t("en", key, params);
+  }
+}
 
 // A request header (works for any request object, not only Express's).
 function header(req, name) {
@@ -72,9 +77,10 @@ function isAdminArea(req, res) {
  */
 function sendError(req, res, status, options = {}) {
   if (res.headersSent) return undefined;
-  const [defaultTitle, defaultMessage] = TEXT[status] || TEXT[status >= 500 ? 500 : 400];
-  const errorTitle = options.title || defaultTitle;
-  const errorMessage = options.message || defaultMessage;
+  const t = phrases(req);
+  const known = STATUSES.has(status) ? status : status >= 500 ? 500 : 400;
+  const errorTitle = options.title || t(`error.${known}.title`);
+  const errorMessage = options.message || t(`error.${known}.message`);
   if (wantsJson(req)) {
     return res.status(status).json({
       success: false,
@@ -95,7 +101,7 @@ function sendError(req, res, status, options = {}) {
     errorMessage,
     errorRef: options.ref || null,
     retryUrl,
-    retryLabel: isRead ? "Try again" : "Open the page again",
+    retryLabel: isRead ? t("error.tryAgain") : t("error.openAgain"),
     backUrl: back && back !== retryUrl ? back : null,
     homeUrl: admin ? "/admin" : "/",
     signInUrl: options.signIn ? (admin ? "/admin-login" : "/singer/login") : null
@@ -140,4 +146,4 @@ function serverFailed(req, res, err, what) {
   });
 }
 
-module.exports = { sendError, serverFailed, wantsJson, sameSitePath, newRef, TEXT };
+module.exports = { sendError, serverFailed, wantsJson, sameSitePath, newRef };

@@ -265,13 +265,13 @@ test("R7.8: the loading veil is the first thing in every page, with the launch s
   ]) {
     const view = read(file);
     assert.match(view, first, file + ": first in the page");
-    assert.match(view, /<link rel="stylesheet" href="\/css\/sandhya\/veil\.css\?v=1">/, file);
-    assert.match(view, /<script src="\/js\/ui\/veil\.js\?v=1"( defer)?><\/script>/, file);
+    assert.match(view, /<link rel="stylesheet" href="\/css\/sandhya\/veil\.css\?v=\d+">/, file);
+    assert.match(view, /<script src="\/js\/ui\/veil\.js\?v=\d+"( defer)?><\/script>/, file);
   }
   const shell = read("views/app-shell.ejs");
   assert.ok(shell.indexOf('<script src="/js/ui/veil.js') < shell.indexOf('<script src="/js/app-shell-router.js'), "before the router, which uses it");
   const sw = read("public/sw.js");
-  for (const asset of ['"/css/sandhya/veil.css?v=1",', '"/js/ui/veil.js?v=1",']) assert.ok(sw.includes(asset), asset);
+  for (const asset of [/"\/css\/sandhya\/veil\.css\?v=\d+",/, /"\/js\/ui\/veil\.js\?v=\d+",/]) assert.match(sw, asset);
   assert.doesNotMatch(sw, /launch\.css/);
 
   // Over everything when it covers the screen; under the app bar and the tab bar when it covers the page area.

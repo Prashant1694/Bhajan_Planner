@@ -2,18 +2,18 @@
   // A bhajan or a bulletin that is not there (redesign R3.4): the page's title says which, a line says why, and the
   // way on (the controller's nextUrl and nextLabel; the Songbook by default). Other missing pages use views/error.ejs.
   // No inline handler or style.
-  const heading = locals.pageTitle || "Not found";
+  const heading = locals.pageTitle || t('notFound.title');
   const nextUrl = locals.nextUrl || "/master-bank";
-  const nextLabel = locals.nextLabel || "Open the Songbook";
+  const nextLabel = locals.nextLabel || t('notFound.songbook');
 %>
 <div class="sd-chrome sd-page sd-state" data-testid="not-found-page">
   <div class="sd-card sd-empty sd-state__card">
     <span class="sd-empty__icon"><%- icon("search") %></span>
     <h1 class="sd-title-3"><%= heading %></h1>
-    <p class="sd-state__message"><%= locals.message || "It may have been moved or archived." %></p>
+    <p class="sd-state__message"><%= locals.message || t('notFound.message') %></p>
     <div class="sd-state__actions">
       <a class="sd-btn sd-btn--primary" href="<%= nextUrl %>"><%= nextLabel %></a>
-      <a class="sd-btn" href="/">Home</a>
+      <a class="sd-btn" href="/"><%= t('common.tab.home') %></a>
     </div>
   </div>
 </div>

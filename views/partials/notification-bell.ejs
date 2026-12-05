@@ -4,17 +4,23 @@
 <dialog class="sd-sheet sd-chrome sd-notif-sheet" id="notifPanel" aria-labelledby="notifPanelTitle" data-testid="notifications-sheet">
   <div class="sd-sheet__grab" aria-hidden="true"></div>
   <div class="sd-sheet__head">
-    <h2 class="sd-title-3" id="notifPanelTitle" tabindex="-1" autofocus>Notifications</h2>
+    <h2 class="sd-title-3" id="notifPanelTitle" tabindex="-1" autofocus><%= t('common.notifications') %></h2>
     <div class="sd-notif-sheet__tools">
-      <a class="sd-icon-btn" href="/my-reports" aria-label="Your reports and feedback"><%- icon("flag") %></a>
-      <a class="sd-icon-btn" href="/notification-settings" aria-label="Notification settings"><%- icon("cog") %></a>
-      <button type="button" class="sd-icon-btn" id="notifCloseBtn" data-action="sheet-close" aria-label="Close"><%- icon("x") %></button>
+      <a class="sd-icon-btn" href="/my-reports" aria-label="<%= t('bell.reports') %>"><%- icon("flag") %></a>
+      <a class="sd-icon-btn" href="/notification-settings" aria-label="<%= t('bell.settings') %>"><%- icon("cog") %></a>
+      <button type="button" class="sd-icon-btn" id="notifCloseBtn" data-action="sheet-close" aria-label="<%= t('common.close') %>"><%- icon("x") %></button>
     </div>
   </div>
   <div class="sd-notif-sheet__push" id="notifPushBanner">
     <span class="sd-notif-sheet__pushicon"><%- icon("bell", { size: 20 }) %></span>
-    <p class="sd-notif-sheet__pushtext" id="notifPushBannerText">Get these on your phone too</p>
-    <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" id="notifPushBannerBtn">Turn on</button>
+    <p class="sd-notif-sheet__pushtext" id="notifPushBannerText"><%= t('bell.push') %></p>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" id="notifPushBannerBtn"><%= t('bell.pushOn') %></button>
   </div>
   <div class="sd-notif-sheet__body" id="notifPanelBody"></div>
+  <% if (!locals.currentSinger) { %>
+  <%# A visitor who is not signed in has no My Hub: the language switch is here for them (multilingual module L1). %>
+  <div class="sd-notif-sheet__foot">
+    <%- include('language-switch', { switchPlace: 'sheet', testid: 'language-switch-sheet' }) %>
+  </div>
+  <% } %>
 </dialog>

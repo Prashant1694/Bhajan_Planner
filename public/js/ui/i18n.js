@@ -12,7 +12,10 @@
 
    A phrase missing in Hindi or Gujarati falls back to English (the server sends the English text in its place),
    and a key missing everywhere shows as the key itself, which the tests look for. Phrases are plain text: the
-   pages put them in with textContent, never as HTML. */
+   pages put them in with textContent, never as HTML. A sentence with a bold part or a link keeps them as marks,
+   so a translator moves them with the words: **bold** and [link text](name), turned into HTML only by
+   rich(key, params, links), after everything else is escaped; a link goes only to an address the code gives
+   for its name (links.name). */
 (function (root, factory) {
   "use strict";
   var api = factory();
@@ -93,6 +96,34 @@
       .replace(/[^a-z0-9]+/g, "");
   }
 
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  // Escaped text with its marks as HTML: **bold** -> <strong>, [words](name) -> a link to links[name] (or just the
+  // words when the code gave no address for that name).
+  function richHtml(text, links) {
+    var html = escapeHtml(text);
+    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    html = html.replace(/\[([^\]]+)\]\(([a-zA-Z0-9_]+)\)/g, function (whole, words, name) {
+      var href = links && Object.prototype.hasOwnProperty.call(links, name) ? links[name] : null;
+      return href ? '<a href="' + escapeHtml(href) + '">' + words + "</a>" : words;
+    });
+    return html;
+  }
+
+  // The words of a phrase without its marks (for a label or a title).
+  function plainText(text) {
+    return String(text)
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\[([^\]]+)\]\(([a-zA-Z0-9_]+)\)/g, "$1");
+  }
+
   function pluralRules(tag) {
     try {
       return new Intl.PluralRules(tag);
@@ -140,6 +171,14 @@
       return interpolate(text, params);
     }
 
+    // A phrase with **bold** and [links](name) as HTML, everything else escaped. A value filled in loses any marks
+    // of its own first, so a name cannot make a link.
+    function rich(key, params, links) {
+      var safe = {};
+      if (params) for (var p in params) if (Object.prototype.hasOwnProperty.call(params, p)) safe[p] = plainText(params[p]);
+      return richHtml(t(key, safe), links);
+    }
+
     function formatter(style, dayOnly) {
       var id = style + (dayOnly ? "|day" : "|time");
       if (!formatters[id]) {
@@ -185,6 +224,10 @@
       tag: tag,
       name: NAMES[locale],
       t: t,
+      rich: rich,
+      plain: function (key, params) {
+        return plainText(t(key, params));
+      },
       has: has,
       date: date,
       number: number,
@@ -207,6 +250,7 @@
     tr.DATE_STYLES = DATE_STYLES;
     tr.termKey = termKey;
     tr.interpolate = interpolate;
+    tr.escapeHtml = escapeHtml;
     return tr;
   }
 
@@ -221,6 +265,9 @@
     interpolate: interpolate,
     placeholders: placeholders,
     termKey: termKey,
+    escapeHtml: escapeHtml,
+    richHtml: richHtml,
+    plainText: plainText,
     createTranslator: createTranslator,
     fromPage: fromPage
   };

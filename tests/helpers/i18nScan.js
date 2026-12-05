@@ -1,6 +1,7 @@
 // The phrase keys the code uses (multilingual module), for tests/i18n.test.js: literal keys in t("...") calls in the
-// views, the server code and the page scripts. A key built at run time is not seen here: list its prefix in
-// DYNAMIC_PREFIXES (tests/i18n.test.js) so the unused-key check knows it is used.
+// views, the server code and the page scripts (usedKeys: each must exist), and any key written as a string, such as
+// t(playing ? "js.a" : "js.b") or labelKey: "common.tab.home" (mentionedKeys: for the unused-key check). A key
+// built at run time is not seen here: list its prefix in DYNAMIC_PREFIXES (tests/i18n.test.js).
 "use strict";
 
 const fs = require("node:fs");
@@ -8,9 +9,12 @@ const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..", "..");
 const KEY = "[a-z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+";
-// t("key" / req.t("key" / res.locals.t("key" / BPI18n.t("key" / i18n.t(lang, "key"
-const CALL = new RegExp(`(?:^|[^A-Za-z0-9_$])t\\(\\s*["'](${KEY})["']`, "g");
-const SERVER_CALL = new RegExp(`i18n\\.t\\(\\s*[^,()]+,\\s*["'](${KEY})["']`, "g");
+// t("key" / req.t("key" / res.locals.t("key" / BPI18n.t("key" / tRich("key" / i18n.rich("key" / i18n.plain("key"
+const CALL = new RegExp(`(?:^|[^A-Za-z0-9_$])(?:t|tRich|rich|plain)\\(\\s*["'](${KEY})["']`, "g");
+// i18n.t(lang, "key" / tIn(lang, "key"
+const SERVER_CALL = new RegExp(`(?:i18n\\.t|tIn)\\(\\s*[^,()]+,\\s*["'](${KEY})["']`, "g");
+// Any quoted key (mentionedKeys)
+const LITERAL = new RegExp(`["'](${KEY})["']`, "g");
 // data-i18n="key" (a page script fills the element in)
 const ATTR = new RegExp(`data-i18n(?:-[a-z-]+)?=["'](${KEY})["']`, "g");
 
@@ -64,4 +68,16 @@ function usedKeys() {
   return found;
 }
 
-module.exports = { usedKeys, sourceFiles, ROOT };
+/** Every quoted string shaped like a key whose first part is one of the given namespaces ("common", "js", ...). */
+function mentionedKeys(namespaces) {
+  const found = new Set();
+  for (const file of sourceFiles()) {
+    const text = fs.readFileSync(file, "utf8");
+    LITERAL.lastIndex = 0;
+    let m;
+    while ((m = LITERAL.exec(text))) if (namespaces.has(m[1].split(".")[0])) found.add(m[1]);
+  }
+  return found;
+}
+
+module.exports = { usedKeys, mentionedKeys, sourceFiles, ROOT };

@@ -213,6 +213,14 @@ html.sd-veil-incoming .sd-veil--page {
   }
 }
 
+/* The launch screen carries "Om Sri Sai Ram" in each language (data-l): the device's one shows (it loads no base.css,
+   which has the same rule for the offline page). */
+html:not([lang="hi"]) [data-l="hi"],
+html:not([lang="gu"]) [data-l="gu"],
+html:is([lang="hi"], [lang="gu"]) [data-l="en"] {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sd-veil::before,
   .sd-veil__glow,

@@ -350,6 +350,13 @@ p {
   letter-spacing: normal;
 }
 
+/* The static pages (offline.html) carry their words in each language (data-l): the device's one shows. */
+html:not([lang="hi"]) [data-l="hi"],
+html:not([lang="gu"]) [data-l="gu"],
+html:is([lang="hi"], [lang="gu"]) [data-l="en"] {
+  display: none;
+}
+
 /* Reduced motion: every movement becomes instant or a fade. */
 @media (prefers-reduced-motion: reduce) {
   .sd-root *,

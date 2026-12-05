@@ -11,6 +11,17 @@
 (function () {
   "use strict";
 
+  // A phrase in the page's language (multilingual module: public/js/ui/i18n.js, loaded before this file).
+  function t(key, params) {
+    return window.BPI18n ? window.BPI18n.t(key, params) : key;
+  }
+
+  // The tanpura's first string (Pa or Ma) as the page's language writes it (term.swara.*).
+  function swara(name) {
+    var n = name || "Pa";
+    return window.BPI18n && window.BPI18n.term ? window.BPI18n.term("swara", n) : n;
+  }
+
   var doc = document;
   var context = "/";
   var scheduled = false;
@@ -45,17 +56,17 @@
     if (live && live.isLive) {
       var ns = live.nowSinging || null;
       var sub = live.canListen === false
-        ? "Sign in to listen to this stream"
+        ? t("js.player.signInToListen")
         : ns && ns.singerName
-          ? ns.singerName + " · live now"
-          : "Live now · tap play to listen";
-      list.push({ key: "live", playing: Boolean(live.isPlaying), title: (ns && ns.title) || live.title || "Live bhajans", sub: sub });
+          ? t("js.player.singerLive", { name: ns.singerName })
+          : t("js.player.liveTapPlay");
+      list.push({ key: "live", playing: Boolean(live.isPlaying), title: (ns && ns.title) || live.title || t("js.player.liveBhajans"), sub: sub });
     }
     var session = safe(function () {
       return window.SessionAudioPlayer && window.SessionAudioPlayer.getState && window.SessionAudioPlayer.getState();
     });
     if (session && session.open) {
-      list.push({ key: "session", playing: Boolean(session.playing), title: session.title || "Session recording", sub: session.meta || "Session recording" });
+      list.push({ key: "session", playing: Boolean(session.playing), title: session.title || t("common.player.session"), sub: session.meta || t("common.player.session") });
     }
     var tanpura = safe(function () {
       return window.BhajanTanpura && window.BhajanTanpura.getState();
@@ -64,8 +75,8 @@
       list.push({
         key: "tanpura",
         playing: Boolean(tanpura.isPlaying),
-        title: "Tanpura · " + (tanpura.firstString || "Pa"),
-        sub: "Scale " + (tanpura.pitchNum || "") + " · " + (tanpura.pitchNote || "") + (tanpura.isPlaying ? "" : " · tap play")
+        title: t("js.player.tanpuraTitle", { string: swara(tanpura.firstString) }),
+        sub: t(tanpura.isPlaying ? "js.player.scale" : "js.player.scaleTapPlay", { num: tanpura.pitchNum || "", note: tanpura.pitchNote || "" })
       });
     }
     return list;
@@ -129,8 +140,8 @@
     if (sub) sub.textContent = src.sub;
     var toggle = $("sdNowPlayingToggle");
     if (toggle) {
-      var verb = src.playing ? (src.key === "live" ? "Stop" : "Pause") : "Play";
-      toggle.setAttribute("aria-label", verb + " " + src.title);
+      var verb = src.playing ? (src.key === "live" ? "js.player.stopThis" : "js.player.pauseThis") : "js.player.playThis";
+      toggle.setAttribute("aria-label", t(verb, { title: src.title }));
       var play = toggle.querySelector(".sd-shell-np__play");
       var pause = toggle.querySelector(".sd-shell-np__pause");
       if (play) play.hidden = src.playing;
@@ -154,7 +165,7 @@
       sheet.insertBefore(slots[first.key], sheet.querySelector(".sd-sheet__head").nextSibling);
     }
     var title = $("sdPlayerTitle");
-    if (title) title.textContent = first ? first.title : "Nothing is playing";
+    if (title) title.textContent = first ? first.title : t("js.player.nothing");
     if (!list.length && sheet.open && window.BPUI) window.BPUI.closeSheet(sheet);
   }
 

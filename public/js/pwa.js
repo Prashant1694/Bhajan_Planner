@@ -13,6 +13,18 @@
   const appDisplayName = isDevPwa ? "Bhajan Planner DEV" : "Bhajan Planner";
   const serviceWorkerUrl = isDevPwa ? "/sw.js?variant=dev" : "/sw.js";
 
+  // The page's language (multilingual module: public/js/ui/i18n.js, loaded in <head>).
+  const i18n = window.BPI18n || { t: (key) => key, rich: (key) => key, escapeHtml: (s) => String(s) };
+
+  // The install button once the app is on this device: a tick and the words.
+  function installedHtml() {
+    return (
+      '<span style="display:inline-flex; align-items:center; gap:5px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> ' +
+      i18n.escapeHtml(i18n.t("js.pwa.installed")) +
+      "</span>"
+    );
+  }
+
   let swRegistrationPromise = null;
 
   function registerServiceWorker() {
@@ -63,8 +75,7 @@
     window.BPWirePwaButtons = function () {
       const btn = document.getElementById("footerPwaInstallBtn");
       if (!btn) return;
-      btn.innerHTML =
-        '<span style="display:inline-flex; align-items:center; gap:5px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Installed on Device</span>';
+      btn.innerHTML = installedHtml();
       btn.classList.add("installed");
       btn.disabled = true;
     };
@@ -129,8 +140,7 @@
     const isInsecure =
       !window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
     if (isInsecure && manualText) {
-      manualText.innerHTML =
-        "Your browser cannot install the app from this address. Open its menu (&vellip;) and choose <strong>Add to Home screen</strong>.";
+      manualText.innerHTML = i18n.rich("js.pwa.cannotInstall");
     }
   }
 
@@ -183,7 +193,7 @@
       window.navigator.standalone === true;
 
     if (isStandalone) {
-      const note = `${appDisplayName} is already on this device.`;
+      const note = i18n.t("js.pwa.already", { app: appDisplayName });
       if (window.BPUI && typeof window.BPUI.toast === "function") window.BPUI.toast(note);
       else alert(note);
       return;
@@ -212,8 +222,7 @@
       window.navigator.standalone === true;
 
     if (isStandalone) {
-      btn.innerHTML =
-        '<span style="display:inline-flex; align-items:center; gap:5px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Installed on Device</span>';
+      btn.innerHTML = installedHtml();
       btn.classList.add("installed");
       btn.disabled = true;
       return;
@@ -224,10 +233,12 @@
 
     if (isIOS()) {
       btn.innerHTML =
-        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> Install on iPhone / iPad';
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> ' +
+        i18n.escapeHtml(i18n.t("js.pwa.installIos"));
     } else {
       btn.innerHTML =
-        `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Install ${appDisplayName} App`;
+        `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> ` +
+        i18n.escapeHtml(i18n.t("js.pwa.installApp", { app: appDisplayName }));
     }
 
     btn.addEventListener("click", (e) => {
@@ -300,8 +311,7 @@
     deferredPrompt = null;
     const btn = document.getElementById("footerPwaInstallBtn");
     if (btn) {
-      btn.innerHTML =
-        '<span style="display:inline-flex; align-items:center; gap:5px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Installed on Device</span>';
+      btn.innerHTML = installedHtml();
       btn.disabled = true;
     }
   });

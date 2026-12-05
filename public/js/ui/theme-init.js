@@ -127,6 +127,13 @@
     } catch (_) {}
     if (veilIncoming(session, Date.now())) html.classList.add("sd-veil-incoming");
 
+    // The static pages (launch.html, offline.html) carry their words in every language: the one this device chose
+    // (cookie bp_lang, multilingual module) shows, before the first paint (base.css / veil.css hide the others).
+    if (html.hasAttribute && html.hasAttribute("data-lang-from-cookie")) {
+      var chosen = /(?:^|;\s*)bp_lang=(en|hi|gu)(?:;|$)/.exec(doc.cookie || "");
+      if (chosen) html.setAttribute("lang", chosen[1]);
+    }
+
     var meta = doc.querySelector('meta[name="bp-theme-switch"]');
     var switchOn = Boolean(meta && meta.getAttribute("content") === "1");
     var asked = /[?&]theme=(day|night|auto)\b/.exec(win.location.search || "");

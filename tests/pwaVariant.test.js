@@ -16,6 +16,21 @@ const { isDevelopmentPwa, getPwaMetadata } = require("../services/pwaConfig");
 // app.locals.appTabs).
 const { icon } = require("../services/icons");
 const { APP_TABS: appTabs } = require("../services/appTabs");
+const i18nService = require("../services/i18n");
+
+// The language values every page has (middleware/language.js), in English.
+const english = i18nService.translator("en");
+const languageLocals = {
+  t: english.t,
+  tRich: english.rich,
+  tIn: (lang, key, params) => i18nService.t(lang, key, params),
+  i18n: english,
+  languages: i18nService.languages(),
+  locale: "en",
+  htmlLang: "en",
+  languageNext: "/",
+  i18nScript: i18nService.clientScript("en").url
+};
 
 function withEnv(vars, fn) {
   const previous = {};
@@ -122,7 +137,8 @@ test("PWA Templates: app-shell.ejs and main.ejs switch manifest and icons for de
     initialPageCss: "",
     isDevelopmentPwa: devPwa.isDevelopmentPwa,
     pwa: devPwa,
-    csrfToken: "test-csrf"
+    csrfToken: "test-csrf",
+    ...languageLocals
   });
 
   assert.ok(appShellDevHtml.includes('href="/manifest.dev.json"'));
@@ -144,7 +160,8 @@ test("PWA Templates: app-shell.ejs and main.ejs switch manifest and icons for de
     initialPageCss: "",
     isDevelopmentPwa: prodPwa.isDevelopmentPwa,
     pwa: prodPwa,
-    csrfToken: "test-csrf"
+    csrfToken: "test-csrf",
+    ...languageLocals
   });
 
   assert.ok(appShellProdHtml.includes('href="/manifest.json"'));

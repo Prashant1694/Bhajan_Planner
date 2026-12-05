@@ -7,6 +7,9 @@
 
   if (window.BPSingerLogin) return;
 
+  // A phrase in the page's language (multilingual module: public/js/ui/i18n.js).
+  const t = (key, params) => (window.BPI18n ? window.BPI18n.t(key, params) : key);
+
   function init(scope) {
     const where = scope || document;
     const root = where.matches && where.matches("[data-singer-login-root]") ? where : where.querySelector("[data-singer-login-root]:not([data-initialized])");
@@ -67,27 +70,27 @@
     }
 
     function submitLabel() {
-      return setupMode ? 'Make my PIN and sign in' : 'Sign in';
+      return setupMode ? t('js.signin.makePin') : t('common.signIn');
     }
 
     function applyMode() {
       const name = selectedName();
       if (setupMode) {
-        if (pinTitle) pinTitle.textContent = firstPin ? 'Type the same PIN again' : 'Choose a 4-digit PIN';
+        if (pinTitle) pinTitle.textContent = firstPin ? t('js.signin.again') : t('js.signin.choosePin');
         if (pinSubtitle) {
           pinSubtitle.textContent = firstPin
-            ? 'So we know it is the one you meant.'
-            : 'First the setup code from your coordinator, then a PIN you will remember' + (name ? ' for ' + name : '') + '. Not an easy one such as 1234 or 1111.';
+            ? t('js.signin.againWhy')
+            : name ? t('js.signin.setupStepsFor', { name: name }) : t('js.signin.setupSteps');
         }
         if (setupGroup) setupGroup.hidden = false;
         if (setupInput) setupInput.setAttribute('required', 'required');
-        if (setupToggle) setupToggle.textContent = 'I already have a PIN';
+        if (setupToggle) setupToggle.textContent = t('js.signin.havePin');
       } else {
-        if (pinTitle) pinTitle.textContent = 'Your 4-digit PIN';
-        if (pinSubtitle) pinSubtitle.textContent = 'Type your PIN' + (name ? ' for ' + name : '') + '.';
+        if (pinTitle) pinTitle.textContent = t('common.pin.label');
+        if (pinSubtitle) pinSubtitle.textContent = name ? t('js.signin.typePinFor', { name: name }) : t('js.signin.typePin');
         if (setupGroup) setupGroup.hidden = true;
         if (setupInput) setupInput.removeAttribute('required');
-        if (setupToggle) setupToggle.textContent = 'First time here? I have a setup code';
+        if (setupToggle) setupToggle.textContent = t('js.signin.haveCode');
       }
       if (btn && !busy && singerSelect && singerSelect.value) btn.textContent = submitLabel();
     }
@@ -121,7 +124,7 @@
         if (pinSection) pinSection.hidden = true;
         if (btn) {
           btn.disabled = true;
-          btn.textContent = 'Choose your name to continue';
+          btn.textContent = t('js.signin.chooseToContinue');
         }
         return;
       }
@@ -146,7 +149,7 @@
       if (knownInitial) knownInitial.textContent = name.charAt(0).toUpperCase();
       if (known) known.hidden = false;
       if (nameField) nameField.hidden = true;
-      if (greeting) greeting.textContent = 'Sai Ram! Welcome back';
+      if (greeting) greeting.textContent = t('js.signin.welcomeBack');
       onSingerSelected(savedId, false);
     }
 
@@ -161,16 +164,16 @@
       const redirect = redirectInput ? redirectInput.value : '';
 
       if (!singerId) {
-        showAlert('Choose your name first.', 'error');
+        showAlert(t('js.signin.nameFirst'), 'error');
         return;
       }
       if (setupMode && !setupCode) {
-        showAlert('Type the setup code from your coordinator first.', 'error');
+        showAlert(t('js.signin.codeFirst'), 'error');
         if (setupInput) setupInput.focus();
         return;
       }
       if (!/^\d{4}$/.test(pin) || (setupMode && !/^\d{4}$/.test(confirmPinVal))) {
-        showAlert(setupMode ? 'Type your new PIN twice, 4 numbers each time.' : 'Type all 4 numbers of your PIN.', 'error');
+        showAlert(setupMode ? t('js.signin.newPinTwice') : t('js.signin.allDigits'), 'error');
         focusPad();
         return;
       }
@@ -178,7 +181,7 @@
         firstPin = '';
         clearPin();
         applyMode();
-        showAlert('The two PINs were not the same. Choose your PIN again.', 'error');
+        showAlert(t('js.signin.notSame'), 'error');
         focusPad();
         return;
       }
@@ -186,7 +189,7 @@
       busy = true;
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Checking…';
+        btn.textContent = t('js.signin.checking');
       }
 
       try {
@@ -206,7 +209,7 @@
         if (!res.ok) {
           // A name without a PIN yet: switch to making it with the setup code.
           if (data && data.needsSetupCode && !setupMode) setupMode = true;
-          throw new Error((data && data.error) || 'That did not work. Please try again.');
+          throw new Error((data && data.error) || t('js.signin.failed'));
         }
 
         // Save singer name in localStorage & sync Single-DOM AppShell
@@ -253,7 +256,7 @@
       notYou.addEventListener('click', function() {
         if (known) known.hidden = true;
         if (nameField) nameField.hidden = false;
-        if (greeting) greeting.textContent = 'Sai Ram! Welcome';
+        if (greeting) greeting.textContent = t('js.signin.welcome');
         if (singerSelect) {
           singerSelect.value = '';
           singerSelect.focus();

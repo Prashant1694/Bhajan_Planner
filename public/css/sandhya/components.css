@@ -950,6 +950,57 @@
   outline-offset: 1px;
 }
 
+/* The language switch (views/partials/language-switch.ejs): English · हिन्दी · ગુજરાતી, each name in its own script.
+   Its button only shows when the script could not start (a tap on a language switches at once). */
+.sd-lang {
+  display: grid;
+  gap: var(--sd-space-2);
+  margin: 0;
+}
+
+.sd-lang__label {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+}
+
+.sd-lang__label .sd-icon {
+  color: var(--sd-primary);
+}
+
+.sd-lang__options label {
+  padding: 0 var(--sd-space-1);
+  font-size: var(--sd-text-md);
+  white-space: nowrap;
+}
+
+.sd-lang__go {
+  justify-self: start;
+}
+
+/* public/js/ui/language.js marks the page once it runs; a switch that arrives later (a page opened in the shell)
+   loses its button too. */
+[data-lang-js] .sd-lang__go {
+  display: none;
+}
+
+/* In the desktop rail: under "More", as wide as the rail. */
+.sd-lang--rail {
+  margin: var(--sd-space-4) var(--sd-space-1) 0;
+}
+
+.sd-lang--rail .sd-lang__options label {
+  font-size: var(--sd-text-sm);
+}
+
+/* In a settings row (My Hub): the row's title names it. */
+.sd-lang--row {
+  margin: 0 var(--sd-space-4);
+}
+
 /* Pitch dial: a real range input carries the value and the keys; the lens and labels follow it. */
 .sd-dial {
   position: relative;

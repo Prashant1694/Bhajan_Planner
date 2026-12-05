@@ -25,13 +25,30 @@ const BUDGETS = {
   // the app's CSS 195 -> 212 KB (40 -> 44 compressed), the pages' CSS 200 -> 216 KB (40 -> 44 compressed).
   // Raised for Hindi and Gujarati (multilingual module L0, 2026-12-05): fonts.css names four more fonts, each only
   // for its script's letters (+2.2 KB, mostly their letter ranges): the pages' CSS 216 -> 218 KB. The fonts
-  // themselves load only on a page that shows those letters.
-  "views/app-shell.ejs": { css: 212 * KB, cssGz: 44 * KB, js: 325 * KB, jsGz: 88 * KB },
-  "views/layouts/main.ejs": { css: 218 * KB, cssGz: 44 * KB, js: 160 * KB, jsGz: 47 * KB }
+  // themselves load only on a page that shows those letters. Raised again in L1 (2026-12-05): the language switch
+  // and the language prompt (+1.8 KB of CSS): the app's CSS 212 -> 216 KB (44 -> 45 compressed), the pages' CSS
+  // 44 -> 45 KB compressed; and the scripts a layout's partials load now count (partials/i18n-head.ejs: the phrases
+  // code, i18n.js, 10 KB, 3.4 KB compressed, mostly its notes) with language.js (5 KB, 1.8 KB compressed) and the
+  // phrases moved out of the scripts: the app's JS 325 -> 340 KB (88 -> 95 compressed), the pages' JS
+  // 160 -> 178 KB (47 -> 53 compressed). Each language's phrases (/i18n/<lang>.js) are not counted: built per
+  // language, they grow with the phases.
+  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 340 * KB, jsGz: 95 * KB },
+  "views/layouts/main.ejs": { css: 218 * KB, cssGz: 45 * KB, js: 178 * KB, jsGz: 53 * KB }
 };
 
+// The view's text with the partials it includes (one level: the head's phrases code is in partials/i18n-head.ejs).
+function withPartials(view) {
+  const file = path.join(ROOT, view);
+  const text = fs.readFileSync(file, "utf8");
+  const parts = [...text.matchAll(/include\(\s*['"]([^'"]+)['"]/g)].map((m) => {
+    const p = path.join(path.dirname(file), m[1].endsWith(".ejs") ? m[1] : `${m[1]}.ejs`);
+    return fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "";
+  });
+  return [text, ...parts].join("\n");
+}
+
 function loads(view) {
-  const text = fs.readFileSync(path.join(ROOT, view), "utf8");
+  const text = withPartials(view);
   const css = [...text.matchAll(/<link rel="stylesheet" href="(\/css\/[^"?<]+)[^"]*"([^>]*)>/g)]
     .filter((m) => !/media="print"/.test(m[2]))
     .map((m) => m[1]);

@@ -334,7 +334,7 @@
     if (art) {
       // A tile that showed a picture and now shows a line emblem: the sprite icon comes back.
       const anyUse = document.querySelector('use[href*="icons.svg"]');
-      const sprite = anyUse ? anyUse.getAttribute("href").split("#")[0] : "/images/icons.svg?v=8";
+      const sprite = anyUse ? anyUse.getAttribute("href").split("#")[0] : "/images/icons.svg?v=9";
       tile.textContent = "";
       const ns = "http://www.w3.org/2000/svg";
       const svg = document.createElementNS(ns, "svg");

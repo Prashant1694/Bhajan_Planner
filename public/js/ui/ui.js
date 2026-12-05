@@ -14,6 +14,11 @@
 (function () {
   "use strict";
 
+  // A phrase in the page's language (multilingual module: public/js/ui/i18n.js, loaded before this file).
+  function t(key, params) {
+    return window.BPI18n ? window.BPI18n.t(key, params) : key;
+  }
+
   var doc = document;
   var handlers = Object.create(null);
   var drag = null; // the sheet or row being dragged
@@ -143,7 +148,7 @@
       var btn = doc.createElement("button");
       btn.type = "button";
       btn.className = "sd-toast__action";
-      btn.textContent = opts.action.label || "Retry";
+      btn.textContent = opts.action.label || t("common.retry");
       btn.addEventListener("click", function () {
         remove();
         opts.action.onClick();
@@ -176,21 +181,21 @@
       var title = doc.createElement("h2");
       title.className = "sd-heading";
       title.id = id + "T";
-      title.textContent = opts.title || (destructive ? "Are you sure?" : "Please confirm");
+      title.textContent = opts.title || (destructive ? t("common.confirm.sureTitle") : t("common.confirm.title"));
       var message = doc.createElement("p");
       message.className = "sd-sheet-text";
       message.id = id + "M";
-      message.textContent = opts.message || "Are you sure you want to go ahead?";
+      message.textContent = opts.message || t("common.confirm.message");
       var row = doc.createElement("div");
       row.className = "sd-dialog__actions";
       var cancel = doc.createElement("button");
       cancel.type = "button";
       cancel.className = "sd-btn";
-      cancel.textContent = opts.cancelText || "Cancel";
+      cancel.textContent = opts.cancelText || t("common.cancel");
       var ok = doc.createElement("button");
       ok.type = "button";
       ok.className = "sd-btn " + (destructive ? "sd-btn--danger" : "sd-btn--primary");
-      ok.textContent = opts.confirmText || (destructive ? "Yes, go ahead" : "Confirm");
+      ok.textContent = opts.confirmText || (destructive ? t("common.confirm.yes") : t("common.confirm.ok"));
       row.appendChild(cancel);
       row.appendChild(ok);
       dialog.appendChild(title);
@@ -396,7 +401,7 @@
     var dots = box.querySelectorAll(".sd-pin__dot");
     for (var i = 0; i < dots.length; i++) dots[i].classList.toggle("is-filled", i < value.length);
     var status = box.querySelector("[data-pin-status]");
-    if (status) status.textContent = value.length + " of " + length + " digits entered";
+    if (status) status.textContent = t("common.pin.status", { count: value.length, length: length });
     if (value.length === length) {
       box.dispatchEvent(new CustomEvent("bp:pin", { bubbles: true, detail: { pin: value } }));
     }

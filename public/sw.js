@@ -20,15 +20,15 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.102";
+const CACHE_VERSION = "v6.103";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
   "/offline.html",
   // The installed app's first screen (redesign R7.4): shown from here at once while the app's page loads.
   "/launch.html",
-  "/css/sandhya/veil.css?v=1",
-  "/js/ui/veil.js?v=1",
+  "/css/sandhya/veil.css?v=2",
+  "/js/ui/veil.js?v=2",
   "/js/launch.js?v=3",
   "/api/master-bhajans/catalog.json",
   // The app's frame and pages (Sandhya, redesign R1-R6): its fonts, styles, icons and behaviour.
@@ -36,12 +36,12 @@ const PRECACHE_URLS = [
   "/fonts/cormorant-garamond-v21-latin.woff2",
   "/css/sandhya/fonts.css?v=2",
   "/css/sandhya/tokens.css?v=8",
-  "/css/sandhya/base.css?v=5",
-  "/css/sandhya/components.css?v=7",
-  "/css/sandhya/shell.css?v=7",
+  "/css/sandhya/base.css?v=6",
+  "/css/sandhya/components.css?v=8",
+  "/css/sandhya/shell.css?v=8",
   "/css/sandhya/pages/singer.css?v=23",
   "/css/print.css?v=3",
-  "/images/icons.svg?v=8",
+  "/images/icons.svg?v=9",
   "/images/deities/ganesha.webp?v=1",
   "/images/deities/sarvadharma.webp?v=1",
   "/images/deities/guru.webp?v=1",
@@ -52,22 +52,23 @@ const PRECACHE_URLS = [
   "/images/deities/hanuman.webp?v=1",
   "/images/deities/rama.webp?v=1",
   "/images/deities/devi-full.webp?v=1",
-  "/js/ui/theme-init.js?v=4",
+  "/js/ui/theme-init.js?v=5",
   // The phrases code (multilingual module); each language's phrases (/i18n/<lang>.js?v=) are cached when first used.
-  "/js/ui/i18n.js?v=1",
-  "/js/ui/ui.js?v=3",
-  "/js/ui/now-playing.js?v=3",
+  "/js/ui/i18n.js?v=2",
+  "/js/ui/ui.js?v=4",
+  "/js/ui/now-playing.js?v=4",
   "/js/ui/prompts.js?v=3",
+  "/js/ui/language.js?v=1",
   "/css/sandhya/pages/diwali.css?v=2",
   "/css/pwa.css?v=6.7",
   "/css/tanpura.css?v=6.7",
   "/css/session-audio.css?v=6.6",
   "/js/native-ui.js?v=6.11",
   "/js/haptics.js?v=6.6",
-  "/js/app-shell-router.js?v=6.27",
+  "/js/app-shell-router.js?v=6.28",
   "/js/script.js?v=6.26",
   "/js/mark.js?v=5",
-  "/js/songbook.js?v=9",
+  "/js/songbook.js?v=10",
   "/js/bhajan-page.js?v=5",
   "/js/hub.js?v=1",
   "/js/reminders.js?v=1",
@@ -75,10 +76,10 @@ const PRECACHE_URLS = [
   "/js/my-reports.js?v=1",
   "/js/home.js?v=1",
   "/js/plan-view.js?v=1",
-  "/js/singer-login.js?v=1",
+  "/js/singer-login.js?v=2",
   "/js/ui/shell-boot.js?v=1",
-  "/js/pwa.js?v=6.11",
-  "/js/notifications.js?v=6.21",
+  "/js/pwa.js?v=6.12",
+  "/js/notifications.js?v=6.22",
   "/js/diwali.js?v=8",
   "/js/tanpura.js?v=6.11",
   "/js/ui/tanpura-player.js?v=2",
@@ -347,8 +348,9 @@ self.addEventListener("fetch", (event) => {
           if (cachedFallback) return cachedFallback;
         } catch (_) {}
         return new Response(
-          // (Only when the offline page itself was not kept: the same words, no handler; the link reloads.)
-          '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Bhajan Planner</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:56px 20px;background:#f7f3fe;color:#24163f;}a{display:inline-block;padding:12px 24px;border-radius:999px;background:#5b2ea6;color:#fff;font-weight:700;text-decoration:none;margin-top:20px;}</style></head><body><h1>You are offline</h1><p>This page needs the internet. Check the connection, then try again.</p><a href="">Try again</a></body></html>',
+          // (Only when the offline page itself was not kept: the same words, in English, Hindi and Gujarati, one under
+          // the other; no handler; the link reloads.)
+          '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Bhajan Planner</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:56px 20px;background:#f7f3fe;color:#24163f;}h1{font-size:1.4em;}a{display:inline-block;padding:12px 24px;border-radius:999px;background:#5b2ea6;color:#fff;font-weight:700;text-decoration:none;margin-top:20px;}</style></head><body><h1>You are offline</h1><p>This page needs the internet. Check the connection, then try again.</p><h1 lang="hi">आप ऑफ़लाइन हैं</h1><p lang="hi">इस पेज के लिए इंटरनेट चाहिए। कनेक्शन देखें, फिर से कोशिश करें।</p><h1 lang="gu">આપ ઑફલાઇન છો</h1><p lang="gu">આ પેજ માટે ઇન્ટરનેટ જોઈએ. કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.</p><a href="">Try again · फिर से कोशिश करें · ફરી પ્રયાસ કરો</a></body></html>',
           {
             status: 200,
             headers: { "Content-Type": "text/html; charset=utf-8" }

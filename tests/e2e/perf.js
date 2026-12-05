@@ -96,6 +96,7 @@ async function newPhonePage(context) {
       localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
       localStorage.setItem("pwa-install-dismissed", String(Date.now()));
       localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+      localStorage.setItem("bp_language_asked", "1");
     } catch (_) {}
   });
   return page;

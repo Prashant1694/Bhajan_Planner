@@ -15,18 +15,18 @@
     <span class="sd-empty__icon sd-state__icon--warn" aria-hidden="true"><%- alertIcon %></span>
     <h1 class="sd-title-3" data-role="error-title"><%= errorTitle %></h1>
     <p class="sd-state__message" data-role="error-message"><%= errorMessage %></p>
-    <p class="sd-caption">Error <%= statusCode %><% if (typeof errorRef !== "undefined" && errorRef) { %> · reference <%= errorRef %><% } %></p>
+    <p class="sd-caption"><% if (typeof errorRef !== "undefined" && errorRef) { %><%= t('error.codeRef', { code: statusCode, ref: errorRef }) %><% } else { %><%= t('error.code', { code: statusCode }) %><% } %></p>
     <div class="sd-state__actions">
       <% if (hasSignIn) { %>
-      <a href="<%= signInUrl %>" data-no-shell="1" class="sd-btn sd-btn--primary" data-role="error-sign-in">Sign in</a>
+      <a href="<%= signInUrl %>" data-no-shell="1" class="sd-btn sd-btn--primary" data-role="error-sign-in"><%= t('common.signIn') %></a>
       <% } %>
       <% if (hasRetry) { %>
-      <a href="<%= retryUrl %>" data-no-shell="1" class="sd-btn<%= hasSignIn ? '' : ' sd-btn--primary' %>" data-role="error-retry"><%= typeof retryLabel !== "undefined" && retryLabel ? retryLabel : "Try again" %></a>
+      <a href="<%= retryUrl %>" data-no-shell="1" class="sd-btn<%= hasSignIn ? '' : ' sd-btn--primary' %>" data-role="error-retry"><%= typeof retryLabel !== "undefined" && retryLabel ? retryLabel : t('error.tryAgain') %></a>
       <% } %>
       <% if (hasBack) { %>
-      <a href="<%= backUrl %>" data-no-shell="1" class="sd-btn" data-role="error-back">Go back</a>
+      <a href="<%= backUrl %>" data-no-shell="1" class="sd-btn" data-role="error-back"><%= t('error.goBack') %></a>
       <% } %>
-      <a href="<%= homeUrl %>" data-no-shell="1" class="sd-btn sd-btn--ghost" data-role="error-home"><%= homeUrl === "/admin" ? "Admin home" : "Home" %></a>
+      <a href="<%= homeUrl %>" data-no-shell="1" class="sd-btn sd-btn--ghost" data-role="error-home"><%= homeUrl === "/admin" ? t('error.adminHome') : t('common.tab.home') %></a>
     </div>
   </div>
 </div>

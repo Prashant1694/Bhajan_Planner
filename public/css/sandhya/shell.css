@@ -751,6 +751,59 @@ body.detail-sheet-open .sd-detail-scrim {
   text-align: center;
 }
 
+/* The language prompt: its title in all three languages, one under the other, and one button a language, each in
+   its own script with a line in it. */
+.sd-lang-prompt__title {
+  display: grid;
+  gap: 2px;
+}
+
+.sd-lang-prompt__choices {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-lang-prompt__choice {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  width: 100%;
+  min-height: 64px;
+  padding: var(--sd-space-3) var(--sd-space-4);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  font-family: inherit;
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sd-lang-prompt__choice:hover {
+  border-color: var(--sd-primary);
+}
+
+.sd-lang-prompt__choice[aria-current="true"] {
+  border-color: var(--sd-primary);
+  box-shadow: inset 0 0 0 1px var(--sd-primary);
+}
+
+.sd-lang-prompt__choice:focus-visible {
+  outline: 3px solid var(--sd-focus);
+  outline-offset: 2px;
+}
+
+.sd-lang-prompt__name {
+  font-size: var(--sd-text-lg);
+  font-weight: 800;
+}
+
+.sd-lang-prompt__sample {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+}
+
 /* ---------- Notifications: the bell's sheet (views/partials/notification-bell.ejs, public/js/notifications.js) ---------- */
 .sd-notif-sheet {
   width: min(100%, 560px);
@@ -802,6 +855,13 @@ body.detail-sheet-open .sd-detail-scrim {
 
 .sd-notif-sheet__body {
   min-height: 160px;
+}
+
+/* The language switch for visitors who are not signed in. */
+.sd-notif-sheet__foot {
+  margin-top: var(--sd-space-4);
+  padding-top: var(--sd-space-4);
+  border-top: 1px solid var(--sd-line);
 }
 
 .sd-notif-sheet__loading {

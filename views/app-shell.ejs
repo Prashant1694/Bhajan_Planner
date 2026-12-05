@@ -22,7 +22,7 @@
   };
   // The four tabs (services/appTabs.js), the same list as the admin pages' dock.
   const tabs = appTabs;
-  const tabLabel = { home: 'Home', bank: 'Songbook', singer: 'Mark a bhajan', plan: 'Live Plan', hub: 'My Hub' };
+  const tabLabel = { home: t('common.tab.home'), bank: t('common.tab.bank'), singer: t('common.tab.singer'), plan: t('common.tab.plan'), hub: t('common.tab.hub') };
   const initPath = String(initRoute).split('?')[0].split('#')[0].toLowerCase();
   const onRoute = (r) => initPath === r || initPath.startsWith(r + '/');
   const singerInitial = singerObj && singerObj.name ? String(singerObj.name).trim().charAt(0).toUpperCase() : '';
@@ -58,7 +58,7 @@
   <%# Scripts read the security token from the meta tag above (no inline script: redesign R6.1). %>
 
   <!-- Day / Night / Auto, set before the first paint (redesign R0.5) -->
-  <script src="/js/ui/theme-init.js?v=4"></script>
+  <script src="/js/ui/theme-init.js?v=5"></script>
   <%- include('partials/i18n-head') %>
 
   <!-- Self-hosted fonts (public/css/sandhya/fonts.css): Plus Jakarta Sans and Cormorant Garamond -->
@@ -75,10 +75,10 @@
 
   <!-- The frame (Sandhya) -->
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=8">
-  <link rel="stylesheet" href="/css/sandhya/base.css?v=5">
-  <link rel="stylesheet" href="/css/sandhya/components.css?v=7">
-  <link rel="stylesheet" href="/css/sandhya/veil.css?v=1">
-  <link rel="stylesheet" href="/css/sandhya/shell.css?v=7">
+  <link rel="stylesheet" href="/css/sandhya/base.css?v=6">
+  <link rel="stylesheet" href="/css/sandhya/components.css?v=8">
+  <link rel="stylesheet" href="/css/sandhya/veil.css?v=2">
+  <link rel="stylesheet" href="/css/sandhya/shell.css?v=8">
   <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=23">
   <link rel="stylesheet" href="/css/print.css?v=3" media="print">
 </head>
@@ -87,7 +87,7 @@
   <%- include('partials/veil') %>
 
   <%# The first stop for a keyboard: past the rail and the app bar to the page (WCAG 2.4.1; redesign R6.4). %>
-  <a class="sd-skip" href="#shellViewport" data-action="skip-to-page">Skip to the page</a>
+  <a class="sd-skip" href="#shellViewport" data-action="skip-to-page"><%= t('shell.skip') %></a>
 
   <!-- Universal SSSSO Print Letterhead -->
   <%- include('partials/universal-print-header') %>
@@ -95,24 +95,25 @@
   <div class="sd-shell-layout shell-app-layout" id="shellAppLayout">
 
     <!-- Rail (1024 px and wider) -->
-    <nav class="sd-rail sd-shell-rail sd-chrome" id="sdRail" aria-label="Main">
+    <nav class="sd-rail sd-shell-rail sd-chrome" id="sdRail" aria-label="<%= t('shell.rail.label') %>">
       <a class="sd-shell-rail__brand" href="/" data-nav-tab="home" data-nav-url="/">
         <img src="/images/logo.png" alt="" width="40" height="40">
-        <span>SSSSO Gandhinagar</span>
+        <span lang="en">SSSSO Gandhinagar</span>
       </a>
-      <% tabs.forEach(function (t) { %>
-      <a class="sd-rail__item" href="<%= t.href %>" data-nav-tab="<%= t.key %>"<% if (activeTabKey === t.key && !onRoute('/database') && !onRoute('/bulletins')) { %> aria-current="page"<% } %>><%- icon(t.icon) %><%= t.label %></a>
+      <% tabs.forEach(function (tab) { %>
+      <a class="sd-rail__item" href="<%= tab.href %>" data-nav-tab="<%= tab.key %>"<% if (activeTabKey === tab.key && !onRoute('/database') && !onRoute('/bulletins')) { %> aria-current="page"<% } %>><%- icon(tab.icon) %><%= t(tab.labelKey) %></a>
       <% }) %>
-      <a class="sd-btn sd-btn--gold" href="/submit-form" data-nav-tab="singer"<% if (activeTabKey === 'singer') { %> aria-current="page"<% } %>><%- icon("plus") %>Mark a bhajan</a>
-      <p class="sd-label sd-shell-rail__group">More</p>
-      <a class="sd-rail__item" href="/database" data-nav-route="/database"<% if (onRoute('/database')) { %> aria-current="page"<% } %>><%- icon("archive") %>Archives</a>
-      <a class="sd-rail__item" href="/bulletins" data-nav-route="/bulletins"<% if (onRoute('/bulletins')) { %> aria-current="page"<% } %>><%- icon("megaphone") %>Bulletins</a>
-      <a class="sd-rail__item" href="/my-reports?new=1" data-nav-route="/my-reports"><%- icon("flag") %>Report an issue</a>
+      <a class="sd-btn sd-btn--gold" href="/submit-form" data-nav-tab="singer"<% if (activeTabKey === 'singer') { %> aria-current="page"<% } %>><%- icon("plus") %><%= t('common.tab.singer') %></a>
+      <p class="sd-label sd-shell-rail__group"><%= t('shell.rail.more') %></p>
+      <a class="sd-rail__item" href="/database" data-nav-route="/database"<% if (onRoute('/database')) { %> aria-current="page"<% } %>><%- icon("archive") %><%= t('common.nav.archives') %></a>
+      <a class="sd-rail__item" href="/bulletins" data-nav-route="/bulletins"<% if (onRoute('/bulletins')) { %> aria-current="page"<% } %>><%- icon("megaphone") %><%= t('common.nav.bulletins') %></a>
+      <a class="sd-rail__item" href="/my-reports?new=1" data-nav-route="/my-reports"><%- icon("flag") %><%= t('shell.nav.report') %></a>
+      <%- include('partials/language-switch', { switchPlace: 'rail', testid: 'language-switch-rail' }) %>
       <div class="sd-shell-rail__foot">
         <% if (adminObj) { %>
-        <a class="sd-rail__item" href="/admin" data-no-shell="1"><%- icon("shield") %>Admin portal</a>
+        <a class="sd-rail__item" href="/admin" data-no-shell="1"><%- icon("shield") %><%= t('common.nav.admin') %></a>
         <% } else { %>
-        <a class="sd-rail__item" href="/admin-login" data-no-shell="1"><%- icon("lock") %>Coordinator sign-in</a>
+        <a class="sd-rail__item" href="/admin-login" data-no-shell="1"><%- icon("lock") %><%= t('shell.nav.coordinator') %></a>
         <% } %>
       </div>
     </nav>
@@ -121,25 +122,25 @@
 
       <!-- App bar: the organisation, then the page's title once the page scrolls under it -->
       <header class="sd-shell-bar sd-chrome shell-top-header" id="shellTopHeader" data-testid="app-header">
-        <a class="sd-shell-bar__brand" href="/" data-nav-tab="home" data-nav-url="/" aria-label="SSSSO Gandhinagar, Home">
+        <a class="sd-shell-bar__brand" href="/" data-nav-tab="home" data-nav-url="/" aria-label="<%= t('shell.bar.home') %>">
           <img src="/images/logo.png" alt="" width="36" height="36">
           <span class="sd-shell-bar__titles">
-            <span class="sd-shell-bar__org">SSSSO Gandhinagar</span>
+            <span class="sd-shell-bar__org" lang="en">SSSSO Gandhinagar</span>
             <span class="sd-shell-bar__page" id="headerPageTitle"><%= tabLabel[activeTabKey] || 'Home' %></span>
           </span>
         </a>
         <div class="sd-shell-bar__actions">
-          <button type="button" class="sd-live-badge sd-shell-live" id="shellLivePill" data-testid="live-pill" hidden aria-label="Live now: listen">
-            <span class="sd-live-dot"></span><span id="shellLivePillLabel" data-testid="live-pill-label">LIVE</span>
+          <button type="button" class="sd-live-badge sd-shell-live" id="shellLivePill" data-testid="live-pill" hidden aria-label="<%= t('common.live.listen') %>">
+            <span class="sd-live-dot"></span><span id="shellLivePillLabel" data-testid="live-pill-label"><%= t('common.live.badge') %></span>
           </button>
-          <button type="button" class="sd-icon-btn" id="shellNotifBtn" data-testid="header-notifications" aria-label="Notifications">
+          <button type="button" class="sd-icon-btn" id="shellNotifBtn" data-testid="header-notifications" aria-label="<%= t('common.notifications') %>">
             <%- icon("bell") %>
             <span class="notif-badge" id="shellNotifBadge" hidden></span>
           </button>
           <% if (adminObj) { %>
-          <a class="sd-icon-btn" href="/admin" data-no-shell="1" data-testid="nav-admin"><%- icon("shield", { label: "Admin portal" }) %></a>
+          <a class="sd-icon-btn" href="/admin" data-no-shell="1" data-testid="nav-admin"><%- icon("shield", { label: t('common.nav.admin') }) %></a>
           <% } %>
-          <a class="sd-shell-avatar" id="shellSingerPill" href="<%= singerObj ? '/singer/hub' : '/singer/login' %>"<% if (singerObj) { %> data-nav-tab="hub"<% } %> aria-label="<%= singerObj ? 'My Hub, ' + singerObj.name : 'Sign in' %>">
+          <a class="sd-shell-avatar" id="shellSingerPill" href="<%= singerObj ? '/singer/hub' : '/singer/login' %>"<% if (singerObj) { %> data-nav-tab="hub"<% } %> aria-label="<%= singerObj ? t('common.avatar.hub', { name: singerObj.name }) : t('common.signIn') %>">
             <% if (singerObj) { %>
             <span class="sd-avatar sd-tone-other" id="shellSingerPillInitial" aria-hidden="true"><%= singerInitial %></span>
             <% } else { %>
@@ -168,9 +169,9 @@
   <aside id="shellDetailSheet" data-testid="detail-sheet" class="sd-detail shell-detail-sheet" role="dialog" aria-modal="true" aria-labelledby="shellDetailTitle" aria-hidden="true" data-close-action="detail-close">
     <div class="sd-sheet__grab sd-detail__grab sd-chrome" aria-hidden="true"></div>
     <header class="sd-detail__head sd-chrome" id="shellDetailHeader">
-      <button type="button" class="sd-icon-btn shell-detail-back-btn" id="shellDetailBackBtn"><%- icon("chevron-left", { label: "Back" }) %></button>
-      <h2 class="sd-detail__title" id="shellDetailTitle" tabindex="-1">Details</h2>
-      <button type="button" class="sd-icon-btn" data-action="detail-close"><%- icon("x", { label: "Close" }) %></button>
+      <button type="button" class="sd-icon-btn shell-detail-back-btn" id="shellDetailBackBtn"><%- icon("chevron-left", { label: t('common.back') }) %></button>
+      <h2 class="sd-detail__title" id="shellDetailTitle" tabindex="-1"><%= t('common.details') %></h2>
+      <button type="button" class="sd-icon-btn" data-action="detail-close"><%- icon("x", { label: t('common.close') }) %></button>
     </header>
     <%# The page in the sheet scrolls here; a keyboard can reach it, also when the page has nothing else to focus. %>
     <div class="sd-detail__body shell-detail-body" id="shellDetailBody" data-testid="detail-body" role="region" aria-labelledby="shellDetailTitle" tabindex="0"></div>
@@ -182,26 +183,26 @@
       <button type="button" class="sd-shell-np__open" data-action="player-open" aria-haspopup="dialog">
         <span class="sd-nowplaying__art sd-tone-sai" id="sdNowPlayingArt"><%- icon("tanpura") %></span>
         <span class="sd-nowplaying__text">
-          <span class="sd-nowplaying__title"><span class="sd-live-dot" id="sdNowPlayingDot" hidden></span><span id="sdNowPlayingTitle">Tanpura</span></span>
+          <span class="sd-nowplaying__title"><span class="sd-live-dot" id="sdNowPlayingDot" hidden></span><span id="sdNowPlayingTitle"><%= t('common.player.tanpura') %></span></span>
           <span class="sd-nowplaying__sub" id="sdNowPlayingSub"></span>
         </span>
         <span class="sd-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       </button>
-      <button type="button" class="sd-play" id="sdNowPlayingToggle" data-action="player-toggle" data-testid="now-playing-toggle" aria-label="Play">
+      <button type="button" class="sd-play" id="sdNowPlayingToggle" data-action="player-toggle" data-testid="now-playing-toggle" aria-label="<%= t('common.player.play') %>">
         <span class="sd-shell-np__play"><%- icon("play") %></span>
         <span class="sd-shell-np__pause" hidden><%- icon("pause") %></span>
       </button>
     </div>
     <div class="sd-shell-dock__row">
-      <nav class="sd-tabbar bp-blur" id="sdTabbar" aria-label="Tabs">
-        <% tabs.forEach(function (t) { %>
-        <a class="sd-tab" href="<%= t.href %>" id="tab-btn-<%= t.key %>" data-nav-tab="<%= t.key %>" data-testid="<%= t.testid %>"<% if (activeTabKey === t.key) { %> aria-current="page"<% } %>>
-          <%- icon(t.icon, { className: filledIcon[t.icon] ? 'sd-icon--outline' : '' }) %><% if (filledIcon[t.icon]) { %><%- icon(filledIcon[t.icon], { className: 'sd-icon--filled' }) %><% } %>
-          <span><%= t.label %></span>
+      <nav class="sd-tabbar bp-blur" id="sdTabbar" aria-label="<%= t('shell.tabs') %>">
+        <% tabs.forEach(function (tab) { %>
+        <a class="sd-tab" href="<%= tab.href %>" id="tab-btn-<%= tab.key %>" data-nav-tab="<%= tab.key %>" data-testid="<%= tab.testid %>"<% if (activeTabKey === tab.key) { %> aria-current="page"<% } %>>
+          <%- icon(tab.icon, { className: filledIcon[tab.icon] ? 'sd-icon--outline' : '' }) %><% if (filledIcon[tab.icon]) { %><%- icon(filledIcon[tab.icon], { className: 'sd-icon--filled' }) %><% } %>
+          <span><%= t(tab.labelKey) %></span>
         </a>
         <% }) %>
       </nav>
-      <a class="sd-fab" href="/submit-form" id="tab-btn-singer" data-nav-tab="singer" data-testid="nav-mark"<% if (activeTabKey === 'singer') { %> aria-current="page"<% } %>><%- icon("plus", { size: 30, label: "Mark a bhajan" }) %></a>
+      <a class="sd-fab" href="/submit-form" id="tab-btn-singer" data-nav-tab="singer" data-testid="nav-mark"<% if (activeTabKey === 'singer') { %> aria-current="page"<% } %>><%- icon("plus", { size: 30, label: t('common.tab.singer') }) %></a>
     </div>
   </div>
 
@@ -210,14 +211,14 @@
     <div class="sd-sheet__grab" aria-hidden="true"></div>
     <div class="sd-sheet__head">
       <div>
-        <p class="sd-label">Now playing</p>
-        <h2 class="sd-heading" id="sdPlayerTitle">Now playing</h2>
+        <p class="sd-label"><%= t('common.player.nowPlaying') %></p>
+        <h2 class="sd-heading" id="sdPlayerTitle"><%= t('common.player.nowPlaying') %></h2>
       </div>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: t('common.close') }) %></button>
     </div>
-    <section class="sd-player-sheet__slot" id="sdPlayerLive" data-source="live" aria-label="Live stream" hidden></section>
-    <section class="sd-player-sheet__slot" id="sdPlayerSession" data-source="session" aria-label="Session recording" hidden></section>
-    <section class="sd-player-sheet__slot" id="sdPlayerTanpura" data-source="tanpura" aria-label="Tanpura" hidden>
+    <section class="sd-player-sheet__slot" id="sdPlayerLive" data-source="live" aria-label="<%= t('common.player.live') %>" hidden></section>
+    <section class="sd-player-sheet__slot" id="sdPlayerSession" data-source="session" aria-label="<%= t('common.player.session') %>" hidden></section>
+    <section class="sd-player-sheet__slot" id="sdPlayerTanpura" data-source="tanpura" aria-label="<%= t('common.player.tanpura') %>" hidden>
       <%- include('partials/sd-tanpura') %>
     </section>
   </dialog>
@@ -264,20 +265,21 @@
   <script src="/js/ui/shell-boot.js?v=1"></script>
 
   <!-- The frame's behaviour, then the persistent engines, then the router (last: it boots the first page) -->
-  <script src="/js/ui/ui.js?v=3"></script>
-  <script src="/js/ui/veil.js?v=1"></script>
+  <script src="/js/ui/ui.js?v=4"></script>
+  <script src="/js/ui/veil.js?v=2"></script>
   <script src="/js/ui/prompts.js?v=3"></script>
+  <script src="/js/ui/language.js?v=1"></script>
   <script src="/js/haptics.js?v=6.6"></script>
   <script src="/js/tanpura.js?v=6.11"></script>
   <script src="/js/ui/tanpura-player.js?v=2"></script>
   <script src="/js/session-audio-player.js?v=6.8"></script>
   <script src="/js/live-stream-player.js?v=1.4"></script>
-  <script src="/js/ui/now-playing.js?v=3"></script>
+  <script src="/js/ui/now-playing.js?v=4"></script>
   <script src="/js/script.js?v=6.26"></script>
   <script src="/js/native-ui.js?v=6.11"></script>
-  <script src="/js/pwa.js?v=6.11"></script>
-  <script src="/js/notifications.js?v=6.21"></script>
-  <script src="/js/app-shell-router.js?v=6.27"></script>
+  <script src="/js/pwa.js?v=6.12"></script>
+  <script src="/js/notifications.js?v=6.22"></script>
+  <script src="/js/app-shell-router.js?v=6.28"></script>
 </body>
 
 </html>

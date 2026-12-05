@@ -24,6 +24,11 @@ function applyLanguageLocals(req, res, locale) {
   res.locals.userLocale = own.lang;
   res.locals.locale = tr.lang;
   res.locals.t = tr.t;
+  res.locals.tRich = tr.rich;
+  // A phrase in a given language (the language prompt speaks all three at once).
+  res.locals.tIn = (lang, key, params) => i18n.t(lang, key, params);
+  // Where the switch's plain form comes back to.
+  res.locals.languageNext = req.method === "GET" ? req.originalUrl : "/";
   res.locals.i18n = tr;
   res.locals.languages = i18n.languages();
   res.locals.i18nScript = i18n.clientScript(tr.lang).url;

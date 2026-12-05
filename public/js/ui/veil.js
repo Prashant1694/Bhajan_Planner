@@ -23,11 +23,19 @@
   var KEY = "bp_veil"; // sessionStorage: the page being left showed the veil (read by theme-init.js)
   var root = document.documentElement;
 
+  // "Om Sri Sai Ram" in the page's language (multilingual module), as text.
+  function om() {
+    var words = window.BPI18n ? window.BPI18n.t("common.omSriSaiRam") : "Om Sri Sai Ram";
+    return String(words).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
   function markup(full) {
     return (
       '<div class="sd-veil__stage"><div class="sd-veil__mark"><span class="sd-veil__glow"></span>' +
       '<span class="sd-veil__halo"></span><span class="sd-veil__disc"><img src="/images/logo.png" alt="" width="62" height="62"></span></div>' +
-      (full ? '<p class="sd-veil__om">Om Sri Sai Ram</p><p class="sd-veil__name">Bhajan Planner</p>' : "") +
+      (full ? '<p class="sd-veil__om">' + om() + '</p><p class="sd-veil__name">Bhajan Planner</p>' : "") +
       "</div>"
     );
   }

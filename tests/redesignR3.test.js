@@ -215,8 +215,9 @@ test("R3.4: the offline page: the app's own sheets (kept by the service worker),
   assert.doesNotMatch(html, /\son[a-z]+=/, "no inline handlers");
   assert.doesNotMatch(html, /<script>/, "no inline script");
   assert.match(html, /<body class="sd-root">/);
-  assert.match(html, /<h1 class="sd-title-3">You are offline<\/h1>/);
-  assert.match(html, /<a class="sd-btn sd-btn--primary" href="">Try again<\/a>/);
+  // Its words in English, Hindi and Gujarati: the one the device chose shows (multilingual module L1).
+  assert.match(html, /<h1 class="sd-title-3"><span data-l="en">You are offline<\/span><span data-l="hi" lang="hi">[^<]+<\/span><span data-l="gu" lang="gu">[^<]+<\/span><\/h1>/);
+  assert.match(html, /<a class="sd-btn sd-btn--primary" href=""><span data-l="en">Try again<\/span>/);
   const sw = fs.readFileSync(path.join(__dirname, "..", "public", "sw.js"), "utf8");
   const kept = new Set([...sw.matchAll(/"(\/[^"?]+)(?:\?v=[^"]*)?"/g)].map((m) => m[1]));
   const used = [...html.matchAll(/(?:href|src)="(\/(?:css|js)\/[^"]+)"/g)].map((m) => m[1]);

@@ -154,7 +154,7 @@ test("Route Audit: /singers and /singer-dictionary safely redirect without 404/5
 
     // The tabs, the Mark button, the rail and the brand carry data-nav-tab / data-nav-route (no inline handlers).
     const shellTemplate = fs.readFileSync(path.join(__dirname, "../views/app-shell.ejs"), "utf8");
-    assert.ok(shellTemplate.includes("data-nav-tab=\"<%= t.key %>\""));
+    assert.ok(shellTemplate.includes("data-nav-tab=\"<%= tab.key %>\""));
     assert.ok(shellTemplate.includes("data-nav-tab=\"singer\""));
     assert.ok(shellTemplate.includes("data-nav-route=\"/database\""));
     assert.doesNotMatch(shellTemplate, /\son(click|change|input|submit)=/);

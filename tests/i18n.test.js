@@ -8,10 +8,10 @@ const request = require("supertest");
 const { setupTestDb } = require("./setup");
 const core = require("../public/js/ui/i18n");
 const i18n = require("../services/i18n");
-const { usedKeys, ROOT } = require("./helpers/i18nScan");
+const { usedKeys, mentionedKeys, ROOT } = require("./helpers/i18nScan");
 
 // Keys the code builds at run time (so no literal t("...") names them): their prefixes.
-const DYNAMIC_PREFIXES = ["term."];
+const DYNAMIC_PREFIXES = ["term.", "common.gender.", "error.4", "error.5"];
 // A Hindi or Gujarati phrase may equal the English one only when it has no Latin words in it (a number, a sign) or
 // its key is listed here (a name that stays as it is).
 const SAME_AS_ENGLISH = new Set([]);
@@ -142,6 +142,7 @@ test("i18n L0: every key the code names exists, and a page script only names key
 test("i18n L0: no key in the files is unused", () => {
   const en = readLocale("en");
   const used = new Set(usedKeys().map((u) => u.key));
+  for (const key of mentionedKeys(new Set(Object.keys(en).map((k) => k.split(".")[0])))) used.add(key);
   const unused = Object.keys(en).filter((key) => {
     const base = key.replace(/\.(one|other)$/, "");
     if (used.has(key) || used.has(base)) return false;

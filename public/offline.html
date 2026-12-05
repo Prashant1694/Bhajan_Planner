@@ -1,15 +1,16 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lang-from-cookie>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f7f3fe">
-  <title>Offline · Bhajan Planner</title>
+  <title>Offline · ऑफ़लाइन · ઑફલાઇન · Bhajan Planner</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/images/icons/icon-192x192.png">
   <!-- The page the service worker shows when a page cannot load (redesign R3.4), on the app's own theme script and
        style sheets. The worker keeps them; they are named here without a version, so the kept copy of any version
-       answers. No inline script, handler or style: "Try again" is a link to this same address. -->
+       answers. No inline script, handler or style: "Try again" is a link to this same address. Its words are here in
+       English, Hindi and Gujarati (data-l); the theme script shows the device's language (multilingual module). -->
   <script src="/js/ui/theme-init.js"></script>
   <link rel="stylesheet" href="/css/sandhya/fonts.css">
   <link rel="stylesheet" href="/css/sandhya/tokens.css">
@@ -23,12 +24,12 @@
       <span class="sd-empty__icon" aria-hidden="true">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><line x1="2" y1="2" x2="22" y2="22"></line><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path><path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></svg>
       </span>
-      <h1 class="sd-title-3">You are offline</h1>
-      <p class="sd-state__message">This page needs the internet. Check the connection, then try again.</p>
+      <h1 class="sd-title-3"><span data-l="en">You are offline</span><span data-l="hi" lang="hi">आप ऑफ़लाइन हैं</span><span data-l="gu" lang="gu">આપ ઑફલાઇન છો</span></h1>
+      <p class="sd-state__message"><span data-l="en">This page needs the internet. Check the connection, then try again.</span><span data-l="hi" lang="hi">इस पेज के लिए इंटरनेट चाहिए। कनेक्शन देखें, फिर से कोशिश करें।</span><span data-l="gu" lang="gu">આ પેજ માટે ઇન્ટરનેટ જોઈએ. કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.</span></p>
       <div class="sd-state__actions">
-        <a class="sd-btn sd-btn--primary" href="">Try again</a>
+        <a class="sd-btn sd-btn--primary" href=""><span data-l="en">Try again</span><span data-l="hi" lang="hi">फिर से कोशिश करें</span><span data-l="gu" lang="gu">ફરી પ્રયાસ કરો</span></a>
       </div>
-      <p class="sd-caption">Sai Ram</p>
+      <p class="sd-caption"><span data-l="en">Sai Ram</span><span data-l="hi" lang="hi">साई राम</span><span data-l="gu" lang="gu">સાઈ રામ</span></p>
     </div>
   </main>
 </body>

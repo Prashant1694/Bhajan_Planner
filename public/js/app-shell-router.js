@@ -22,14 +22,18 @@
     hub: "/singer/hub"
   };
 
+  // The page's language (multilingual module): public/js/ui/i18n.js, loaded in <head> before any page script.
+  const i18n = window.BPI18n || { t: (key) => key };
+
   // The app bar's title for each tab (redesign R1.2: it takes the organisation's place once a page scrolls).
   const TAB_LABELS = {
-    home: "Home",
-    bank: "Songbook",
-    singer: "Mark a bhajan",
-    plan: "Live Plan",
-    hub: "My Hub"
+    home: i18n.t("common.tab.home"),
+    bank: i18n.t("common.tab.bank"),
+    singer: i18n.t("common.tab.singer"),
+    plan: i18n.t("common.tab.plan"),
+    hub: i18n.t("common.tab.hub")
   };
+  const DETAILS = i18n.t("common.details");
 
   const GLOBAL_SHELL_SCRIPTS = new Set([
     "ui.js",
@@ -403,7 +407,7 @@
 
     const headerTitle = document.getElementById("headerPageTitle");
     if (headerTitle) {
-      headerTitle.textContent = TAB_LABELS[activeTab] || "Home";
+      headerTitle.textContent = TAB_LABELS[activeTab] || TAB_LABELS.home;
     }
   }
 
@@ -413,8 +417,8 @@
   }
 
   function cleanDetailHeaderTitle(rawTitle) {
-    if (!rawTitle) return "Details";
-    return rawTitle.replace(/\s*\|\s*Bhajan Planner.*$/i, "").trim() || "Details";
+    if (!rawTitle) return DETAILS;
+    return rawTitle.replace(/\s*\|\s*Bhajan Planner.*$/i, "").trim() || DETAILS;
   }
 
   function applyReportDots() {
@@ -586,7 +590,7 @@
     if (audioPlaying()) {
       if (!updateToastShown) {
         updateToastShown = true;
-        showShellToast("A new version of the app is ready. It opens when the audio stops.");
+        showShellToast(i18n.t("js.shell.updateReady"));
       }
       return false;
     }
@@ -598,7 +602,7 @@
   // One toast place for the whole app (public/js/ui/ui.js, redesign R1.4).
   function showShellToast(message, onRetry) {
     if (!window.BPUI || typeof window.BPUI.toast !== "function") return;
-    window.BPUI.toast(message, typeof onRetry === "function" ? { action: { label: "Retry", onClick: onRetry } } : { timeout: 4000 });
+    window.BPUI.toast(message, typeof onRetry === "function" ? { action: { label: i18n.t("common.retry"), onClick: onRetry } } : { timeout: 4000 });
   }
 
   // ── Placeholders and the could-not-load card (redesign R1.4) ─────────────
@@ -614,7 +618,7 @@
       hub: sk("sd-placeholder__card") + sk("sd-placeholder__line") + rows(4, "sd-placeholder__row"),
       detail: sk("sd-placeholder__title") + sk("sd-placeholder__line") + sk("sd-placeholder__line sd-placeholder__line--short") + sk("sd-placeholder__card")
     };
-    return `<div class="shell-skeleton-wrap sd-placeholder sd-chrome" aria-busy="true" aria-label="Loading">${parts[kind] || parts.detail}</div>`;
+    return `<div class="shell-skeleton-wrap sd-placeholder sd-chrome" aria-busy="true" aria-label="${i18n.t("common.loading")}">${parts[kind] || parts.detail}</div>`;
   }
 
   // In place of a page that could not be loaded, with Retry (data-action: no inline handler, R1.7).
@@ -622,7 +626,7 @@
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
     return `<div class="shell-offline-state sd-shell-offline sd-chrome"><div class="sd-card sd-empty">` +
       `<p class="sd-subheading">${esc(title)}</p><p class="sd-meta">${esc(text)}</p>` +
-      `<button type="button" class="sd-btn sd-btn--primary sd-btn--sm" data-action="shell-refresh">Retry</button></div></div>`;
+      `<button type="button" class="sd-btn sd-btn--primary sd-btn--sm" data-action="shell-refresh">${esc(i18n.t("common.retry"))}</button></div></div>`;
   }
 
   // The page cache only speeds up going back to a page: anything that may have changed what pages show
@@ -742,17 +746,17 @@
       if (noPage || (!res.ok && showsPage && bypassCache)) {
         if (noPage) lastLoadFailed = true;
         const why = failure && failure.name === "TimeoutError"
-          ? "The page is taking too long to load."
-          : noPage ? "You appear to be offline." : "Could not refresh this page.";
+          ? i18n.t("js.shell.slow")
+          : noPage ? i18n.t("js.shell.offline") : i18n.t("js.shell.noRefresh");
         const retry = bypassCache ? () => refreshCurrent() : () => navigate(url);
         if (showsPage) {
-          showShellToast(`${why} The page shows what it had.`, retry);
+          showShellToast(i18n.t("js.shell.keptPage", { why }), retry);
           return null;
         }
         // Nothing to keep: a copy of this page from earlier in this visit, however old, before the Offline card.
         const earlier = opts.method === "GET" ? fragmentCache.get(reqKey) : null;
         if (earlier && noPage) {
-          showShellToast(`${why} This is the page as it was earlier.`, retry);
+          showShellToast(i18n.t("js.shell.earlierPage", { why }), retry);
           return mountEarlierCopy(earlier, container, abortSignal);
         }
         if (failure) throw failure;
@@ -762,15 +766,15 @@
       if (okAnswer) lastLoadFailed = false;
 
       if (res.status === 503) {
-        let offlineMsg = "You appear to be offline. Please check your connection and try again.";
+        let offlineMsg = i18n.t("js.shell.offlineLong");
         try {
           const data = await res.json();
           if (data && data.message) offlineMsg = data.message;
         } catch (_) {}
-        container.innerHTML = offlineCardHtml("You are offline", offlineMsg);
+        container.innerHTML = offlineCardHtml(i18n.t("common.offline.title"), offlineMsg);
         return {
           resolvedUrl: url,
-          pageTitle: "Offline | Bhajan Planner"
+          pageTitle: i18n.t("js.shell.offlineTitle")
         };
       }
 
@@ -979,7 +983,7 @@
   function setDetailTitle(text, loading) {
     const titleEl = document.getElementById("shellDetailTitle");
     if (!titleEl) return;
-    titleEl.textContent = cleanDetailHeaderTitle(text || "Details");
+    titleEl.textContent = cleanDetailHeaderTitle(text || DETAILS);
     titleEl.classList.toggle("is-loading", Boolean(loading));
   }
 
@@ -1109,7 +1113,7 @@
 
     // Fast Path: Instant 0ms memory render if cached
     if (cached && !opts.forceReload && !alreadyShowingSame) {
-      openDetailSheetDom(cached.pageTitle || "Details");
+      openDetailSheetDom(cached.pageTitle || DETAILS);
       body.innerHTML = cached.html;
       delete body.dataset.interacted;
       if (cached.pageCss) ensureStylesheet(cached.pageCss);
@@ -1118,7 +1122,7 @@
       if (navToken !== detailNavSeq) return;
 
       currentDetailUrl = cached.resolvedUrl || normUrl;
-      currentDetailTitle = cached.pageTitle || "Details";
+      currentDetailTitle = cached.pageTitle || DETAILS;
 
       setDetailTitle(currentDetailTitle, false);
       updateDocumentTitle(currentDetailTitle);
@@ -1148,10 +1152,10 @@
 
     currentDetailUrl = normUrl;
     if (!alreadyShowingSame) {
-      currentDetailTitle = opts.title || "Loading…";
+      currentDetailTitle = opts.title || i18n.t("common.loading");
     }
     // The title says what is coming (the link's own words) while it loads.
-    openDetailSheetDom(alreadyShowingSame ? currentDetailTitle : opts.title || "Loading…", !alreadyShowingSame);
+    openDetailSheetDom(alreadyShowingSame ? currentDetailTitle : opts.title || i18n.t("common.loading"), !alreadyShowingSame);
     syncNavIndicators(activeTab);
 
     if (!alreadyShowingSame) {
@@ -1208,8 +1212,8 @@
         finishProgress();
         if (err && err.name === "AbortError") return;
         console.error("[AppShell] Detail fetch error:", err);
-        setDetailTitle("Could not load", false);
-        body.innerHTML = offlineCardHtml("This page could not be loaded", "Check the connection and try again.");
+        setDetailTitle(i18n.t("js.shell.couldNotLoad"), false);
+        body.innerHTML = offlineCardHtml(i18n.t("js.shell.notLoaded"), i18n.t("common.checkConnection"));
       } finally {
         veilEnd(veil);
       }
@@ -1398,9 +1402,9 @@
       if (err && err.name === "AbortError") return;
       console.error("[AppShell] Pane fetch error:", err);
       if (paneState[tabKey].loaded) {
-        showShellToast("Could not reach the server. The page shows what it had.", () => refreshCurrent());
+        showShellToast(i18n.t("js.shell.noServer"), () => refreshCurrent());
       } else {
-        pane.innerHTML = offlineCardHtml("This page could not be loaded", "Check the connection and try again.");
+        pane.innerHTML = offlineCardHtml(i18n.t("js.shell.notLoaded"), i18n.t("common.checkConnection"));
       }
     } finally {
       veilEnd(veil);
@@ -1802,7 +1806,7 @@
     if (avatar) {
       const signedIn = Boolean(singer && singer.name);
       avatar.setAttribute("href", signedIn ? "/singer/hub" : "/singer/login");
-      avatar.setAttribute("aria-label", signedIn ? `My Hub, ${singer.name}` : "Sign in");
+      avatar.setAttribute("aria-label", signedIn ? i18n.t("common.avatar.hub", { name: singer.name }) : i18n.t("common.signIn"));
       if (signedIn) avatar.setAttribute("data-nav-tab", "hub");
       else avatar.removeAttribute("data-nav-tab");
       const mark = document.getElementById("shellSingerPillInitial");
@@ -2016,7 +2020,7 @@
         if (form.isConnected) {
           if (submitBtn) submitBtn.disabled = false;
           delete form.dataset.submitting;
-          showShellToast("Your form could not be sent. Check the connection and send it again.");
+          showShellToast(i18n.t("js.shell.formFailed"));
         }
       });
     }
@@ -2206,7 +2210,7 @@
     const sheet = getDetailSheetEl();
     if (!pane || !body || !sheet) return false;
     const fragRoot = pane.querySelector(".shell-fragment-root");
-    const pageTitle = (fragRoot && fragRoot.getAttribute("data-page-title")) || document.title || "Details";
+    const pageTitle = (fragRoot && fragRoot.getAttribute("data-page-title")) || document.title || DETAILS;
     const csrfToken = fragRoot && fragRoot.getAttribute("data-csrf-token");
     if (csrfToken) setCsrfToken(csrfToken);
 

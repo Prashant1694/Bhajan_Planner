@@ -107,6 +107,7 @@ async function newPage(browser, viewport) {
       localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
       localStorage.setItem("pwa-install-dismissed", String(Date.now()));
       localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+      localStorage.setItem("bp_language_asked", "1");
     } catch (_) {}
     window.__e2eCsp = [];
     document.addEventListener("securitypolicyviolation", (e) => {
@@ -1409,6 +1410,82 @@ async function launchScreen(browser) {
   }
 }
 
+// ---------------------------------------------------------------- languages
+// Multilingual module L1: on a device that never chose, Home asks once, in all three languages; a tap on हिन्दी opens
+// the app again in Hindi and it does not ask again; the sign-in page's switch puts it back at a tap (its own button
+// is hidden: the script switches). In a browser profile of its own, so the other pages stay in English.
+async function languageChecks(browser) {
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await E.skipLaunchScreen(page);
+    await page.setViewport(MOBILE);
+    await page.setUserAgent(MOBILE_UA);
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
+        localStorage.setItem("pwa-install-dismissed", String(Date.now()));
+        localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+      } catch (_) {}
+    });
+    const openDialogs = () => page.evaluate(() => [...document.querySelectorAll("dialog[open]")].map((d) => d.dataset.testid || d.id));
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    const asked = await page
+      .waitForFunction(() => {
+        const d = document.querySelector('[data-testid="prompt-language"]');
+        return Boolean(d && d.open);
+      }, { timeout: 8000 })
+      .then(() => true, () => false);
+    const first = {
+      open: await openDialogs(),
+      focus: await page.evaluate(() => document.activeElement && document.activeElement.id),
+      titles: await page.evaluate(() => [...document.querySelectorAll("#langPromptTitle [lang]")].map((s) => s.lang).join())
+    };
+    if (asked) {
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30000 }).catch(() => null), page.click(tid("prompt-language", ' button[value="hi"]'))]);
+    }
+    await sleep(1500);
+    const hindi = await page.evaluate(() => ({
+      lang: document.documentElement.lang,
+      cookie: /(?:^|; )bp_lang=hi(?:;|$)/.test(document.cookie),
+      asked: localStorage.getItem("bp_language_asked"),
+      tab: (document.querySelector('[data-testid="nav-songbook"]') || {}).textContent || ""
+    }));
+    const again = await openDialogs();
+    record(
+      "languages",
+      "Home asks for the language once, in all three; a tap on हिन्दी opens the app in Hindi for good",
+      asked && first.open.join() === "prompt-language" && first.focus === "langPromptTitle" && first.titles === "en,hi,gu" &&
+        hindi.lang === "hi" && hindi.cookie && hindi.asked === "1" && /भजनावली/.test(hindi.tab) && again.length === 0,
+      { asked, first, hindi, again }
+    );
+
+    await page.goto(E.BASE + "/singer/login", { waitUntil: "load", timeout: 60000 });
+    const card = await page.evaluate(() => {
+      const form = document.querySelector('[data-testid="language-switch-card"]');
+      const go = form && form.querySelector("[data-lang-go]");
+      const hi = form && form.querySelector('input[value="hi"]');
+      return { lang: document.documentElement.lang, form: Boolean(form), checked: Boolean(hi && hi.checked), button: go ? getComputedStyle(go).display : null };
+    });
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "load", timeout: 30000 }).catch(() => null),
+      page.click(tid("language-switch-card", ' label[lang="en"]'))
+    ]);
+    await sleep(500);
+    const english = await page.evaluate(() => ({ lang: document.documentElement.lang, cookie: /(?:^|; )bp_lang=en(?:;|$)/.test(document.cookie), title: document.title }));
+    record(
+      "languages",
+      "the sign-in page's switch shows Hindi chosen and puts the app back in English at a tap",
+      card.lang === "hi" && card.form && card.checked && card.button === "none" && english.lang === "en" && english.cookie && /Sign in/.test(english.title),
+      { card, english }
+    );
+  } catch (err) {
+    record("languages", "the language checks ran", false, String((err && err.message) || err).slice(0, 300));
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- welcome
 // Redesign R2.1: a singer signs in on the welcome screen with the PIN pad, in a browser profile of its own (the
 // other pages share a signed-in session). A wrong PIN first: the pad empties and says why; then the right one.
@@ -1424,6 +1501,7 @@ async function welcomeScreen(browser, data) {
         localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
         localStorage.setItem("pwa-install-dismissed", String(Date.now()));
         localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+        localStorage.setItem("bp_language_asked", "1");
       } catch (_) {}
     });
     await page.goto(E.BASE + "/singer/login", { waitUntil: "load", timeout: 60000 });
@@ -1625,6 +1703,7 @@ async function promptChecks(browser) {
         .evaluate(() => {
           localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
           localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+          localStorage.setItem("bp_language_asked", "1");
         })
         .catch(() => {});
     }
@@ -1788,6 +1867,7 @@ async function designGuide(browser) {
     await designGuide(browser);
     await dockChecks(browser);
     await promptChecks(browser);
+    await languageChecks(browser);
     await welcomeScreen(browser, data);
     await homeChecks(browser);
     await launchScreen(browser);

@@ -4,23 +4,26 @@
   // confirmation, the trusted device, lockouts in services/singerPinService.js).
   const uid = 'sl_' + Math.random().toString(36).slice(2, 9);
   const padKeys = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"]];
+  // A singer's gender beside the name, in the page's language (as stored when it is not one the files know).
+  const genderLabel = (g) => (i18n.has('common.gender.' + String(g).toLowerCase()) ? t('common.gender.' + String(g).toLowerCase()) : g);
 %>
 <div class="sd-chrome sd-page sd-signin" data-singer-login-root id="<%= uid %>_root">
 
   <section class="sd-sky sd-signin__hero" aria-labelledby="<%= uid %>_title">
     <div class="sd-signin__hero-text">
-      <p class="sd-om sd-sky__accent">Om Sri Sai Ram</p>
+      <p class="sd-om sd-sky__accent"><%= t('common.omSriSaiRam') %></p>
       <h1 class="sd-title-1" id="<%= uid %>_title">Bhajan Planner</h1>
-      <p class="sd-signin__org">Sri Sathya Sai Seva Organisation, Gandhinagar</p>
+      <p class="sd-signin__org"><%= t('common.orgName') %></p>
     </div>
     <%- include('partials/sd-hero-art', { heroClass: 'sd-signin__art', heroSizes: '(min-width: 600px) 300px, 66vw', heroEager: true }) %>
   </section>
 
   <div class="sd-card sd-signin__card">
-    <h2 class="sd-heading sd-signin__greeting" data-role="greeting">Sai Ram! Welcome</h2>
+    <%- include('partials/language-switch', { switchPlace: 'card', testid: 'language-switch-card' }) %>
+    <h2 class="sd-heading sd-signin__greeting" data-role="greeting"><%= t('js.signin.welcome') %></h2>
 
     <% if (isExpired) { %>
-      <p class="sd-signin__note" role="status"><%- icon("clock", { size: 18 }) %><span>It has been 90 days since you last typed your PIN on this device. Please type it again.</span></p>
+      <p class="sd-signin__note" role="status"><%- icon("clock", { size: 18 }) %><span><%= t('signin.expired') %></span></p>
     <% } %>
 
     <p class="sd-signin__alert" id="<%= uid %>_alertBox" data-role="login-alert-box" data-testid="signin-alert" role="alert" hidden></p>
@@ -33,62 +36,62 @@
         <span class="sd-avatar sd-tone-other" data-role="known-initial" aria-hidden="true"></span>
         <div class="sd-signin__who-text">
           <p class="sd-subheading" data-role="known-name"></p>
-          <p class="sd-meta">Singer</p>
+          <p class="sd-meta"><%= t('signin.singer') %></p>
         </div>
-        <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-role="not-you">Not you?</button>
+        <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-role="not-you"><%= t('signin.notYou') %></button>
       </div>
 
       <div class="sd-field" data-role="name-field">
-        <label class="sd-field__label" for="<%= uid %>_singerSelect">Your name</label>
+        <label class="sd-field__label" for="<%= uid %>_singerSelect"><%= t('common.yourName') %></label>
         <div class="sd-select-wrap">
           <select class="sd-select" id="<%= uid %>_singerSelect" data-role="singer-select" data-testid="signin-name" required>
-            <option value="">Choose your name</option>
+            <option value=""><%= t('common.chooseName') %></option>
             <% singers.forEach(function (s) { %>
-            <option value="<%= s.id %>" data-gender="<%= s.gender || '' %>"><%= s.name %><%= s.gender ? ` (${s.gender})` : '' %></option>
+            <option value="<%= s.id %>" data-gender="<%= s.gender || '' %>"><%= s.name %><%= s.gender ? ` (${genderLabel(s.gender)})` : '' %></option>
             <% }); %>
           </select>
           <%- icon("chevron-down", { size: 18 }) %>
         </div>
-        <p class="sd-field__hint">As the coordinators listed it.</p>
+        <p class="sd-field__hint"><%= t('signin.nameHint') %></p>
       </div>
 
       <div class="sd-signin__pinpart" id="<%= uid %>_pinSection" data-role="pin-section" hidden>
         <div class="sd-signin__pinhead">
-          <p class="sd-subheading" id="<%= uid %>_pinTitle" data-role="pin-title">Your 4-digit PIN</p>
-          <p class="sd-meta" id="<%= uid %>_pinSubtitle" data-role="pin-subtitle">Type your PIN.</p>
+          <p class="sd-subheading" id="<%= uid %>_pinTitle" data-role="pin-title"><%= t('common.pin.label') %></p>
+          <p class="sd-meta" id="<%= uid %>_pinSubtitle" data-role="pin-subtitle"><%= t('js.signin.typePin') %></p>
         </div>
 
         <!-- First sign-in only: the one-time setup code from a coordinator -->
         <div class="sd-field" id="<%= uid %>_setupGroup" data-role="setup-group" hidden>
-          <label class="sd-field__label" for="<%= uid %>_setupCode">Setup code from your coordinator</label>
+          <label class="sd-field__label" for="<%= uid %>_setupCode"><%= t('signin.setupLabel') %></label>
           <input class="sd-input sd-signin__code" type="text" id="<%= uid %>_setupCode" data-role="setup-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">
-          <p class="sd-field__hint">A coordinator gives each singer this code once, so that nobody else can make a PIN for your name.</p>
+          <p class="sd-field__hint"><%= t('signin.setupHint') %></p>
         </div>
 
         <div class="sd-signin__pin" data-pin data-length="4" data-role="pin-box" data-testid="signin-pad" tabindex="-1" aria-labelledby="<%= uid %>_pinTitle" aria-describedby="<%= uid %>_pinSubtitle">
           <input type="hidden" id="<%= uid %>_singerPin" data-pin-value data-role="singer-pin" value="">
           <div class="sd-pin" aria-hidden="true"><span class="sd-pin__dot"></span><span class="sd-pin__dot"></span><span class="sd-pin__dot"></span><span class="sd-pin__dot"></span></div>
           <p class="sd-visually-hidden" aria-live="polite" data-pin-status></p>
-          <div class="sd-pad" role="group" aria-label="PIN pad">
+          <div class="sd-pad" role="group" aria-label="<%= t('signin.pad') %>">
             <% padKeys.forEach(function (k) { %>
             <button type="button" class="sd-pad__key" data-digit="<%= k[0] %>"><span class="sd-pad__digit"><%= k[0] %></span><span class="sd-pad__letters" aria-hidden="true"><%= k[1] %></span></button>
             <% }); %>
             <span aria-hidden="true"></span>
             <button type="button" class="sd-pad__key" data-digit="0"><span class="sd-pad__digit">0</span><span class="sd-pad__letters" aria-hidden="true"></span></button>
-            <button type="button" class="sd-pad__key sd-pad__key--ghost" data-pin-back><%- icon("chevron-left", { label: "Delete the last number" }) %></button>
+            <button type="button" class="sd-pad__key sd-pad__key--ghost" data-pin-back><%- icon("chevron-left", { label: t('signin.padBack') }) %></button>
           </div>
         </div>
 
-        <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm sd-signin__toggle" data-role="setup-toggle">First time here? I have a setup code</button>
-        <p class="sd-caption sd-signin__trust"><%- icon("shield", { size: 16 }) %><span>You stay signed in on this device for 90 days.</span></p>
+        <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm sd-signin__toggle" data-role="setup-toggle"><%= t('js.signin.haveCode') %></button>
+        <p class="sd-caption sd-signin__trust"><%- icon("shield", { size: 16 }) %><span><%= t('signin.trust') %></span></p>
       </div>
 
-      <button type="submit" class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" id="<%= uid %>_submitBtn" data-role="login-submit-btn" disabled>Choose your name to continue</button>
+      <button type="submit" class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" id="<%= uid %>_submitBtn" data-role="login-submit-btn" disabled><%= t('js.signin.chooseToContinue') %></button>
     </form>
 
-    <p class="sd-caption sd-signin__help">Forgot your PIN, need a setup code, or cannot find your name? Ask a bhajan coordinator: they can give you a new setup code.</p>
+    <p class="sd-caption sd-signin__help"><%= t('signin.help') %></p>
   </div>
 </div>
 
 <%# The sign-in's behaviour: public/js/singer-login.js (no inline script, redesign R6.1). %>
-<script src="/js/singer-login.js?v=1"></script>
+<script src="/js/singer-login.js?v=2"></script>

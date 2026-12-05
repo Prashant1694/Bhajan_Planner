@@ -1,30 +1,55 @@
 <%
-  // The app shell's three prompts (redesign R1.5), as sheets: install the app, reminders on this phone, and what is
-  // new. One a session at most, only on Home (BPInterstitial in public/js/ui/prompts.js), never over each other.
+  // The app shell's prompts (redesign R1.5), as sheets: the language (multilingual module L1: public/js/ui/language.js),
+  // install the app, reminders on this phone, and what is new. One a session at most, only on Home (BPInterstitial in
+  // public/js/ui/prompts.js), never over each other.
   // Each one's heading takes focus when it opens (autofocus), so a screen reader starts there and no button is
   // picked out for someone who did not ask for the prompt.
   // They keep the ids pwa.js and notifications.js work with. Of the old ones, only the install banner stays, on the
   // pages opened on their own (views/layouts/main.ejs; the rest went with the old sheets, redesign R6.2).
   const promptPwa = locals.pwaMeta || locals.pwa || {};
+  // The language prompt speaks all three languages at once: it is for someone who may not read the page's one.
+  const promptLangs = (locals.languages || []).map(function (l) { return l.code; });
 %>
+<!-- The language: once on each device that has never chosen one -->
+<dialog class="sd-sheet sd-chrome sd-prompt" id="langPromptOverlay" aria-labelledby="langPromptTitle" data-testid="prompt-language">
+  <div class="sd-sheet__grab" aria-hidden="true"></div>
+  <div class="sd-prompt__head">
+    <span class="sd-tile-icon sd-tile-icon--lg sd-tone-sai"><%- icon("globe", { size: 28 }) %></span>
+    <h2 class="sd-title-3 sd-lang-prompt__title" id="langPromptTitle" tabindex="-1" autofocus>
+      <% promptLangs.forEach(function (code) { %><span lang="<%= code %>"><%= tIn(code, 'prompt.language.title') %></span><% }) %>
+    </h2>
+  </div>
+  <form class="sd-lang-prompt__choices" method="post" action="/language" data-no-shell="1" data-language-choose>
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+    <input type="hidden" name="next" value="/">
+    <% (locals.languages || []).forEach(function (l) { %>
+    <button type="submit" class="sd-lang-prompt__choice" name="lang" value="<%= l.code %>" lang="<%= l.code %>" data-testid="prompt-language-<%= l.code %>"<% if (l.code === locals.locale) { %> aria-current="true"<% } %>>
+      <span class="sd-lang-prompt__name"><%= l.name %></span>
+      <span class="sd-lang-prompt__sample"><%= tIn(l.code, 'prompt.language.sample') %></span>
+    </button>
+    <% }) %>
+  </form>
+  <p class="sd-caption sd-prompt__foot"><%= t('prompt.language.foot') %></p>
+</dialog>
+
 <!-- Install the app -->
 <dialog class="sd-sheet sd-chrome sd-prompt" id="pwaInstallOverlay" aria-labelledby="pwaInstallTitle" data-testid="prompt-install">
   <div class="sd-sheet__grab" aria-hidden="true"></div>
   <div class="sd-prompt__head">
     <img class="sd-prompt__appicon" src="<%= promptPwa.icon192Path || '/images/icons/icon-192x192.png' %>" alt="" width="64" height="64">
-    <h2 class="sd-title-3" id="pwaInstallTitle" tabindex="-1" autofocus>Add <%= promptPwa.appName || 'Bhajan Planner' %> to your home screen</h2>
-    <p class="sd-meta">It opens like an app, in one tap.</p>
+    <h2 class="sd-title-3" id="pwaInstallTitle" tabindex="-1" autofocus><%= t('prompt.install.title', { app: promptPwa.appName || 'Bhajan Planner' }) %></h2>
+    <p class="sd-meta"><%= t('prompt.install.lead') %></p>
   </div>
   <ul class="sd-prompt__points" role="list">
-    <li><%- icon("home") %><span>On your home screen, beside your other apps</span></li>
-    <li><%- icon("sparkle") %><span>Opens quicker, on the whole screen</span></li>
-    <li><%- icon("plan") %><span>The Live Plan and the Songbook open even without a connection</span></li>
+    <li><%- icon("home") %><span><%= t('prompt.install.point1') %></span></li>
+    <li><%- icon("sparkle") %><span><%= t('prompt.install.point2') %></span></li>
+    <li><%- icon("plan") %><span><%= t('prompt.install.point3') %></span></li>
   </ul>
-  <p class="sd-meta sd-prompt__how" id="pwaIosInstructions" hidden>On iPhone or iPad: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>
-  <p class="sd-meta sd-prompt__how" id="pwaManualInstructions" hidden><span id="pwaManualInstructionsText">Open your browser's menu (&vellip;) and choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</span></p>
+  <p class="sd-meta sd-prompt__how" id="pwaIosInstructions" hidden><%- tRich('common.install.ios') %></p>
+  <p class="sd-meta sd-prompt__how" id="pwaManualInstructions" hidden><span id="pwaManualInstructionsText"><%- tRich('common.install.manual') %></span></p>
   <div class="sd-prompt__actions">
-    <button type="button" class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" id="pwaBtnInstall">Install</button>
-    <button type="button" class="sd-btn sd-btn--ghost sd-btn--block" id="pwaBtnDismiss">Not now</button>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" id="pwaBtnInstall"><%= t('common.install.button') %></button>
+    <button type="button" class="sd-btn sd-btn--ghost sd-btn--block" id="pwaBtnDismiss"><%= t('common.notNow') %></button>
   </div>
 </dialog>
 
@@ -33,42 +58,42 @@
   <div class="sd-sheet__grab" aria-hidden="true"></div>
   <div class="sd-prompt__head">
     <span class="sd-tile-icon sd-tile-icon--lg sd-tone-devi"><%- icon("bell", { size: 28 }) %></span>
-    <h2 class="sd-title-3" id="notifPromptTitle" tabindex="-1" autofocus>Get reminders on this phone</h2>
-    <p class="sd-meta">A short note in your phone's notifications, only when it matters to you.</p>
+    <h2 class="sd-title-3" id="notifPromptTitle" tabindex="-1" autofocus><%= t('prompt.reminders.title') %></h2>
+    <p class="sd-meta"><%= t('prompt.reminders.lead') %></p>
   </div>
   <ul class="sd-prompt__points" role="list">
-    <li><%- icon("clock") %><span><strong>Before marking closes</strong>, so you never miss Thursday</span></li>
-    <li><%- icon("users") %><span><strong>When someone marks a bhajan with you</strong> as their partner</span></li>
-    <li><%- icon("plan") %><span><strong>When the plan is ready</strong>, with your place in it</span></li>
-    <li><%- icon("megaphone") %><span><strong>News from the coordinators</strong>: practice times and notices</span></li>
+    <li><%- icon("clock") %><span><%- tRich('prompt.reminders.point1') %></span></li>
+    <li><%- icon("users") %><span><%- tRich('prompt.reminders.point2') %></span></li>
+    <li><%- icon("plan") %><span><%- tRich('prompt.reminders.point3') %></span></li>
+    <li><%- icon("megaphone") %><span><%- tRich('prompt.reminders.point4') %></span></li>
   </ul>
   <div class="sd-field">
-    <label class="sd-field__label" for="notifPromptSingerSelect">Your name</label>
+    <label class="sd-field__label" for="notifPromptSingerSelect"><%= t('common.yourName') %></label>
     <div class="sd-select-wrap">
-      <select class="sd-select" id="notifPromptSingerSelect"><option value="">Choose your name</option></select>
+      <select class="sd-select" id="notifPromptSingerSelect"><option value=""><%= t('common.chooseName') %></option></select>
       <%- icon("chevron-down", { size: 18 }) %>
     </div>
   </div>
   <div class="sd-prompt__pin" id="notifPromptPinSection" style="display:none">
     <div id="notifPromptPinNotice">
-      <p class="sd-meta" id="notifPromptPinDesc">Your 4-digit PIN keeps your name and your reminders yours.</p>
-      <p class="sd-caption" id="notifPromptPinReminder"><strong>No PIN yet?</strong> Ask a coordinator for a setup code, then create your PIN on the <a href="/singer/login">sign-in page</a>. <strong>Forgot it?</strong> A coordinator can reset it.</p>
+      <p class="sd-meta" id="notifPromptPinDesc"><%= t('prompt.reminders.pinDesc') %></p>
+      <p class="sd-caption" id="notifPromptPinReminder"><%- tRich('prompt.reminders.pinHelp', {}, { signin: '/singer/login' }) %></p>
     </div>
     <div class="sd-field">
-      <label class="sd-field__label" id="notifPromptPinLabel" for="notifPromptPinInput">Your 4-digit PIN</label>
+      <label class="sd-field__label" id="notifPromptPinLabel" for="notifPromptPinInput"><%= t('common.pin.label') %></label>
       <div class="sd-prompt__pinrow">
         <input class="sd-input" type="password" id="notifPromptPinInput" maxlength="4" pattern="[0-9]*" inputmode="numeric" autocomplete="off" aria-describedby="notifPromptPinHelp notifPromptPinError">
-        <button type="button" class="sd-btn sd-btn--sm" id="notifPromptPinToggleBtn">Show</button>
+        <button type="button" class="sd-btn sd-btn--sm" id="notifPromptPinToggleBtn"><%= t('common.show') %></button>
       </div>
-      <p class="sd-field__hint" id="notifPromptPinHelp">4 numbers</p>
+      <p class="sd-field__hint" id="notifPromptPinHelp"><%= t('common.pin.hint') %></p>
       <p class="sd-prompt__error" id="notifPromptPinError" role="alert" hidden></p>
     </div>
   </div>
   <div class="sd-prompt__actions">
-    <button type="button" class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" id="notifPromptEnableBtn" disabled>Turn on reminders</button>
-    <button type="button" class="sd-btn sd-btn--ghost sd-btn--block" id="notifPromptDismissBtn">Not now</button>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" id="notifPromptEnableBtn" disabled><%= t('prompt.reminders.enable') %></button>
+    <button type="button" class="sd-btn sd-btn--ghost sd-btn--block" id="notifPromptDismissBtn"><%= t('common.notNow') %></button>
   </div>
-  <p class="sd-caption sd-prompt__foot">You can change this any time in Notification settings.</p>
+  <p class="sd-caption sd-prompt__foot"><%= t('prompt.reminders.foot') %></p>
 </dialog>
 
 <!-- What is new -->
@@ -76,17 +101,17 @@
   <div class="sd-sheet__grab" aria-hidden="true"></div>
   <div class="sd-prompt__head">
     <span class="sd-tile-icon sd-tile-icon--lg sd-tone-sai"><%- icon("sparkle", { size: 28 }) %></span>
-    <h2 class="sd-title-3" id="whatsNewTitle" tabindex="-1" autofocus>The new Bhajan Planner</h2>
-    <p class="sd-meta">A fresh look. Your PIN, your bhajans and your history are all still here.</p>
+    <h2 class="sd-title-3" id="whatsNewTitle" tabindex="-1" autofocus><%= t('prompt.whatsNew.title') %></h2>
+    <p class="sd-meta"><%= t('prompt.whatsNew.lead') %></p>
   </div>
   <ul class="sd-prompt__points" role="list">
-    <li><%- icon("moon") %><span><strong>By day and by night.</strong> The app turns to the evening colours at sunset in Gandhinagar, and back at sunrise, by itself.</span></li>
-    <li><%- icon("mic") %><span><strong>Mark in three steps.</strong> The bhajan, then your scale on the pitch dial (tap Hear Sa), then check and mark.</span></li>
-    <li><%- icon("plan") %><span><strong>The Live Plan as it happens.</strong> Every singer's scale and key in large type, and during the session who sings now and who is next.</span></li>
-    <li><%- icon("tanpura") %><span><strong>One bar for what plays.</strong> The tanpura, the live stream or a recording: play and pause from any page.</span></li>
+    <li><%- icon("moon") %><span><%- tRich('prompt.whatsNew.point1') %></span></li>
+    <li><%- icon("mic") %><span><%- tRich('prompt.whatsNew.point2') %></span></li>
+    <li><%- icon("plan") %><span><%- tRich('prompt.whatsNew.point3') %></span></li>
+    <li><%- icon("tanpura") %><span><%- tRich('prompt.whatsNew.point4') %></span></li>
   </ul>
   <div class="sd-prompt__actions">
-    <a class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" href="/singer/hub" id="whatsNewHubBtn">Open my Hub</a>
-    <button type="button" class="sd-btn sd-btn--ghost sd-btn--block" data-action="sheet-close" id="whatsNewDismissBtn" data-testid="prompt-whats-new-ok">Got it</button>
+    <a class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" href="/singer/hub" id="whatsNewHubBtn"><%= t('prompt.whatsNew.hub') %></a>
+    <button type="button" class="sd-btn sd-btn--ghost sd-btn--block" data-action="sheet-close" id="whatsNewDismissBtn" data-testid="prompt-whats-new-ok"><%= t('common.gotIt') %></button>
   </div>
 </dialog>

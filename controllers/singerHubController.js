@@ -20,11 +20,13 @@ const {
 } = require("../services/catalogCache");
 
 const PinRules = require("../services/singerPinService");
+const i18n = require("../services/i18n");
 const { serverFailed } = require("../services/errorResponse");
 
 // The fields to save, and the answer to give, after a failed PIN (or setup code) attempt. Called inside
 // PinRules.withSingerLock with a row read inside it, so parallel attempts cannot overwrite the count.
-async function recordFailedAttempt(singer, now, trustToken) {
+// t: the phrase function of the request's language (req.t, multilingual module).
+async function recordFailedAttempt(singer, now, trustToken, t) {
   const upd = PinRules.failureUpdate(singer, now, { underAttack: PinRules.underAttack(now) });
   PinRules.noteGlobalFailure(now);
   await singer.update({
@@ -34,16 +36,29 @@ async function recordFailedAttempt(singer, now, trustToken) {
     trusted_device_hash: PinRules.trustedAfterFailure(singer.trusted_device_hash, trustToken)
   });
   if (upd.lockMinutes) {
-    return { status: 429, note: ` This name is now paused for ${upd.lockMinutes} minutes after several incorrect attempts. Ask a coordinator if you forgot your PIN.` };
+    return { status: 429, note: " " + t("signin.err.pausedNow", { minutes: upd.lockMinutes }) };
   }
-  return { status: 403, note: upd.remaining ? ` (${upd.remaining} attempt${upd.remaining === 1 ? "" : "s"} left before a pause.)` : "" };
+  return { status: 403, note: upd.remaining ? " " + t("signin.err.attemptsLeft", { count: upd.remaining }) : "" };
 }
 
-function pausedAnswer(lockedMs) {
+// A singer whose account has no language yet takes the one this device chose (multilingual module): their other
+// phones and their notifications then follow it. A language already on the account is left as it is.
+async function adoptDeviceLanguage(req, singer) {
+  try {
+    const chosen = i18n.normalizeLocale(req.cookies && req.cookies[i18n.COOKIE_NAME]);
+    if (!chosen || i18n.normalizeLocale(singer.preferred_language)) return;
+    await Singer.update({ preferred_language: chosen }, { where: { id: singer.id } });
+    invalidateSingerCache();
+  } catch (err) {
+    console.error("[language] could not keep the device's language on the account:", err.message);
+  }
+}
+
+function pausedAnswer(lockedMs, t) {
   const mins = Math.ceil(lockedMs / 60000);
   return {
     status: 429,
-    body: { error: `This name is paused for ${mins} minute${mins === 1 ? "" : "s"} after several incorrect attempts. Please wait, or ask a coordinator.` }
+    body: { error: t("signin.err.paused", { count: mins }) }
   };
 }
 
@@ -79,7 +94,7 @@ exports.showLoginPage = async (req, res) => {
     const isExpired = req.query.expired === "true";
 
     res.render("singer-login", {
-      pageTitle: "Sign in",
+      pageTitle: req.t ? req.t("common.signIn") : "Sign in",
       singers: singers.map((s) => ({
         id: s.id,
         name: s.name,
@@ -126,23 +141,22 @@ exports.checkSingerPinStatus = async (req, res) => {
  *   too easy to guess. (Anyone could once claim a name that had no PIN by choosing one.)
  */
 exports.login = async (req, res) => {
+  const t = req.t || ((key, params) => i18n.t("en", key, params));
   try {
     const { singer_id, pin, confirm_pin, setup_code, redirect } = req.body;
 
     if (!singer_id) {
-      return res.status(400).json({ error: "Please select your name from the list." });
+      return res.status(400).json({ error: t("signin.err.noName") });
     }
 
     const numericSingerId = parseInt(singer_id, 10);
     if (isNaN(numericSingerId) || numericSingerId <= 0) {
-      return res.status(400).json({ error: "Invalid singer selection." });
+      return res.status(400).json({ error: t("signin.err.badName") });
     }
 
     const cleanPin = (pin || "").toString().trim();
     if (!/^\d{4}$/.test(cleanPin)) {
-      return res
-        .status(400)
-        .json({ error: "Please enter a valid 4-digit numeric PIN (e.g. 1234)." });
+      return res.status(400).json({ error: t("signin.err.badPin") });
     }
 
     // One attempt at a time per name: the row is read, checked and written inside the queue.
@@ -151,12 +165,12 @@ exports.login = async (req, res) => {
       const singer = await Singer.scope("withSecrets").findByPk(numericSingerId);
       if (!singer) {
         await bcrypt.compare(cleanPin, DUMMY_BCRYPT_HASH);
-        return { status: 404, body: { error: "Singer record not found." } };
+        return { status: 404, body: { error: t("signin.err.notFound") } };
       }
 
       const now = Date.now();
       const lockedMs = PinRules.lockedForMs(singer, now);
-      if (lockedMs && !PinRules.isTrustedDevice(singer, trustToken)) return pausedAnswer(lockedMs);
+      if (lockedMs && !PinRules.isTrustedDevice(singer, trustToken)) return pausedAnswer(lockedMs, t);
 
       if (!singer.pin) {
         if (!setup_code) {
@@ -165,26 +179,26 @@ exports.login = async (req, res) => {
           return {
             status: 403,
             body: {
-              error: "This name has no PIN yet. Ask a coordinator for a setup code, then choose \"First time here?\" to create your PIN.",
+              error: t("signin.err.noPin"),
               needsSetupCode: true
             }
           };
         }
         if (!PinRules.setupCodeMatches(singer, setup_code, now)) {
-          const failed = await recordFailedAttempt(singer, now, trustToken);
+          const failed = await recordFailedAttempt(singer, now, trustToken, t);
           return {
             status: failed.status,
             body: {
-              error: "That setup code is not right, or it has expired. Ask your coordinator for a new one." + failed.note,
+              error: t("signin.err.badCode") + failed.note,
               needsSetupCode: true
             }
           };
         }
         if (confirm_pin === undefined || String(confirm_pin).trim() !== cleanPin) {
-          return { status: 400, body: { error: "PINs do not match. Please verify both entries." } };
+          return { status: 400, body: { error: t("signin.err.mismatch") } };
         }
         if (PinRules.isWeakPin(cleanPin)) {
-          return { status: 400, body: { error: PinRules.WEAK_PIN_MESSAGE } };
+          return { status: 400, body: { error: t("signin.err.weakPin") } };
         }
         const hashedPin = await bcrypt.hash(cleanPin, 10);
         await singer.update({
@@ -205,8 +219,8 @@ exports.login = async (req, res) => {
 
       const isMatch = await bcrypt.compare(cleanPin, singer.pin);
       if (!isMatch) {
-        const failed = await recordFailedAttempt(singer, now, trustToken);
-        return { status: failed.status, body: { error: `Incorrect 4-digit PIN for ${singer.name}.${failed.note}` } };
+        const failed = await recordFailedAttempt(singer, now, trustToken, t);
+        return { status: failed.status, body: { error: t("signin.err.wrongPin", { name: singer.name }) + failed.note } };
       }
       await singer.update({
         failed_attempts: 0,
@@ -220,6 +234,7 @@ exports.login = async (req, res) => {
     if (!outcome.singer) return res.status(outcome.status).json(outcome.body);
     const { singer, isFirstPinSetup } = outcome;
     setTrustCookie(req, res, trustToken);
+    await adoptDeviceLanguage(req, singer);
 
     const existingVisitorId = req.session?.visitorId;
     const existingPushDevices = req.session?.pushDevices; // devices this browser registered (audit P2.12)
@@ -232,7 +247,7 @@ exports.login = async (req, res) => {
     req.session.regenerate((err) => {
       if (err) {
         console.error(`[Req ${req.id || ""}] Session regeneration failed:`, err);
-        return res.status(500).json({ error: "Login failed. Please try again." });
+        return res.status(500).json({ error: t("signin.err.failed") });
       }
 
       if (existingVisitorId) req.session.visitorId = existingVisitorId;
@@ -267,7 +282,7 @@ exports.login = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Singer login error:`, error);
-    res.status(500).json({ error: "Authentication failed. Please try again." });
+    res.status(500).json({ error: t("signin.err.authFailed") });
   }
 };
 
@@ -545,7 +560,8 @@ exports.adminSwitchSinger = async (req, res) => {
         return { status: 429, body: { error: `This singer profile is paused. Try again in ${mins} minute(s).` } };
       }
       if (!(await bcrypt.compare(cleanPin, found.pin))) {
-        const failed = await recordFailedAttempt(found, now, null);
+        // An admin's switch: the admin pages stay English (multilingual module).
+        const failed = await recordFailedAttempt(found, now, null, (key, params) => i18n.t("en", key, params));
         return { status: failed.status, body: { error: `Incorrect PIN for the selected singer.${failed.note}` } };
       }
       await found.update({ failed_attempts: 0, pin_failed_at: null, locked_until: null, last_login_at: new Date() });
@@ -618,7 +634,8 @@ exports.changePin = async (req, res) => {
         return { status: 429, body: { error: `Too many incorrect attempts. Try again in ${mins} minute(s).` } };
       }
       if (!(await bcrypt.compare(cleanCurrent, singer.pin))) {
-        const failed = await recordFailedAttempt(singer, now, readTrustToken(req));
+        // In English, like the rest of this answer until My Hub's messages are translated (multilingual module L4).
+        const failed = await recordFailedAttempt(singer, now, readTrustToken(req), (key, params) => i18n.t("en", key, params));
         return { status: failed.status, body: { error: `Incorrect current 4-digit PIN.${failed.note}` } };
       }
       if (PinRules.isWeakPin(cleanNew)) return { status: 400, body: { error: PinRules.WEAK_PIN_MESSAGE } };

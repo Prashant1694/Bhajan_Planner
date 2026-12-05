@@ -1,0 +1,29 @@
+<%#
+  The language switch (multilingual module L1): English · हिन्दी · ગુજરાતી as one segmented control (real radio
+  buttons: arrow keys and screen readers work without script). It is a plain form (POST /language, then back to this
+  page, with the button below); public/js/ui/language.js switches at the tap instead: it saves the choice
+  (POST /api/language) and opens the page again in the new language under the loading veil.
+  switchPlace: "rail" (the desktop rail), "card" (the sign-in page), "row" (a settings row, My Hub), "sheet" (the
+  bell's sheet, for visitors who are not signed in). Each language's name is written in its own script and marked
+  with its lang.
+  switchLabelId: the id of a heading on the page that names the switch (a settings row's title); without it the
+  switch shows its own "Language" label.
+  testid: the browser checks' hook (tests/e2e/testids.js), written out where the switch is included.
+%>
+<%
+  const lsPlace = locals.switchPlace || 'card';
+  const lsId = 'lang-' + lsPlace;
+  const lsCurrent = locals.locale || 'en';
+  const lsLabelId = locals.switchLabelId || (lsId + '-label');
+%>
+<form class="sd-lang sd-lang--<%= lsPlace %>" method="post" action="/language" data-no-shell="1" data-language-switch data-testid="<%= locals.testid || ('language-switch-' + lsPlace) %>">
+  <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+  <input type="hidden" name="next" value="<%= locals.languageNext || '/' %>">
+  <% if (!locals.switchLabelId) { %><p class="sd-lang__label" id="<%= lsLabelId %>"><%- icon("globe", { size: 18 }) %><span><%= t('common.language.label') %></span></p><% } %>
+  <div class="sd-segmented sd-lang__options" role="radiogroup" aria-labelledby="<%= lsLabelId %>">
+    <% (locals.languages || []).forEach(function (l) { %>
+    <input type="radio" id="<%= lsId %>-<%= l.code %>" name="lang" value="<%= l.code %>"<%= l.code === lsCurrent ? ' checked' : '' %>><label for="<%= lsId %>-<%= l.code %>" lang="<%= l.code %>"><%= l.name %></label>
+    <% }) %>
+  </div>
+  <button type="submit" class="sd-btn sd-btn--sm sd-lang__go" data-lang-go><%= t('common.language.apply') %></button>
+</form>
