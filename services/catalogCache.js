@@ -145,11 +145,22 @@ async function loadMasterCache() {
       sheet_filename: r.sheet_filename || "",
       recording_url: r.recording_url || "",
       is_active: Boolean(r.is_active),
-      has_lyrics: hasLyrics
+      has_lyrics: hasLyrics,
+      // In Devanagari (multilingual module L9; services/devanagariWords.js decides when they are shown).
+      title_deva: r.title_deva || "",
+      lyrics_deva: r.lyrics_deva || "",
+      lyrics_deva_from: r.lyrics_deva_from || "",
+      lyrics_deva_checked_at: r.lyrics_deva_checked_at || null
     };
 
+    const { devanagariIsCurrent } = require("./devanagariWords");
     const lightItem = {
       id: r.id,
+      // The title in Devanagari as the Songbook's search compares it (L9), while the words are current.
+      titleSearch:
+        r.title_deva && devanagariIsCurrent(fullItem)
+          ? require("../public/js/ui/i18n").searchKey(r.title_deva)
+          : "",
       title: r.title || "",
       deity: r.deity || "",
       level: r.level || "",
@@ -207,6 +218,8 @@ async function loadMasterCache() {
     language: b.language || "",
     sheet_filename: b.sheet_filename || "",
     has_lyrics: !!b.has_lyrics,
+    // its title in Devanagari, for a search in Hindi or Gujarati script (L9; only where there is one)
+    ...(b.titleSearch ? { ts: b.titleSearch } : {}),
     // its recording link, for the admins' editor (only on the bhajans that have one: most have none)
     ...(b.recording_url ? { recording_url: b.recording_url } : {})
   }));

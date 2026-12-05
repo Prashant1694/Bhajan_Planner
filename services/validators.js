@@ -342,6 +342,9 @@ const MASTER_FIELD_RULES = {
   raga_notes: { label: "Raga notes", max: 4000 },
   language: { label: "Language", max: 80 },
   lyrics: { label: "Lyrics", max: 30000 },
+  // the title and words in Devanagari (multilingual module L9)
+  title_deva: { label: "Title in Devanagari", max: 200 },
+  lyrics_deva: { label: "Words in Devanagari", max: 30000 },
   // no path separators or markup characters ("…" and the like are fine: real files use them)
   sheet_filename: { label: "Sheet file", max: 200, pattern: /^[\p{L}\p{N} _.()&,'…!?+-]*$/u },
   // a YouTube video, a sound file or a page, https only (services/recordingLink.js)

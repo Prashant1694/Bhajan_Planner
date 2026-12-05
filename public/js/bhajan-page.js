@@ -32,6 +32,7 @@
   const tanpuraLabel = (note) => (note ? t("js.bhajan.tanpuraIn", { note }) : t("js.bhajan.tanpura"));
 
   const WORDS_KEY = "bp_bhajan_words_size";
+  const LETTERS_KEY = "bp_bhajan_letters"; // "roman": the words in Roman letters on a Hindi or Gujarati page (L9)
   const VOICE_KEY = "bp_bank_voice";
   const TICKETS_KEY = "bp_my_report_tickets";
   const MIN_SIZE = 14;
@@ -187,11 +188,16 @@
     return Math.max(20, Math.min(26, Math.floor((20 * room) / typical)));
   }
 
+  // The page's words: in Hindi or Gujarati there are two, the script's and the Roman letters (L9); one shows.
+  const pageMalas = (root) =>
+    Array.from(root.querySelectorAll("#lyricsContainer, #lyricsContainerRoman"));
+  const shownMala = (root) => pageMalas(root).find((m) => !m.closest("[hidden]")) || null;
+
   function setWordsSize(root, size, remember) {
-    const mala = root.querySelector("#lyricsContainer");
-    if (!mala) return;
+    const malas = pageMalas(root);
+    if (!malas.length) return;
     const n = Math.max(MIN_SIZE, Math.min(MAX_SIZE, Math.round(size)));
-    mala.style.setProperty("--sd-lyrics-size", n + "px");
+    malas.forEach((mala) => mala.style.setProperty("--sd-lyrics-size", n + "px"));
     root.dataset.size = String(n);
     const smaller = root.querySelector("#fontDec");
     const larger = root.querySelector("#fontInc");
@@ -201,14 +207,29 @@
   }
 
   function sizeWords(root) {
-    const mala = root.querySelector("#lyricsContainer");
+    const mala = shownMala(root);
     if (!mala) return;
     const kept = parseInt(read(WORDS_KEY), 10);
     setWordsSize(root, isNaN(kept) ? autoSize(mala) : kept, false);
   }
 
+  // The words in the page's script or in Roman letters (L9), on the page and in the Sing view; the choice is kept.
+  function showLetters(root, roman, remember) {
+    const blocks = root.querySelectorAll("[data-letters]");
+    if (!blocks.length) return;
+    blocks.forEach((b) => {
+      b.hidden = (b.getAttribute("data-letters") === "roman") !== roman;
+    });
+    root
+      .querySelectorAll("[data-action='bhajan-letters']")
+      .forEach((b) => b.setAttribute("aria-pressed", roman ? "true" : "false"));
+    if (remember) store(LETTERS_KEY, roman ? "roman" : "");
+  }
+
+  // Copy takes the words in the letters on the screen (L9): the Hindi or Gujarati script, or the Roman.
   function copyWords(root) {
-    const raw = root.querySelector("#rawBhajanData");
+    const letters = root.querySelector('[data-letters="script"]');
+    const raw = (letters && !letters.hidden && root.querySelector("#rawBhajanScript")) || root.querySelector("#rawBhajanData");
     if (!raw) return;
     const words = (raw.content ? raw.content.textContent : raw.textContent || "").trim();
     if (!words) return;
@@ -764,6 +785,7 @@
       if (stored && !stored.disabled) first = stored;
     }
     pickKey(root, first || keyButtons(root)[0], "init");
+    showLetters(root, read(LETTERS_KEY) === "roman", false);
     sizeWords(root);
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
@@ -840,6 +862,10 @@
           break;
         case "bhajan-report":
           openReport(root, el);
+          break;
+        case "bhajan-letters":
+          showLetters(root, el.getAttribute("aria-pressed") !== "true", true);
+          sizeWords(root);
           break;
         default:
           break;

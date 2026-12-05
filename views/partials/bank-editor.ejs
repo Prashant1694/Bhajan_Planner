@@ -153,6 +153,20 @@
       <label class="sd-field__label" for="editBhajanLyrics">Words</label>
       <textarea class="sd-input sd-bank-edit__lyrics" id="editBhajanLyrics" name="lyrics" rows="8" placeholder="One verse after another, with an empty line between them"></textarea>
     </div>
+    <%# In Devanagari (multilingual module L9): Hindi readers see these, Gujarati readers the same in Gujarati letters. %>
+    <div class="sd-field sd-bank-edit__wide">
+      <label class="sd-field__label" for="editBhajanTitleDeva">Title in Devanagari</label>
+      <input type="text" class="sd-input" id="editBhajanTitleDeva" name="title_deva" lang="hi" maxlength="200" autocomplete="off" data-testid="bank-edit-title-deva">
+    </div>
+    <div class="sd-field sd-bank-edit__wide">
+      <label class="sd-field__label" for="editBhajanLyricsDeva">Words in Devanagari</label>
+      <textarea class="sd-input sd-bank-edit__lyrics" id="editBhajanLyricsDeva" name="lyrics_deva" lang="hi" rows="8" aria-describedby="editBhajanDevaState" data-testid="bank-edit-lyrics-deva" placeholder="Line for line as the words above"></textarea>
+      <p class="sd-field__hint" id="editBhajanDevaState" data-testid="bank-edit-deva-state"></p>
+    </div>
+    <div class="sd-field sd-bank-edit__wide">
+      <label class="sd-toggle"><input type="checkbox" id="editBhajanDevaChecked" name="lyrics_deva_checked" value="1" aria-describedby="editBhajanDevaCheckedHint" data-testid="bank-edit-deva-checked"><span>Checked by someone who reads Hindi</span></label>
+      <p class="sd-field__hint" id="editBhajanDevaCheckedHint">Hindi readers see these words, and Gujarati readers the same in Gujarati letters. Until they are ticked as checked, the page says they were written automatically.</p>
+    </div>
     <div class="sd-bank-edit__actions sd-bank-edit__wide">
       <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
       <button type="submit" class="sd-btn sd-btn--primary" id="btnSaveAdminEdit">Save changes</button>

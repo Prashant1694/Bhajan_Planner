@@ -77,6 +77,9 @@ module.exports = {
   "language-switch-row": "views/singer-hub.ejs",
   "language-switch-sheet": "views/partials/notification-bell.ejs",
   "hub-language": "views/singer-hub.ejs",
+  // A bhajan's words in Hindi or Gujarati script and the switch to the Roman letters (multilingual module L9).
+  "bhajan-letters": "views/bhajan-details.ejs",
+  "bhajan-script-title": "views/bhajan-details.ejs",
   "notifications-sheet": "views/partials/notification-bell.ejs",
   // The welcome screen (redesign R2.1).
   "signin-name": "views/singer-login.ejs",

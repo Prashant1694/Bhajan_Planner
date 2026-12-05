@@ -234,6 +234,18 @@ async function ensureMasterBhajanSchema() {
     if (columns && !columns.some((col) => col.name === "is_active")) {
       await sequelize.query("ALTER TABLE master_bhajans ADD COLUMN is_active BOOLEAN DEFAULT 1");
     }
+    // The title and words in Devanagari (multilingual module L9): additive columns.
+    for (const [name, type] of [
+      ["title_deva", "VARCHAR(255)"],
+      ["lyrics_deva", "TEXT"],
+      ["lyrics_deva_from", "VARCHAR(32)"],
+      ["lyrics_deva_checked_at", "DATETIME"],
+      ["lyrics_deva_by", "VARCHAR(100)"]
+    ]) {
+      if (columns && !columns.some((col) => col.name === name)) {
+        await sequelize.query(`ALTER TABLE master_bhajans ADD COLUMN ${name} ${type}`);
+      }
+    }
     // Provenance for the start-up sync (see syncMasterBhajans). The default is "admin":
     // a row of unknown origin belongs to the database and the sync never touches it.
     const addOrigin = columns && !columns.some((col) => col.name === "origin");
@@ -955,6 +967,7 @@ async function initializeDatabase() {
     await initializeSuperAdmin();
     await migrateLegacySubmissions();
     await syncMasterBhajans();
+    await require("./devanagariWords").syncDevanagariWords();
     await backfillSubmissionMasterIds();
     await initDeityRules();
     await normalizeDeityNames();

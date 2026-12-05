@@ -174,9 +174,13 @@
       .replace(PUNCTUATION, " ")
       .replace(/\s+/g, " ")
       .trim();
+  // A query in Hindi or Gujarati script compares as the titles' Devanagari does (BPI18n.searchKey, L9).
+  const searchKey = (str) => (window.BPI18n && window.BPI18n.searchKey ? window.BPI18n.searchKey(str) : str);
 
   function indexEntry(b) {
     const titleWords = words(b.title);
+    // The title in Devanagari, as searchKey writes it (catalog "ts", L9): a search in either script finds it.
+    const scriptWords = words(b.ts);
     const deityWords = words(b.deity);
     const ragaWords = words(b.raga);
     const tempoWords = words(b.tempo);
@@ -197,12 +201,13 @@
       });
     return {
       item: b,
-      titleWords,
+      titleWords: titleWords.concat(scriptWords),
       titleNorm: titleWords.join(" "),
+      scriptNorm: scriptWords.join(" "),
       deityWords: deityWords.concat(localDeity),
       ragaWords: ragaWords.concat(localRaag),
       tempoWords: tempoWords.concat(localTempo),
-      allWords: titleWords.concat(deityWords, ragaWords, tempoWords, words(b.language), localDeity, localRaag, localTempo),
+      allWords: titleWords.concat(scriptWords, deityWords, ragaWords, tempoWords, words(b.language), localDeity, localRaag, localTempo),
       deityList,
       tempoLower: String(b.tempo || "").toLowerCase().trim(),
       ragaList: String(b.raga || "")
@@ -219,12 +224,12 @@
   function score(entry, query, tokens) {
     for (const tok of tokens) {
       const starts = entry.allWords.some((w) => w.indexOf(tok) === 0);
-      if (!starts && entry.titleNorm.indexOf(tok) === -1) return -1;
+      if (!starts && entry.titleNorm.indexOf(tok) === -1 && entry.scriptNorm.indexOf(tok) === -1) return -1;
     }
     let s = 0;
-    if (entry.titleNorm === query) s += 6000;
-    else if (entry.titleNorm.indexOf(query) === 0) s += 4000;
-    else if (entry.titleNorm.indexOf(query) !== -1) s += 2500;
+    if (entry.titleNorm === query || entry.scriptNorm === query) s += 6000;
+    else if (entry.titleNorm.indexOf(query) === 0 || entry.scriptNorm.indexOf(query) === 0) s += 4000;
+    else if (entry.titleNorm.indexOf(query) !== -1 || entry.scriptNorm.indexOf(query) !== -1) s += 2500;
     let titleHits = 0;
     for (const tok of tokens) {
       let exact = false;
@@ -242,7 +247,7 @@
       } else if (starts) {
         titleHits += 1;
         s += 150;
-      } else if (entry.titleNorm.indexOf(tok) !== -1) {
+      } else if (entry.titleNorm.indexOf(tok) !== -1 || entry.scriptNorm.indexOf(tok) !== -1) {
         s += 50;
       }
     }
@@ -462,7 +467,7 @@
       updateControls(page);
       return; // the catalog is not here yet: it runs when it comes
     }
-    const query = normalize(page.search ? page.search.value : "");
+    const query = searchKey(normalize(page.search ? page.search.value : ""));
     const tokens = Array.from(new Set(query.split(" ").filter(Boolean)));
     const tempo = page.tempo ? page.tempo.value.trim().toLowerCase() : "";
     const raga = page.raga ? page.raga.value.trim().toLowerCase() : "";
@@ -793,13 +798,17 @@
     const recording = f("editBhajanRecording");
     if (recording) recording.value = adding ? "" : b.recording_url || "";
     const lyrics = f("editBhajanLyrics");
+    const deva = devaFields(f);
     delete lyrics.dataset.unknown;
-    if (adding || typeof b.lyrics === "string") {
+    if (deva) delete deva.words.dataset.unknown;
+    if (adding || (typeof b.lyrics === "string" && b.deva)) {
       lyrics.value = adding ? "" : b.lyrics;
       lyrics.disabled = false;
+      showDeva(deva, adding ? null : b.deva);
     } else {
       lyrics.value = "Loading the words…";
       lyrics.disabled = true;
+      showDeva(deva, "loading");
       fetch("/api/bhajan/" + encodeURIComponent(b.id) + "/lyrics", { credentials: "same-origin", headers: { Accept: "application/json" } })
         .then((r) => {
           if (!r.ok) throw new Error("HTTP " + r.status);
@@ -807,18 +816,55 @@
         })
         .then((data) => {
           b.lyrics = data && typeof data.lyrics === "string" ? data.lyrics : "";
+          b.deva = (data && data.deva) || { title_deva: "", lyrics_deva: "", checked: false, current: false };
           if (f("editBhajanId").value !== String(b.id)) return;
           lyrics.value = b.lyrics;
           lyrics.disabled = false;
+          showDeva(deva, b.deva);
         })
         .catch(() => {
           if (f("editBhajanId").value !== String(b.id)) return;
           // The words stay as they are: a save without them leaves them unchanged.
           lyrics.value = "The words could not load. Saving keeps them as they are.";
           lyrics.dataset.unknown = "1";
+          showDeva(deva, "failed");
         });
     }
     openSheet(dialog, opener);
+  }
+
+  // The editor's Devanagari fields (multilingual module L9), or null on a page without them.
+  function devaFields(f) {
+    const words = f("editBhajanLyricsDeva");
+    if (!words) return null;
+    return { title: f("editBhajanTitleDeva"), words, checked: f("editBhajanDevaChecked"), state: f("editBhajanDevaState") };
+  }
+
+  // Fills them from a bhajan's Devanagari ({ title_deva, lyrics_deva, checked, current }), null for none (a new
+  // bhajan), "loading" while it loads or "failed" when it could not (a save then leaves it as it is).
+  function showDeva(deva, value) {
+    if (!deva) return;
+    const waiting = value === "loading" || value === "failed";
+    const d = waiting || !value ? { title_deva: "", lyrics_deva: "", checked: false, current: false } : value;
+    deva.title.value = d.title_deva || "";
+    deva.words.value = d.lyrics_deva || "";
+    deva.checked.checked = Boolean(d.checked);
+    [deva.title, deva.words, deva.checked].forEach((el) => {
+      el.disabled = waiting;
+    });
+    if (value === "failed") deva.words.dataset.unknown = "1";
+    deva.state.textContent =
+      value === "loading"
+        ? "Loading…"
+        : value === "failed"
+          ? "These could not load. Saving keeps them as they are."
+          : !d.lyrics_deva
+            ? "None yet: Hindi and Gujarati readers see the words above."
+            : d.checked
+              ? "Checked: Hindi and Gujarati readers see these."
+              : d.current
+                ? "Written automatically from the words above, not yet checked: the page says so."
+                : "Written from earlier words above, so not shown: correct them and save, or tick Checked.";
   }
 
   function placeInOrder(page, b) {
@@ -853,13 +899,20 @@
     const recording = f("editBhajanRecording");
     if (recording) payload.recording_url = recording.value.trim();
     const lyrics = f("editBhajanLyrics");
-    if (!lyrics.dataset.unknown) payload.lyrics = lyrics.value.trim();
+    // Not while they load or when they could not (a save then leaves them as they are).
+    if (!lyrics.dataset.unknown && !lyrics.disabled) payload.lyrics = lyrics.value.trim();
+    // The Devanagari goes with it on the same terms.
+    const deva = devaFields(f);
+    const devaSent =
+      deva && !deva.words.dataset.unknown && !deva.words.disabled
+        ? { title_deva: deva.title.value.trim(), lyrics_deva: deva.words.value.trim(), lyrics_deva_checked: deva.checked.checked }
+        : {};
     try {
       const res = await fetch(adding ? "/api/add-master-bhajan" : "/api/admin/update-master-bhajan/" + encodeURIComponent(id), {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": csrfToken() },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(Object.assign({}, payload, devaSent))
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
@@ -881,8 +934,10 @@
           sheet_filename: made.sheet_filename || payload.sheet_filename || "",
           recording_url: made.recording_url || "",
           lyrics: payload.lyrics || "",
-          has_lyrics: Boolean(payload.lyrics)
+          has_lyrics: Boolean(payload.lyrics),
+          deva: data.deva || null
         });
+        if (data.deva && data.deva.ts) created.ts = data.deva.ts;
         created.wm = westernNote(created.shruti);
         created.wf = westernNote(created.shruti_female);
         placeInOrder(page, created);
@@ -894,6 +949,11 @@
           if (data.tone) b.tone = data.tone;
           if (data.key) b.key = data.key;
           if (typeof data.recording_url === "string") b.recording_url = data.recording_url;
+          if (data.deva) {
+            b.deva = data.deva;
+            if (data.deva.ts) b.ts = data.deva.ts;
+            else delete b.ts;
+          }
           b.wm = westernNote(b.shruti);
           b.wf = westernNote(b.shruti_female);
           page.catalog.splice(page.catalog.indexOf(b), 1);

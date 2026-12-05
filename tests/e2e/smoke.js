@@ -1604,6 +1604,77 @@ async function songbookInHindi(browser, data) {
   }
 }
 
+// Multilingual L9: a bhajan's words in Hindi script. In Hindi, Anjana Nanda Veeram's page (bhajan 2) shows its title
+// and words in Devanagari, the Roman letters hidden; the switch shows the Roman letters, the page remembers it after a
+// reload, and a second tap goes back. The Songbook finds the bhajan by a word of its Devanagari title.
+async function bhajanLettersInHindi(browser) {
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await E.skipLaunchScreen(page);
+    await page.setViewport(MOBILE);
+    await page.setUserAgent(MOBILE_UA);
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
+        localStorage.setItem("pwa-install-dismissed", String(Date.now()));
+        localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+        localStorage.setItem("bp_language_asked", "1");
+      } catch (_) {}
+    });
+    await page.setCookie({ name: "bp_lang", value: "hi", url: E.BASE });
+    const state = () =>
+      page.evaluate(() => {
+        const script = document.querySelector('[data-letters="script"]');
+        const roman = document.querySelector('[data-letters="roman"]');
+        const toggle = document.querySelector('[data-testid="bhajan-letters"]');
+        const shown = (el) => Boolean(el && !el.hidden && el.offsetParent);
+        return {
+          title: ((document.querySelector('[data-testid="bhajan-script-title"]') || {}).textContent || "").trim(),
+          script: shown(script),
+          roman: shown(roman),
+          devanagari: /[\u0900-\u097F]/.test(script ? script.textContent : ""),
+          pressed: toggle ? toggle.getAttribute("aria-pressed") : ""
+        };
+      });
+    await page.goto(E.BASE + "/bhajan/2", { waitUntil: "load", timeout: 60000 });
+    await page.waitForSelector(tid("bhajan-letters"), { visible: true, timeout: 15000 });
+    const first = await state();
+    await page.click(tid("bhajan-letters"));
+    const tapped = await state();
+    await page.reload({ waitUntil: "load", timeout: 60000 });
+    await page.waitForSelector(tid("bhajan-letters"), { visible: true, timeout: 15000 });
+    const reloaded = await state();
+    await page.click(tid("bhajan-letters"));
+    const back = await state();
+    // the Songbook: a word of its Devanagari title finds it
+    await page.goto(E.BASE + "/master-bank", { waitUntil: "load", timeout: 60000 });
+    const search = await page.waitForSelector(tid("bank-search"), { visible: true, timeout: 15000 });
+    await search.type("वीरम्");
+    await page
+      .waitForFunction(() => document.querySelector('[data-testid="bhajan-details-link"][href="/bhajan/2"]') && document.querySelector('[data-testid="bhajan-details-link"][href="/bhajan/2"]').offsetParent, { timeout: 8000 })
+      .catch(() => null);
+    const found = await page.evaluate(() => {
+      const link = document.querySelector('[data-testid="bhajan-details-link"][href="/bhajan/2"]');
+      return Boolean(link && link.offsetParent);
+    });
+    const seen = { first, tapped, reloaded, back, found };
+    record(
+      "languages",
+      "a bhajan in Hindi: its title and words in Devanagari, the Roman letters a tap away and remembered; the Songbook finds it by a word of its Devanagari title",
+      /[\u0900-\u097F]/.test(first.title) && first.script && first.devanagari && !first.roman && first.pressed === "false" &&
+        tapped.roman && !tapped.script && tapped.pressed === "true" &&
+        reloaded.roman && !reloaded.script && reloaded.pressed === "true" &&
+        back.script && !back.roman && back.pressed === "false" && found,
+      seen
+    );
+  } catch (err) {
+    record("languages", "a bhajan in Hindi ran", false, String((err && err.message) || err).slice(0, 300));
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- welcome
 // Redesign R2.1: a singer signs in on the welcome screen with the PIN pad, in a browser profile of its own (the
 // other pages share a signed-in session). A wrong PIN first: the pad empties and says why; then the right one.
@@ -1988,6 +2059,7 @@ async function designGuide(browser) {
     await languageChecks(browser);
     await markInGujarati(browser, data);
     await songbookInHindi(browser, data);
+    await bhajanLettersInHindi(browser);
     await welcomeScreen(browser, data);
     await homeChecks(browser);
     await launchScreen(browser);

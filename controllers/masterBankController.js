@@ -17,6 +17,20 @@ const SingerBookmark = require("../models/SingerBookmark");
 const { deityTone, deityKey } = require("../services/deityTone");
 const { parseRecording } = require("../services/recordingLink");
 const { layoutLyrics } = require("../services/lyricsLayout");
+const { scriptFor, editorUpdate, editorView } = require("../services/devanagariWords");
+const { searchKey } = require("../public/js/ui/i18n");
+
+// The admin's name as the Devanagari's last editor is recorded (multilingual module L9).
+function adminName(req) {
+  const admin = req.session && req.session.admin;
+  return (admin && (admin.display_name || admin.displayName || admin.username)) || "Admin";
+}
+
+// The editor's answer about a bhajan's Devanagari, with the Songbook's search key for its title (`ts`).
+function devaAnswer(row) {
+  const deva = editorView(row);
+  return { ...deva, ts: deva.current && deva.title_deva ? searchKey(deva.title_deva) : "" };
+}
 const { parseRaagNotes } = require("../services/raagNotes");
 
 // The signed-in singer's saved bhajans (their repertoire), newest first: the Songbook marks them in its rows and
@@ -144,9 +158,12 @@ exports.addMasterBhajan = async (req, res) => {
       language,
       lyrics,
       sheet_filename,
-      recording_url
+      recording_url,
+      title_deva,
+      lyrics_deva
     } = checked.data;
     const cleanDeity = normalizeDeityString(deity);
+    const deva = editorUpdate({}, { title_deva, lyrics_deva, checked: (req.body || {}).lyrics_deva_checked }, { lyrics, by: adminName(req) });
     const created = await MasterBhajan.create({
       title: cleanTitle,
       deity: cleanDeity,
@@ -161,12 +178,13 @@ exports.addMasterBhajan = async (req, res) => {
       sheet_filename: sheet_filename || null,
       recording_url: recording_url || null,
       is_active: true,
-      origin: "admin"
+      origin: "admin",
+      ...deva
     });
     invalidateMasterCache();
     invalidateMissingCount();
     // tone and key: the deity's colour and emblem, for the Songbook's new row (services/deityTone.js).
-    res.json({ success: true, bhajan: created, tone: deityTone(cleanDeity), key: deityKey(cleanDeity) });
+    res.json({ success: true, bhajan: created, tone: deityTone(cleanDeity), key: deityKey(cleanDeity), deva: devaAnswer(created.get({ plain: true })) });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] addMasterBhajan error:`, error);
     res.status(500).json({ error: "Failed to add bhajan to catalog." });
@@ -191,7 +209,9 @@ exports.updateMasterBhajan = async (req, res) => {
       language,
       lyrics,
       sheet_filename,
-      recording_url
+      recording_url,
+      title_deva,
+      lyrics_deva
     } = checked.data;
 
     const updateFields = {
@@ -214,6 +234,20 @@ exports.updateMasterBhajan = async (req, res) => {
     if (recording_url !== undefined) {
       updateFields.recording_url = recording_url || null;
     }
+    // The title and words in Devanagari, when the editor sent them (multilingual module L9).
+    let devaRow = null;
+    if (title_deva !== undefined && lyrics_deva !== undefined) {
+      const stored = await MasterBhajan.findByPk(req.params.id, {
+        attributes: ["lyrics", "title_deva", "lyrics_deva", "lyrics_deva_from", "lyrics_deva_checked_at"],
+        raw: true
+      });
+      if (stored) {
+        const after = lyrics !== undefined ? lyrics : stored.lyrics;
+        const deva = editorUpdate(stored, { title_deva, lyrics_deva, checked: (req.body || {}).lyrics_deva_checked }, { lyrics: after, by: adminName(req) });
+        Object.assign(updateFields, deva);
+        devaRow = { ...stored, ...deva, lyrics: after };
+      }
+    }
 
     await MasterBhajan.update(updateFields, { where: { id: req.params.id } });
     invalidateMasterCache();
@@ -223,6 +257,8 @@ exports.updateMasterBhajan = async (req, res) => {
     const saved = updateFields.deity === undefined ? {} : { deity: updateFields.deity, tone: deityTone(updateFields.deity), key: deityKey(updateFields.deity) };
     // and the recording link in its tidy form, as the editor shows it next time.
     if (recording_url !== undefined) saved.recording_url = recording_url || "";
+    // and the Devanagari as stored, for the editor next time and the Songbook's search.
+    if (devaRow) saved.deva = devaAnswer(devaRow);
     res.json({ success: true, message: "Bhajan updated successfully!", ...saved });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] updateMasterBhajan error:`, error);
@@ -630,6 +666,8 @@ exports.showBhajanDetails = async (req, res) => {
     const isAdmin = !!(req.session && (req.session.adminUserId || req.session.admin));
     const singer = (req.session && req.session.singer) || null;
     const mine = await singerWithBhajan(singer, bhajan);
+    // In Hindi or Gujarati: the title and words in that script, where the Songbook has them (multilingual module L9).
+    const script = scriptFor(bhajan, (res.locals.i18n && res.locals.i18n.lang) || "en");
 
     res.render("bhajan-details", {
       bhajan,
@@ -642,6 +680,8 @@ exports.showBhajanDetails = async (req, res) => {
       recording: parseRecording(bhajan.recording_url),
       // The words as sung (a mala) and the raag's notes for the keyboard (R8, 2026-12-02).
       words: layoutLyrics(bhajan.lyrics),
+      script,
+      scriptWords: script ? layoutLyrics(script.words) : null,
       raagNotes: parseRaagNotes(bhajan.raga_notes),
       westernKey: getWesternScale
     });

@@ -78,7 +78,9 @@ exports.getBhajanLyrics = async (req, res) => {
       shruti_female: item.shruti_female,
       language: item.language,
       sheet_filename: item.sheet_filename,
-      lyrics: item.lyrics || ""
+      lyrics: item.lyrics || "",
+      // in Devanagari, for the Songbook's editor (multilingual module L9)
+      deva: require("../services/devanagariWords").editorView(item)
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to get bhajan lyrics:`, error);

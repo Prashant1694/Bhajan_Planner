@@ -22,7 +22,17 @@ const MasterBhajan = sequelize.define(
     // "admin": added in the app (or of unknown origin); the sync never touches it.
     origin: { type: DataTypes.STRING(10), allowNull: false, defaultValue: "admin" },
     // Set when an admin corrects a bhajan; catalogue updates then leave its content alone.
-    admin_modified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }
+    admin_modified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    // The title and words in Devanagari (multilingual module L9; Gujarati script is made from them,
+    // public/js/ui/scriptConvert.js). `lyrics_deva_from` names the Roman words they were written from
+    // (services/devanagariWords.js romanKey): when an admin changes the Roman words, the Devanagari is not shown
+    // again until someone checks it. Checked: when an admin ticked them as read. `lyrics_deva_by`: the admin who last
+    // saved them in the Songbook's editor; data/bhajan-words-deva.json then leaves them alone.
+    title_deva: { type: DataTypes.STRING, allowNull: true },
+    lyrics_deva: { type: DataTypes.TEXT, allowNull: true },
+    lyrics_deva_from: { type: DataTypes.STRING(32), allowNull: true },
+    lyrics_deva_checked_at: { type: DataTypes.DATE, allowNull: true },
+    lyrics_deva_by: { type: DataTypes.STRING(100), allowNull: true }
   },
   {
     tableName: "master_bhajans",

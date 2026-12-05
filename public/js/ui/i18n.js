@@ -287,6 +287,22 @@
   }
 
   // In the browser: the page's language and messages (window.BP_I18N, from /i18n/<lang>.js).
+  // A word as the Songbook's search compares it (multilingual module L9): Gujarati letters as their Devanagari (the
+  // two scripts are laid out alike), a nasal before a consonant as an anusvara, a candrabindu as an anusvara, no
+  // nukta, lower case. So "गोविन्द", "गोविंद" and "ગોવિંદ" are one word; Roman letters stay as they are.
+  function searchKey(text) {
+    var s = String(text == null ? "" : text).toLowerCase();
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      out += c >= 0x0a81 && c <= 0x0af0 ? String.fromCharCode(c - 0x180) : s.charAt(i);
+    }
+    return out
+      .replace(/[\u0919\u091e\u0923\u0928\u092e]\u094d(?=[\u0915-\u0939])/g, "\u0902")
+      .replace(/\u0901/g, "\u0902")
+      .replace(/\u093c/g, "");
+  }
+
   function fromPage(root) {
     var data = (root && root.BP_I18N) || {};
     var tr = createTranslator(data.lang, data.messages, { timeZone: data.timeZone });
@@ -296,6 +312,7 @@
     tr.termKey = termKey;
     tr.interpolate = interpolate;
     tr.escapeHtml = escapeHtml;
+    tr.searchKey = searchKey;
     return tr;
   }
 
@@ -313,6 +330,7 @@
     escapeHtml: escapeHtml,
     richHtml: richHtml,
     plainText: plainText,
+    searchKey: searchKey,
     createTranslator: createTranslator,
     fromPage: fromPage
   };

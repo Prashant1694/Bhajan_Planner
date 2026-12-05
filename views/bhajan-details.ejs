@@ -44,6 +44,10 @@
   const lyrics = String(bhajan.lyrics || "").trim();
   const words = locals.words || { stanzas: [], lines: 0 };
   const hasWords = words.lines > 0;
+  // In Hindi or Gujarati, the words in that script when the Songbook has them (L9): shown first, the Roman letters
+  // a tap away (bhajan-page.js remembers the choice); not yet checked, they say so.
+  const script = locals.script || null;
+  const scriptWords = hasWords && script && locals.scriptWords && locals.scriptWords.lines ? locals.scriptWords : null;
   // On paper the words fill one A4 page: smaller type for longer bhajans.
   const density = words.lines > 22 ? "is-dense" : words.lines > 13 ? "is-medium" : "is-roomy";
 
@@ -93,6 +97,7 @@
       <div class="sd-bhajan__shrine-text">
         <p class="sd-bhajan__kicker"><%= [i18n.deity(deities.join(", ")), raga ? t("common.raagOf", { raag: i18n.raag(raga) }) : ""].filter(Boolean).join(" · ") %></p>
         <h1 class="sd-bhajan__title" id="bhajanTitleDisplay"><%= bhajan.title %></h1>
+        <% if (script && script.title) { %><p class="sd-bhajan__facts" lang="<%= script.lang %>" data-testid="bhajan-script-title"><%= script.title %></p><% } %>
         <% if (facts.length || recording) { %>
         <div class="sd-bhajan__shrine-meta">
           <% if (facts.length) { %><p class="sd-bhajan__facts"><%= facts.join(" · ") %></p><% } %>
@@ -126,6 +131,7 @@
   <section class="sd-bhajan__words" aria-labelledby="bhajanWordsTitle">
     <div class="sd-bhajan__words-head">
       <h2 class="sd-heading" id="bhajanWordsTitle"><%= t("bhajan.words") %></h2>
+      <% if (scriptWords) { %><button type="button" class="sd-chip no-print" data-action="bhajan-letters" aria-pressed="false" data-testid="bhajan-letters"><%= t("bhajan.letters.roman") %></button><% } %>
       <% if (hasWords) { %>
       <div class="sd-bhajan__tools no-print" role="group" aria-label="<%= t('bhajan.size') %>">
         <button type="button" class="sd-chip" id="fontDec" data-action="bhajan-font" data-step="-2"><span aria-hidden="true">A−</span><span class="sd-visually-hidden"><%= t("bhajan.smaller") %></span></button>
@@ -133,7 +139,15 @@
       </div>
       <% } %>
     </div>
-    <% if (hasWords) { %>
+    <% if (scriptWords) { %>
+    <div data-letters="script" lang="<%= script.lang %>" data-testid="bhajan-script-words">
+      <%- include('partials/bhajan-mala', { words: scriptWords, id: "lyricsContainer" }) %>
+      <% if (!script.checked) { %><p class="sd-caption no-print"><%= t("bhajan.script.auto") %> <button type="button" class="sd-bhajan__link" data-action="bhajan-report" aria-haspopup="dialog"><%= t("bhajan.report") %></button></p><% } %>
+    </div>
+    <div data-letters="roman" lang="en" hidden>
+      <%- include('partials/bhajan-mala', { words, id: "lyricsContainerRoman" }) %>
+    </div>
+    <% } else if (hasWords) { %>
     <%- include('partials/bhajan-mala', { words, id: "lyricsContainer" }) %>
     <% } else { %>
     <div class="sd-empty sd-bhajan__no-words">
@@ -180,6 +194,7 @@
 
   <!-- Copy takes these: the title, the deity and the words exactly as stored. -->
   <template id="rawBhajanData" data-title="<%= bhajan.title %>" data-deity="<%= bhajan.deity || '' %>"><%= lyrics %></template>
+  <% if (scriptWords) { %><template id="rawBhajanScript" data-title="<%= script.title || bhajan.title %>" data-deity="<%= bhajan.deity || '' %>"><%= script.words %></template><% } %>
 
   <% if (hasWords) { %>
   <!-- Sing: the words alone on the evening sky, the whole bhajan on one screen, the screen kept on. -->
@@ -189,7 +204,12 @@
       <button type="button" class="sd-sing__btn" data-action="sing-close"><%- icon("x", { label: t("common.close"), size: 22 }) %></button>
     </div>
     <div class="sd-sing__body" data-role="sing-body">
+      <% if (scriptWords) { %>
+      <div data-letters="script" lang="<%= script.lang %>"><%- include('partials/bhajan-mala', { words: scriptWords, id: "" }) %></div>
+      <div data-letters="roman" lang="en" hidden><%- include('partials/bhajan-mala', { words, id: "" }) %></div>
+      <% } else { %>
       <%- include('partials/bhajan-mala', { words, id: "" }) %>
+      <% } %>
     </div>
     <div class="sd-sing__bar">
       <span class="sd-sing__sa" data-role="sing-sa"><%= pickedNote ? t("js.bhajan.singSa", { note: pickedNote, scale: clean(picked.scale) }) : "" %></span>

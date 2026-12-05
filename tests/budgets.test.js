@@ -35,7 +35,10 @@ const BUDGETS = {
   // Raised in L4 (2026-12-05): the reminders' prompt and the two players take their words from the page's language
   // (a translator, an escape for the words put into their markup, the plural and date helpers: +1.5 KB): the app's JS
   // 340 -> 344 KB.
-  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 344 * KB, jsGz: 95 * KB },
+  // Raised in L9 (2026-12-06): a bhajan's words in Hindi and Gujarati script (the switch to the Roman letters on its
+  // page, the search key that finds a title in either script, the admins' fields for the Devanagari in the Songbook's
+  // editor: +1.7 KB compressed): the app's JS 95 -> 96 KB compressed.
+  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 344 * KB, jsGz: 96 * KB },
   "views/layouts/main.ejs": { css: 218 * KB, cssGz: 45 * KB, js: 178 * KB, jsGz: 53 * KB }
 };
 

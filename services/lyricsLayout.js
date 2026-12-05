@@ -9,10 +9,11 @@
 //   is a note, not a sung line. A line that is only a mark or a count ("[ Jaya Sri ... ]" or "(2)" on a line of its
 //   own, as some stored words have it) belongs to the line before it.
 
+// Letters in any script, with their vowel signs (the Devanagari and Gujarati words too, multilingual module L9).
 const plain = (s) =>
   String(s)
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
 
 function partsOf(line) {
