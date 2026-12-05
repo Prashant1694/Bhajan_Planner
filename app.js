@@ -320,6 +320,11 @@ app.use(
   })
 );
 
+// The phrases the page scripts use, one small script per language (multilingual module; routes/language.js).
+// Served before the session: it is the same for everyone.
+const { router: languageRoutes, serveClientScript } = require("./routes/language");
+app.get("/i18n/:file", serveClientScript);
+
 // Official Music Sheets PDF Storage
 app.use(
   "/sheets",
@@ -418,6 +423,10 @@ app.use(attachSinger);
 
 const { attachAuthLocals } = require("./middleware/authLocals");
 app.use(attachAuthLocals);
+
+// The language the page is answered in: res.locals.t, req.t, <html lang> (multilingual module, middleware/language.js).
+const { attachLanguage } = require("./middleware/language");
+app.use(attachLanguage);
 
 // A page for a signed-in singer or an admin is personal: the service worker never keeps it for offline use
 // (redesign R0.8). It used to decide by searching the page's HTML for markers in the shell's boot script, which the
@@ -640,6 +649,7 @@ app.use("/", diwaliRoutes);
 app.use("/", reportsRoutes);
 app.use("/", singerHubRoutes);
 app.use("/", liveStreamRoutes);
+app.use("/", languageRoutes);
 
 // Errors: JSON for scripts, the app's error page for people (services/errorResponse.js, audit P3.7).
 const { sendError, newRef } = require("./services/errorResponse");

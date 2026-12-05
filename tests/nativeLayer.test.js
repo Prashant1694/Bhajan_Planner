@@ -78,14 +78,25 @@ test("Native Layer: fonts are self-hosted; no page, stylesheet, script or CSP us
 
   const fontsCss = fs.readFileSync(path.join(root, "public/css/sandhya/fonts.css"), "utf8");
   const faces = fontsCss.match(/@font-face\s*\{[^}]+\}/g) || [];
-  assert.equal(faces.length, 6, "Cormorant Garamond, its italic and Plus Jakarta Sans, latin and latin-ext");
+  // + Noto Sans and Noto Serif for Devanagari and Gujarati (multilingual module), each only for its script's letters.
+  assert.equal(faces.length, 10, "Cormorant Garamond, its italic and Plus Jakarta Sans, latin and latin-ext; four Noto");
+  for (const face of faces.filter((f) => /font-family: "Noto /.test(f))) {
+    assert.match(face, /unicode-range: U\+(0900-097F|0951-0952, U\+0964-0965, U\+0A80-0AFF)/, "only its script's letters");
+  }
   for (const face of faces) {
     assert.match(face, /font-display: swap;/);
     const file = (face.match(/url\("\/fonts\/([^"]+)"\)/) || [])[1];
     const bytes = fs.readFileSync(path.join(root, "public/fonts", file));
     assert.equal(bytes.subarray(0, 4).toString("latin1"), "wOF2", `${file} is WOFF2`);
   }
-  for (const license of ["PlusJakartaSans-OFL.txt", "CormorantGaramond-OFL.txt"]) {
+  for (const license of [
+    "PlusJakartaSans-OFL.txt",
+    "CormorantGaramond-OFL.txt",
+    "NotoSansDevanagari-OFL.txt",
+    "NotoSansGujarati-OFL.txt",
+    "NotoSerifDevanagari-OFL.txt",
+    "NotoSerifGujarati-OFL.txt"
+  ]) {
     assert.match(fs.readFileSync(path.join(root, "public/fonts", license), "utf8"), /SIL OPEN FONT LICENSE/i);
   }
 

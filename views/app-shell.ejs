@@ -29,7 +29,7 @@
   const filledIcon = { home: 'home-fill', book: 'book-fill', user: 'user-fill' };
 %>
 <!DOCTYPE html>
-<html lang="en" class="shell-root sd-shell" data-theme="light">
+<html lang="<%= typeof htmlLang !== 'undefined' ? htmlLang : 'en' %>" class="shell-root sd-shell" data-theme="light">
 
 <head>
   <meta charset="UTF-8">
@@ -59,11 +59,12 @@
 
   <!-- Day / Night / Auto, set before the first paint (redesign R0.5) -->
   <script src="/js/ui/theme-init.js?v=4"></script>
+  <%- include('partials/i18n-head') %>
 
   <!-- Self-hosted fonts (public/css/sandhya/fonts.css): Plus Jakarta Sans and Cormorant Garamond -->
   <link rel="preload" href="/fonts/plus-jakarta-sans-v12-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/cormorant-garamond-v21-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/sandhya/fonts.css?v=1">
+  <link rel="stylesheet" href="/css/sandhya/fonts.css?v=2">
 
   <!-- The players' own parts, until they are rebuilt (the old global sheets are gone: redesign R6.2) -->
   <link rel="stylesheet" href="/css/session-audio.css?v=6.6">
@@ -73,8 +74,8 @@
   <% } %>
 
   <!-- The frame (Sandhya) -->
-  <link rel="stylesheet" href="/css/sandhya/tokens.css?v=7">
-  <link rel="stylesheet" href="/css/sandhya/base.css?v=4">
+  <link rel="stylesheet" href="/css/sandhya/tokens.css?v=8">
+  <link rel="stylesheet" href="/css/sandhya/base.css?v=5">
   <link rel="stylesheet" href="/css/sandhya/components.css?v=7">
   <link rel="stylesheet" href="/css/sandhya/veil.css?v=1">
   <link rel="stylesheet" href="/css/sandhya/shell.css?v=7">

@@ -2,7 +2,52 @@
    /fonts/PlusJakartaSans-OFL.txt). Cormorant Garamond (600-700 upright, 600 italic) for titles, Plus Jakarta Sans
    (variable 400-800) for everything else; Latin and Latin Extended, from Google Fonts. Loaded only by pages built
    on the new design system until the redesign's last phase merges it with fonts.css. A new font version gets
-   new file names, so the files can be cached for good. */
+   new file names, so the files can be cached for good.
+
+   Hindi and Gujarati (multilingual module): Noto Sans Devanagari / Gujarati (variable 400-800) after Plus Jakarta
+   Sans, Noto Serif Devanagari / Gujarati (variable 500-700) after Cormorant Garamond, each only its script's letters
+   (unicode-range), so a page downloads one only when it shows those letters: an English page loads none of them.
+   OFL 1.1: /fonts/NotoSansDevanagari-OFL.txt and the three like it. */
+
+/* Noto Sans Devanagari, devanagari */
+@font-face {
+  font-family: "Noto Sans Devanagari";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/fonts/noto-sans-devanagari-v33-devanagari.woff2") format("woff2");
+  unicode-range: U+0900-097F, U+1CD0-1CF4, U+1CF7-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B0A;
+}
+
+/* Noto Sans Gujarati, gujarati */
+@font-face {
+  font-family: "Noto Sans Gujarati";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/fonts/noto-sans-gujarati-v27-gujarati.woff2") format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0A80-0AFF, U+200C-200D, U+20B9, U+25CC, U+A830-A839;
+}
+
+/* Noto Serif Devanagari, devanagari */
+@font-face {
+  font-family: "Noto Serif Devanagari";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/fonts/noto-serif-devanagari-v34-devanagari.woff2") format("woff2");
+  unicode-range: U+0900-097F, U+1CD0-1CF4, U+1CF7-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B0A;
+}
+
+/* Noto Serif Gujarati, gujarati */
+@font-face {
+  font-family: "Noto Serif Gujarati";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/fonts/noto-serif-gujarati-v29-gujarati.woff2") format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0A80-0AFF, U+200C-200D, U+20B9, U+25CC, U+A830-A839;
+}
 
 /* Cormorant Garamond italic, latin-ext */
 @font-face {

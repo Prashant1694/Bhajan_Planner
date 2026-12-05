@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.101";
+const CACHE_VERSION = "v6.102";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -34,9 +34,9 @@ const PRECACHE_URLS = [
   // The app's frame and pages (Sandhya, redesign R1-R6): its fonts, styles, icons and behaviour.
   "/fonts/plus-jakarta-sans-v12-latin.woff2",
   "/fonts/cormorant-garamond-v21-latin.woff2",
-  "/css/sandhya/fonts.css?v=1",
-  "/css/sandhya/tokens.css?v=7",
-  "/css/sandhya/base.css?v=4",
+  "/css/sandhya/fonts.css?v=2",
+  "/css/sandhya/tokens.css?v=8",
+  "/css/sandhya/base.css?v=5",
   "/css/sandhya/components.css?v=7",
   "/css/sandhya/shell.css?v=7",
   "/css/sandhya/pages/singer.css?v=23",
@@ -53,6 +53,8 @@ const PRECACHE_URLS = [
   "/images/deities/rama.webp?v=1",
   "/images/deities/devi-full.webp?v=1",
   "/js/ui/theme-init.js?v=4",
+  // The phrases code (multilingual module); each language's phrases (/i18n/<lang>.js?v=) are cached when first used.
+  "/js/ui/i18n.js?v=1",
   "/js/ui/ui.js?v=3",
   "/js/ui/now-playing.js?v=3",
   "/js/ui/prompts.js?v=3",

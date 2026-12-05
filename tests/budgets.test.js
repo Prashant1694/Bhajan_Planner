@@ -23,8 +23,11 @@ const BUDGETS = {
   // approved (the shrine, one pitch control, the words as a mala, the raag's keyboard, the bar of buttons, the docked
   // player and the Sing view): pages/singer.css +13 KB (+3 KB compressed), the old page's rules it replaced removed;
   // the app's CSS 195 -> 212 KB (40 -> 44 compressed), the pages' CSS 200 -> 216 KB (40 -> 44 compressed).
+  // Raised for Hindi and Gujarati (multilingual module L0, 2026-12-05): fonts.css names four more fonts, each only
+  // for its script's letters (+2.2 KB, mostly their letter ranges): the pages' CSS 216 -> 218 KB. The fonts
+  // themselves load only on a page that shows those letters.
   "views/app-shell.ejs": { css: 212 * KB, cssGz: 44 * KB, js: 325 * KB, jsGz: 88 * KB },
-  "views/layouts/main.ejs": { css: 216 * KB, cssGz: 44 * KB, js: 160 * KB, jsGz: 47 * KB }
+  "views/layouts/main.ejs": { css: 218 * KB, cssGz: 44 * KB, js: 160 * KB, jsGz: 47 * KB }
 };
 
 function loads(view) {

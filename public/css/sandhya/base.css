@@ -342,6 +342,14 @@ p {
   display: none;
 }
 
+/* ---------- Hindi and Gujarati (multilingual module) ---------- */
+/* Spaced-out letters break the line along the top of Devanagari and Gujarati words, so text in those languages is
+   never letter-spaced. :not(#bp-indic-text) gives the rule an id's weight, over every class; an element marked
+   lang="en" inside a Hindi page (the brand, a bhajan's Roman title) keeps its spacing. Their fonts: fonts.css. */
+:not(#bp-indic-text):is(:lang(hi), :lang(gu)) {
+  letter-spacing: normal;
+}
+
 /* Reduced motion: every movement becomes instant or a fade. */
 @media (prefers-reduced-motion: reduce) {
   .sd-root *,

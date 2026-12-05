@@ -20,7 +20,8 @@ const Singer = sequelize.define(
     pin_failed_at: { type: DataTypes.DATE, allowNull: true }, // the last failed attempt
     setup_code_hash: { type: DataTypes.STRING, allowNull: true }, // one-time code for the first PIN
     setup_code_expires_at: { type: DataTypes.DATE, allowNull: true },
-    trusted_device_hash: { type: DataTypes.STRING, allowNull: true } // the device of the last sign-in
+    trusted_device_hash: { type: DataTypes.STRING, allowNull: true }, // the device of the last sign-in
+    preferred_language: { type: DataTypes.STRING(5), allowNull: true } // "en" | "hi" | "gu" (services/i18n.js)
   },
   {
     tableName: "singer_dictionary",

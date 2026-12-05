@@ -75,6 +75,10 @@ function ensureViewLocals(req, res) {
   if (!res.locals) return;
   if (res.locals.pwa === undefined) applyBaseLocals(req, res);
   if (res.locals.auth === undefined) applyAuthLocals(req, res);
+  if (res.locals.t === undefined) {
+    const { applyLanguageLocals, quickLocale } = require("../middleware/language");
+    applyLanguageLocals(req, res, quickLocale(req));
+  }
   if (res.locals.missingCount === undefined) res.locals.missingCount = 0;
   if (res.locals.pendingReportCount === undefined) res.locals.pendingReportCount = 0;
   if (res.locals.adminNextSession === undefined) res.locals.adminNextSession = null;

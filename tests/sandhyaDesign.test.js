@@ -62,7 +62,8 @@ test("R0.4: the page is in the Sandhya frame, both modes side by side, with no i
   // Today's sheets carry versions like ?v=6.13; Sandhya's count 1, 2, 3 (tokens.css reached 6 in R7.2).
   assert.doesNotMatch(html, /\.css\?v=6\.\d|app-shell|native\.css/, "none of today's style sheets");
 
-  for (const tag of html.match(/<script\b[^>]*>/g) || []) assert.match(tag, /\ssrc="\/js\/ui\//, `no inline script: ${tag}`);
+  // Every script is a file: the frame's own (/js/ui/) and the page language's phrases (/i18n/<lang>.js, multilingual module).
+  for (const tag of html.match(/<script\b[^>]*>/g) || []) assert.match(tag, /\ssrc="\/(js\/ui|i18n)\//, `no inline script: ${tag}`);
   assert.doesNotMatch(html, /\son(click|change|input|submit|load)=/i, "no inline handlers");
 });
 
