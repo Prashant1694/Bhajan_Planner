@@ -1,4 +1,5 @@
 const BhajanSubmission = require("../models/BhajanSubmission");
+const i18n = require("../services/i18n");
 const MasterBhajan = require("../models/MasterBhajan");
 const LiveStreamPreset = require("../models/LiveStreamPreset");
 const audioStorageService = require("../services/audioStorageService");
@@ -389,14 +390,14 @@ exports.getStatus = (req, res) => {
 };
 
 // Too many connections from one address, or in all (audit P3.4): the client tries again later.
-function tooManyListeners(res) {
+function tooManyListeners(req, res) {
   res.setHeader("Retry-After", "30");
-  return res.status(503).json({ error: "Too many listeners right now. Please try again in a moment.", code: "too_many_listeners" });
+  return res.status(503).json({ error: i18n.say(req, "srv.live.full"), code: "too_many_listeners" });
 }
 
 exports.subscribeEvents = (req, res) => {
   const address = ipKey(req);
-  if (!liveStreamService.canAccept("events", address)) return tooManyListeners(res);
+  if (!liveStreamService.canAccept("events", address)) return tooManyListeners(req, res);
   res.status(200);
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
@@ -428,17 +429,17 @@ exports.icyName = icyName;
 exports.streamAudio = (req, res) => {
   const status = liveStreamService.getPublicState();
   if (!status.isLive) {
-    return res.status(404).json({ error: "No live stream is currently active." });
+    return res.status(404).json({ error: i18n.say(req, "srv.live.none") });
   }
 
   const isAuthenticated = Boolean(req.session?.singer?.id || req.session?.admin);
   if (status.accessMode === "singers_only" && !isAuthenticated) {
     return res.status(401).json({
-      error: "This live stream is restricted to signed-in singers. Please sign in via Singer Hub."
+      error: i18n.say(req, "srv.live.signIn")
     });
   }
   const address = ipKey(req);
-  if (!liveStreamService.canAccept("audio", address)) return tooManyListeners(res);
+  if (!liveStreamService.canAccept("audio", address)) return tooManyListeners(req, res);
 
   res.status(200);
   res.setHeader("Content-Type", "audio/mpeg");

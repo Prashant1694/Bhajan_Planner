@@ -67,10 +67,10 @@ exports.bulletinDetail = async (req, res) => {
     const bulletin = await Bulletin.findByPk(req.params.id);
     if (!bulletin || bulletin.status !== "published") {
       return res.status(404).render("not-found", {
-        pageTitle: "Bulletin not found",
-        message: "This bulletin may have been removed or is not yet published.",
+        pageTitle: i18n.say(req, "srv.news.notFound"),
+        message: i18n.say(req, "srv.news.gone"),
         nextUrl: "/bulletins",
-        nextLabel: "All bulletins",
+        nextLabel: i18n.say(req, "news.all"),
         pageCSS: null
       });
     }

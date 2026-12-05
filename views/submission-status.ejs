@@ -10,11 +10,11 @@
     <p class="sd-meta sd-mark-note__text"><%- messageHtml %></p>
     <% if (details) { %>
     <dl class="sd-mark__review sd-mark-note__details">
-      <% if (details.singer_name) { %><div><dt>Marked by</dt><dd><%= details.singer_name %></dd></div><% } %>
-      <% if (details.title) { %><div><dt>Bhajan</dt><dd><%= details.title %></dd></div><% } %>
-      <% if (details.time) { %><div><dt>When</dt><dd><%= details.time %></dd></div><% } %>
+      <% if (details.singer_name) { %><div><dt><%= t("mark.status.by") %></dt><dd><%= details.singer_name %></dd></div><% } %>
+      <% if (details.title) { %><div><dt><%= t("common.bhajan") %></dt><dd><%= details.title %></dd></div><% } %>
+      <% if (details.time) { %><div><dt><%= t("mark.status.when") %></dt><dd><%= details.time %></dd></div><% } %>
     </dl>
     <% } %>
-    <a class="sd-btn sd-btn--primary sd-btn--sm" href="<%= backHref || '/submit-form' %>"><%= backLabel || "Go back" %></a>
+    <a class="sd-btn sd-btn--primary sd-btn--sm" href="<%= backHref || '/submit-form' %>"><%= backLabel || t("error.goBack") %></a>
   </div>
 </div>

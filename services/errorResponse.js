@@ -20,14 +20,7 @@ const STATUSES = new Set([400, 401, 403, 404, 413, 429, 500, 503]);
 // The phrase function of the request's language. An error answered before the language middleware ran (an expired
 // form token) works it out from the request itself (multilingual module).
 function phrases(req) {
-  if (typeof req.t === "function") return req.t;
-  try {
-    const { applyLanguageLocals, quickLocale } = require("../middleware/language");
-    return applyLanguageLocals(req, { locals: null }, quickLocale(req)).t;
-  } catch {
-    const i18n = require("./i18n");
-    return (key, params) => i18n.t("en", key, params);
-  }
+  return require("./i18n").tFor(req);
 }
 
 // A request header (works for any request object, not only Express's).
@@ -138,11 +131,14 @@ function newRef() {
 function serverFailed(req, res, err, what) {
   const ref = newRef();
   logger.error({ err, ref, reqId: req.id, path: req.originalUrl }, `Could not ${what}`);
+  // In English "Could not <what>"; in Hindi and Gujarati the general words (`what` is English, for the logs).
+  const say = phrases(req);
+  const english = !req.locale || req.locale === "en";
   return sendError(req, res, 500, {
-    title: `Could not ${what}`,
-    message: "The problem has been recorded. Try again in a moment; if it keeps happening, tell an admin the reference below.",
+    title: english ? `Could not ${what}` : say("error.500.title"),
+    message: say("srv.failed.text"),
     ref,
-    json: { ref, error: `Could not ${what}. Try again in a moment (reference ${ref}).` }
+    json: { ref, error: english ? `Could not ${what}. Try again in a moment (reference ${ref}).` : say("srv.failed.json", { ref }) }
   });
 }
 

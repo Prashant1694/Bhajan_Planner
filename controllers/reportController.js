@@ -99,7 +99,7 @@ exports.submitReport = async (req, res) => {
     if (normalizedCategories.length === 0 && !safeDesc) {
       return res
         .status(400)
-        .json({ error: "Please select at least one category or provide details." });
+        .json({ error: i18n.say(req, "srv.report.empty") });
     }
 
     let mid = null;
@@ -219,7 +219,7 @@ exports.submitReport = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error submitting report:`, error);
-    res.status(500).json({ error: "Failed to submit report. Please try again later." });
+    res.status(500).json({ error: i18n.say(req, "srv.report.sendFailed") });
   }
 };
 
@@ -278,7 +278,7 @@ exports.getMyReports = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error fetching user reports:`, error);
-    res.status(500).json({ error: "Failed to retrieve your reports." });
+    res.status(500).json({ error: i18n.say(req, "srv.report.loadFailed") });
   }
 };
 
@@ -286,20 +286,20 @@ exports.getTicketStatus = async (req, res) => {
   try {
     const rawCode = (req.params.code || "").trim().toUpperCase().slice(0, 30);
     if (!/^REP-[A-Z0-9]{5,25}$/.test(rawCode)) {
-      return res.status(400).json({ error: "Invalid ticket code format." });
+      return res.status(400).json({ error: i18n.say(req, "srv.report.badCode") });
     }
     const report = await BhajanReport.findOne({
       where: { ticket_code: rawCode }
     });
 
     if (!report) {
-      return res.status(404).json({ error: "Ticket not found." });
+      return res.status(404).json({ error: i18n.say(req, "srv.report.notFound") });
     }
 
     res.json(publicReport(report));
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error fetching ticket status:`, error);
-    res.status(500).json({ error: "Failed to retrieve ticket status." });
+    res.status(500).json({ error: i18n.say(req, "srv.report.statusFailed") });
   }
 };
 
@@ -307,13 +307,13 @@ exports.markTicketSeen = async (req, res) => {
   try {
     const rawCode = (req.params.code || "").trim().toUpperCase().slice(0, 30);
     if (!/^REP-[A-Z0-9]{5,25}$/.test(rawCode)) {
-      return res.status(400).json({ error: "Invalid ticket code format." });
+      return res.status(400).json({ error: i18n.say(req, "srv.report.badCode") });
     }
     await BhajanReport.update({ user_viewed_reply: true }, { where: { ticket_code: rawCode } });
     res.json({ success: true });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error marking ticket seen:`, error);
-    res.status(500).json({ error: "Failed to update ticket." });
+    res.status(500).json({ error: i18n.say(req, "srv.report.updateFailed") });
   }
 };
 

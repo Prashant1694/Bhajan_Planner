@@ -11,8 +11,8 @@ const ROOT = path.join(__dirname, "..", "..");
 const KEY = "[a-z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+";
 // t("key" / req.t("key" / res.locals.t("key" / BPI18n.t("key" / tRich("key" / i18n.rich("key" / i18n.plain("key"
 const CALL = new RegExp(`(?:^|[^A-Za-z0-9_$])(?:t|tRich|rich|plain)\\(\\s*["'](${KEY})["']`, "g");
-// i18n.t(lang, "key" / tIn(lang, "key"
-const SERVER_CALL = new RegExp(`(?:i18n\\.t|tIn)\\(\\s*[^,()]+,\\s*["'](${KEY})["']`, "g");
+// i18n.t(lang, "key" / tIn(lang, "key" / say(req, "key" (services/i18n.js: in the request's language)
+const SERVER_CALL = new RegExp(`(?:i18n\\.t|tIn|(?:^|[^A-Za-z0-9_$])say)\\(\\s*[^,()]+,\\s*["'](${KEY})["']`, "g");
 // Any quoted key (mentionedKeys)
 const LITERAL = new RegExp(`["'](${KEY})["']`, "g");
 // data-i18n="key" (a page script fills the element in)

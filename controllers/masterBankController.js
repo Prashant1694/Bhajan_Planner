@@ -1,4 +1,5 @@
 const MasterBhajan = require("../models/MasterBhajan");
+const i18n = require("../services/i18n");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const sequelize = require("../config/database");
 const { Sequelize, Op } = require("sequelize");
@@ -92,7 +93,7 @@ exports.getCatalogJson = async (req, res) => {
     return res.send(catalog.catalogJson);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] getCatalogJson error:`, error);
-    return res.status(500).json({ success: false, error: "Failed to load catalog JSON." });
+    return res.status(500).json({ success: false, error: i18n.say(req, "srv.api.catalogFailed") });
   }
 };
 
@@ -469,7 +470,7 @@ exports.searchMasterBhajans = async (req, res) => {
     return res.json({ results });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] searchMasterBhajans error:`, error);
-    return res.status(500).json({ error: "Failed to search master bhajans." });
+    return res.status(500).json({ error: i18n.say(req, "srv.api.searchFailed") });
   }
 };
 
@@ -588,8 +589,8 @@ exports.showBhajanDetails = async (req, res) => {
     const rawId = req.params.id;
     if (!rawId || rawId === "null" || rawId === "undefined") {
       return res.status(404).render("not-found", {
-        pageTitle: "Bhajan not found",
-        message: "The requested bhajan could not be identified or found in the catalog.",
+        pageTitle: i18n.say(req, "srv.bhajan.notFound"),
+        message: i18n.say(req, "srv.bhajan.unknown"),
         pageCSS: null
       });
     }
@@ -620,8 +621,8 @@ exports.showBhajanDetails = async (req, res) => {
 
     if (!bhajan || !bhajan.is_active) {
       return res.status(404).render("not-found", {
-        pageTitle: "Bhajan not found",
-        message: "The requested bhajan could not be found or has been archived.",
+        pageTitle: i18n.say(req, "srv.bhajan.notFound"),
+        message: i18n.say(req, "srv.bhajan.archived"),
         pageCSS: null
       });
     }
@@ -647,8 +648,8 @@ exports.showBhajanDetails = async (req, res) => {
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Error in showBhajanDetails:`, error);
     res.status(404).render("not-found", {
-      pageTitle: "Bhajan not found",
-      message: "The requested bhajan could not be retrieved at this time.",
+      pageTitle: i18n.say(req, "srv.bhajan.notFound"),
+      message: i18n.say(req, "srv.bhajan.notNow"),
       pageCSS: null
     });
   }

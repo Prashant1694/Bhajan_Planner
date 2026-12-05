@@ -110,6 +110,26 @@ function t(lang, key, params) {
   return translator(lang).t(key, params);
 }
 
+/**
+ * The phrase function a request is answered in: req.t (middleware/language.js; English on the admin pages). A
+ * request answered before that middleware ran (a rate limit, an expired form token) works its language out from
+ * what it carries; English if even that fails.
+ */
+function tFor(req) {
+  if (req && typeof req.t === "function") return req.t;
+  try {
+    const { applyLanguageLocals, quickLocale } = require("../middleware/language");
+    return applyLanguageLocals(req, { locals: null }, quickLocale(req)).t;
+  } catch {
+    return (key, params) => t(DEFAULT_LOCALE, key, params);
+  }
+}
+
+/** A phrase in the language a request is answered in: say(req, "srv.hub.pinChanged"). */
+function say(req, key, params) {
+  return tFor(req)(key, params);
+}
+
 /** Every key, as English has them (the source). */
 function keys() {
   return Object.keys(tables().en);
@@ -179,6 +199,8 @@ module.exports = {
   normalizeLocale,
   translator,
   t,
+  tFor,
+  say,
   keys,
   isClientKey,
   clientScript,

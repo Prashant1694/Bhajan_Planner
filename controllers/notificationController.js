@@ -1,4 +1,5 @@
 const Singer = require("../models/Singer");
+const i18n = require("../services/i18n");
 const PushSubscription = require("../models/PushSubscription");
 const notificationService = require("../services/notificationService");
 const { recordAudit, isSuperAdmin } = require("../services/auditLog");
@@ -51,7 +52,7 @@ exports.getNotifications = async (req, res) => {
     res.json({ notifications });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to get notifications:`, error);
-    res.status(500).json({ error: "Failed to retrieve notifications." });
+    res.status(500).json({ error: i18n.say(req, "srv.notif.loadFailed") });
   }
 };
 
@@ -68,7 +69,7 @@ exports.getUnreadCount = async (req, res) => {
     res.json({ count });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to get unread count:`, error);
-    res.status(500).json({ error: "Failed to retrieve unread notification count." });
+    res.status(500).json({ error: i18n.say(req, "srv.notif.countFailed") });
   }
 };
 
@@ -77,13 +78,13 @@ exports.markRead = async (req, res) => {
   try {
     const { notification_id, device_id } = req.body;
     if (!notification_id || !device_id) {
-      return res.status(400).json({ error: "Missing notification_id or device_id" });
+      return res.status(400).json({ error: i18n.say(req, "srv.notif.noNotice") });
     }
     await notificationService.markRead(notification_id, device_id);
     res.json({ success: true });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to mark read:`, error);
-    res.status(500).json({ error: "Failed to update notification." });
+    res.status(500).json({ error: i18n.say(req, "srv.notif.updateFailed") });
   }
 };
 
@@ -91,7 +92,7 @@ exports.markRead = async (req, res) => {
 exports.markAllRead = async (req, res) => {
   try {
     const { device_id } = req.body;
-    if (!device_id) return res.status(400).json({ error: "Missing device_id" });
+    if (!device_id) return res.status(400).json({ error: i18n.say(req, "srv.notif.noDevice") });
 
     const sub = await PushSubscription.findOne({ where: { device_id } });
     const singerId = req.session?.singer?.id || (sub ? sub.singer_id : null);
@@ -100,7 +101,7 @@ exports.markAllRead = async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to mark all read:`, error);
-    res.status(500).json({ error: "Failed to update notifications." });
+    res.status(500).json({ error: i18n.say(req, "srv.notif.updateFailed") });
   }
 };
 
@@ -109,12 +110,12 @@ exports.getSingerPinStatus = async (req, res) => {
   try {
     const { singer_id } = req.query;
     if (!singer_id) {
-      return res.status(400).json({ error: "Missing singer_id" });
+      return res.status(400).json({ error: i18n.say(req, "srv.notif.noName") });
     }
 
     const singer = await Singer.findByPk(singer_id);
     if (!singer) {
-      return res.status(404).json({ error: "Singer not found" });
+      return res.status(404).json({ error: i18n.say(req, "srv.singer.notFound") });
     }
 
     // Whether the name has a PIN is no longer public (audit P2.6): a first PIN needs a setup code.
@@ -124,7 +125,7 @@ exports.getSingerPinStatus = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to get singer PIN status:`, error);
-    res.status(500).json({ error: "Failed to check PIN status." });
+    res.status(500).json({ error: i18n.say(req, "srv.hub.pinStatusFailed") });
   }
 };
 
@@ -136,7 +137,7 @@ exports.subscribe = async (req, res) => {
     const { device_id, subscription, previous_endpoint } = req.body;
 
     if (!device_id || !DEVICE_ID.test(String(device_id))) {
-      return res.status(400).json({ error: "Missing required device_id" });
+      return res.status(400).json({ error: i18n.say(req, "srv.notif.noDevice") });
     }
 
     const { Sequelize } = require("sequelize");
@@ -157,7 +158,7 @@ exports.subscribe = async (req, res) => {
       hasValidPushKeys &&
       (!notificationService.isAllowedPushEndpoint(incomingEndpoint) || !PUSH_KEY.test(incomingP256dh) || !PUSH_KEY.test(incomingAuth))
     ) {
-      return res.status(400).json({ error: "This browser's push address is not one Bhajan Planner sends notifications to." });
+      return res.status(400).json({ error: i18n.say(req, "srv.notif.badPush") });
     }
 
     const lookupOr = [{ device_id }];
@@ -187,13 +188,13 @@ exports.subscribe = async (req, res) => {
       }
     } else if (existing && !proven && notificationService.isNativePushSubscription(existing)) {
       return res.status(403).json({
-        error: "These notifications belong to another device. Turn them on from this device's own browser, or sign in there."
+        error: i18n.say(req, "srv.notif.otherDevice")
       });
     }
 
     const singer = await Singer.findByPk(singer_id);
     if (!singer) {
-      return res.status(404).json({ error: "Singer not found" });
+      return res.status(404).json({ error: i18n.say(req, "srv.singer.notFound") });
     }
 
     const preserveExistingNativePush =
@@ -251,7 +252,7 @@ exports.subscribe = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Subscribe error:`, error);
-    res.status(500).json({ error: "Failed to register notification subscription." });
+    res.status(500).json({ error: i18n.say(req, "srv.notif.onFailed") });
   }
 };
 
@@ -259,18 +260,18 @@ exports.subscribe = async (req, res) => {
 exports.unsubscribe = async (req, res) => {
   try {
     const { device_id, endpoint } = req.body;
-    if (!device_id) return res.status(400).json({ error: "Missing device_id" });
+    if (!device_id) return res.status(400).json({ error: i18n.say(req, "srv.notif.noDevice") });
 
     const sub = await PushSubscription.findOne({ where: { device_id: String(device_id) } });
     if (!sub) return res.json({ success: true });
     if (!mayActForDevice(req, sub, [endpoint])) {
-      return res.status(403).json({ error: "Turn notifications off from the device itself, or sign in as its singer." });
+      return res.status(403).json({ error: i18n.say(req, "srv.notif.offElsewhere") });
     }
     await sub.destroy();
     res.json({ success: true });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Unsubscribe error:`, error);
-    res.status(500).json({ error: "Failed to unsubscribe." });
+    res.status(500).json({ error: i18n.say(req, "srv.notif.offFailed") });
   }
 };
 
@@ -311,7 +312,7 @@ exports.subscriptionStatus = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Subscription status error:`, error);
-    res.status(500).json({ error: "Failed to retrieve subscription status." });
+    res.status(500).json({ error: i18n.say(req, "srv.notif.stateFailed") });
   }
 };
 
@@ -325,7 +326,7 @@ exports.sendTestToDevice = async (req, res) => {
   try {
     const deviceId = req.body?.device_id;
     if (!deviceId) {
-      return res.status(400).json({ success: false, error: "Missing required device_id." });
+      return res.status(400).json({ success: false, error: i18n.say(req, "srv.notif.noDevice") });
     }
 
     // Only to the device that asks (it shows its push address, registered it in this session, or is
@@ -334,7 +335,7 @@ exports.sendTestToDevice = async (req, res) => {
     if (!sub || !mayActForDevice(req, sub, [req.body?.endpoint])) {
       return res.status(403).json({
         success: false,
-        error: "Please enable notifications on this device first."
+        error: i18n.say(req, "srv.notif.enableFirst")
       });
     }
 
@@ -370,7 +371,7 @@ exports.sendTestToDevice = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] sendTestToDevice error:`, error);
-    res.status(500).json({ success: false, error: "Failed to send device test notification." });
+    res.status(500).json({ success: false, error: i18n.say(req, "srv.notif.testFailed") });
   }
 };
 

@@ -46,17 +46,28 @@ function parseValidSessionDate(raw) {
   return isValidCalendarDate(s) ? s : null;
 }
 
-function renderStatusPage(res, status, { heading, messageHtml, details = null, backHref = "/submit-form", backLabel = "Go Back", variant = "warning" }) {
+// Mark's "not marked" page (redesign R2.3) in the request's language (multilingual module L5): the heading is
+// srv.mark.<key>.title, the words srv.mark.<key>.text (or textKey), with their values escaped by the translator
+// (**bold** for a title, a name or a deity).
+function renderStatusPage(res, status, { key, textKey, params = {}, details = null, backHref = "/submit-form", backKey = "error.goBack", variant = "warning" }) {
+  const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
+  const heading = tr.t(`srv.mark.${key}.title`);
   return res.status(status).render("submission-status", {
     pageTitle: heading,
     page: "submit-form",
     heading,
-    messageHtml,
+    messageHtml: tr.rich(textKey || `srv.mark.${key}.text`, params),
     details,
     backHref,
-    backLabel,
+    backLabel: tr.t(backKey),
     variant
   });
+}
+
+// A calendar day ("2026-12-10") in the request's language, for Mark's closed and locked answers.
+function dayWords(res, day) {
+  const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
+  return tr.date(day, "long") || day;
 }
 
 // A signed-in singer's saved bhajans for Mark (redesign R7.7): the last twelve saved, each with the pitch they keep
@@ -305,16 +316,14 @@ exports.submitForm = async (req, res) => {
 
     if (!session_date || !effectiveSingerName || !deity || !title) {
       return renderStatusPage(res, 400, {
-        heading: "Missing Required Fields",
-        messageHtml: "Please fill in the session date, singer name, deity, and bhajan title.",
+        key: "missing",
         backHref: "/submit-form"
       });
     }
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(session_date)) {
       return renderStatusPage(res, 400, {
-        heading: "Invalid Session Date",
-        messageHtml: "Invalid session date format.",
+        key: "badDate",
         backHref: "/submit-form"
       });
     }
@@ -323,8 +332,7 @@ exports.submitForm = async (req, res) => {
     // "upcoming" for good (audit P6.1).
     if (!isValidCalendarDate(session_date)) {
       return renderStatusPage(res, 400, {
-        heading: "Invalid Session Date",
-        messageHtml: "That date does not exist. Please choose a session date from the form.",
+        key: "noSuchDate",
         backHref: "/submit-form"
       });
     }
@@ -335,8 +343,7 @@ exports.submitForm = async (req, res) => {
       const { dates: openDates } = await getAvailableDates();
       if (!openDates.has(session_date)) {
         return renderStatusPage(res, 400, {
-          heading: "Session Not Open",
-          messageHtml: "Marking is not open for that date. Please choose one of the session dates on the form.",
+          key: "notOpen",
           backHref: "/submit-form"
         });
       }
@@ -358,25 +365,21 @@ exports.submitForm = async (req, res) => {
       (submittedGenderRaw && !["Male", "Female", "Other"].includes(String(submittedGenderRaw)))
     ) {
       return renderStatusPage(res, 400, {
-        heading: "Invalid Entry",
-        messageHtml: "One of the fields is too long or contains characters that are not allowed. Please check the pitch and try again.",
+        key: "badEntry",
         backHref: `/submit-form?session_date=${encodeURIComponent(session_date)}`
       });
     }
 
     if (!VALID_DEITIES.includes(deity)) {
       return renderStatusPage(res, 400, {
-        heading: "Invalid Deity Category",
-        messageHtml: "Please select a valid Mandir deity slot.",
+        key: "badDeity",
         backHref: `/submit-form?session_date=${encodeURIComponent(session_date)}`
       });
     }
 
     if (!master_bhajan_id) {
       return renderStatusPage(res, 400, {
-        heading: "Selection Required",
-        messageHtml:
-          "Cannot submit bhajan without selecting from dropdown. Manual entry without selecting a suggested bhajan is not allowed.",
+        key: "noPick",
         backHref: `/submit-form?session_date=${encodeURIComponent(session_date)}`
       });
     }
@@ -385,18 +388,14 @@ exports.submitForm = async (req, res) => {
     const masterBhajan = catalog.fullById.get(Number(master_bhajan_id));
     if (!masterBhajan || !masterBhajan.is_active) {
       return renderStatusPage(res, 400, {
-        heading: "Invalid Bhajan",
-        messageHtml:
-          "Cannot submit bhajan without selecting from dropdown. The selected bhajan was not found in the active master list.",
+        key: "notInBank",
         backHref: `/submit-form?session_date=${encodeURIComponent(session_date)}`
       });
     }
 
     if (normalizeBhajanTitle(masterBhajan.title) !== normalizeBhajanTitle(title)) {
       return renderStatusPage(res, 400, {
-        heading: "Invalid Bhajan",
-        messageHtml:
-          "Cannot submit bhajan without selecting from dropdown. Title does not match the selected suggestion.",
+        key: "titleMismatch",
         backHref: `/submit-form?session_date=${encodeURIComponent(session_date)}`
       });
     }
@@ -420,8 +419,8 @@ exports.submitForm = async (req, res) => {
 
     if (!deityMatches) {
       return renderStatusPage(res, 400, {
-        heading: "Deity Mismatch",
-        messageHtml: `Cannot submit bhajan without selecting from dropdown. The selected bhajan does not belong to <strong>${escapeHtml(deity)}</strong>.`,
+        key: "deityMismatch",
+        params: { deity: (res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE)).deity(deity) },
         backHref: `/submit-form?session_date=${encodeURIComponent(session_date)}`
       });
     }
@@ -438,19 +437,15 @@ exports.submitForm = async (req, res) => {
       process.env.NODE_ENV !== "test";
 
     if (!isAdmin && (isManuallyLocked || isPastOrToday || isNextThuUnopened)) {
-      let reasonMsg = "";
-      if (isManuallyLocked) {
-        reasonMsg = "This session has been locked by the coordinator.";
-      } else if (isNextThuUnopened) {
-        reasonMsg = `Submissions for next Thursday (${escapeHtml(session_date)}) will open today at 8:00 PM.`;
-      } else {
-        reasonMsg = `Submissions for session (${escapeHtml(session_date)}) closed on the night before at 11:59 PM. Submissions for this session are now locked.`;
-      }
+      let reasonKey = "srv.mark.locked.closed";
+      if (isManuallyLocked) reasonKey = "mark.select.lockedFor";
+      else if (isNextThuUnopened) reasonKey = "mark.select.opensTonight";
       return renderStatusPage(res, 403, {
-        heading: "Session Locked",
-        messageHtml: reasonMsg,
+        key: "locked",
+        textKey: reasonKey,
+        params: { date: dayWords(res, session_date) },
         backHref: isAdmin ? "/admin" : "/",
-        backLabel: isAdmin ? "Return to Dashboard" : "Go Home",
+        backKey: isAdmin ? "srv.mark.dashboard" : "srv.mark.home",
         variant: "danger"
       });
     }
@@ -468,7 +463,7 @@ exports.submitForm = async (req, res) => {
       const txMeta = await SessionMeta.findByPk(session_date, { transaction: t });
       if (!isAdmin && txMeta && txMeta.is_locked) {
         const err = new Error("LOCKED");
-        err.reason = "This session has been locked by the coordinator.";
+        err.reasonKey = "mark.select.lockedFor";
         throw err;
       }
 
@@ -597,32 +592,33 @@ exports.submitForm = async (req, res) => {
   } catch (error) {
     const adminParam = isAdmin ? "&admin=true" : "";
     const backUrl = `/submit-form?session_date=${encodeURIComponent(req.body.session_date || "")}${adminParam}`;
+    const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
 
     if (error.message === "DUPLICATE_BHAJAN" && error.duplicate) {
       return renderStatusPage(res, 409, {
-        heading: "Bhajan Already Added",
-        messageHtml: `<strong>${escapeHtml(error.duplicate.title)}</strong> has already been submitted for this session by <strong>${escapeHtml(error.duplicate.singer_name)}</strong>.`,
+        key: "duplicate",
+        params: { title: error.duplicate.title, name: error.duplicate.singer_name },
         backHref: backUrl,
-        backLabel: "Go back to the form",
+        backKey: "srv.mark.backToForm",
         variant: "danger"
       });
     }
     if (error.message === "DEITY_BLOCKED") {
       return renderStatusPage(res, 409, {
-        heading: "Slot Blocked",
-        messageHtml: `The <strong>${escapeHtml(error.deity)}</strong> deity slot is blocked for this session.`,
+        key: "blocked",
+        params: { deity: tr.deity(error.deity) },
         backHref: backUrl,
         variant: "danger"
       });
     }
     if (error.message === "DEITY_LIMIT_EXCEEDED" && error.lastEntry) {
       return renderStatusPage(res, 409, {
-        heading: "Slot Already Taken",
-        messageHtml: `Sorry, the <strong>${escapeHtml(error.deity)}</strong> deity slot has already been filled.`,
+        key: "full",
+        params: { deity: tr.deity(error.deity) },
         details: {
           singer_name: error.lastEntry.singer_name,
           title: error.lastEntry.title,
-          time: new Date(error.lastEntry.created_at).toLocaleTimeString()
+          time: tr.date(new Date(error.lastEntry.created_at), "time")
         },
         backHref: backUrl,
         variant: "danger"
@@ -630,19 +626,19 @@ exports.submitForm = async (req, res) => {
     }
     if (error.message === "LOCKED") {
       return renderStatusPage(res, 403, {
-        heading: "Session Locked",
-        messageHtml: escapeHtml(error.reason),
+        key: "locked",
+        textKey: error.reasonKey || "mark.select.lockedFor",
+        params: { date: dayWords(res, req.body.session_date || "") },
         backHref: isAdmin ? "/admin" : "/",
-        backLabel: isAdmin ? "Return to Dashboard" : "Go Home",
+        backKey: isAdmin ? "srv.mark.dashboard" : "srv.mark.home",
         variant: "danger"
       });
     }
     if (error.message === "SINGER_NOT_FOUND") {
       return renderStatusPage(res, 400, {
-        heading: "Singer Profile Required",
-        messageHtml: "Singer profile not found in directory. Please sign in through Singer Hub.",
+        key: "noProfile",
         backHref: "/singer/login",
-        backLabel: "Sign In"
+        backKey: "common.signIn"
       });
     }
     if (error.name === "SequelizeValidationError") {
@@ -651,10 +647,10 @@ exports.submitForm = async (req, res) => {
           ? error.errors.map((e) => e.message).join(", ")
           : error.message;
       return renderStatusPage(res, 400, {
-        heading: "Submission Validation Error",
-        messageHtml: `Please check your inputs: <strong>${escapeHtml(msg)}</strong>`,
+        key: "invalid",
+        params: { msg },
         backHref: backUrl,
-        backLabel: "Return to Form",
+        backKey: "srv.mark.returnToForm",
         variant: "danger"
       });
     }
@@ -664,22 +660,20 @@ exports.submitForm = async (req, res) => {
       (error.message && error.message.includes("database is locked"))
     ) {
       return renderStatusPage(res, 503, {
-        heading: "Server Busy",
-        messageHtml:
-          "The database is currently processing multiple offerings. Please tap below to try again in a moment.",
+        key: "busy",
         backHref: backUrl,
-        backLabel: "Retry Submission",
+        backKey: "srv.mark.retry",
         variant: "warning"
       });
     }
     if (error.name === "SequelizeUniqueConstraintError") {
       return renderStatusPage(res, 409, {
-        heading: "Slot Already Taken",
-        messageHtml: `Another devotee just submitted this bhajan or slot.`,
+        key: "full",
+        textKey: "srv.mark.taken.text",
         details: {
-          singer_name: "Another devotee",
-          title: req.body.title || "Selected Bhajan",
-          time: new Date().toLocaleTimeString()
+          singer_name: tr.t("srv.mark.someone"),
+          title: req.body.title || "",
+          time: tr.date(new Date(), "time")
         },
         backHref: backUrl,
         variant: "danger"
@@ -687,11 +681,9 @@ exports.submitForm = async (req, res) => {
     }
     console.error(`[Req ${req.id || ""}] submitForm error:`, error);
     return renderStatusPage(res, 500, {
-      heading: "Unable to Complete Submission",
-      messageHtml:
-        "An unexpected error occurred while processing your bhajan submission. Your inputs remain available &mdash; please tap below to return and try again.",
+      key: "failed",
       backHref: backUrl,
-      backLabel: "Return to Form",
+      backKey: "srv.mark.returnToForm",
       variant: "danger"
     });
   }

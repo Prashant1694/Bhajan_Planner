@@ -247,3 +247,70 @@ test("i18n L4: the browser has My Hub's, Archives', the reports', the reminders'
     assert.ok(res.text.includes(JSON.stringify(key)), `${key} is sent`);
   }
 });
+
+// L5: the server's words to singers.
+test("i18n L5: every answer of Mark's 'not marked' page has its heading and words in all three languages", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const source = fs.readFileSync(path.join(__dirname, "..", "controllers", "plannerController.js"), "utf8");
+  const keys = [...source.matchAll(/^\s+key: "([a-zA-Z]+)",?$/gm)].map((m) => m[1]);
+  assert.ok(keys.length >= 15, String(keys.length));
+  for (const lang of ["en", "hi", "gu"]) {
+    const has = (key) => i18n.t(lang, key) !== key;
+    for (const key of keys) {
+      assert.ok(has(`srv.mark.${key}.title`), `${lang}: srv.mark.${key}.title`);
+      if (key !== "locked") assert.ok(has(`srv.mark.${key}.text`), `${lang}: srv.mark.${key}.text`);
+    }
+  }
+});
+
+test("i18n L5: Mark's answer in Hindi (a date that does not exist, a closed session), My Hub's answers in Gujarati", async () => {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const mb = await MasterBhajan.findOne({ where: { deity: "Ganesha", is_active: true } });
+  const form = (sessionDate) => ({ session_date: sessionDate, singer_name: "Test Singer", gender: "Male", deity: "Ganesha", title: mb.title, master_bhajan_id: mb.id, speed: "Medium", scale: "5" });
+  const agent = request.agent(app).set("X-Forwarded-For", "10.71.1.1");
+  const login = await agent.get("/singer/login");
+  await agent.post("/api/singer/login").set("X-CSRF-Token", csrfOf(login.text)).send({ singer_id: 1, pin: "1234" });
+  const csrf = csrfOf((await agent.get("/submit-form")).text);
+  const post = (date, lang) => agent.post("/submit-form").set("Cookie", `bp_lang=${lang}`).set("X-CSRF-Token", csrf).type("form").send(form(date));
+
+  const impossible = await post("2027-02-31", "hi");
+  assert.equal(impossible.status, 400);
+  assert.ok(impossible.text.includes(shown("hi", "srv.mark.noSuchDate.title")), "the heading in Hindi");
+  assert.ok(impossible.text.includes(shown("hi", "srv.mark.noSuchDate.text")), "the words in Hindi");
+  assert.ok(impossible.text.includes(`>${shown("hi", "error.goBack")}<`), "the way back in Hindi");
+  const closed = await post("2026-10-15", "gu");
+  assert.equal(closed.status, 400);
+  assert.ok(closed.text.includes(shown("gu", "srv.mark.notOpen.title")), "a closed session in Gujarati");
+  assert.match((await post("2026-10-15", "en")).text, /Session Not Open/, "English as before");
+
+  // My Hub: a new PIN that is not 4 numbers, a pitch saved.
+  const pin = await agent.post("/api/singer/change-pin").set("Cookie", "bp_lang=gu").set("X-CSRF-Token", csrf).send({ current_pin: "1234", new_pin: "12" });
+  assert.equal(pin.body.error, i18n.t("gu", "srv.hub.newPinDigits"));
+});
+
+test("i18n L5: a rate limit and a server failure speak the request's language; English stays as it was", async () => {
+  const { rateLimit } = require("../middleware/security");
+  const express = require("express");
+  const mini = express();
+  mini.use((req, res, next) => {
+    const lang = /bp_lang=(\w+)/.exec(req.headers.cookie || "");
+    req.t = (key, params) => i18n.t(lang ? lang[1] : "en", key, params);
+    req.locale = lang ? lang[1] : "en";
+    next();
+  });
+  mini.get("/api/x", rateLimit({ windowMs: 60000, max: 0, message: "srv.limit.pin" }), (req, res) => res.json({ ok: true }));
+  const hi = await request(mini).get("/api/x").set("Cookie", "bp_lang=hi");
+  assert.equal(hi.status, 429);
+  assert.equal(hi.body.error, i18n.t("hi", "srv.limit.pin"));
+  const en = await request(mini).get("/api/x");
+  assert.equal(en.body.error, "Too many PIN attempts. Please wait 15 minutes.");
+
+  const { serverFailed } = require("../services/errorResponse");
+  mini.get("/api/fail", (req, res) => serverFailed(req, res, new Error("test"), "load the bulletins"));
+  const failedHi = await request(mini).get("/api/fail").set("Cookie", "bp_lang=hi");
+  assert.equal(failedHi.status, 500);
+  assert.ok(failedHi.body.error.startsWith(i18n.t("hi", "srv.failed.json", { ref: failedHi.body.ref })), failedHi.body.error);
+  const failedEn = await request(mini).get("/api/fail");
+  assert.match(failedEn.body.error, /^Could not load the bulletins\. Try again in a moment \(reference \w+\)\.$/);
+});

@@ -1,4 +1,5 @@
 const { Sequelize } = require("sequelize");
+const i18n = require("../services/i18n");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const DeityRule = require("../models/DeityRule");
 const UserPresence = require("../models/UserPresence");
@@ -49,7 +50,7 @@ exports.getMasterBhajans = async (req, res) => {
     res.json(relevantBhajans);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to get master bhajans:`, error);
-    res.status(500).json({ error: "Failed to retrieve bhajans." });
+    res.status(500).json({ error: i18n.say(req, "srv.api.bhajansFailed") });
   }
 };
 
@@ -57,12 +58,12 @@ exports.getBhajanLyrics = async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!id || Number.isNaN(id)) {
-      return res.status(400).json({ error: "Invalid bhajan ID." });
+      return res.status(400).json({ error: i18n.say(req, "srv.api.badBhajan") });
     }
     const catalog = await getMasterCatalog();
     const item = catalog.fullById.get(id);
     if (!item || !item.is_active) {
-      return res.status(404).json({ error: "Bhajan not found." });
+      return res.status(404).json({ error: i18n.say(req, "srv.api.badBhajan") });
     }
     res.set("Cache-Control", "public, max-age=300");
     return res.json({
@@ -81,7 +82,7 @@ exports.getBhajanLyrics = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to get bhajan lyrics:`, error);
-    res.status(500).json({ error: "Failed to load lyrics." });
+    res.status(500).json({ error: i18n.say(req, "srv.api.lyricsFailed") });
   }
 };
 
@@ -127,7 +128,7 @@ exports.checkCooldown = async (req, res) => {
     res.json(booked ? { ...booked, upcoming: true } : null);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to check cooldown:`, error);
-    res.status(500).json({ error: "Failed to check bhajan cool-down status." });
+    res.status(500).json({ error: i18n.say(req, "srv.api.coolDownFailed") });
   }
 };
 
@@ -245,7 +246,7 @@ exports.getScaleSuggestions = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to get scale suggestions:`, error);
-    res.status(500).json({ error: "Failed to retrieve scale suggestions." });
+    res.status(500).json({ error: i18n.say(req, "srv.api.scalesFailed") });
   }
 };
 
@@ -260,7 +261,7 @@ exports.getSingers = async (req, res) => {
     res.json(singers);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to load singers:`, error);
-    res.status(500).json({ error: "Failed to load singers list." });
+    res.status(500).json({ error: i18n.say(req, "srv.api.singersFailed") });
   }
 };
 
@@ -276,7 +277,7 @@ exports.getDeityRules = async (req, res) => {
     res.json(rules);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to load deity rules:`, error);
-    res.status(500).json({ error: "Failed to load deity rules." });
+    res.status(500).json({ error: i18n.say(req, "srv.api.rulesFailed") });
   }
 };
 

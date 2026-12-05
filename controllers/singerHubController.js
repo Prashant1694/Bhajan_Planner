@@ -117,11 +117,11 @@ exports.checkSingerPinStatus = async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id) || id <= 0) {
-      return res.status(400).json({ error: "Invalid singer ID" });
+      return res.status(400).json({ error: i18n.say(req, "srv.singer.badId") });
     }
     const singer = await Singer.findByPk(id);
     if (!singer) {
-      return res.status(404).json({ error: "Singer not found" });
+      return res.status(404).json({ error: i18n.say(req, "srv.singer.notFound") });
     }
     // (Whether the name has a PIN is no longer public: audit P2.6.)
     res.json({
@@ -130,7 +130,7 @@ exports.checkSingerPinStatus = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] checkSingerPinStatus error:`, error);
-    res.status(500).json({ error: "Failed to check PIN status." });
+    res.status(500).json({ error: i18n.say(req, "srv.hub.pinStatusFailed") });
   }
 };
 
@@ -610,7 +610,7 @@ exports.changePin = async (req, res) => {
   try {
     const singerSession = req.session.singer;
     if (!singerSession) {
-      return res.status(401).json({ error: "Session expired. Please log in again." });
+      return res.status(401).json({ error: i18n.say(req, "srv.auth.expired") });
     }
 
     const { current_pin, new_pin } = req.body;
@@ -618,27 +618,26 @@ exports.changePin = async (req, res) => {
     const cleanNew = (new_pin || "").toString().trim();
 
     if (!/^\d{4}$/.test(cleanNew)) {
-      return res.status(400).json({ error: "New PIN must be exactly 4 digits." });
+      return res.status(400).json({ error: i18n.say(req, "srv.hub.newPinDigits") });
     }
 
     const now = Date.now();
     const outcome = await PinRules.withSingerLock(singerSession.id, async () => {
       const singer = await Singer.scope("withSecrets").findByPk(singerSession.id);
-      if (!singer) return { status: 404, body: { error: "Singer not found." } };
+      if (!singer) return { status: 404, body: { error: i18n.say(req, "srv.singer.notFound") } };
       if (!singer.pin) {
-        return { status: 400, body: { error: "This name has no PIN yet: create it with a setup code from a coordinator." } };
+        return { status: 400, body: { error: i18n.say(req, "srv.hub.noPinYet") } };
       }
       const lockedMs = PinRules.lockedForMs(singer, now);
       if (lockedMs) {
         const mins = Math.ceil(lockedMs / 60000);
-        return { status: 429, body: { error: `Too many incorrect attempts. Try again in ${mins} minute(s).` } };
+        return { status: 429, body: { error: i18n.say(req, "srv.hub.pinPaused", { count: mins, n: mins }) } };
       }
       if (!(await bcrypt.compare(cleanCurrent, singer.pin))) {
-        // In English, like the rest of this answer until My Hub's messages are translated (multilingual module L4).
-        const failed = await recordFailedAttempt(singer, now, readTrustToken(req), (key, params) => i18n.t("en", key, params));
-        return { status: failed.status, body: { error: `Incorrect current 4-digit PIN.${failed.note}` } };
+        const failed = await recordFailedAttempt(singer, now, readTrustToken(req), i18n.tFor(req));
+        return { status: failed.status, body: { error: i18n.say(req, "srv.hub.wrongPin") + failed.note } };
       }
-      if (PinRules.isWeakPin(cleanNew)) return { status: 400, body: { error: PinRules.WEAK_PIN_MESSAGE } };
+      if (PinRules.isWeakPin(cleanNew)) return { status: 400, body: { error: i18n.say(req, "signin.err.weakPin") } };
 
       const nextVersion = (Number(singer.pin_version) || 0) + 1;
       await singer.update({
@@ -658,10 +657,10 @@ exports.changePin = async (req, res) => {
     req.session.singer.pinVerifiedAt = now;
     req.session.singer.pinVersion = nextVersion; // this device stays signed in
 
-    res.json({ success: true, message: "Your 4-digit PIN has been updated successfully." });
+    res.json({ success: true, message: i18n.say(req, "srv.hub.pinChanged") });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] changePin error:`, error);
-    res.status(500).json({ error: "Failed to update PIN." });
+    res.status(500).json({ error: i18n.say(req, "srv.hub.pinFailed") });
   }
 };
 
@@ -688,7 +687,7 @@ exports.checkSongbookStatus = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] checkSongbookStatus error:`, error);
-    res.status(500).json({ error: "Failed to check songbook status." });
+    res.status(500).json({ error: i18n.say(req, "srv.bank.statusFailed") });
   }
 };
 
@@ -700,7 +699,7 @@ exports.checkSongbookStatus = async (req, res) => {
 function songbookSingerId(req, res) {
   const id = req.session && req.session.singer && req.session.singer.id;
   if (id) return id;
-  res.status(403).json({ error: "This account has no singer profile, so it has no songbook.", bookmarks: [] });
+  res.status(403).json({ error: i18n.say(req, "srv.bank.noProfile"), bookmarks: [] });
   return null;
 }
 
@@ -711,14 +710,14 @@ exports.toggleSongbook = async (req, res) => {
     const { master_id, custom_scale, notes } = req.body;
 
     if (!master_id) {
-      return res.status(400).json({ error: "Master Bhajan ID is required." });
+      return res.status(400).json({ error: i18n.say(req, "srv.bank.noBhajan") });
     }
 
     const catalog = await getMasterCatalog();
     const master =
       catalog.fullById.get(Number(master_id)) || (await MasterBhajan.findByPk(master_id));
     if (!master) {
-      return res.status(404).json({ error: "Bhajan not found." });
+      return res.status(404).json({ error: i18n.say(req, "srv.bank.notFound") });
     }
 
     const existing = await SingerBookmark.findOne({
@@ -730,7 +729,7 @@ exports.toggleSongbook = async (req, res) => {
       return res.json({
         success: true,
         bookmarked: false,
-        message: `"${master.title}" removed from your Songbook.`
+        message: i18n.say(req, "srv.bank.removed", { title: master.title })
       });
     }
 
@@ -745,11 +744,11 @@ exports.toggleSongbook = async (req, res) => {
       success: true,
       bookmarked: true,
       bookmark,
-      message: `"${master.title}" saved to your Songbook!`
+      message: i18n.say(req, "srv.bank.saved", { title: master.title })
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] toggleSongbook error:`, error);
-    res.status(500).json({ error: "Failed to update songbook." });
+    res.status(500).json({ error: i18n.say(req, "srv.bank.saveFailed") });
   }
 };
 
@@ -767,7 +766,7 @@ exports.updateSongbookDetails = async (req, res) => {
     });
 
     if (!bookmark) {
-      return res.status(404).json({ error: "Songbook entry not found." });
+      return res.status(404).json({ error: i18n.say(req, "srv.bank.noEntry") });
     }
 
     await bookmark.update({
@@ -778,11 +777,11 @@ exports.updateSongbookDetails = async (req, res) => {
     res.json({
       success: true,
       bookmark,
-      message: "Personal scale and practice notes saved!"
+      message: i18n.say(req, "srv.bank.detailsSaved")
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] updateSongbookDetails error:`, error);
-    res.status(500).json({ error: "Failed to update songbook details." });
+    res.status(500).json({ error: i18n.say(req, "srv.bank.detailsFailed") });
   }
 };
 
@@ -808,7 +807,7 @@ exports.getSongbookList = async (req, res) => {
     res.json({ success: true, bookmarks });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] getSongbookList error:`, error);
-    res.status(500).json({ error: "Failed to load songbook." });
+    res.status(500).json({ error: i18n.say(req, "srv.bank.loadFailed") });
   }
 };
 
@@ -819,10 +818,10 @@ exports.updatePreferredScale = async (req, res) => {
   try {
     const singerId = req.session?.singer?.id;
     const { preferred_scale } = req.body;
-    if (!singerId) return res.status(401).json({ error: "Unauthorized" });
+    if (!singerId) return res.status(401).json({ error: i18n.say(req, "srv.auth.signIn") });
 
     const singer = await Singer.findByPk(singerId);
-    if (!singer) return res.status(404).json({ error: "Singer not found" });
+    if (!singer) return res.status(404).json({ error: i18n.say(req, "srv.singer.notFound") });
 
     const cleanScale = preferred_scale ? preferred_scale.trim() : null;
     await singer.update({ preferred_scale: cleanScale });
@@ -835,11 +834,11 @@ exports.updatePreferredScale = async (req, res) => {
     res.json({
       success: true,
       preferred_scale: cleanScale,
-      message: "Default singing pitch saved!"
+      message: i18n.say(req, "srv.hub.scaleSaved")
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] updatePreferredScale error:`, error);
-    res.status(500).json({ error: "Failed to update preferred scale." });
+    res.status(500).json({ error: i18n.say(req, "srv.hub.scaleFailed") });
   }
 };
 
@@ -849,10 +848,10 @@ exports.updatePreferredScale = async (req, res) => {
 exports.updateAvailability = async (req, res) => {
   try {
     const singerId = req.session?.singer?.id;
-    if (!singerId) return res.status(401).json({ error: "Unauthorized" });
+    if (!singerId) return res.status(401).json({ error: i18n.say(req, "srv.auth.signIn") });
 
     const singer = await Singer.findByPk(singerId);
-    if (!singer) return res.status(404).json({ error: "Singer not found" });
+    if (!singer) return res.status(404).json({ error: i18n.say(req, "srv.singer.notFound") });
 
     let existing = [];
     try {
@@ -876,7 +875,7 @@ exports.updateAvailability = async (req, res) => {
         .map((d) => String(d || "").trim())
         .filter((d) => isValidCalendarDate(d));
     } else {
-      return res.status(400).json({ error: "Invalid date payload." });
+      return res.status(400).json({ error: i18n.say(req, "srv.hub.badDates") });
     }
 
     // Past dates no longer matter, and a full list keeps the nearest upcoming dates: it kept the oldest 24, so once
@@ -892,6 +891,6 @@ exports.updateAvailability = async (req, res) => {
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] updateAvailability error:`, error);
-    res.status(500).json({ error: "Failed to update availability." });
+    res.status(500).json({ error: i18n.say(req, "srv.hub.awayFailed") });
   }
 };

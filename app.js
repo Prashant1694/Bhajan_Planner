@@ -653,21 +653,22 @@ app.use("/", languageRoutes);
 
 // Errors: JSON for scripts, the app's error page for people (services/errorResponse.js, audit P3.7).
 const { sendError, newRef } = require("./services/errorResponse");
+// The answers below speak the request's language (multilingual module L5; English on the admin pages).
+const { say } = require("./services/i18n");
 
 // 404 Not Found Handler
 app.use((req, res) => {
-  sendError(req, res, 404, { code: "not_found", json: { error: "Not found." } });
+  sendError(req, res, 404, { code: "not_found", json: { error: say(req, "srv.notFound") } });
 });
 
 // CSRF token error handler
 app.use((error, req, res, next) => {
   if (error && (error.code === "EBADCSRFTOKEN" || error.message === "invalid csrf token")) {
     return sendError(req, res, 403, {
-      title: "This page has expired",
-      message:
-        "For your safety, a form works only for a while after its page was opened. Open the page again and send it once more. Nothing was saved.",
+      title: say(req, "srv.expired.title"),
+      message: say(req, "srv.expired.text"),
       code: "csrf_expired",
-      json: { error: "This page has expired. Reload it and try again. Nothing was saved." }
+      json: { error: say(req, "srv.expired.json") }
     });
   }
   next(error);
@@ -678,12 +679,12 @@ app.use((error, req, res, _next) => { // four arguments: that is how Express kno
   if (error?.type === "entity.too.large") {
     return sendError(req, res, 413, {
       code: "too_large",
-      message: "What you sent is larger than this page accepts. Send less at a time, or a smaller file."
+      message: say(req, "srv.tooLarge")
     });
   }
   if (error?.type === "entity.parse.failed") {
     // A body that is not valid JSON is the client's mistake, not a server error.
-    return sendError(req, res, 400, { code: "bad_json", message: "The request body is not valid JSON." });
+    return sendError(req, res, 400, { code: "bad_json", message: say(req, "srv.badJson") });
   }
   if (error?.name === "MulterError") {
     const tooBig = error.code === "LIMIT_FILE_SIZE";
@@ -698,8 +699,8 @@ app.use((error, req, res, _next) => { // four arguments: that is how Express kno
   logger.error({ reqId: req.id || "NO-REQ-ID", ref, err: error }, "Unhandled request error");
   return sendError(req, res, 500, {
     ref,
-    message: "The problem has been recorded. Try again in a moment; if it keeps happening, tell an admin the reference below.",
-    json: { ref, error: `Something went wrong. Try again in a moment (reference ${ref}).` }
+    message: say(req, "srv.failed.text"),
+    json: { ref, error: say(req, "srv.failed.json", { ref }) }
   });
 });
 

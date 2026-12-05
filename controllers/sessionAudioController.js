@@ -1,4 +1,5 @@
 const { Op } = require("sequelize");
+const i18n = require("../services/i18n");
 const sequelize = require("../config/database");
 const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
@@ -15,7 +16,7 @@ const { isAllowedAudioUrl } = require("../services/r2UploadService");
 function sessionDateParam(req, res) {
   const { date } = req.params;
   if (!date || date !== date.trim() || !isValidCalendarDate(date)) {
-    res.status(400).json({ error: "The session date must be a real date in YYYY-MM-DD form." });
+    res.status(400).json({ error: i18n.say(req, "srv.audio.badDate") });
     return null;
   }
   return date;
@@ -457,7 +458,7 @@ exports.getPublicSessionAudio = async (req, res) => {
     });
   } catch (err) {
     console.error("getPublicSessionAudio error:", err);
-    res.status(500).json({ error: "Failed to fetch public session audio." });
+    res.status(500).json({ error: i18n.say(req, "srv.audio.loadFailed") });
   }
 };
 
@@ -468,7 +469,7 @@ exports.getPublicSessionAudio = async (req, res) => {
 exports.getSingerAudioBhajans = async (req, res) => {
   try {
     const { singerName } = req.params;
-    if (!singerName) return res.status(400).json({ error: "Singer name is required." });
+    if (!singerName) return res.status(400).json({ error: i18n.say(req, "srv.audio.noSinger") });
 
     const timestamps = await SessionAudioTimestamp.findAll({
       where: { singer_name: singerName },
@@ -499,6 +500,6 @@ exports.getSingerAudioBhajans = async (req, res) => {
     res.json({ success: true, singer: singerName, count: items.length, audioBhajans: items });
   } catch (err) {
     console.error("getSingerAudioBhajans error:", err);
-    res.status(500).json({ error: "Failed to fetch singer audio bhajans." });
+    res.status(500).json({ error: i18n.say(req, "srv.audio.singerFailed") });
   }
 };

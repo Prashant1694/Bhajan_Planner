@@ -1,5 +1,6 @@
 // (The security headers and Content Security Policy are set by helmet in app.js.)
 const { sendError } = require("../services/errorResponse");
+const i18n = require("../services/i18n");
 
 /**
  * Memory-safe rate limiter with periodic cleanup.
@@ -81,10 +82,12 @@ function rateLimit({ windowMs, max, message, keyGenerator, refundIf }) {
       const retryAfter = Math.ceil((windowMs - (now - record.startedAt)) / 1000);
       res.setHeader("Retry-After", retryAfter);
       const minutes = Math.max(1, Math.ceil(retryAfter / 60));
-      const errMsg = message || "Too many requests. Please try again later.";
+      // A message that is a key (srv.limit.*) is said in the request's language; the admin limits' English as it is.
+      const say = i18n.tFor(req);
+      const errMsg = !message ? say("srv.limit.default") : message.startsWith("srv.limit.") ? say(message) : message;
       return sendError(req, res, 429, {
-        title: "Too many attempts",
-        message: `${errMsg} You can try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+        title: say("error.429.title"),
+        message: `${errMsg} ${say("srv.limit.again", { count: minutes, n: minutes })}`,
         code: "rate_limited",
         retryUrl: null,
         json: { error: errMsg, retryAfterSeconds: retryAfter }
@@ -101,9 +104,10 @@ function rateLimit({ windowMs, max, message, keyGenerator, refundIf }) {
 }
 
 function crossSiteBlocked(req, res, reason) {
+  const say = i18n.tFor(req);
   return sendError(req, res, 403, {
-    title: "Request blocked",
-    message: "This request did not come from a page of this site, so nothing was changed.",
+    title: say("srv.crossSite.title"),
+    message: say("srv.crossSite.text"),
     code: "cross_site",
     json: { error: reason }
   });
@@ -184,45 +188,45 @@ module.exports = {
     rateLimit({
       windowMs: MIN15,
       max: 10,
-      message: "Too many PIN attempts. Please wait 15 minutes.",
+      message: "srv.limit.pin",
       refundIf: succeeded,
       keyGenerator: (req) => `${ipKey(req)}|${parseInt(req.body && req.body.singer_id, 10) || 0}`
     }),
     rateLimit({
       windowMs: MIN15,
       max: 60,
-      message: "Too many PIN attempts from this network. Please wait 15 minutes.",
+      message: "srv.limit.pinNetwork",
       refundIf: succeeded
     })
   ),
   singerPinChangeLimit: rateLimit({
     windowMs: MIN15,
     max: 10,
-    message: "Too many PIN change attempts. Please wait 15 minutes.",
+    message: "srv.limit.pinChange",
     keyGenerator: singerOrIpKey
   }),
   reportSubmitLimit: both(
     rateLimit({
       windowMs: 30 * 60 * 1000,
       max: 25,
-      message: "Too many reports submitted. Please wait before submitting more.",
+      message: "srv.limit.reports",
       keyGenerator: deviceRateKey
     }),
-    rateLimit({ windowMs: 30 * 60 * 1000, max: 250, message: "Too many reports from this network. Please wait a while." })
+    rateLimit({ windowMs: 30 * 60 * 1000, max: 250, message: "srv.limit.reportsNetwork" })
   ),
   ticketRateLimit: both(
     rateLimit({
       windowMs: MIN15,
       max: 60,
-      message: "Too many ticket requests. Please wait a moment.",
+      message: "srv.limit.tickets",
       keyGenerator: deviceRateKey
     }),
-    rateLimit({ windowMs: MIN15, max: 900, message: "Too many ticket requests from this network. Please wait a moment." })
+    rateLimit({ windowMs: MIN15, max: 900, message: "srv.limit.ticketsNetwork" })
   ),
   bhajanSubmitLimit: rateLimit({
     windowMs: 5 * 60 * 1000,
     max: 30,
-    message: "Too many bhajan submissions in a short period. Please wait a moment.",
+    message: "srv.limit.marks",
     keyGenerator: singerOrIpKey
   }),
   recoveryLimit: rateLimit({
@@ -233,25 +237,25 @@ module.exports = {
   activityLimit: rateLimit({
     windowMs: 1 * 60 * 1000,
     max: 60,
-    message: "Too many activity pings.",
+    message: "srv.limit.activity",
     keyGenerator: deviceRateKey
   }),
   // Pages that cost real work to build (audit P2.13): per address, with room for a full hall.
   heavyPageLimit: rateLimit({
     windowMs: 5 * 60 * 1000,
     max: 300,
-    message: "Too many requests for this page from this network. Please wait a moment."
+    message: "srv.limit.page"
   }),
   // The submit form checks a bhajan's cooldown as the singer types: counted per device, with a looser
   // cap for the whole network.
   cooldownCheckLimit: both(
-    rateLimit({ windowMs: 5 * 60 * 1000, max: 300, message: "Too many checks. Please wait a moment.", keyGenerator: deviceRateKey }),
-    rateLimit({ windowMs: 5 * 60 * 1000, max: 3000, message: "Too many checks from this network. Please wait a moment." })
+    rateLimit({ windowMs: 5 * 60 * 1000, max: 300, message: "srv.limit.checks", keyGenerator: deviceRateKey }),
+    rateLimit({ windowMs: 5 * 60 * 1000, max: 3000, message: "srv.limit.checksNetwork" })
   ),
   planPdfLimit: rateLimit({
     windowMs: 5 * 60 * 1000,
     max: 60,
-    message: "Too many PDF requests from this network. Please wait a moment."
+    message: "srv.limit.pdf"
   }),
   // Cloudflare uploads (admin only, keyed by admin session). A 2-hour 24-bit stereo WAV master is about
   // 250 multipart parts, each needing one presigned URL, so presign has its own generous budget and is
@@ -272,7 +276,7 @@ module.exports = {
   testPushLimit: rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 10,
-    message: "Too many test notifications. Please wait a few minutes."
+    message: "srv.limit.testPush"
   }),
   // Downloading a backup asks for the password again (audit P2.11): a few tries per admin.
   backupDownloadLimit: rateLimit({

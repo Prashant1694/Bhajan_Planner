@@ -5,6 +5,7 @@ const Singer = require("../models/Singer");
 const AdminUser = require("../models/AdminUser");
 const { getSingersCatalog } = require("../services/catalogCache");
 const { getValidatedAdmin } = require("./auth");
+const i18n = require("../services/i18n");
 
 // The singer profile an admin acts as: only the one chosen for them (admin_users.singer_id, set on
 // the admin's page or with a PIN-checked switch). It used to be guessed from the admin's name (any
@@ -136,7 +137,7 @@ async function requireSingerAuth(req, res, next) {
 
     delete req.session.singer;
     if (prefersJsonResponse(req)) {
-      return res.status(401).json({ error: "Session expired. Please sign in again.", bookmarks: [] });
+      return res.status(401).json({ error: i18n.say(req, "srv.auth.expired"), bookmarks: [] });
     }
     const { safeRedirect } = require("../services/securityHelpers");
     const returnTo = encodeURIComponent(safeRedirect(req.originalUrl, "/submit-form"));
@@ -166,7 +167,7 @@ async function requireSingerAuth(req, res, next) {
   }
 
   if (prefersJsonResponse(req)) {
-    return res.status(401).json({ error: "Unauthorized", bookmarks: [] });
+    return res.status(401).json({ error: i18n.say(req, "srv.auth.signIn"), bookmarks: [] });
   }
 
   const { safeRedirect } = require("../services/securityHelpers");

@@ -25,7 +25,10 @@ const DYNAMIC_PREFIXES = [
   "js.tanpura.speed",
   "common.reportStatus.",
   "activity.place.",
-  "rem.tries."
+  "rem.tries.",
+  // Mark's "not marked" page: srv.mark.<key>.title / .text (controllers/plannerController.js renderStatusPage;
+  // tests/i18nPages.test.js checks every key it names).
+  "srv.mark."
 ];
 // A Hindi or Gujarati phrase may equal the English one only when it has no Latin words in it (a number, a sign) or
 // its key is listed here (a name that stays as it is).
