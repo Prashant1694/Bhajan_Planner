@@ -41,6 +41,7 @@
     medium: { day: "numeric", month: "short", year: "numeric" },
     weekdayDayMonth: { weekday: "long", day: "numeric", month: "long" },
     weekdayShortDayMonth: { weekday: "short", day: "numeric", month: "short" },
+    weekdayShortDayMonthYear: { weekday: "short", day: "numeric", month: "short", year: "numeric" },
     dayMonth: { day: "numeric", month: "long" },
     dayMonthShort: { day: "numeric", month: "short" },
     monthYear: { month: "long", year: "numeric" },
@@ -196,7 +197,23 @@
       if (value === null || value === undefined || value === "") return "";
       var d = toDate(value);
       if (isNaN(d.date.getTime())) return "";
-      return formatter(style || "medium", d.dayOnly).format(d.date);
+      // The app writes the time "7:30 PM" in every language (en-GB and Hindi would say "pm").
+      return formatter(style || "medium", d.dayOnly)
+        .format(d.date)
+        .replace(/\b(am|pm)\b/gi, function (p) {
+          return p.toUpperCase();
+        });
+    }
+
+    // A place in a list: 1st, 2nd / 1ला, 2रा / 1લું, 2જું.
+    function ordinal(n) {
+      var k = Math.floor(Number(n));
+      if (!isFinite(k)) return String(n);
+      if (locale === "hi") return k + ({ 1: "ला", 2: "रा", 3: "रा", 4: "था", 6: "ठा" }[k] || "वाँ");
+      if (locale === "gu") return k + ({ 1: "લું", 2: "જું", 3: "જું", 4: "થું", 6: "ઠ્ઠું" }[k] || "મું");
+      var v = k % 100;
+      var suffix = ["th", "st", "nd", "rd"];
+      return k + (suffix[(v - 20) % 10] || suffix[v] || suffix[0]);
     }
 
     function number(value) {
@@ -230,6 +247,7 @@
       },
       has: has,
       date: date,
+      ordinal: ordinal,
       number: number,
       deity: function (value) {
         return term("deity", value);

@@ -5,10 +5,12 @@
   // (3) the scale and the tempo; (4) the check, your bhajan as the Live Plan will show it, then Mark it. It is one form
   // with the same fields as before (the steps are views of it: public/js/mark.js) and the server keeps every rule
   // (plannerController.showSubmitForm). The ids are the ones mark.js and the router use; data-testid are the hooks.
+  // Words: locales/*.json, mark.* and js.mark.* (multilingual module L2); deity names, tempos and raags through the
+  // terms (i18n.deity, i18n.term("speed"), i18n.raag), so the data keeps its English values.
   const isAdminBool = Boolean(isAdmin);
   const info = locals.sessionInfo || {};
   const lineup = locals.lineup || submissions || [];
-  const tempos = [["slow", "Slow"], ["medium slow", "Med. slow"], ["medium", "Medium"], ["medium fast", "Med. fast"], ["fast", "Fast"]];
+  const tempos = [["slow", t("mark.tempoOpt.slow")], ["medium slow", t("mark.tempoOpt.mediumslow")], ["medium", t("mark.tempoOpt.medium")], ["medium fast", t("mark.tempoOpt.mediumfast")], ["fast", t("mark.tempoOpt.fast")]];
   const cards = locals.deityCards || {};
   const picks = locals.songbookPicks || [];
   const verified = Boolean(currentSinger && !isAdminBool);
@@ -18,33 +20,40 @@
   ordered.forEach((c) => {
     for (let i = 0; i < (Number(c.maxAllowed) || 0); i++) beads.push({ deity: c.deity, filled: i < (Number(c.count) || 0) });
   });
-  const LABELS = { SarvaDharma: "Sarva Dharma" };
+  // A deity's name as the page's language writes it (term.deity.*; "SarvaDharma" reads "Sarva Dharma").
+  const deityName = (d) => i18n.deity(d);
+  // A tempo as the page's language says it (term.speed.*); one the terms do not know ("Keherwa") as written.
+  const speedWord = (v) => {
+    const word = i18n.term("speed", v);
+    return word === v ? String(v).charAt(0).toUpperCase() + String(v).slice(1) : word;
+  };
+  const sessionDay = info.longDate || sessionDate;
 %>
 <div class="sd-chrome sd-page sd-mark<%= showSuccess ? " is-done" : "" %>" data-mark-root data-step="1" data-next-number="<%= lineup.length + 1 %>">
   <% if (showSuccess) { %>
   <section class="sd-mark__done" role="status" aria-labelledby="markDoneTitle" data-testid="mark-done">
     <span class="sd-mark__done-mark" aria-hidden="true"><%- icon("check", { size: 44 }) %></span>
-    <p class="sd-mark__done-om">Sai Ram!</p>
-    <h1 class="sd-mark__done-title" id="markDoneTitle">Your bhajan is marked</h1>
-    <p class="sd-mark__done-text">It is in the lineup for <%= info.longDate || sessionDate %>.</p>
+    <p class="sd-mark__done-om"><%= t('mark.done.om') %></p>
+    <h1 class="sd-mark__done-title" id="markDoneTitle"><%= t('mark.done.title') %></h1>
+    <p class="sd-mark__done-text"><%= t('mark.done.text', { date: sessionDay }) %></p>
     <div class="sd-mark__done-actions">
-      <a class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" href="/plan-view?session_date=<%= encodeURIComponent(sessionDate) %>">See the Live Plan</a>
-      <a class="sd-btn sd-btn--lg sd-btn--block sd-mark__done-home" href="/">Back to Home</a>
-      <% if (isAdminBool) { %><a class="sd-btn sd-btn--ghost sd-btn--block sd-mark__done-again" href="/submit-form?session_date=<%= encodeURIComponent(sessionDate) %>">Mark another</a><% } %>
+      <a class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" href="/plan-view?session_date=<%= encodeURIComponent(sessionDate) %>"><%= t('mark.done.plan') %></a>
+      <a class="sd-btn sd-btn--lg sd-btn--block sd-mark__done-home" href="/"><%= t('common.backHome') %></a>
+      <% if (isAdminBool) { %><a class="sd-btn sd-btn--ghost sd-btn--block sd-mark__done-again" href="/submit-form?session_date=<%= encodeURIComponent(sessionDate) %>"><%= t('mark.done.again') %></a><% } %>
     </div>
   </section>
   <% } %>
 
   <header class="sd-mark__head">
     <div class="sd-mark__head-row">
-      <p class="sd-label">Mark a bhajan</p>
-      <p class="sd-caption sd-mark__step-of" data-role="step-of" aria-live="polite">Step 1 of 4</p>
+      <p class="sd-label"><%= t('common.tab.singer') %></p>
+      <p class="sd-caption sd-mark__step-of" data-role="step-of" aria-live="polite"><%= t('js.mark.stepOf', { n: 1 }) %></p>
     </div>
-    <h1 class="sd-title-2">For <%= info.longDate || sessionDate %></h1>
+    <h1 class="sd-title-2"><%= t('mark.for', { date: sessionDay }) %></h1>
     <% if (isAdminBool) { %>
-    <p class="sd-meta">As a coordinator you can choose any date and mark at any time.</p>
+    <p class="sd-meta"><%= t('mark.adminNote') %></p>
     <% } else { %>
-    <p class="sd-meta"><%= info.startTime ? "Bhajans start at " + info.startTime + ". " : "" %>Marking closes <%= info.closesOn || "the night before" %> at 11:59 PM.</p>
+    <p class="sd-meta"><%= info.startTime ? t("home.line.todayAt", { time: info.startTime }) + " " : "" %><%= t('home.line.open', { day: info.closesOn || t('mark.nightBefore') }) %></p>
     <% } %>
     <ol class="sd-mark__stepbar" aria-hidden="true">
       <li class="is-on" data-stepbar="1"></li><li data-stepbar="2"></li><li data-stepbar="3"></li><li data-stepbar="4"></li>
@@ -54,8 +63,8 @@
   <aside class="sd-mark__side" aria-labelledby="submittedBhajansHeading">
     <div class="sd-card sd-mark__places">
       <div class="sd-mark__section-head">
-        <h2 class="sd-heading" id="submittedBhajansHeading">Already marked</h2>
-        <span class="sd-caption"><%= lineup.length %> marked</span>
+        <h2 class="sd-heading" id="submittedBhajansHeading"><%= t('mark.already') %></h2>
+        <span class="sd-caption"><%= t('mark.count', { count: lineup.length }) %></span>
       </div>
       <% if (beads.length) { %>
       <ol class="sd-mark__garland" aria-hidden="true">
@@ -70,7 +79,7 @@
             <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(row.deity) %>" aria-hidden="true"><%- deityEmblem(row.deity) %></span>
             <div class="sd-row__body">
               <span class="sd-row__title"><%= row.title %></span>
-              <span class="sd-row__meta"><%= i + 1 %>. <%= row.singer_name %><%= row.partner_name ? " & " + row.partner_name : "" %> · <%= row.deity %><%= row.speed ? " · " + row.speed : "" %></span>
+              <span class="sd-row__meta"><%= i + 1 %>. <%= row.singer_name %><%= row.partner_name ? " & " + row.partner_name : "" %> · <%= deityName(row.deity) %><%= row.speed ? " · " + speedWord(row.speed) : "" %></span>
             </div>
             <% if (row.scale) { %><span class="sd-key sd-key--soft"><%= row.scale %></span><% } %>
           </div>
@@ -78,7 +87,7 @@
         <% }); %>
       </ol>
       <% } else { %>
-      <p class="sd-meta sd-mark__none">Nobody has marked yet. Yours can be the first.</p>
+      <p class="sd-meta sd-mark__none"><%= t('mark.none') %></p>
       <% } %>
     </div>
   </aside>
@@ -89,10 +98,10 @@
 
     <!-- 1 · The deity -->
     <section class="sd-mark__step" data-mark-step="1" aria-labelledby="markStep1">
-      <h2 class="sd-mark__step-title" id="markStep1" tabindex="-1">The deity</h2>
+      <h2 class="sd-mark__step-title" id="markStep1" tabindex="-1"><%= t('mark.step1') %></h2>
       <% if (isAdminBool) { %>
       <div class="sd-card sd-card--pad sd-field">
-        <label class="sd-field__label" for="markSessionDate">Session date</label>
+        <label class="sd-field__label" for="markSessionDate"><%= t('mark.sessionDate') %></label>
         <input class="sd-input" type="date" id="markSessionDate" name="session_date" value="<%= sessionDate %>" required />
       </div>
       <% } else { %>
@@ -101,20 +110,20 @@
 
       <div class="sd-mark__who<%= verified ? ' is-verified' : '' %>"<%= verified ? " hidden" : "" %>>
         <div class="sd-field sd-mark__name">
-          <label class="sd-field__label" for="singerName"><%= verified ? "Singing as" : "Singer's name" %></label>
+          <label class="sd-field__label" for="singerName"><%= verified ? t("mark.singingAs") : t("mark.singerName") %></label>
           <div class="sd-mark__combo">
-            <input class="sd-input" type="text" role="combobox" name="singer_name" id="singerName" required placeholder="Full name" autocomplete="off" aria-autocomplete="list" aria-controls="singerSuggestions" aria-expanded="false" value="<%= currentSinger ? currentSinger.name : '' %>" data-verified-singer="<%= currentSinger ? currentSinger.name : '' %>" data-verified-gender="<%= currentSinger && currentSinger.gender ? currentSinger.gender : '' %>"<%- verified ? ' readonly' : '' %> />
-            <div id="singerSuggestions" class="sd-mark__options" role="listbox" aria-label="Singers"></div>
+            <input class="sd-input" type="text" role="combobox" name="singer_name" id="singerName" required placeholder="<%= t('mark.fullName') %>" autocomplete="off" aria-autocomplete="list" aria-controls="singerSuggestions" aria-expanded="false" value="<%= currentSinger ? currentSinger.name : '' %>" data-verified-singer="<%= currentSinger ? currentSinger.name : '' %>" data-verified-gender="<%= currentSinger && currentSinger.gender ? currentSinger.gender : '' %>"<%- verified ? ' readonly' : '' %> />
+            <div id="singerSuggestions" class="sd-mark__options" role="listbox" aria-label="<%= t('mark.singers') %>"></div>
           </div>
         </div>
         <div class="sd-field sd-mark__gender">
-          <label class="sd-field__label" for="gender">Voice</label>
+          <label class="sd-field__label" for="gender"><%= t('mark.voice') %></label>
           <div class="sd-select-wrap">
             <select class="sd-select" name="gender" id="gender" required<%- currentSinger && currentSinger.gender && !isAdminBool ? ' disabled' : '' %>>
-              <option value="">Choose</option>
-              <option value="Male" <%= currentSinger && currentSinger.gender === "Male" ? "selected" : "" %>>Male</option>
-              <option value="Female" <%= currentSinger && currentSinger.gender === "Female" ? "selected" : "" %>>Female</option>
-              <option value="Other" <%= currentSinger && currentSinger.gender === "Other" ? "selected" : "" %>>Other</option>
+              <option value=""><%= t('mark.choose') %></option>
+              <option value="Male" <%= currentSinger && currentSinger.gender === "Male" ? "selected" : "" %>><%= t('common.gender.male') %></option>
+              <option value="Female" <%= currentSinger && currentSinger.gender === "Female" ? "selected" : "" %>><%= t('common.gender.female') %></option>
+              <option value="Other" <%= currentSinger && currentSinger.gender === "Other" ? "selected" : "" %>><%= t('common.gender.other') %></option>
             </select>
             <%- icon("chevron-down", { size: 18 }) %>
           </div>
@@ -126,8 +135,8 @@
       <% if (picks.length) { %>
       <section class="sd-mark__picks" aria-labelledby="markPicksTitle">
         <div class="sd-mark__section-head">
-          <h3 class="sd-heading" id="markPicksTitle">From your songbook</h3>
-          <span class="sd-caption">One tap fills it all</span>
+          <h3 class="sd-heading" id="markPicksTitle"><%= t('mark.picks.title') %></h3>
+          <span class="sd-caption"><%= t('mark.picks.lead') %></span>
         </div>
         <ul class="sd-mark__pick-row" role="list">
           <% picks.forEach(function (p) { const first = String(p.deity || "").split(/[,;&/]/)[0].trim(); %>
@@ -136,7 +145,7 @@
               <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(p.deity) %>" aria-hidden="true"><%- deityEmblem(p.deity) %></span>
               <span class="sd-mark__pick-text">
                 <span class="sd-mark__pick-title"><%= p.title %></span>
-                <span class="sd-caption" data-role="pick-meta"><%= [LABELS[first] || first, p.scale ? "your pitch " + p.scale : ""].filter(Boolean).join(" · ") %></span>
+                <span class="sd-caption" data-role="pick-meta"><%= [deityName(first), p.scale ? t("js.mark.yourPitch", { scale: p.scale }) : ""].filter(Boolean).join(" · ") %></span>
               </span>
             </button>
           </li>
@@ -146,8 +155,8 @@
       <% } %>
 
       <fieldset class="sd-mark__deities">
-        <legend class="sd-heading"><%= picks.length ? "Or choose the deity" : "Choose the deity" %></legend>
-        <p class="sd-field__hint">Each deity has its places in the session. A full one shows who sings it.</p>
+        <legend class="sd-heading"><%= picks.length ? t("mark.orChooseDeity") : t("mark.chooseDeity") %></legend>
+        <p class="sd-field__hint"><%= t('mark.deityHint') %></p>
         <div class="sd-mark__deity-grid">
           <% if (cards.ganeshaCard) { %><%- include('partials/deity-cards-grid', { card: cards.ganeshaCard }) %><% } %>
           <% (cards.otherDeityCards || []).forEach(function (card) { %><%- include('partials/deity-cards-grid', { card: card }) %><% }); %>
@@ -157,53 +166,53 @@
       </fieldset>
 
       <div class="sd-mark__actions">
-        <button type="button" class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" data-mark-next="2" data-testid="mark-next-1">Next: <span data-role="next-deity">the bhajan</span></button>
+        <button type="button" class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" data-mark-next="2" data-testid="mark-next-1"><%= t('mark.next') %> <span data-role="next-deity"><%= t('js.mark.theBhajan') %></span></button>
       </div>
     </section>
 
     <!-- 2 · The bhajan -->
     <section class="sd-mark__step" data-mark-step="2" aria-labelledby="markStep2" hidden>
-      <h2 class="sd-mark__step-title" id="markStep2" tabindex="-1"><span class="sd-mark__step-tile" data-role="step-tile" aria-hidden="true"></span><span>A <span id="deityDisplay">the deity</span> bhajan</span></h2>
+      <h2 class="sd-mark__step-title" id="markStep2" tabindex="-1"><span class="sd-mark__step-tile" data-role="step-tile" aria-hidden="true"></span><span data-role="step2-title"><%= t('mark.step2') %></span><span id="deityDisplay" hidden></span></h2>
       <div class="sd-mark__bhajan" id="bhajanDetails">
         <div class="sd-mark__combo">
-          <label class="sd-visually-hidden" for="bhajanTitleInput">Search the bhajans</label>
+          <label class="sd-visually-hidden" for="bhajanTitleInput"><%= t('mark.searchLabel') %></label>
           <div class="sd-search sd-mark__search">
             <%- icon("search", { size: 18 }) %>
-            <input type="text" role="combobox" name="title" id="bhajanTitleInput" data-testid="bhajan-title" required placeholder="Title or raag" autocomplete="off" aria-autocomplete="list" aria-controls="bhajanSuggestions" aria-expanded="false" />
+            <input type="text" role="combobox" name="title" id="bhajanTitleInput" data-testid="bhajan-title" required placeholder="<%= t('mark.searchPlaceholder') %>" autocomplete="off" aria-autocomplete="list" aria-controls="bhajanSuggestions" aria-expanded="false" />
           </div>
-          <div id="bhajanSuggestions" class="sd-mark__options" role="listbox" aria-label="Bhajans"></div>
+          <div id="bhajanSuggestions" class="sd-mark__options" role="listbox" aria-label="<%= t('mark.bhajans') %>"></div>
         </div>
         <input type="hidden" name="master_bhajan_id" id="selectedMasterBhajanId" />
         <input type="hidden" id="singerPreferredScale" value="<%= currentSinger && currentSinger.preferred_scale ? currentSinger.preferred_scale : '' %>" />
 
         <div id="masterDataBadge" class="sd-mark__found" hidden>
-          <p class="sd-mark__found-text"><%- icon("check", { size: 16 }) %><span>From the songbook <span id="badgeDetails"></span></span></p>
+          <p class="sd-mark__found-text"><%- icon("check", { size: 16 }) %><span><%= t('mark.fromSongbook') %> <span id="badgeDetails"></span></span></p>
           <p class="sd-mark__found-links">
-            <span id="badgeLyricsLink" hidden><a class="sd-btn sd-btn--ghost sd-btn--sm" href="#" id="lyricsPageLink"><%- icon("note", { size: 15 }) %>Lyrics</a></span>
-            <span id="badgeSheetLink" hidden><a class="sd-btn sd-btn--ghost sd-btn--sm" href="#" id="sheetMusicLink" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 15 }) %>Sheet (PDF)</a></span>
+            <span id="badgeLyricsLink" hidden><a class="sd-btn sd-btn--ghost sd-btn--sm" href="#" id="lyricsPageLink"><%- icon("note", { size: 15 }) %><%= t('mark.lyrics') %></a></span>
+            <span id="badgeSheetLink" hidden><a class="sd-btn sd-btn--ghost sd-btn--sm" href="#" id="sheetMusicLink" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 15 }) %><%= t('mark.sheet') %></a></span>
           </p>
         </div>
         <p id="cooldownWarning" class="sd-mark__hint" role="status" hidden></p>
       </div>
       <div class="sd-mark__actions">
-        <button type="button" class="sd-btn sd-btn--ghost sd-btn--lg" data-mark-back="1">Back</button>
-        <button type="button" class="sd-btn sd-btn--primary sd-btn--lg" data-mark-next="3" data-testid="mark-next-2">Next: your scale</button>
+        <button type="button" class="sd-btn sd-btn--ghost sd-btn--lg" data-mark-back="1"><%= t('common.back') %></button>
+        <button type="button" class="sd-btn sd-btn--primary sd-btn--lg" data-mark-next="3" data-testid="mark-next-2"><%= t('mark.nextScale') %></button>
       </div>
     </section>
 
     <!-- 3 · Scale and tempo -->
     <section class="sd-mark__step" data-mark-step="3" aria-labelledby="markStep3" data-role="step-scale" hidden>
-      <h2 class="sd-mark__step-title" id="markStep3" tabindex="-1">Your scale and the tempo</h2>
+      <h2 class="sd-mark__step-title" id="markStep3" tabindex="-1"><%= t('mark.step3') %></h2>
 
       <div class="sd-card sd-mark__scale">
         <div class="sd-mark__sa" aria-hidden="true">
-          <span class="sd-mark__sa-label">Sa</span>
+          <span class="sd-mark__sa-label"><%= i18n.term('swara', 'Sa') %></span>
           <span class="sd-mark__sa-note" data-role="sa-note">–</span>
-          <span class="sd-mark__sa-scale" data-role="sa-scale">Choose below</span>
+          <span class="sd-mark__sa-scale" data-role="sa-scale"><%= t('js.mark.chooseBelow') %></span>
         </div>
         <div class="sd-mark__scale-head">
-          <span class="sd-field__label" id="markScaleLabel">Your scale</span>
-          <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" id="btnAuditionScale"><%- icon("tanpura", { size: 16 }) %>Hear Sa</button>
+          <span class="sd-field__label" id="markScaleLabel"><%= t('mark.yourScale') %></span>
+          <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" id="btnAuditionScale"><%- icon("tanpura", { size: 16 }) %><%= t('mark.hearSa') %></button>
         </div>
         <div class="sd-dial sd-mark__dial" data-dial data-role="scale-dial">
           <input type="hidden" data-dial-value value="">
@@ -211,20 +220,20 @@
           <input class="sd-dial__range" type="range" min="0" max="4" step="1" value="2" aria-labelledby="markScaleLabel">
         </div>
         <div class="sd-field sd-mark__scale-typed">
-          <label class="sd-field__label" for="scaleInput">Or type it</label>
-          <input class="sd-input" type="text" name="scale" id="scaleInput" data-testid="scale" placeholder="5P, 1.5M or C#" autocomplete="off" />
+          <label class="sd-field__label" for="scaleInput"><%= t('mark.orType') %></label>
+          <input class="sd-input" type="text" name="scale" id="scaleInput" data-testid="scale" placeholder="<%= t('mark.scalePlaceholder') %>" autocomplete="off" />
         </div>
         <div class="sd-mark__scale-tips">
-          <p id="singerPrevScaleBadge" class="sd-caption" hidden><%- icon("user", { size: 14 }) %><span>Your scale last time: <strong id="singerPrevScaleVal"></strong></span></p>
-          <p id="genderCommonScaleBadge" class="sd-caption" hidden><%- icon("users", { size: 14 }) %><span>Most <span id="genderCommonScaleLabel">male</span> singers: <strong id="genderCommonScaleVal"></strong></span></p>
+          <p id="singerPrevScaleBadge" class="sd-caption" hidden><%- icon("user", { size: 14 }) %><span><%= t('mark.lastTime') %> <strong id="singerPrevScaleVal"></strong></span></p>
+          <p id="genderCommonScaleBadge" class="sd-caption" hidden><%- icon("users", { size: 14 }) %><span><span id="genderCommonScaleLabel"><%= t('js.mark.mostMale') %></span> <strong id="genderCommonScaleVal"></strong></span></p>
         </div>
       </div>
 
       <div class="sd-field">
-        <span class="sd-field__label" id="markTempoLabel">Tempo</span>
+        <span class="sd-field__label" id="markTempoLabel"><%= t('mark.tempo') %></span>
         <div class="sd-segmented sd-mark__tempo" role="radiogroup" aria-labelledby="markTempoLabel" data-role="tempo">
-          <% tempos.forEach(function (t, i) { %>
-          <input type="radio" id="markTempo<%= i %>" name="tempo_choice" value="<%= t[0] %>"><label for="markTempo<%= i %>"><%= t[1] %></label>
+          <% tempos.forEach(function (tempo, i) { %>
+          <input type="radio" id="markTempo<%= i %>" name="tempo_choice" value="<%= tempo[0] %>"><label for="markTempo<%= i %>"><%= tempo[1] %></label>
           <% }); %>
         </div>
         <input type="hidden" name="speed" id="speedInput" />
@@ -232,21 +241,21 @@
       </div>
 
       <div class="sd-field">
-        <label class="sd-field__label" for="ragaInput">Raag</label>
-        <input class="sd-input sd-mark__readonly" type="text" name="raga" id="ragaInput" readonly placeholder="From the songbook" />
+        <label class="sd-field__label" for="ragaInput"><%= t('mark.raag') %></label>
+        <input class="sd-input sd-mark__readonly" type="text" name="raga" id="ragaInput" readonly placeholder="<%= t('mark.fromSongbook') %>" />
       </div>
       <input type="hidden" name="level" id="hiddenLevel" />
       <input type="hidden" name="language" id="hiddenLanguage" />
       <div class="sd-mark__actions">
-        <button type="button" class="sd-btn sd-btn--ghost sd-btn--lg" data-mark-back="2">Back</button>
-        <button type="button" id="preSubmitBtn" data-testid="mark-review" class="sd-btn sd-btn--primary sd-btn--lg" data-mark-next="4">Next: check and mark</button>
+        <button type="button" class="sd-btn sd-btn--ghost sd-btn--lg" data-mark-back="2"><%= t('common.back') %></button>
+        <button type="button" id="preSubmitBtn" data-testid="mark-review" class="sd-btn sd-btn--primary sd-btn--lg" data-mark-next="4"><%= t('mark.nextCheck') %></button>
       </div>
     </section>
 
     <!-- 4 · Check and mark -->
     <section class="sd-mark__step" data-mark-step="4" aria-labelledby="markStep4" data-role="step-partner" data-testid="mark-check" hidden>
-      <h2 class="sd-mark__step-title" id="markStep4" tabindex="-1">Check and mark</h2>
-      <p class="sd-meta">This is how it shows in the Live Plan for <%= info.longDate || sessionDate %>.</p>
+      <h2 class="sd-mark__step-title" id="markStep4" tabindex="-1"><%= t('mark.step4') %></h2>
+      <p class="sd-meta"><%= t('mark.previewLead', { date: sessionDay }) %></p>
 
       <div class="sd-card sd-mark__preview" data-role="preview">
         <span class="sd-mark__preview-num" data-role="pv-num"><%= lineup.length + 1 %></span>
@@ -256,7 +265,7 @@
           <span class="sd-mark__preview-chips">
             <span class="sd-chip"><span class="sd-chip__dot" data-role="pv-dot" aria-hidden="true"></span><span data-role="pv-deity"></span></span>
             <span class="sd-chip" data-role="pv-tempo" hidden></span>
-            <span class="sd-chip sd-mark__you">You</span>
+            <span class="sd-chip sd-mark__you"><%= t('mark.you') %></span>
           </span>
           <span class="sd-row__meta" data-role="pv-raag"></span>
         </div>
@@ -264,32 +273,32 @@
       </div>
 
       <dl class="sd-card sd-mark__review">
-        <div><dt>Deity</dt><dd><span id="modDeity">---</span><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="1">Change</button></dd></div>
-        <div><dt>Bhajan</dt><dd><span id="modTitle">---</span><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="2">Change</button></dd></div>
-        <div><dt>Scale</dt><dd><span id="modScale">---</span><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="3">Change</button></dd></div>
-        <div><dt>Tempo</dt><dd><span id="modSpeed">---</span><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="3">Change</button></dd></div>
-        <div><dt>Singing</dt><dd><span id="modSinger">---</span><% if (!verified) { %><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="1">Change</button><% } %></dd></div>
+        <div><dt><%= t('mark.deity') %></dt><dd><span id="modDeity">---</span><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="1"><%= t('mark.change') %></button></dd></div>
+        <div><dt><%= t('mark.bhajan') %></dt><dd><span id="modTitle">---</span><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="2"><%= t('mark.change') %></button></dd></div>
+        <div><dt><%= t('mark.scale') %></dt><dd><span id="modScale">---</span><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="3"><%= t('mark.change') %></button></dd></div>
+        <div><dt><%= t('mark.tempo') %></dt><dd><span id="modSpeed">---</span><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="3"><%= t('mark.change') %></button></dd></div>
+        <div><dt><%= t('mark.singing') %></dt><dd><span id="modSinger">---</span><% if (!verified) { %><button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" data-mark-change="1"><%= t('mark.change') %></button><% } %></dd></div>
       </dl>
 
       <div class="sd-field">
-        <label class="sd-field__label" for="partnerName">Singing with <span class="sd-mark__optional">(if anyone)</span></label>
-        <input class="sd-input" type="text" list="singerList" name="partner_name" id="partnerName" placeholder="Just me" autocomplete="off" />
+        <label class="sd-field__label" for="partnerName"><%= t('mark.with') %> <span class="sd-mark__optional"><%= t('mark.ifAnyone') %></span></label>
+        <input class="sd-input" type="text" list="singerList" name="partner_name" id="partnerName" placeholder="<%= t('mark.justMe') %>" autocomplete="off" />
       </div>
       <div class="sd-mark__actions sd-mark__actions--mark">
-        <button type="button" class="sd-btn sd-btn--ghost sd-btn--lg" data-mark-back="3">Back</button>
-        <button type="button" id="confirmBtn" data-testid="mark-confirm" class="sd-btn sd-btn--gold sd-btn--lg"><%- icon("mic", { size: 18 }) %>Mark it</button>
+        <button type="button" class="sd-btn sd-btn--ghost sd-btn--lg" data-mark-back="3"><%= t('common.back') %></button>
+        <button type="button" id="confirmBtn" data-testid="mark-confirm" class="sd-btn sd-btn--gold sd-btn--lg"><%- icon("mic", { size: 18 }) %><%= t('mark.markIt') %></button>
       </div>
-      <% if (!isAdminBool && info.closesOn) { %><p class="sd-caption sd-mark__closes">The coordinators see it in the lineup at once. Marking closes <%= info.closesOn %> at 11:59 PM.</p><% } %>
+      <% if (!isAdminBool && info.closesOn) { %><p class="sd-caption sd-mark__closes"><%= t('mark.closesNote', { day: info.closesOn }) %></p><% } %>
     </section>
   </form>
 </div>
 
 <!-- A title typed but not chosen from the list -->
 <dialog class="sd-dialog sd-chrome" id="selectBhajanModal" aria-labelledby="markPickTitle">
-  <h2 class="sd-heading" id="markPickTitle">Choose the bhajan from the list</h2>
-  <p class="sd-sheet-text">Pick it from the list under the search, so that its scale, tempo and words are the right ones.</p>
+  <h2 class="sd-heading" id="markPickTitle"><%= t('mark.pick.title') %></h2>
+  <p class="sd-sheet-text"><%= t('mark.pick.text') %></p>
   <div class="sd-dialog__actions">
-    <button type="button" class="sd-btn sd-btn--primary" id="closeSelectBhajanModalBtn">Choose from the list</button>
+    <button type="button" class="sd-btn sd-btn--primary" id="closeSelectBhajanModalBtn"><%= t('mark.pick.button') %></button>
   </div>
 </dialog>
 
@@ -297,14 +306,14 @@
 <dialog class="sd-sheet sd-chrome sd-mark__sheet" id="detailsModal" aria-labelledby="modalDeityName">
   <div class="sd-sheet__grab" aria-hidden="true"></div>
   <div class="sd-sheet__head">
-    <h2 class="sd-title-3" id="modalDeityName">This place is full</h2>
-    <button type="button" class="sd-icon-btn" data-action="sheet-close" aria-label="Close"><%- icon("x") %></button>
+    <h2 class="sd-title-3" id="modalDeityName"><%= t('js.mark.placeFull') %></h2>
+    <button type="button" class="sd-icon-btn" data-action="sheet-close" aria-label="<%= t('common.close') %>"><%- icon("x") %></button>
   </div>
   <dl class="sd-mark__review">
-    <div><dt>Singer</dt><dd id="modalSinger">---</dd></div>
-    <div><dt>Bhajan</dt><dd id="modalBhajan">---</dd></div>
-    <div><dt>Scale</dt><dd id="modalScale">---</dd></div>
-    <div><dt>Tempo</dt><dd id="modalSpeed">---</dd></div>
+    <div><dt><%= t('mark.singer') %></dt><dd id="modalSinger">---</dd></div>
+    <div><dt><%= t('mark.bhajan') %></dt><dd id="modalBhajan">---</dd></div>
+    <div><dt><%= t('mark.scale') %></dt><dd id="modalScale">---</dd></div>
+    <div><dt><%= t('mark.tempo') %></dt><dd id="modalSpeed">---</dd></div>
   </dl>
 </dialog>
 
@@ -314,4 +323,4 @@
   <%- include('partials/tanpura-widget') %>
   <script src="/js/tanpura.js?v=6.11"></script>
 <% } %>
-<script src="/js/mark.js?v=5"></script>
+<script src="/js/mark.js?v=6"></script>

@@ -21,7 +21,8 @@ const { escapeHtml } = require("../services/securityHelpers");
 const { VALID_DEITIES } = require("../config/constants");
 const { generateToken } = require("../middleware/csrfProtection");
 const { compareLineup } = require("../services/lineup");
-const { sessionTimes } = require("../services/sessionTimes");
+const { sessionTimes, addDays } = require("../services/sessionTimes");
+const i18n = require("../services/i18n");
 const {
   getMasterCatalog,
   getSingersCatalog,
@@ -108,6 +109,11 @@ exports.showSubmitForm = async (req, res) => {
 
     const showSuccess = req.query.success === "true";
     let sessionDate = req.query.session_date;
+    // The page's language (multilingual module L2): its words, and the session dates as that language writes them.
+    const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
+    const t = tr.t;
+    const day = (date) => tr.date(date, "weekdayDayMonth");
+    const options = () => buildSessionOptions(availableDates, isAdmin, tr);
 
     const { dates: availableDates, status: thuStatus } = await getAvailableDates();
     // A locked session is not offered to singers: picking one led to the history page (audit P6.5).
@@ -122,21 +128,21 @@ exports.showSubmitForm = async (req, res) => {
 
     if (!sessionDate) {
       if (!isAdmin && thuStatus.opensAt8pmToday && process.env.NODE_ENV !== "test") {
-        const msg = `Today's Thursday session is locked.<br>Submissions for next Thursday (<strong>${escapeHtml(thuStatus.nextThursdayDate)}</strong>) will open today at 8:00 PM.`;
+        const msg = `${escapeHtml(t("mark.select.todayLocked"))}<br>${tr.rich("mark.select.opensTonight", { date: day(thuStatus.nextThursdayDate) })}`;
         if (availableDates.size > 0) {
           return res.render("session-select", {
-            pageTitle: "Select Session",
+            pageTitle: t("mark.select.heading"),
             page: "submit-form",
-            heading: "Select Available Session",
-            messageHtml: `${msg}<br><br>You can submit for available Special/Festival sessions below:`,
-            options: buildSessionOptions(availableDates, isAdmin),
+            heading: t("mark.select.availableHeading"),
+            messageHtml: `${msg}<br><br>${escapeHtml(t("mark.select.specialBelow"))}`,
+            options: options(),
             isAdmin
           });
         }
         return res.render("session-select", {
-          pageTitle: "Submissions Opening at 8:00 PM",
+          pageTitle: t("mark.select.opensHeading"),
           page: "submit-form",
-          heading: "Submissions Opening at 8:00 PM",
+          heading: t("mark.select.opensHeading"),
           messageHtml: msg,
           options: [],
           isAdmin
@@ -145,11 +151,11 @@ exports.showSubmitForm = async (req, res) => {
 
       if (availableDates.size > 1) {
         return res.render("session-select", {
-          pageTitle: "Select Session",
+          pageTitle: t("mark.select.heading"),
           page: "submit-form",
-          heading: "Select Session",
-          messageHtml: "Please select an open session to submit your bhajan offering:",
-          options: buildSessionOptions(availableDates, isAdmin),
+          heading: t("mark.select.heading"),
+          messageHtml: escapeHtml(t("mark.select.choose")),
+          options: options(),
           isAdmin
         });
       }
@@ -182,12 +188,12 @@ exports.showSubmitForm = async (req, res) => {
     if (!isAdmin && isManuallyLocked && !isPastOrToday) {
       // Said plainly, with the dates still open (it went to the history page without a word).
       return res.render("session-select", {
-        pageTitle: "Session Locked",
+        pageTitle: t("mark.select.lockedTitle"),
         page: "submit-form",
-        heading: "Marking Is Closed for This Session",
-        messageHtml: `The coordinators have locked the bhajan list for <strong>${escapeHtml(sessionDate)}</strong>.` +
-          (availableDates.size > 0 ? "<br><br>You can still mark a bhajan for:" : ""),
-        options: buildSessionOptions(availableDates, isAdmin),
+        heading: t("mark.select.closedHeading"),
+        messageHtml: tr.rich("mark.select.lockedFor", { date: day(sessionDate) }) +
+          (availableDates.size > 0 ? `<br><br>${escapeHtml(t("mark.select.stillOpen"))}` : ""),
+        options: options(),
         isAdmin
       });
     }
@@ -196,24 +202,23 @@ exports.showSubmitForm = async (req, res) => {
     }
 
     if (!isAdmin && isNextThuUnopened) {
-      const reasonMsg = `Submissions for next Thursday (<strong>${escapeHtml(sessionDate)}</strong>) will open today at 8:00 PM.`;
       return res.render("session-select", {
-        pageTitle: "Select Session",
+        pageTitle: t("mark.select.heading"),
         page: "submit-form",
-        heading: "Submissions Opening at 8:00 PM",
-        messageHtml: `${reasonMsg}<br>Please select an available upcoming session:`,
-        options: buildSessionOptions(availableDates, isAdmin),
+        heading: t("mark.select.opensHeading"),
+        messageHtml: `${tr.rich("mark.select.opensTonight", { date: day(sessionDate) })}<br>${escapeHtml(t("mark.select.chooseUpcoming"))}`,
+        options: options(),
         isAdmin
       });
     }
 
     if (!isAdmin && !isThursday && !permission) {
       return res.render("session-select", {
-        pageTitle: "Select Session",
+        pageTitle: t("mark.select.heading"),
         page: "submit-form",
-        heading: "Session Not Open",
-        messageHtml: `Bhajan submission for <strong>${escapeHtml(sessionDate)}</strong> is not enabled.<br>Please select an available session:`,
-        options: buildSessionOptions(availableDates, isAdmin),
+        heading: t("mark.select.notOpenHeading"),
+        messageHtml: `${tr.rich("mark.select.notEnabled", { date: day(sessionDate) })}<br>${escapeHtml(t("mark.select.chooseAvailable"))}`,
+        options: options(),
         isAdmin
       });
     }
@@ -233,21 +238,21 @@ exports.showSubmitForm = async (req, res) => {
       res.locals.csrfToken ||
       (typeof req.csrfToken === "function" ? req.csrfToken() : generateToken(req, res));
 
-    // The session in words for the page's head (redesign R2.3), and the lineup in the plan's order.
+    // The session in words for the page's head (redesign R2.3), in the page's language, and the lineup in the plan's
+    // order. Marking closes at midnight as the session day starts: on the day before (sessionTimes.closesAt).
     const times = sessionTimes(sessionDate, { special: Boolean(permission) && !isThursday, description: (permission && permission.description) || "" });
-    const sessionDay = new Date(Date.UTC(sYear, sMonth - 1, sDay, 12));
     const sessionInfo = {
-      longDate: sessionDay.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }),
-      weekday: sessionDay.toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" }),
-      closesOn: times.closesOn,
-      startTime: times.startsAt ? times.startsAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : ""
+      longDate: day(sessionDate),
+      weekday: tr.date(sessionDate, "weekday"),
+      closesOn: tr.date(addDays(sessionDate, -1), "weekday"),
+      startTime: times.startsAt ? tr.date(times.startsAt, "time") : ""
     };
 
     // The bhajans this singer keeps (their songbook), with their own pitch: Mark's one-tap picks (redesign R7.7).
     const songbookPicks = await loadSongbookPicks(req.session?.singer);
 
     res.render("submit-form", {
-      pageTitle: "Mark a bhajan",
+      pageTitle: t("common.tab.singer"),
       page: "submit-form",
       pageCSS: null,
       sessionInfo,
@@ -692,7 +697,9 @@ exports.submitForm = async (req, res) => {
   }
 };
 
-async function buildPlanViewData(rawDateInput) {
+// tr: the page's translator (the Live Plan, multilingual module L2) for the date picker's words; the PDF has none
+// and keeps its English.
+async function buildPlanViewData(rawDateInput, tr) {
   let sessionDate = parseValidSessionDate(rawDateInput);
 
   const [{ dates: availableDatesMap, status }, pastSessions, catalog] = await Promise.all([
@@ -709,16 +716,14 @@ async function buildPlanViewData(rawDateInput) {
   const dateOptionsList = [];
   const seenDates = new Set();
   // A session in words for the picker (redesign R2.4): "Thu 3 Dec 2026 · this Thursday".
-  const dayWords = (d) => {
-    const [y, m, dd] = d.split("-").map(Number);
-    return new Date(Date.UTC(y, m - 1, dd, 12)).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  };
+  const tp = tr || i18n.translator(i18n.DEFAULT_LOCALE);
+  const dayWords = (d) => tp.date(d, "weekdayShortDayMonthYear");
 
   if (status.isThursdayLiveActive) {
     seenDates.add(status.todayStr);
     dateOptionsList.push({
       date: status.todayStr,
-      label: `${dayWords(status.todayStr)} · today, 7:30 to 8:30 PM`,
+      label: `${dayWords(status.todayStr)} · ${tp.t("plan.pick.today")}`,
       isCurrent: false
     });
   }
@@ -728,7 +733,7 @@ async function buildPlanViewData(rawDateInput) {
     seenDates.add(upcomingThursday);
     dateOptionsList.push({
       date: upcomingThursday,
-      label: `${dayWords(upcomingThursday)} · this Thursday`,
+      label: `${dayWords(upcomingThursday)} · ${tp.t("plan.pick.thisThursday")}`,
       isCurrent: false
     });
   }
@@ -738,7 +743,7 @@ async function buildPlanViewData(rawDateInput) {
       seenDates.add(d);
       dateOptionsList.push({
         date: d,
-        label: `${dayWords(d)} · ${meta.desc || meta.label}`,
+        label: `${dayWords(d)} · ${meta.desc || (meta.kind ? tp.t(`mark.session.${meta.kind}`) : meta.label)}`,
         isCurrent: false
       });
     }
@@ -899,7 +904,9 @@ exports.planView = async (req, res) => {
       whatsappItems,
       sessionAudio,
       sessionMeta
-    } = await buildPlanViewData(req.query.session_date);
+    } = await buildPlanViewData(req.query.session_date, res.locals.i18n);
+    const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
+    const t = tr.t;
 
     const protocol = req.protocol || "http";
     const host = req.get("host") || "localhost:8000";
@@ -923,14 +930,16 @@ exports.planView = async (req, res) => {
     const planTimes = sessionTimes(sessionDate, { special: Boolean(special), description: (sessionMeta && sessionMeta.desc) || "" });
 
     res.render("plan-view", {
-      pageTitle: "Live Plan",
+      pageTitle: t("common.tab.plan"),
       page: "plan-view",
       isToday: sessionDate === getLocalDateStr(),
-      longDate: planDay.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }),
-      sessionTitle: isThursdaySession ? "Thursday bhajans" : (special && (special.desc || special.label)) || "Special session",
-      startTime: planTimes.startsAt
-        ? planTimes.startsAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })
-        : "",
+      longDate: tr.date(sessionDate, "weekdayDayMonth"),
+      printDate: tr.date(sessionDate, "long"),
+      // A special session's own description is the coordinators' words (as written); its kind in the page's language.
+      sessionTitle: isThursdaySession
+        ? t("plan.title.thursday")
+        : (special && (special.desc || (special.kind ? t(`mark.session.${special.kind}`) : special.label))) || t("plan.title.special"),
+      startTime: planTimes.startsAt ? tr.date(planTimes.startsAt, "time") : "",
       sessionDate,
       sessionDateHuman,
       planItems,

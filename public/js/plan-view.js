@@ -7,11 +7,13 @@
      (with Tune when the next is the singer's own).
    - The session's recording with its starts, for the player (public/js/session-audio-player.js).
    window.BPPlanView.init(root) runs when the page is set up (script.js's initPageEnhancements): on the first load and
-   each time the app shell mounts the page. */
+   each time the app shell mounts the page. Words: the page's language (window.BPI18n, js.plan.*). */
 (function () {
   "use strict";
 
   if (window.BPPlanView) return;
+
+  const t = (key, params) => (window.BPI18n ? window.BPI18n.t(key, params) : key);
 
   function dataOf(plan) {
     const el = plan.querySelector('script[type="application/json"][data-role="plan-data"]');
@@ -46,7 +48,7 @@
       const url = `${window.location.origin}/plan-view?session_date=${encodeURIComponent(planDate)}`;
       if (navigator.share) {
         try {
-          await navigator.share({ title: `Bhajan plan – ${planDate}`, text, url });
+          await navigator.share({ title: t("js.plan.shareTitle", { date: planDate }), text, url });
           return;
         } catch (e) {
           if (e && e.name === "AbortError") return;
@@ -64,8 +66,8 @@
           ta.select();
           document.execCommand("copy");
         }
-        if (window.BPUI) window.BPUI.toast("The plan is copied.");
-        else if (btn) btn.textContent = "Copied";
+        if (window.BPUI) window.BPUI.toast(t("js.plan.copied"));
+        else if (btn) btn.textContent = t("js.plan.copiedShort");
       } catch (_) {
         /* the clipboard may be refused */
       }
@@ -116,7 +118,7 @@
       rows.forEach((r) => r.classList.remove("is-now"));
       if (statusChip) {
         statusChip.className = onHere ? "sd-status sd-status--live" : statusClass;
-        statusChip.textContent = onHere ? "Live now" : statusText;
+        statusChip.textContent = onHere ? t("js.plan.liveNow") : statusText;
       }
       if (!ns || !ns.title) {
         live.hidden = true;
@@ -126,7 +128,7 @@
       if (at < 0) at = rows.findIndex((r) => norm(r.getAttribute("data-title")) === norm(ns.title));
       part("live-title").textContent = ns.title;
       part("live-singer").textContent = ns.singerName || (at >= 0 ? rows[at].getAttribute("data-singer") : "");
-      part("live-pos").textContent = at >= 0 ? ` · ${at + 1} of ${rows.length}` : "";
+      part("live-pos").textContent = at >= 0 ? ` · ${t("js.plan.pos", { n: at + 1, total: rows.length })}` : "";
       const nextBox = part("live-next");
       const next = at >= 0 ? rows[at + 1] : null;
       if (at >= 0) rows[at].classList.add("is-now");
@@ -135,7 +137,7 @@
         nextBox.hidden = false;
         nextBox.classList.toggle("is-you", mine);
         part("next-num").textContent = next.getAttribute("data-step");
-        part("next-label").textContent = mine ? "Up next: you" : "Up next";
+        part("next-label").textContent = mine ? t("js.plan.nextYou") : t("js.plan.next");
         part("next-title").textContent = next.getAttribute("data-title");
         const scale = next.getAttribute("data-scale") || "";
         const key = next.getAttribute("data-key") || "";

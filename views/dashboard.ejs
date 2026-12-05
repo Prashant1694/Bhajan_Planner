@@ -1,45 +1,50 @@
 <%
   // Redesign R2.2: Home. The evening sky with the greeting and Swami; the session card (its date, where marking
   // stands, the countdown, the singer's own bhajan); quick tiles; the latest bulletins; more places; the
-  // coordinators' contact; how we sing together. Data: controllers/homeController.js.
+  // coordinators' contact; how we sing together. Data: controllers/homeController.js (its dates are already in the
+  // page's language). Words: locales/*.json, home.* (multilingual module L2).
   const s = locals.upcomingSession;
   const offer = locals.yourOffering;
   const also = (locals.upcomingSessions || []).slice(1);
   const news = locals.bulletins || [];
   const STATE = {
-    open: { chip: "sd-status--open", text: "Marking open", dot: true },
-    opens: { chip: "sd-status--locked", text: "Opens 8 PM today" },
-    locked: { chip: "sd-status--locked", text: "Locked", icon: "lock" },
-    closed: { chip: "sd-status--locked", text: "Marking closed", icon: "lock" },
-    today: { chip: "sd-status--published", text: "Today" },
-    live: { chip: "sd-status--live", text: "Now" }
+    open: { chip: "sd-status--open", text: t("home.state.open"), dot: true },
+    opens: { chip: "sd-status--locked", text: t("home.state.opens") },
+    locked: { chip: "sd-status--locked", text: t("home.state.locked"), icon: "lock" },
+    closed: { chip: "sd-status--locked", text: t("home.state.closed"), icon: "lock" },
+    today: { chip: "sd-status--published", text: t("common.today") },
+    live: { chip: "sd-status--live", text: t("home.state.live") }
   };
   const lineFor = (x) => ({
-    open: `Marking closes ${x.times.closesOn} at 11:59 PM.`,
-    opens: "Marking opens tonight at 8 PM.",
-    locked: "The coordinators have closed marking for this session.",
-    closed: "Marking has closed for this session.",
-    today: x.startTime ? `Bhajans start at ${x.startTime}.` : "Bhajans are today.",
-    live: "Bhajans are on now."
+    open: t("home.line.open", { day: x.closesDay }),
+    opens: t("home.line.opens"),
+    locked: t("home.line.locked"),
+    closed: t("home.line.closed"),
+    today: x.startTime ? t("home.line.todayAt", { time: x.startTime }) : t("home.line.today"),
+    live: t("home.line.live")
   })[x.state] || "";
   let pill = "";
   if (s) {
-    if (offer) pill = s.daysAway === 0 ? "You sing today" : s.daysAway === 1 ? "Your bhajan is tomorrow" : `Your bhajan is in ${s.daysAway} days`;
-    else if (s.state === "open") pill = "Marking is open";
-    else if (s.state === "opens") pill = "Marking opens tonight at 8 PM";
-    else if (s.state === "live") pill = "Bhajans are on now";
+    if (offer) pill = s.daysAway === 0 ? t("home.pill.today") : s.daysAway === 1 ? t("home.pill.tomorrow") : t("home.pill.inDays", { count: s.daysAway });
+    else if (s.state === "open") pill = t("home.pill.open");
+    else if (s.state === "opens") pill = t("home.pill.opens");
+    else if (s.state === "live") pill = t("home.pill.live");
   }
   // Each category's icon and colour (controllers/bulletinController.js CATEGORY_INFO, shared with the bulletins pages).
   const NEWS = Object.fromEntries(Object.entries(locals.CATEGORY_INFO || {}).map(([k, v]) => [k, [v.icon || "megaphone", "sd-tone-" + (v.tone || "other")]]));
-  const sessionTitle = (x) => (x.special ? x.label : "Thursday bhajans");
+  const sessionTitle = (x) => (x.special ? x.label : t("home.session.thursday"));
+  // A bhajan's speed as the page's language says it (the data keeps "Medium").
+  // A tempo in the page's language (term.speed.*); one the terms do not know ("Keherwa") as written.
+  const speedWord = (v) => i18n.term("speed", v);
+  const UNITS = [["days", t("home.unit.days")], ["hours", t("home.unit.hours")], ["mins", t("home.unit.mins")], ["secs", t("home.unit.secs")]];
 %>
 <div class="sd-chrome sd-page sd-home" data-home-root>
 
   <section class="sd-sky sd-home__hero" aria-labelledby="homeGreeting">
     <div class="sd-home__hero-text">
-      <p class="sd-om sd-sky__accent">Om Sri Sai Ram</p>
-      <h1 class="sd-title-1" id="homeGreeting"><% if (greetingName) { %>Sai Ram,<br><%= greetingName %><% } else { %>Sai Ram<% } %></h1>
-      <% if (!greetingName) { %><p class="sd-home__sub">Thursday bhajans of the Gandhinagar Samiti</p><% } %>
+      <p class="sd-om sd-sky__accent"><%= t('common.omSriSaiRam') %></p>
+      <h1 class="sd-title-1" id="homeGreeting"><% if (greetingName) { %><%= t('home.greet') %>,<br><%= greetingName %><% } else { %><%= t('home.greet') %><% } %></h1>
+      <% if (!greetingName) { %><p class="sd-home__sub"><%= t('home.sub') %></p><% } %>
       <% if (pill) { %><p class="sd-home__pill" data-testid="home-pill"><%- icon("sparkle", { size: 16 }) %><span><%= pill %></span></p><% } %>
     </div>
     <%- include('partials/sd-hero-art', { heroClass: 'sd-home__art', heroSizes: '(min-width: 1024px) 300px, (min-width: 600px) 280px, 54vw', heroEager: true }) %>
@@ -52,7 +57,7 @@
         <div class="sd-home__session-head">
           <div class="sd-datebox" aria-hidden="true"><span class="sd-datebox__month"><%= s.month %></span><span class="sd-datebox__date"><%= s.dayOfMonth %></span><span class="sd-datebox__day"><%= s.weekday %></span></div>
           <div class="sd-home__session-text">
-            <p class="sd-label"><%= s.daysAway === 0 ? "Today" : s.special ? s.tag : "This Thursday" %></p>
+            <p class="sd-label"><%= s.daysAway === 0 ? t("common.today") : s.tag %></p>
             <h2 class="sd-heading" id="homeSessionTitle"><%= sessionTitle(s) %></h2>
             <p class="sd-meta"><%= s.longDate %><%= s.startTime ? " · " + s.startTime : "" %></p>
           </div>
@@ -60,8 +65,8 @@
         </div>
 
         <% if (s.times.startsAt && s.state !== "live") { %>
-        <div class="sd-countdown" role="timer" aria-live="off" aria-label="Starts <%= s.longDate %><%= s.startTime ? ' at ' + s.startTime : '' %>" data-countdown="<%= s.times.startsAt.toISOString() %>">
-          <% [["days", "days"], ["hours", "hours"], ["mins", "mins"], ["secs", "secs"]].forEach(function (u) { %>
+        <div class="sd-countdown" role="timer" aria-live="off" aria-label="<%= s.startTime ? t('home.countdown.startsAt', { date: s.longDate, time: s.startTime }) : t('home.countdown.starts', { date: s.longDate }) %>" data-countdown="<%= s.times.startsAt.toISOString() %>">
+          <% UNITS.forEach(function (u) { %>
           <span class="sd-countdown__part" aria-hidden="true"><span class="sd-countdown__value" data-unit="<%= u[0] %>">00</span><span class="sd-countdown__unit"><%= u[1] %></span></span>
           <% }); %>
         </div>
@@ -73,37 +78,37 @@
         <div class="sd-offer" data-testid="home-offering">
           <span class="sd-offer__num" aria-hidden="true"><%= offer.slot %></span>
           <div class="sd-offer__body">
-            <p class="sd-label">Your bhajan · <%= offer.ordinal %> of <%= offer.of %></p>
+            <p class="sd-label"><%= t('home.offer.place', { ordinal: offer.ordinal, of: offer.of }) %></p>
             <p class="sd-offer__title"><%= offer.title %></p>
             <div class="sd-offer__chips">
               <% if (offer.scale) { %><span class="sd-key"><%= offer.scale %><%= offer.key && offer.key !== "-" ? " · " + offer.key : "" %></span><% } %>
-              <% if (offer.speed) { %><span class="sd-tempo"><%= offer.speed %></span><% } %>
-              <% if (offer.withName) { %><span class="sd-caption">With <%= offer.withName %></span><% } %>
+              <% if (offer.speed) { %><span class="sd-tempo"><%= speedWord(offer.speed) %></span><% } %>
+              <% if (offer.withName) { %><span class="sd-caption"><%= t('home.offer.with', { name: offer.withName }) %></span><% } %>
             </div>
           </div>
-          <span class="sd-done"><%- icon("check", { size: 18, label: "Marked" }) %></span>
+          <span class="sd-done"><%- icon("check", { size: 18, label: t("home.offer.marked") }) %></span>
         </div>
         <% } %>
 
         <div class="sd-home__actions">
           <% if (s.state === "open" && !offer) { %>
-          <a class="sd-btn sd-btn--primary" href="/submit-form?session_date=<%= s.date %>" data-testid="home-mark"><%- icon("mic", { size: 18 }) %>Mark your bhajan</a>
+          <a class="sd-btn sd-btn--primary" href="/submit-form?session_date=<%= s.date %>" data-testid="home-mark"><%- icon("mic", { size: 18 }) %><%= t('home.markYours') %></a>
           <% } %>
-          <a class="sd-btn<%= s.state === 'live' ? ' sd-btn--primary' : '' %>" href="/plan-view?session_date=<%= s.date %>"><%- icon("plan", { size: 18 }) %><%= s.state === "live" || s.state === "today" ? "Follow the Live Plan" : "See the plan" %></a>
+          <a class="sd-btn<%= s.state === 'live' ? ' sd-btn--primary' : '' %>" href="/plan-view?session_date=<%= s.date %>"><%- icon("plan", { size: 18 }) %><%= s.state === "live" || s.state === "today" ? t("home.followPlan") : t("home.seePlan") %></a>
         </div>
       </article>
       <% } else { %>
       <article class="sd-card sd-empty sd-home__session" data-testid="home-session" data-state="none">
         <span class="sd-empty__icon"><%- icon("calendar") %></span>
-        <h2 class="sd-subheading">No session this week</h2>
-        <p class="sd-meta">The next Thursday, and any special session, shows here as soon as it is set.</p>
-        <a class="sd-btn sd-btn--sm" href="/plan-view">See the last plan</a>
+        <h2 class="sd-subheading"><%= t('home.none.title') %></h2>
+        <p class="sd-meta"><%= t('home.none.text') %></p>
+        <a class="sd-btn sd-btn--sm" href="/plan-view"><%= t('home.none.lastPlan') %></a>
       </article>
       <% } %>
 
       <% if (also.length) { %>
       <section class="sd-home__also" aria-labelledby="homeAlsoTitle">
-        <h2 class="sd-label" id="homeAlsoTitle">Also coming up</h2>
+        <h2 class="sd-label" id="homeAlsoTitle"><%= t('home.also') %></h2>
         <ul class="sd-card sd-list" role="list">
           <% also.forEach(function (x) { %>
           <li class="sd-row">
@@ -121,19 +126,19 @@
       </section>
       <% } %>
 
-      <nav class="sd-tiles sd-home__tiles" aria-label="Quick links">
-        <a class="sd-tile" href="/submit-form"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-sai"><%- icon("mic", { size: 28 }) %></span>Mark</a>
-        <a class="sd-tile" href="/plan-view"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-krishna"><%- icon("plan", { size: 28 }) %></span>Live Plan</a>
-        <a class="sd-tile" href="/master-bank"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-shiva"><%- icon("book", { size: 28 }) %></span>Songbook</a>
-        <button type="button" class="sd-tile" data-action="player-open" data-source="tanpura" data-testid="home-tanpura"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-devi"><%- icon("tanpura", { size: 28 }) %></span>Tanpura</button>
+      <nav class="sd-tiles sd-home__tiles" aria-label="<%= t('home.tiles') %>">
+        <a class="sd-tile" href="/submit-form"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-sai"><%- icon("mic", { size: 28 }) %></span><%= t('home.tile.mark') %></a>
+        <a class="sd-tile" href="/plan-view"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-krishna"><%- icon("plan", { size: 28 }) %></span><%= t('common.tab.plan') %></a>
+        <a class="sd-tile" href="/master-bank"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-shiva"><%- icon("book", { size: 28 }) %></span><%= t('common.tab.bank') %></a>
+        <button type="button" class="sd-tile" data-action="player-open" data-source="tanpura" data-testid="home-tanpura"><span class="sd-tile-icon sd-tile-icon--lg sd-tone-devi"><%- icon("tanpura", { size: 28 }) %></span><%= t('common.player.tanpura') %></button>
       </nav>
     </div>
 
     <div class="sd-home__side">
       <section class="sd-home__news" aria-labelledby="homeNewsTitle">
         <div class="sd-home__section-head">
-          <h2 class="sd-heading" id="homeNewsTitle">Bulletins</h2>
-          <a class="sd-btn sd-btn--ghost sd-btn--sm" href="/bulletins">See all</a>
+          <h2 class="sd-heading" id="homeNewsTitle"><%= t('common.nav.bulletins') %></h2>
+          <a class="sd-btn sd-btn--ghost sd-btn--sm" href="/bulletins"><%= t('home.seeAll') %></a>
         </div>
         <% if (news.length) { %>
         <ul class="sd-card sd-list" role="list">
@@ -142,7 +147,7 @@
             <div class="sd-row__main sd-home__news-row">
               <span class="sd-tile-icon <%= look[1] %>" aria-hidden="true"><%- icon(look[0]) %></span>
               <a class="sd-row__body sd-row__link" href="/bulletins/<%= b.id %>">
-                <span class="sd-caption"><%= b.categoryLabel %><%= b.date ? " · " + b.date : "" %><%= b.isPinned ? " · Pinned" : "" %></span>
+                <span class="sd-caption"><%= b.categoryLabel %><%= b.date ? " · " + b.date : "" %><%= b.isPinned ? " · " + t("home.news.pinned") : "" %></span>
                 <span class="sd-home__news-title"><%= b.title %></span>
                 <% if (b.summary) { %><span class="sd-home__news-text"><%= b.summary %></span><% } %>
               </a>
@@ -153,26 +158,26 @@
         <% } else { %>
         <div class="sd-card sd-empty">
           <span class="sd-empty__icon"><%- icon("megaphone") %></span>
-          <p class="sd-subheading">No bulletins yet</p>
-          <p class="sd-meta">News from the coordinators shows here.</p>
+          <p class="sd-subheading"><%= t('home.news.none') %></p>
+          <p class="sd-meta"><%= t('home.news.noneText') %></p>
         </div>
         <% } %>
       </section>
 
       <section class="sd-home__more" aria-labelledby="homeMoreTitle">
-        <h2 class="sd-label" id="homeMoreTitle">More</h2>
+        <h2 class="sd-label" id="homeMoreTitle"><%= t('shell.rail.more') %></h2>
         <ul class="sd-card sd-list" role="list">
           <li class="sd-row">
             <div class="sd-row__main">
               <span class="sd-tile-icon sd-tone-rama" aria-hidden="true"><%- icon("archive") %></span>
-              <a class="sd-row__body sd-row__link" href="/database"><span class="sd-row__title">Archives</span><span class="sd-row__meta">The plans of past sessions</span></a>
+              <a class="sd-row__body sd-row__link" href="/database"><span class="sd-row__title"><%= t('common.nav.archives') %></span><span class="sd-row__meta"><%= t('home.more.archives') %></span></a>
               <span class="sd-row__trail"><%- icon("chevron-right", { size: 18 }) %></span>
             </div>
           </li>
           <li class="sd-row">
             <div class="sd-row__main">
               <span class="sd-tile-icon sd-tone-devi" aria-hidden="true"><%- icon("flag") %></span>
-              <a class="sd-row__body sd-row__link" href="/my-reports?new=1&amp;from=/"><span class="sd-row__title">Report an issue</span><span class="sd-row__meta">A wrong word or scale, a missing bhajan, a problem</span></a>
+              <a class="sd-row__body sd-row__link" href="/my-reports?new=1&amp;from=/"><span class="sd-row__title"><%= t('shell.nav.report') %></span><span class="sd-row__meta"><%= t('home.more.report') %></span></a>
               <span class="sd-row__trail"><%- icon("chevron-right", { size: 18 }) %></span>
             </div>
           </li>
@@ -180,9 +185,9 @@
             <div class="sd-row__main">
               <span class="sd-tile-icon sd-tone-ganesha" aria-hidden="true"><%- icon("shield") %></span>
               <% if (isAdminVisitor) { %>
-              <a class="sd-row__body sd-row__link" href="/admin" data-no-shell="1"><span class="sd-row__title">Admin portal</span><span class="sd-row__meta">Sessions, plans and singers</span></a>
+              <a class="sd-row__body sd-row__link" href="/admin" data-no-shell="1"><span class="sd-row__title"><%= t('common.nav.admin') %></span><span class="sd-row__meta"><%= t('home.more.admin') %></span></a>
               <% } else { %>
-              <a class="sd-row__body sd-row__link" href="/admin-login" data-no-shell="1"><span class="sd-row__title">Coordinator sign-in</span><span class="sd-row__meta">For the bhajan coordinators</span></a>
+              <a class="sd-row__body sd-row__link" href="/admin-login" data-no-shell="1"><span class="sd-row__title"><%= t('shell.nav.coordinator') %></span><span class="sd-row__meta"><%= t('home.more.coordinator') %></span></a>
               <% } %>
               <span class="sd-row__trail"><%- icon("chevron-right", { size: 18 }) %></span>
             </div>
@@ -190,7 +195,7 @@
           <li class="sd-row" data-role="install-row">
             <div class="sd-row__main">
               <span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("download") %></span>
-              <button type="button" class="sd-row__body sd-row__link sd-home__rowbtn" data-action="install-app"><span class="sd-row__title">Add the app to your home screen</span><span class="sd-row__meta">It opens like an app, in one tap</span></button>
+              <button type="button" class="sd-row__body sd-row__link sd-home__rowbtn" data-action="install-app"><span class="sd-row__title"><%= t('home.more.install') %></span><span class="sd-row__meta"><%= t('home.more.installMeta') %></span></button>
             </div>
           </li>
         </ul>
@@ -199,40 +204,40 @@
   </div>
 
   <section class="sd-card sd-card--pad sd-home__contact" aria-labelledby="homeContactTitle">
-    <h2 class="sd-subheading" id="homeContactTitle">Contact the coordinators</h2>
-    <p class="sd-meta">For the schedule, your PIN, or anything about the app.</p>
+    <h2 class="sd-subheading" id="homeContactTitle"><%= t('home.contact.title') %></h2>
+    <p class="sd-meta"><%= t('home.contact.lead') %></p>
     <ul class="sd-home__contact-list" role="list">
-      <li><a href="tel:+919265056242"><%- icon("phone", { size: 18 }) %><span><span class="sd-caption">Helpline 1</span>+91 92650 56242</span></a></li>
-      <li><a href="tel:+919624888795"><%- icon("phone", { size: 18 }) %><span><span class="sd-caption">Helpline 2</span>+91 96248 88795</span></a></li>
-      <li><a href="mailto:ssso.gandhinagar@gmail.com"><%- icon("mail", { size: 18 }) %><span><span class="sd-caption">Email</span>ssso.gandhinagar@gmail.com</span></a></li>
-      <li><a href="https://maps.app.goo.gl/DEn3bQ5FbULzEQEE7" target="_blank" rel="noopener noreferrer"><%- icon("pin", { size: 18 }) %><span><span class="sd-caption">Centre (opens the map)</span>Satyadeep, 20 Gayatri Society, Vasna Hadmatiya, Sargasan, Gandhinagar 382015</span></a></li>
+      <li><a href="tel:+919265056242"><%- icon("phone", { size: 18 }) %><span><span class="sd-caption"><%= t('home.contact.helpline', { n: 1 }) %></span>+91 92650 56242</span></a></li>
+      <li><a href="tel:+919624888795"><%- icon("phone", { size: 18 }) %><span><span class="sd-caption"><%= t('home.contact.helpline', { n: 2 }) %></span>+91 96248 88795</span></a></li>
+      <li><a href="mailto:ssso.gandhinagar@gmail.com"><%- icon("mail", { size: 18 }) %><span><span class="sd-caption"><%= t('home.contact.email') %></span><span lang="en">ssso.gandhinagar@gmail.com</span></span></a></li>
+      <li><a href="https://maps.app.goo.gl/DEn3bQ5FbULzEQEE7" target="_blank" rel="noopener noreferrer"><%- icon("pin", { size: 18 }) %><span><span class="sd-caption"><%= t('home.contact.centre') %></span><span lang="en">Satyadeep, 20 Gayatri Society, Vasna Hadmatiya, Sargasan, Gandhinagar 382015</span></span></a></li>
     </ul>
   </section>
 
   <details class="sd-card sd-home__how">
-    <summary><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("heart") %></span><span class="sd-subheading">How we sing together</span><%- icon("chevron-down", { size: 18 }) %></summary>
+    <summary><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("heart") %></span><span class="sd-subheading"><%= t('home.how.title') %></span><%- icon("chevron-down", { size: 18 }) %></summary>
     <div class="sd-home__how-body">
-      <blockquote class="sd-home__quote">“A tune without feeling is an infliction. The heart of singing lies in the union of Bhava, Raga and Taala.”<cite>Bhagawan Sri Sathya Sai Baba</cite></blockquote>
+      <blockquote class="sd-home__quote">“<%= t('home.how.quote') %>”<cite><%= t('common.swami') %></cite></blockquote>
       <ul class="sd-home__pillars" role="list">
-        <li><strong>Bhava</strong> feeling: love and devotion from the heart.</li>
-        <li><strong>Raga</strong> melody: sweet notes in a scale the whole hall can sing.</li>
-        <li><strong>Taala</strong> rhythm: one steady beat for everyone.</li>
+        <li><%- tRich('home.how.bhava') %></li>
+        <li><%- tRich('home.how.raga') %></li>
+        <li><%- tRich('home.how.taala') %></li>
       </ul>
       <ul class="sd-home__rules" role="list">
-        <li><%- icon("clock", { size: 18 }) %><span><strong>On time.</strong> Seated and ready before the Veda chanting ends.</span></li>
-        <li><%- icon("users", { size: 18 }) %><span><strong>Seated together.</strong> Players and lead singers where they can see each other.</span></li>
-        <li><%- icon("wave", { size: 18 }) %><span><strong>Three speeds.</strong> First speed twice, second once (its last line twice), then the fast third.</span></li>
-        <li><%- icon("tanpura", { size: 18 }) %><span><strong>A scale for all.</strong> One the whole hall can sing along to easily.</span></li>
-        <li><%- icon("heart", { size: 18 }) %><span><strong>Clap in time.</strong> Claps together lift the whole hall.</span></li>
-        <li><%- icon("bell", { size: 18 }) %><span><strong>Phones silent.</strong> Keep the hall peaceful.</span></li>
+        <li><%- icon("clock", { size: 18 }) %><span><%- tRich('home.how.onTime') %></span></li>
+        <li><%- icon("users", { size: 18 }) %><span><%- tRich('home.how.together') %></span></li>
+        <li><%- icon("wave", { size: 18 }) %><span><%- tRich('home.how.speeds') %></span></li>
+        <li><%- icon("tanpura", { size: 18 }) %><span><%- tRich('home.how.scale') %></span></li>
+        <li><%- icon("heart", { size: 18 }) %><span><%- tRich('home.how.clap') %></span></li>
+        <li><%- icon("bell", { size: 18 }) %><span><%- tRich('home.how.phones') %></span></li>
       </ul>
     </div>
   </details>
 
   <footer class="sd-home__closing">
-    <p class="sd-label">Love all · Serve all</p>
-    <blockquote>“Bhajan must spread good-will, love, ecstasy; it must cleanse the polluted atmosphere; it must invite all to share in the joy and peace.”<cite>Bhagawan Sri Sathya Sai Baba</cite></blockquote>
-    <p class="sd-om">Samastha Loka Sukhino Bhavantu</p>
+    <p class="sd-label"><%= t('home.closing.motto') %></p>
+    <blockquote>“<%= t('home.closing.quote') %>”<cite><%= t('common.swami') %></cite></blockquote>
+    <p class="sd-om"><%= t('common.samastha') %></p>
   </footer>
 </div>
 

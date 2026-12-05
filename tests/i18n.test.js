@@ -11,7 +11,7 @@ const i18n = require("../services/i18n");
 const { usedKeys, mentionedKeys, ROOT } = require("./helpers/i18nScan");
 
 // Keys the code builds at run time (so no literal t("...") names them): their prefixes.
-const DYNAMIC_PREFIXES = ["term.", "common.gender.", "error.4", "error.5"];
+const DYNAMIC_PREFIXES = ["term.", "common.gender.", "mark.session.", "common.bulletin.category.", "error.4", "error.5"];
 // A Hindi or Gujarati phrase may equal the English one only when it has no Latin words in it (a number, a sign) or
 // its key is listed here (a name that stays as it is).
 const SAME_AS_ENGLISH = new Set([]);

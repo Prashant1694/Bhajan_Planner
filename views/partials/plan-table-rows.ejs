@@ -1,29 +1,30 @@
 <%
   // The plan on paper (redesign R2.4): the A4 table the Print button gives (its print styles are in
-  // public/css/print.css). On screen the Live Plan shows its own list; this table has no buttons.
+  // public/css/print.css). On screen the Live Plan shows its own list; this table has no buttons. In the page's
+  // language (plan.th.*, plan.print.*; deity names and tempos through the terms).
 %>
 <% if (!planItems || planItems.length === 0) { %>
   <tr>
-    <td colspan="6">No bhajans marked for this date yet.</td>
+    <td colspan="6"><%= t("plan.print.none") %></td>
   </tr>
 <% } else { %>
   <% planItems.forEach((entry) => { %>
     <tr>
       <td data-label="#"><strong><%= entry.stepNum %></strong></td>
-      <td data-label="Singer">
+      <td data-label="<%= t('plan.th.singer') %>">
         <strong><%= entry.singerName %></strong>
-        <% if (entry.partnerName) { %><br><small class="plan-partner-sub">with <%= entry.partnerName %></small><% } %>
+        <% if (entry.partnerName) { %><br><small class="plan-partner-sub"><%= t("plan.print.with", { partner: entry.partnerName }) %></small><% } %>
       </td>
-      <td data-label="Bhajan">
+      <td data-label="<%= t('mark.bhajan') %>">
         <strong><%= entry.title %></strong>
-        <% if (entry.raga) { %><div class="plan-raga-cue">Raag: <%= entry.raga %></div><% } %>
+        <% if (entry.raga) { %><div class="plan-raga-cue"><%= t("plan.print.raag", { raag: i18n.raag(entry.raga) }) %></div><% } %>
       </td>
-      <td data-label="Deity"><span class="deity-pill"><span class="print-hide-emoji" aria-hidden="true"><%= entry.deityIcon %></span> <span><%= entry.deity %></span></span></td>
-      <td data-label="Pitch / Scale">
+      <td data-label="<%= t('plan.th.deity') %>"><span class="deity-pill"><span class="print-hide-emoji" aria-hidden="true"><%= entry.deityIcon %></span> <span><%= i18n.deity(entry.deity) %></span></span></td>
+      <td data-label="<%= t('plan.th.scale') %>">
         <strong><%= entry.scale || "-" %></strong>
         <% if (entry.westernKey && entry.westernKey !== "-") { %><span class="acc-key-tag"><%= entry.westernKey %></span><% } %>
       </td>
-      <td data-label="Tempo"><span class="speed-pill"><span class="print-hide-emoji" aria-hidden="true"><%= entry.speedIcon %></span> <%= entry.speed %></span></td>
+      <td data-label="<%= t('plan.th.tempo') %>"><span class="speed-pill"><span class="print-hide-emoji" aria-hidden="true"><%= entry.speedIcon %></span> <%= i18n.term("speed", entry.speed) %></span></td>
     </tr>
   <% }) %>
 <% } %>

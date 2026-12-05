@@ -3,7 +3,7 @@
     loading its script's font at once (public/css/sandhya/fonts.css). %>
 <% const _i18nLang = typeof htmlLang !== 'undefined' ? htmlLang : 'en'; %>
 <script src="<%= typeof i18nScript !== 'undefined' ? i18nScript : '/i18n/en.js' %>"></script>
-<script src="/js/ui/i18n.js?v=2"></script>
+<script src="/js/ui/i18n.js?v=3"></script>
 <% if (_i18nLang === 'hi') { %>
 <link rel="preload" href="/fonts/noto-sans-devanagari-v33-devanagari.woff2" as="font" type="font/woff2" crossorigin>
 <% } else if (_i18nLang === 'gu') { %>

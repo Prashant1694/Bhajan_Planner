@@ -3,11 +3,16 @@
   // singing" card from the live stream (the coordinators' Now Singing) and "up next", with Tune when it is you; the
   // session's recording; calendar, PDF, print and (coordinators) share. On paper it prints the A4 table (its print
   // styles are in public/css/print.css). The behaviour is the script at the end; no inline handler.
+  // Words: locales/*.json, plan.* and js.plan.* (multilingual module L2); deity names and tempos through the terms.
   const isFragment = Boolean(locals.isShellFragment);
   const me = locals.currentSinger && locals.currentSinger.name ? String(locals.currentSinger.name).trim().toLowerCase() : "";
   const isMe = (name) => Boolean(me) && String(name || "").trim().toLowerCase() === me;
   const toneOf = deityTone; // the deity's colour (services/deityTone.js, shared with the Songbook)
-  const status = locals.isToday ? ["sd-status--published", "Today"] : isUpcoming ? ["sd-status--open", "Coming up"] : ["sd-status--locked", "Past session"];
+  const status = locals.isToday ? ["sd-status--published", t("plan.status.today")] : isUpcoming ? ["sd-status--open", t("plan.status.upcoming")] : ["sd-status--locked", t("plan.status.past")];
+  const withPartner = (name, partner) => (partner ? t("common.withPartner", { name: name, partner: partner }) : name);
+  // A tempo in the page's language (term.speed.*); one the terms do not know ("Keherwa") as written.
+  const speedWord = (v) => i18n.term("speed", v);
+  const recordingTitle = (sessionAudio && sessionAudio.title) || t("plan.audio.title");
   const hasAudio = Boolean(sessionAudio && sessionAudio.audio_url);
 %>
 <% if (!isFragment) { %>
@@ -36,22 +41,22 @@
   }) %></script>
   <!-- On paper: the heading of the printed schedule -->
   <div class="print-session-banner">
-    <div class="print-banner-title">BHAJAN SCHEDULE &bull; <%= sessionDateHuman %></div>
-    <div class="print-banner-meta">Order of the bhajans &bull; <%= submissionsCount %> in all</div>
+    <div class="print-banner-title"><%= t("plan.print.title", { date: locals.printDate || sessionDateHuman }) %></div>
+    <div class="print-banner-meta"><%= t("plan.print.count", { count: submissionsCount }) %></div>
   </div>
 
   <header class="sd-plan__head no-print">
     <div class="sd-plan__head-text">
       <p class="sd-om"><%= locals.longDate || sessionDateHuman %></p>
-      <h1 class="sd-title-2"><%= locals.sessionTitle || "The plan" %></h1>
-      <p class="sd-meta"><%= submissionsCount %> bhajan<%= submissionsCount === 1 ? "" : "s" %><%= locals.startTime ? " · from " + startTime : "" %></p>
+      <h1 class="sd-title-2"><%= locals.sessionTitle || t("plan.title.default") %></h1>
+      <p class="sd-meta"><%= t("plan.count", { count: submissionsCount }) %><%= locals.startTime ? " · " + t("plan.from", { time: startTime }) : "" %></p>
     </div>
     <span class="sd-status <%= status[0] %>" data-role="plan-status"><%= status[1] %></span>
   </header>
 
   <div class="sd-plan__tools no-print">
     <div class="sd-select-wrap sd-plan__session">
-      <label class="sd-visually-hidden" for="planDateSelect">Session</label>
+      <label class="sd-visually-hidden" for="planDateSelect"><%= t("plan.session") %></label>
       <select class="sd-select" id="planDateSelect" name="session_date">
         <% dateOptionsList.forEach((opt) => { %>
           <option value="<%= opt.date %>" <%= opt.isCurrent ? "selected" : "" %>><%= opt.label %></option>
@@ -61,27 +66,27 @@
     </div>
     <div class="sd-plan__actions">
       <% if (isAdmin) { %>
-      <button type="button" class="sd-btn sd-btn--sm" id="planShareBtn" data-action="plan-share"><%- icon("share", { size: 16 }) %>Share</button>
+      <button type="button" class="sd-btn sd-btn--sm" id="planShareBtn" data-action="plan-share"><%- icon("share", { size: 16 }) %><%= t("plan.share") %></button>
       <% } %>
-      <a class="sd-btn sd-btn--sm" href="/plan-view/session.ics?session_date=<%= encodeURIComponent(sessionDate) %>" download="bhajan-session-<%= sessionDate || 'upcoming' %>.ics" data-no-shell="1"><%- icon("calendar", { size: 16 }) %>Calendar</a>
+      <a class="sd-btn sd-btn--sm" href="/plan-view/session.ics?session_date=<%= encodeURIComponent(sessionDate) %>" download="bhajan-session-<%= sessionDate || 'upcoming' %>.ics" data-no-shell="1"><%- icon("calendar", { size: 16 }) %><%= t("plan.calendar") %></a>
       <a class="sd-btn sd-btn--sm" id="planDownloadPdfBtn" href="/plan-view/pdf?session_date=<%= encodeURIComponent(sessionDate) %>&amp;download=1" download="Bhajan_Plan_<%= sessionDate || 'session' %>.pdf" data-no-shell="1"><%- icon("file", { size: 16 }) %>PDF</a>
-      <button type="button" class="sd-btn sd-btn--sm" data-action="plan-print"><%- icon("print", { size: 16 }) %>Print</button>
+      <button type="button" class="sd-btn sd-btn--sm" data-action="plan-print"><%- icon("print", { size: 16 }) %><%= t("plan.print") %></button>
     </div>
   </div>
 
   <!-- During the session: what is sung now (the coordinators' Now Singing, over the live stream) and what comes next -->
   <section class="sd-card sd-plan__live no-print" data-role="plan-live" data-testid="plan-live" aria-labelledby="planLiveTitle" hidden>
-    <p class="sd-label sd-plan__live-label"><span class="sd-live-dot"></span><span>Now singing</span><span data-role="live-pos"></span></p>
+    <p class="sd-label sd-plan__live-label"><span class="sd-live-dot"></span><span><%= t("plan.live.now") %></span><span data-role="live-pos"></span></p>
     <h2 class="sd-heading" id="planLiveTitle" data-role="live-title"></h2>
     <p class="sd-meta" data-role="live-singer"></p>
     <div class="sd-plan__next" data-role="live-next" hidden>
       <span class="sd-plan__num" data-role="next-num" aria-hidden="true"></span>
       <div class="sd-row__body">
-        <p class="sd-label" data-role="next-label">Up next</p>
+        <p class="sd-label" data-role="next-label"><%= t("js.plan.next") %></p>
         <p class="sd-plan__next-title" data-role="next-title"></p>
         <p class="sd-caption" data-role="next-meta"></p>
       </div>
-      <button type="button" class="sd-btn sd-btn--sm" data-action="plan-tune" data-role="next-tune" hidden><%- icon("tanpura", { size: 16 }) %>Tune</button>
+      <button type="button" class="sd-btn sd-btn--sm" data-action="plan-tune" data-role="next-tune" hidden><%- icon("tanpura", { size: 16 }) %><%= t("plan.tune") %></button>
     </div>
   </section>
 
@@ -89,17 +94,17 @@
   <section class="sd-card sd-plan__audio no-print">
     <span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("headphones") %></span>
     <div class="sd-plan__audio-text">
-      <p class="sd-subheading"><%= sessionAudio.title || "The session's recording" %></p>
-      <p class="sd-meta">Play it all, or a bhajan from its place in the list.</p>
+      <p class="sd-subheading"><%= recordingTitle %></p>
+      <p class="sd-meta"><%= t("plan.audio.lead") %></p>
     </div>
-    <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" data-action="plan-play" data-start="0" data-title="<%= sessionAudio.title || 'Session recording' %>" data-singer="<%= sessionDateHuman %>" data-url="<%= sessionAudio.audio_url %>"><%- icon("play", { size: 16 }) %>Play</button>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" data-action="plan-play" data-start="0" data-title="<%= recordingTitle %>" data-singer="<%= locals.longDate || sessionDateHuman %>" data-url="<%= sessionAudio.audio_url %>"><%- icon("play", { size: 16 }) %><%= t("plan.audio.play") %></button>
   </section>
   <% } %>
 
   <% if (planItems && planItems.length > 0) { %>
-  <ol class="sd-card sd-list sd-plan__list no-print" role="list" data-role="plan-list" aria-label="The lineup">
+  <ol class="sd-card sd-list sd-plan__list no-print" role="list" data-role="plan-list" aria-label="<%= t('plan.lineup') %>">
     <% planItems.forEach((e) => { const mine = isMe(e.singerName) || isMe(e.partnerName); const key = e.westernKey && e.westernKey !== "-" ? e.westernKey : ""; %>
-    <li class="sd-row sd-plan__row<%= mine ? ' is-you' : '' %>" id="bhajan-step-<%= e.stepNum %>" data-id="<%= e.id %>" data-step="<%= e.stepNum %>" data-title="<%= e.title %>" data-singer="<%= e.singerName %><%= e.partnerName ? ' with ' + e.partnerName : '' %>" data-scale="<%= e.scale %>" data-key="<%= key %>"<%- mine ? ' data-you="1"' : '' %>>
+    <li class="sd-row sd-plan__row<%= mine ? ' is-you' : '' %>" id="bhajan-step-<%= e.stepNum %>" data-id="<%= e.id %>" data-step="<%= e.stepNum %>" data-title="<%= e.title %>" data-singer="<%= withPartner(e.singerName, e.partnerName) %>" data-scale="<%= e.scale %>" data-key="<%= key %>"<%- mine ? ' data-you="1"' : '' %>>
       <div class="sd-row__main">
         <span class="sd-plan__num" aria-hidden="true"><%= e.stepNum %></span>
         <div class="sd-row__body">
@@ -108,17 +113,17 @@
           <% } else { %>
           <span class="sd-plan__title"><%= e.title %></span>
           <% } %>
-          <span class="sd-row__meta"><%= e.singerName %><%= e.partnerName ? " with " + e.partnerName : "" %></span>
+          <span class="sd-row__meta"><%= withPartner(e.singerName, e.partnerName) %></span>
           <span class="sd-plan__chips">
-            <span class="sd-chip sd-plan__deity"><span class="sd-chip__dot sd-dot-<%= toneOf(e.deity) %>" aria-hidden="true"></span><%= e.deity %></span>
-            <span class="sd-tempo"><%= e.speed %></span>
-            <% if (mine) { %><span class="sd-status sd-status--published">You</span><% } %>
+            <span class="sd-chip sd-plan__deity"><span class="sd-chip__dot sd-dot-<%= toneOf(e.deity) %>" aria-hidden="true"></span><%= i18n.deity(e.deity) %></span>
+            <span class="sd-tempo"><%= speedWord(e.speed) %></span>
+            <% if (mine) { %><span class="sd-status sd-status--published"><%= t("plan.you") %></span><% } %>
           </span>
           <% if (e.raga || e.sheetFilename || (e.audioTimestamp && hasAudio)) { %>
           <span class="sd-plan__extras">
-            <% if (e.raga) { %><span class="sd-caption">Raag <%= e.raga %></span><% } %>
-            <% if (e.sheetFilename) { %><a class="sd-plan__extra" href="/sheets/<%= encodeURIComponent(e.sheetFilename) %>" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 14 }) %>Sheet</a><% } %>
-            <% if (e.audioTimestamp && hasAudio) { %><button type="button" class="sd-plan__extra" data-action="plan-play" data-start="<%= e.audioTimestamp.start_seconds %>" data-title="<%= e.title %>" data-singer="<%= e.singerName %>" data-url="<%= sessionAudio.audio_url %>"><%- icon("play", { size: 14 }) %>Play from <%= e.audioTimeFormatted %></button><% } %>
+            <% if (e.raga) { %><span class="sd-caption"><%= t("common.raagOf", { raag: i18n.raag(e.raga) }) %></span><% } %>
+            <% if (e.sheetFilename) { %><a class="sd-plan__extra" href="/sheets/<%= encodeURIComponent(e.sheetFilename) %>" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 14 }) %><%= t("plan.sheet") %></a><% } %>
+            <% if (e.audioTimestamp && hasAudio) { %><button type="button" class="sd-plan__extra" data-action="plan-play" data-start="<%= e.audioTimestamp.start_seconds %>" data-title="<%= e.title %>" data-singer="<%= e.singerName %>" data-url="<%= sessionAudio.audio_url %>"><%- icon("play", { size: 14 }) %><%= t("plan.playFrom", { time: e.audioTimeFormatted }) %></button><% } %>
           </span>
           <% } %>
         </div>
@@ -130,9 +135,9 @@
   <% } else { %>
   <div class="sd-card sd-empty no-print">
     <span class="sd-empty__icon"><%- icon("diya") %></span>
-    <p class="sd-subheading">Nobody has marked yet</p>
-    <p class="sd-meta">The lineup shows here as singers mark their bhajans.</p>
-    <% if (isUpcoming) { %><a class="sd-btn sd-btn--primary sd-btn--sm" href="/submit-form?session_date=<%= encodeURIComponent(sessionDate) %>">Mark a bhajan</a><% } %>
+    <p class="sd-subheading"><%= t("plan.none.title") %></p>
+    <p class="sd-meta"><%= t("plan.none.text") %></p>
+    <% if (isUpcoming) { %><a class="sd-btn sd-btn--primary sd-btn--sm" href="/submit-form?session_date=<%= encodeURIComponent(sessionDate) %>"><%= t("common.tab.singer") %></a><% } %>
   </div>
   <% } %>
 
@@ -142,11 +147,11 @@
       <thead>
         <tr>
           <th>#</th>
-          <th>Singer</th>
-          <th>Bhajan &amp; Raag</th>
-          <th>Deity</th>
-          <th>Pitch / Scale</th>
-          <th>Tempo</th>
+          <th><%= t("plan.th.singer") %></th>
+          <th><%= t("plan.th.bhajan") %></th>
+          <th><%= t("plan.th.deity") %></th>
+          <th><%= t("plan.th.scale") %></th>
+          <th><%= t("plan.th.tempo") %></th>
         </tr>
       </thead>
       <tbody>
@@ -154,7 +159,7 @@
       </tbody>
     </table>
     <div class="print-accompanist-cue">
-      <strong>Accompanists (harmonium and tabla):</strong> follow the pitch, Western key and raag given; start at 7:30 PM.
+      <%- locals.startTime ? tRich("plan.print.cueAt", { time: startTime }) : tRich("plan.print.cue") %>
     </div>
   </div>
 
@@ -162,15 +167,15 @@
   <section class="sd-card sd-card--pad sd-plan__share no-print" id="planShareCard" aria-labelledby="planShareTitle">
     <div class="sd-plan__share-head">
       <div>
-        <h2 class="sd-subheading" id="planShareTitle">Share with the Samiti group</h2>
-        <p class="sd-meta">The plan as text, for WhatsApp.</p>
+        <h2 class="sd-subheading" id="planShareTitle"><%= t("plan.shareCard.title") %></h2>
+        <p class="sd-meta"><%= t("plan.shareCard.lead") %></p>
       </div>
       <div class="sd-plan__share-actions">
-        <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" id="planShareBtnBottom" data-action="plan-share"><%- icon("share", { size: 16 }) %>Share</button>
-        <button type="button" class="sd-btn sd-btn--sm" id="planCopyBtn" data-action="plan-copy">Copy</button>
+        <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" id="planShareBtnBottom" data-action="plan-share"><%- icon("share", { size: 16 }) %><%= t("plan.share") %></button>
+        <button type="button" class="sd-btn sd-btn--sm" id="planCopyBtn" data-action="plan-copy"><%= t("plan.shareCard.copy") %></button>
       </div>
     </div>
-    <textarea id="planShareText" readonly class="sd-input sd-plan__share-text" aria-label="The plan as text"><%= whatsappText %></textarea>
+    <textarea id="planShareText" readonly class="sd-input sd-plan__share-text" aria-label="<%= t('plan.shareCard.text') %>"><%= whatsappText %></textarea>
   </section>
   <% } %>
 </div>
@@ -180,4 +185,4 @@
 <% } %>
 
 <%# The page's behaviour: public/js/plan-view.js (no inline script, redesign R6.1). %>
-<script src="/js/plan-view.js?v=1"></script>
+<script src="/js/plan-view.js?v=2"></script>

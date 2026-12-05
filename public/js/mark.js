@@ -7,7 +7,9 @@
    4. The check: your bhajan as the Live Plan will show it, who you sing with, then Mark it. The router posts the form
       (in the Mark tab); the server keeps every rule.
    window.BPMark.init(root, url) runs when the page is set up: script.js's initPageEnhancements, on the first load
-   and each time the app shell mounts the page. The helpers that open the page's sheets stay global (as they were). */
+   and each time the app shell mounts the page. The helpers that open the page's sheets stay global (as they were).
+   Words: the page's language (window.BPI18n, js.mark.*); deity names, tempos and raags through its terms, so the
+   form still sends the stored English values. */
 (function () {
   "use strict";
 
@@ -18,7 +20,18 @@
   const TEMPOS = ["slow", "medium slow", "medium", "medium fast", "fast"];
   const DIAL_STOPS = 5;
   const LIST_SHOWN = 60;
-  const LABELS = { SarvaDharma: "Sarva Dharma" };
+
+  // ---------------------------------------------------------------- words
+  const t = (key, params) => (window.BPI18n ? window.BPI18n.t(key, params) : key);
+  const term = (kind, value) => (window.BPI18n && window.BPI18n.term ? window.BPI18n.term(kind, value) : String(value || ""));
+  // A deity as the page's language writes it ("SarvaDharma" reads "Sarva Dharma").
+  const deityName = (deity) => term("deity", deity);
+  // A tempo as the page's language says it; one the terms do not know ("Keherwa") as written, capitalised.
+  const speedName = (value) => {
+    const raw = String(value || "");
+    const word = term("speed", raw);
+    return word === raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : word;
+  };
 
   // ---------------------------------------------------------------- sheets
   function openSheet(id, opener) {
@@ -41,11 +54,11 @@
       const el = document.getElementById(id);
       if (el) el.textContent = text;
     };
-    set("modalDeityName", `${LABELS[deity] || deity || "This place"} is full`);
+    set("modalDeityName", deity ? t("js.mark.full", { deity: deityName(deity) }) : t("js.mark.placeFull"));
     set("modalSinger", singer || "---");
     set("modalBhajan", bhajan || "---");
-    set("modalScale", scale || "Not given");
-    set("modalSpeed", speed ? speed.charAt(0).toUpperCase() + speed.slice(1) : "Not given");
+    set("modalScale", scale || t("js.mark.notGiven"));
+    set("modalSpeed", speed ? speedName(speed) : t("js.mark.notGiven"));
     openSheet("detailsModal", opener);
   }
 
@@ -157,7 +170,7 @@
         bar.classList.toggle("is-on", i <= target);
       });
       const of = role("step-of");
-      if (of) of.textContent = `Step ${target} of 4`;
+      if (of) of.textContent = t("js.mark.stepOf", { n: target });
       if (target === 2) renderBhajanSuggestions();
       if (target === 3) renderDial();
       if (target === 4) fillCheck();
@@ -190,7 +203,7 @@
         }
         if (!document.getElementById("selectedDeity")?.value) {
           if (!quiet) {
-            toast("Choose the deity first.");
+            toast(t("js.mark.deityFirst"));
             page.querySelector(".sd-mark__deities")?.scrollIntoView({ behavior: "smooth", block: "center" });
           }
           return false;
@@ -202,7 +215,7 @@
           if (quiet) return false;
           if (titleInput && titleInput.value.trim()) window.openSelectBhajanModal();
           else {
-            toast("Choose the bhajan from the list.");
+            toast(t("js.mark.fromList"));
             titleInput?.focus();
           }
           return false;
@@ -235,7 +248,7 @@
       const scale = role("sa-scale");
       const parsed = parseScale(value);
       if (note) note.textContent = parsed ? noteOf(value) : "–";
-      if (scale) scale.textContent = parsed ? `Scale ${value}` : "Choose below";
+      if (scale) scale.textContent = parsed ? t("js.mark.scale", { scale: value }) : t("js.mark.chooseBelow");
     }
 
     function renderDial() {
@@ -252,7 +265,7 @@
         const stop = document.createElement("li");
         stop.className = "sd-dial__stop";
         stop.dataset.value = SCALES[i] + dialSuffix;
-        stop.dataset.text = `Scale ${SCALES[i]}${dialSuffix}, ${NOTES[i]}`;
+        stop.dataset.text = t("js.mark.dialStop", { scale: SCALES[i] + dialSuffix, note: NOTES[i] });
         const value = document.createElement("span");
         value.className = "sd-dial__value";
         value.textContent = SCALES[i] + dialSuffix;
@@ -298,7 +311,7 @@
       });
       if (tempoNote) {
         tempoNote.hidden = known || !v || v === "not specified";
-        tempoNote.textContent = known ? "" : `From the songbook: ${value}`;
+        tempoNote.textContent = known ? "" : t("js.mark.tempoFromSongbook", { tempo: value });
       }
     }
     tempoGroup?.addEventListener("change", (e) => {
@@ -332,7 +345,8 @@
             prevBadge.hidden = false;
           } else if (prevBadge) prevBadge.hidden = true;
           if (data && data.mostCommonGenderScale && genderBadge && genderLabel && genderVal) {
-            genderLabel.textContent = String(data.mostCommonGenderScale.gender || "").toLowerCase();
+            const voice = String(data.mostCommonGenderScale.gender || "").toLowerCase();
+            genderLabel.textContent = t(voice === "male" ? "js.mark.mostMale" : voice === "female" ? "js.mark.mostFemale" : "js.mark.mostOther");
             genderVal.textContent = data.mostCommonGenderScale.scale;
             genderBadge.hidden = false;
           } else if (genderBadge) genderBadge.hidden = true;
@@ -489,7 +503,7 @@
       activeSuggestionIndex = -1;
       let lastGroup = null;
       matches.forEach((bhajan, index) => {
-        const group = yours.has(Number(bhajan.id)) ? "Yours" : `All ${LABELS[selectedDeity] || selectedDeity} bhajans, A to Z`;
+        const group = yours.has(Number(bhajan.id)) ? t("js.mark.yours") : t("js.mark.allOf", { deity: deityName(selectedDeity) });
         if (group !== lastGroup) {
           const head = document.createElement("p");
           head.className = "sd-mark__options-head";
@@ -511,7 +525,11 @@
         option.appendChild(title);
         const shruti = String(bhajan.shruti || "").trim();
         const own = yours.get(Number(bhajan.id));
-        const metaText = [bhajan.raga && bhajan.raga !== "#N/A" ? `Raag ${bhajan.raga}` : "", bhajan.tempo || "", own ? `your pitch ${own}` : shruti && shruti !== "#N/A" ? shruti : ""]
+        const metaText = [
+          bhajan.raga && bhajan.raga !== "#N/A" ? t("common.raagOf", { raag: term("raag", bhajan.raga) }) : "",
+          bhajan.tempo ? term("speed", bhajan.tempo) : "",
+          own ? t("js.mark.yourPitch", { scale: own }) : shruti && shruti !== "#N/A" ? shruti : ""
+        ]
           .filter(Boolean)
           .join(" · ");
         if (metaText) {
@@ -523,7 +541,7 @@
         if (inLineup.has(String(bhajan.title || "").toLowerCase())) {
           const note = document.createElement("span");
           note.className = "sd-mark__option-note";
-          note.textContent = "Already in this session's lineup";
+          note.textContent = t("js.mark.inLineup");
           option.appendChild(note);
         }
         option.addEventListener("mousedown", (event) => {
@@ -538,7 +556,7 @@
       if (!matches.length) {
         const none = document.createElement("p");
         none.className = "sd-mark__options-head";
-        none.textContent = currentMasterBhajans.length ? "No bhajan of this deity has those words." : "Loading the bhajans…";
+        none.textContent = currentMasterBhajans.length ? t("js.mark.noMatch") : t("js.mark.loading");
         suggestions.appendChild(none);
       }
       suggestions.classList.add("show");
@@ -582,8 +600,10 @@
       if (selInput) selInput.value = selectedDeity;
       const disp = document.getElementById("deityDisplay");
       if (disp) disp.textContent = name;
+      const stepTitle = role("step2-title");
+      if (stepTitle) stepTitle.textContent = t("js.mark.step2", { deity: name });
       const nextName = role("next-deity");
-      if (nextName) nextName.textContent = `a ${name} bhajan`;
+      if (nextName) nextName.textContent = t("js.mark.nextDeity", { deity: name });
       const tile = role("step-tile");
       const emblem = card.querySelector(".sd-tile-icon");
       if (tile && emblem) {
@@ -594,7 +614,7 @@
 
       if (titleInput) {
         titleInput.value = "";
-        titleInput.placeholder = `Loading the ${name} bhajans…`;
+        titleInput.placeholder = t("js.mark.loadingOf", { deity: name });
       }
       if (masterIdInput) masterIdInput.value = "";
       const badge = document.getElementById("masterDataBadge");
@@ -614,13 +634,13 @@
         .then((data) => {
           currentMasterBhajans = Array.isArray(data) ? data : [];
           if (titleInput) {
-            titleInput.placeholder = `Search ${currentMasterBhajans.length} ${name} bhajans: title or raag`;
+            titleInput.placeholder = t("js.mark.searchOf", { count: currentMasterBhajans.length, deity: name });
             if (titleInput.value) titleInput.dispatchEvent(new Event("input", { bubbles: true }));
           }
           if (step === 2 || (titleInput && titleInput.value)) renderBhajanSuggestions();
         })
         .catch(() => {
-          if (titleInput) titleInput.placeholder = "Type the bhajan's name";
+          if (titleInput) titleInput.placeholder = t("js.mark.typeName");
         });
     }
 
@@ -653,7 +673,7 @@
       pick.classList.add("is-full");
       const meta = pick.querySelector('[data-role="pick-meta"]');
       const first = String(pick.dataset.deity || "").split(/[,;&/]/)[0].trim();
-      if (meta) meta.textContent = `${LABELS[first] || first} is full this week`;
+      if (meta) meta.textContent = t("js.mark.fullWeek", { deity: deityName(first) });
     });
 
     page.addEventListener("click", (e) => {
@@ -661,7 +681,7 @@
       if (!pick || !page.contains(pick)) return;
       const card = openCardFor(pick.dataset.deity);
       if (!card) {
-        toast(pick.querySelector('[data-role="pick-meta"]')?.textContent || "That deity is full this week.");
+        toast(pick.querySelector('[data-role="pick-meta"]')?.textContent || t("js.mark.deityFullWeek"));
         return;
       }
       handleDeityCardSelect(card);
@@ -685,10 +705,10 @@
         box.hidden = true;
         return;
       }
+      // A session day ("2026-12-10") as the page's language writes it: "Thu 10 Dec".
       const when = (d) => {
         try {
-          const [y, m, day] = String(d).split("-").map(Number);
-          return new Date(Date.UTC(y, m - 1, day, 12)).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+          return window.BPI18n ? window.BPI18n.date(String(d), "weekdayShortDayMonth") : d;
         } catch (_) {
           return d;
         }
@@ -696,16 +716,16 @@
       let text;
       if (data && data.sameSession) {
         box.classList.add("is-warn");
-        text = `${data.singer_name} has already marked this bhajan for this session.`;
+        text = t("js.mark.cooldown.same", { name: data.singer_name });
       } else if (data && data.upcoming) {
         box.classList.add("is-info");
-        text = `${data.singer_name} sings this on ${when(data.session_date)}.`;
+        text = t("js.mark.cooldown.upcoming", { name: data.singer_name, date: when(data.session_date) });
       } else if (data) {
         box.classList.add("is-info");
-        text = `Sung lately: ${data.singer_name} sang it on ${when(data.session_date)}.`;
+        text = t("js.mark.cooldown.lately", { name: data.singer_name, date: when(data.session_date) });
       } else {
         box.classList.add("is-ok");
-        text = "Nobody else has marked this bhajan for this session.";
+        text = t("js.mark.cooldown.none");
       }
       box.textContent = text;
       box.hidden = false;
@@ -744,8 +764,8 @@
 
       const parts = [];
       const raag = cleanValue(matchedBhajan.raga);
-      if (raag !== "Not specified") parts.push(`raag ${raag}`);
-      if (scaleSelection.usedFallback && !pinnedScale) parts.push(`female scale five steps below ${matchedBhajan.shruti}`);
+      if (raag !== "Not specified") parts.push(t("js.mark.badgeRaag", { raag: term("raag", raag) }));
+      if (scaleSelection.usedFallback && !pinnedScale) parts.push(t("js.mark.femaleBelow", { scale: matchedBhajan.shruti }));
       const details = document.getElementById("badgeDetails");
       if (details) details.textContent = parts.length ? `· ${parts.join(" · ")}` : "";
 
@@ -840,24 +860,24 @@
       };
       const singer = singerInput?.value || "";
       const partner = document.getElementById("partnerName")?.value || "";
-      const deityName = document.getElementById("deityDisplay")?.textContent || selectedDeity || "";
+      const deityText = document.getElementById("deityDisplay")?.textContent || deityName(selectedDeity || "");
       const scale = scaleInput?.value || "";
       const speed = speedInput?.value || "";
-      const speedText = speed && speed !== "Not specified" ? speed.charAt(0).toUpperCase() + speed.slice(1) : "";
-      set("modSinger", singer + (partner ? ` with ${partner}` : ""));
-      set("modDeity", deityName);
+      const speedText = speed && speed !== "Not specified" ? speedName(speed) : "";
+      set("modSinger", partner ? t("common.withPartner", { name: singer, partner }) : singer);
+      set("modDeity", deityText);
       set("modTitle", titleInput?.value || "");
-      set("modScale", scale ? `${scale}${noteOf(scale) ? " · " + noteOf(scale) : ""}` : "Not given");
-      set("modSpeed", speedText || "Not given");
+      set("modScale", scale ? `${scale}${noteOf(scale) ? " · " + noteOf(scale) : ""}` : t("js.mark.notGiven"));
+      set("modSpeed", speedText || t("js.mark.notGiven"));
       const put = (name, text) => {
         const el = role(name);
         if (el) el.textContent = text;
       };
       put("pv-title", titleInput?.value || "");
       put("pv-who", singer + (partner ? ` & ${partner}` : ""));
-      put("pv-deity", deityName);
+      put("pv-deity", deityText);
       const raga = document.getElementById("ragaInput")?.value || "";
-      put("pv-raag", raga && raga !== "Not specified" ? `Raag ${raga}` : "");
+      put("pv-raag", raga && raga !== "Not specified" ? t("common.raagOf", { raag: term("raag", raga) }) : "");
       put("pv-key", noteOf(scale) || scale || "–");
       const tempoChip = role("pv-tempo");
       if (tempoChip) {

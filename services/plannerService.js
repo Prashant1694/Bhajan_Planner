@@ -30,20 +30,23 @@ const getAvailableDates = async () => {
   const dates = new Map();
   if (status.isThursdayLiveActive) {
     dates.set(status.todayStr, {
+      kind: "today",
       label: "Today's Thursday Bhajan",
       desc: "Active Session (7:30 PM - 8:30 PM)"
     });
   }
   if (status.openThursday) {
     dates.set(status.openThursday, {
+      kind: "thursday",
       label: "Upcoming Thursday",
       desc: "Regular Session"
     });
   }
   specialDays.forEach((p) => {
     if (isSessionActiveOrUpcoming(p.date, p.description)) {
-      const label = p.type === "festival" ? "Festival" : "Special";
-      dates.set(p.date, { label, desc: p.description || "" });
+      const kind = p.type === "festival" ? "festival" : "special";
+      const label = kind === "festival" ? "Festival" : "Special";
+      dates.set(p.date, { kind, label, desc: p.description || "" });
     }
   });
   return { dates, status };
@@ -245,17 +248,19 @@ function generateDeityCardsHtml(deityStatus) {
 }
 
 /**
- * Builds structured session option objects for views/session-select.ejs
+ * Builds structured session option objects for views/session-select.ejs. With the page's translator (tr), the kind
+ * of session and its date are in the page's language (multilingual module L2); without one, as they always were.
  */
-function buildSessionOptions(availableDates, isAdmin) {
+function buildSessionOptions(availableDates, isAdmin, tr) {
   const sortedDates = Array.from(availableDates.keys()).sort();
   const adminParam = isAdmin ? "&admin=true" : "";
   return sortedDates.map((date) => {
     const info = availableDates.get(date);
-    const type = info.label;
+    const type = tr && info.kind ? tr.t(`mark.session.${info.kind}`) : info.label;
     const descText = info.desc ? ` — ${info.desc}` : "";
     return {
       date,
+      dateText: tr ? tr.date(date, "weekdayDayMonth") : date,
       type,
       href: `/submit-form?session_date=${encodeURIComponent(date)}${adminParam}`,
       label: `${type} (${date})${descText}`,

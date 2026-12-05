@@ -1486,6 +1486,64 @@ async function languageChecks(browser) {
   }
 }
 
+// The multilingual module L2: Mark's script speaks the page's language. A singer in Gujarati (a browser profile of
+// its own, so the other pages keep English) taps a deity: the Next button names its bhajans, step 2 counts in
+// Gujarati and the list's heading is Gujarati, while the form keeps the deity's stored name.
+async function markInGujarati(browser, data) {
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await E.skipLaunchScreen(page);
+    await page.setViewport(MOBILE);
+    await page.setUserAgent(MOBILE_UA);
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
+        localStorage.setItem("pwa-install-dismissed", String(Date.now()));
+        localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+        localStorage.setItem("bp_language_asked", "1");
+      } catch (_) {}
+    });
+    await page.setCookie({ name: "bp_lang", value: "gu", url: E.BASE });
+    await page.goto(E.BASE + "/singer/login", { waitUntil: "load", timeout: 60000 });
+    const login = await postJson(page, "/api/singer/login", { singer_id: data.singerIds["Bhavesh Patel"], pin: E.SINGER_PIN, confirm_pin: E.SINGER_PIN });
+    await page.goto(E.BASE + "/submit-form", { waitUntil: "load", timeout: 60000 });
+    const card = await page.waitForSelector(tid("deity-card", '[data-state="available"]'), { timeout: 15000 }).catch(() => null);
+    const seen = { login: login.status, lang: await page.evaluate(() => document.documentElement.lang) };
+    if (card) {
+      await card.evaluate((c) => c.scrollIntoView({ block: "center" }));
+      await card.tap();
+      await sleep(400);
+      Object.assign(seen, await page.evaluate(() => ({
+        deity: document.getElementById("selectedDeity").value,
+        next: document.querySelector('[data-role="next-deity"]').textContent
+      })));
+      const next1 = await page.$(tid("mark-next-1"));
+      await next1.evaluate((b) => b.scrollIntoView({ block: "center" }));
+      await next1.tap();
+      await page.waitForSelector(".sd-mark__options-head", { visible: true, timeout: 8000 }).catch(() => null);
+      Object.assign(seen, await page.evaluate(() => ({
+        stepOf: document.querySelector('[data-role="step-of"]').textContent,
+        title: document.querySelector('[data-role="step2-title"]').textContent,
+        head: (document.querySelector(".sd-mark__options-head") || {}).textContent || "",
+        placeholder: document.querySelector('[data-testid="bhajan-title"]').placeholder
+      })));
+    }
+    const gu = (s) => /\p{Script=Gujarati}/u.test(s || "") && !/[A-Za-z]{3,}/.test(s || "");
+    record(
+      "languages",
+      "Mark in Gujarati: a tapped deity's Next button, step 2's count, its title, the list's heading and the search are in Gujarati; the form keeps the stored name",
+      seen.login === 200 && seen.lang === "gu" && /^[A-Z][A-Za-z]+$/.test(seen.deity || "") && gu(seen.next) && seen.stepOf === "4 માંથી પગલું 2" &&
+        gu(seen.title) && gu(seen.head) && gu(seen.placeholder.replace(/\d+/g, "")),
+      seen
+    );
+  } catch (err) {
+    record("languages", "Mark in Gujarati ran", false, String((err && err.message) || err).slice(0, 300));
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- welcome
 // Redesign R2.1: a singer signs in on the welcome screen with the PIN pad, in a browser profile of its own (the
 // other pages share a signed-in session). A wrong PIN first: the pad empties and says why; then the right one.
@@ -1868,6 +1926,7 @@ async function designGuide(browser) {
     await dockChecks(browser);
     await promptChecks(browser);
     await languageChecks(browser);
+    await markInGujarati(browser, data);
     await welcomeScreen(browser, data);
     await homeChecks(browser);
     await launchScreen(browser);

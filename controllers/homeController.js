@@ -8,15 +8,10 @@ const {
   isSessionActiveOrUpcoming,
   getWesternScale
 } = require("../services/helpers");
-const { sessionTimes } = require("../services/sessionTimes");
+const { sessionTimes, addDays } = require("../services/sessionTimes");
 const { sortLineup } = require("../services/lineup");
+const i18n = require("../services/i18n");
 const { Sequelize } = require("sequelize");
-
-const ORDINAL = (n) => {
-  const s = ["th", "st", "nd", "rd"];
-  const v = n % 100;
-  return n + (s[(v - 20) % 10] || s[v] || s[0]);
-};
 
 const sameName = (a, b) =>
   String(a || "")
@@ -57,6 +52,9 @@ function sessionState(session, now, todayStr, lockedDates) {
 }
 
 exports.home = async (req, res) => {
+  // The page's language (multilingual module L2): its words, dates and the place in the lineup ("2nd").
+  const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
+  const t = tr.t;
   const now = new Date();
   const todayStr = getLocalDateStr();
   const thuStatus = getThursdaySubmissionStatus();
@@ -93,21 +91,21 @@ exports.home = async (req, res) => {
           type: sp.type || "special",
           special: true,
           description: sp.description || "",
-          label: sp.description || (sp.type === "festival" ? "Festival bhajans" : "Special session"),
-          tag: sp.type === "festival" ? "Festival" : "Special"
+          label: sp.description || (sp.type === "festival" ? t("home.label.festival") : t("home.label.special")),
+          tag: sp.type === "festival" ? t("home.tag.festival") : t("home.tag.special")
         });
       }
     }
 
     // 2. Today's Thursday session, while it is on
     if (thuStatus.isThursdayLiveActive && !sessionDatesMap.has(thuStatus.todayStr)) {
-      sessionDatesMap.set(thuStatus.todayStr, { date: thuStatus.todayStr, type: "regular", label: "Thursday bhajans", tag: "This Thursday" });
+      sessionDatesMap.set(thuStatus.todayStr, { date: thuStatus.todayStr, type: "regular", label: t("home.session.thursday"), tag: t("home.tag.thisThursday") });
     }
 
     // 3. The coming Thursday (open for marking, or opening at 8 PM today)
     const upcomingThuDate = thuStatus.openThursday || thuStatus.nextThursdayDate;
     if (upcomingThuDate && !sessionDatesMap.has(upcomingThuDate)) {
-      sessionDatesMap.set(upcomingThuDate, { date: upcomingThuDate, type: "regular", label: "Thursday bhajans", tag: "This Thursday" });
+      sessionDatesMap.set(upcomingThuDate, { date: upcomingThuDate, type: "regular", label: t("home.session.thursday"), tag: t("home.tag.thisThursday") });
     }
 
     const sortedEntries = Array.from(sessionDatesMap.values()).sort((a, b) => a.date.localeCompare(b.date));
@@ -131,20 +129,19 @@ exports.home = async (req, res) => {
     }
 
     for (const s of sortedEntries) {
-      const [y, m, d] = s.date.split("-").map(Number);
-      const day = new Date(Date.UTC(y, m - 1, d, 12));
+      const d = Number(s.date.split("-")[2]);
       const times = sessionTimes(s.date, { special: Boolean(s.special), description: s.description });
       const entry = {
         ...s,
         times,
-        formattedDate: day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }),
-        longDate: day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }),
-        month: day.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }).toUpperCase(),
+        formattedDate: tr.date(s.date, "weekdayShortDayMonth"),
+        longDate: tr.date(s.date, "weekdayDayMonth"),
+        month: tr.date(s.date, "monthShort").toUpperCase(),
         dayOfMonth: d,
-        weekday: day.toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" }).toUpperCase(),
-        startTime: times.startsAt
-          ? times.startsAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })
-          : "",
+        weekday: tr.date(s.date, "weekdayShort").toUpperCase(),
+        startTime: times.startsAt ? tr.date(times.startsAt, "time") : "",
+        // The day marking closes (11:59 PM the night before), for "Marking closes Wednesday at 11:59 PM."
+        closesDay: tr.date(addDays(s.date, -1), "weekday"),
         daysAway: daysBetween(todayStr, s.date),
         submissionCount: countByDate.get(s.date) || 0,
         isLocked: lockedDates.has(s.date)
@@ -167,7 +164,7 @@ exports.home = async (req, res) => {
         const lead = sameName(r.singer_name, singer.name);
         yourOffering = {
           slot: at + 1,
-          ordinal: ORDINAL(at + 1),
+          ordinal: tr.ordinal(at + 1),
           of: rows.length,
           title: r.title,
           scale: r.scale || "",
@@ -187,16 +184,16 @@ exports.home = async (req, res) => {
   const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 
   res.render("dashboard", {
-    pageTitle: "Home",
+    pageTitle: t("common.tab.home"),
     page: "home",
     pageCSS: null,
     bulletins: bulletins.slice(0, 3).map((b) => ({
       id: b.id,
       title: b.title,
       category: b.category,
-      categoryLabel: (CATEGORY_INFO[b.category] && CATEGORY_INFO[b.category].label) || "Notice",
+      categoryLabel: CATEGORY_INFO[b.category] ? t(`common.bulletin.category.${b.category}`) : t("common.bulletin.category.notice"),
       isPinned: Boolean(b.is_pinned),
-      date: b.published_at ? new Date(b.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "",
+      date: b.published_at ? tr.date(b.published_at, "dayMonthShort") : "",
       summary: (() => {
         const text = plainText(b.content);
         return text.length > 140 ? `${text.slice(0, 137).trimEnd()}…` : text;

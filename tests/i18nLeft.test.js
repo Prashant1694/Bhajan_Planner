@@ -21,7 +21,14 @@ const VIEWS = [
   "views/partials/language-switch.ejs",
   "views/singer-login.ejs",
   "views/error.ejs",
-  "views/not-found.ejs"
+  "views/not-found.ejs",
+  // L2: Home, Mark a bhajan, the Live Plan
+  "views/dashboard.ejs",
+  "views/submit-form.ejs",
+  "views/partials/deity-cards-grid.ejs",
+  "views/session-select.ejs",
+  "views/plan-view.ejs",
+  "views/partials/plan-table-rows.ejs"
 ];
 const SCRIPTS = [
   // L1
@@ -31,14 +38,18 @@ const SCRIPTS = [
   "public/js/ui/veil.js",
   "public/js/ui/language.js",
   "public/js/singer-login.js",
-  "public/js/pwa.js"
+  "public/js/pwa.js",
+  // L2
+  "public/js/home.js",
+  "public/js/mark.js",
+  "public/js/plan-view.js"
 ];
 // Static pages: every visible word is there in all three languages (data-l), or is a name.
 const STATIC = ["public/offline.html", "public/launch.html"];
 
 // Words that stay as they are in every language: the app's and the organisation's names, signs, the setup code's
-// shape (XXXX-XXXX).
-const KEPT = [/^Bhajan Planner$/, /^SSSSO Gandhinagar$/, /^SSSSO$/, /^Bhajan DEV$/, /^DEV$/, /^X{4}-X{4}$/];
+// shape (XXXX-XXXX), a file kind (PDF).
+const KEPT = [/^Bhajan Planner$/, /^PDF$/, /^SSSSO Gandhinagar$/, /^SSSSO$/, /^Bhajan DEV$/, /^DEV$/, /^X{4}-X{4}$/];
 
 const kept = (text) => KEPT.some((re) => re.test(text));
 const english = (text) => /[A-Za-z]{2,}/.test(text) && !kept(text);

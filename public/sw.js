@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.103";
+const CACHE_VERSION = "v6.104";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -54,7 +54,7 @@ const PRECACHE_URLS = [
   "/images/deities/devi-full.webp?v=1",
   "/js/ui/theme-init.js?v=5",
   // The phrases code (multilingual module); each language's phrases (/i18n/<lang>.js?v=) are cached when first used.
-  "/js/ui/i18n.js?v=2",
+  "/js/ui/i18n.js?v=3",
   "/js/ui/ui.js?v=4",
   "/js/ui/now-playing.js?v=4",
   "/js/ui/prompts.js?v=3",
@@ -67,7 +67,7 @@ const PRECACHE_URLS = [
   "/js/haptics.js?v=6.6",
   "/js/app-shell-router.js?v=6.28",
   "/js/script.js?v=6.26",
-  "/js/mark.js?v=5",
+  "/js/mark.js?v=6",
   "/js/songbook.js?v=10",
   "/js/bhajan-page.js?v=5",
   "/js/hub.js?v=1",
@@ -75,7 +75,7 @@ const PRECACHE_URLS = [
   "/js/archives.js?v=1",
   "/js/my-reports.js?v=1",
   "/js/home.js?v=1",
-  "/js/plan-view.js?v=1",
+  "/js/plan-view.js?v=2",
   "/js/singer-login.js?v=2",
   "/js/ui/shell-boot.js?v=1",
   "/js/pwa.js?v=6.12",

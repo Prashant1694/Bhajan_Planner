@@ -1,4 +1,24 @@
 {
+  "term.deity.anjaneya": "आंजनेय",
+  "term.deity.devi": "देवी",
+  "term.deity.ganesha": "गणेश",
+  "term.deity.guru": "गुरु",
+  "term.deity.hanuman": "हनुमान",
+  "term.deity.krishna": "कृष्ण",
+  "term.deity.mata": "माता",
+  "term.deity.narayana": "नारायण",
+  "term.deity.rama": "राम",
+  "term.deity.sai": "साई",
+  "term.deity.sarvadharma": "सर्व धर्म",
+  "term.deity.shiva": "शिव",
+  "term.deity.subrahmanya": "सुब्रह्मण्य",
+  "term.deity.vitthala": "विट्ठल",
+  "term.speed.fast": "तेज़",
+  "term.speed.medium": "मध्यम",
+  "term.speed.mediumfast": "मध्यम-तेज़",
+  "term.speed.mediumslow": "मध्यम-धीमा",
+  "term.speed.slow": "धीमा",
   "term.swara.ma": "म",
-  "term.swara.pa": "प"
+  "term.swara.pa": "प",
+  "term.swara.sa": "सा"
 }

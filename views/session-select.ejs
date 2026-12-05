@@ -1,11 +1,12 @@
 <%
   // Redesign R2.3: Mark cannot open the session asked for (not open yet, locked, not a session day); the sessions that
-  // are open instead. messageHtml is the controller's, with its values escaped there.
+  // are open instead. messageHtml is the controller's, with its values escaped there. Words: mark.select.* and the
+  // options' kinds and dates in the page's language (plannerService.buildSessionOptions; multilingual module L2).
 %>
 <div class="sd-chrome sd-page sd-mark-note">
   <div class="sd-card sd-empty sd-mark-note__card">
     <span class="sd-empty__icon"><%- icon("calendar") %></span>
-    <h1 class="sd-heading"><%= heading || "Choose a session" %></h1>
+    <h1 class="sd-heading"><%= heading || t("mark.select.heading") %></h1>
     <p class="sd-meta sd-mark-note__text"><%- messageHtml %></p>
     <% if (options && options.length > 0) { %>
     <ul class="sd-list sd-card sd-mark-note__options" role="list">
@@ -13,13 +14,13 @@
       <li class="sd-row">
         <div class="sd-row__main">
           <span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("mic") %></span>
-          <a class="sd-row__body sd-row__link" href="<%= opt.href %>"><span class="sd-row__title"><%= opt.type || opt.label %></span><span class="sd-row__meta"><%= opt.date || opt.label %></span></a>
+          <a class="sd-row__body sd-row__link" href="<%= opt.href %>"><span class="sd-row__title"><%= opt.type || opt.label %></span><span class="sd-row__meta"><%= opt.dateText || opt.date || opt.label %></span></a>
           <span class="sd-row__trail"><%- icon("chevron-right", { size: 18 }) %></span>
         </div>
       </li>
       <% }); %>
     </ul>
     <% } %>
-    <a class="sd-btn sd-btn--sm" href="<%= isAdmin ? '/admin' : '/' %>" <%- isAdmin ? 'data-no-shell="1"' : '' %>><%= isAdmin ? "Back to the admin portal" : "Back to Home" %></a>
+    <a class="sd-btn sd-btn--sm" href="<%= isAdmin ? '/admin' : '/' %>" <%- isAdmin ? 'data-no-shell="1"' : '' %>><% if (isAdmin) { %><span lang="en">Back to the admin portal</span><% } else { %><%= t("common.backHome") %><% } %></a>
   </div>
 </div>
