@@ -24,19 +24,17 @@
     const dt = new Date(`${d}T00:00:00Z`);
     if (isNaN(dt)) return d;
     const thisYear = dt.getUTCFullYear() === new Date().getUTCFullYear();
-    return dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: thisYear ? undefined : "numeric", timeZone: "UTC" });
+    return i18n.date(d, thisYear ? "weekdayShortDayMonth" : "weekdayShortDayMonthYear");
   };
   const year = String(locals.todayStr || "").slice(0, 4);
   const sungThisYear = history.filter((s) => String(s.session_date).startsWith(year)).length;
   const usualKey = keyOf(singer.preferred_scale);
   const HISTORY_SHOWN = 8;
   const REPERTOIRE_SHOWN = 6;
-  const STATUS = { pending: ["sd-status--open", "Waiting"], under_review: ["sd-status--open", "Being checked"], resolved: ["sd-status--published", "Fixed"], closed: ["sd-status--locked", "Closed"] };
-  const CATEGORY = {
-    lyrics: "Lyrics", scale: "Scale", raga: "Raga", deity: "Deity", tempo: "Tempo", sheet: "Sheet", spelling: "Typo", other: "Other",
-    missing_bhajan: "Missing Bhajan", app_bug: "App Bug", suggestion: "Suggestion", session_audio: "Schedule / Audio",
-    account_notif: "Login / Notifications", general_other: "General Feedback"
-  };
+  const STATUS = { pending: "sd-status--open", under_review: "sd-status--open", resolved: "sd-status--published", closed: "sd-status--locked" };
+  const statusOf = (s) => (STATUS[s] ? s : "pending");
+  const categoryWord = (c) => (i18n.has("js.reports.cat." + c) ? t("js.reports.cat." + c) : c);
+  const withName = (name) => " · " + t("hub.with", { name });
   const SUGGESTED = ["1.5P", "2P", "2.5P", "4P", "4.5P", "5P", "5.5P", "1M", "4M", "5M"];
   const devSite = Boolean(locals.pwa && pwa.isDevelopmentPwa);
 %>
@@ -46,37 +44,37 @@
     <span class="sd-avatar sd-avatar--lg sd-tone-<%= female ? 'devi' : 'krishna' %>" aria-hidden="true"><%= String(singer.name || "?").trim().charAt(0).toUpperCase() %></span>
     <div class="sd-hub__who">
       <h1 class="sd-title-2"><%= singer.name %></h1>
-      <p class="sd-meta">Singer<% if (locals.isAdmin) { %> · admin<% } %> · usual pitch <strong id="displayPreferredScale"><%= usualKey || "not set" %></strong></p>
+      <p class="sd-meta"><%= t("hub.who.singer") %><% if (locals.isAdmin) { %> · <%= t("hub.who.admin") %><% } %> · <%= t("hub.who.usual") %> <strong id="displayPreferredScale"><%= usualKey || t("js.hub.notSet") %></strong></p>
     </div>
-    <button type="button" class="sd-icon-btn" data-action="hub-sheet" data-target="hubScaleSheet" aria-haspopup="dialog"><%- icon("edit", { label: "Change your usual pitch" }) %></button>
+    <button type="button" class="sd-icon-btn" data-action="hub-sheet" data-target="hubScaleSheet" aria-haspopup="dialog"><%- icon("edit", { label: t("hub.changePitch") }) %></button>
   </header>
 
   <% if (locals.showWelcome) { %>
   <section class="sd-card sd-card--pad sd-hub__welcome" id="hubWelcome" aria-labelledby="hubWelcomeTitle">
-    <h2 class="sd-heading" id="hubWelcomeTitle">Welcome to your hub</h2>
-    <p class="sd-meta">Your name is kept with your PIN on this phone for 90 days. Mark a bhajan for Thursday, save the ones you practise with your pitch, and tell the coordinators when you are away.</p>
+    <h2 class="sd-heading" id="hubWelcomeTitle"><%= t("hub.welcome.title") %></h2>
+    <p class="sd-meta"><%= t("hub.welcome.text") %></p>
     <div class="sd-hub__welcome-actions">
-      <a class="sd-btn sd-btn--primary sd-btn--sm" href="/submit-form">Mark a bhajan</a>
-      <button type="button" class="sd-btn sd-btn--sm" data-action="hub-welcome-done">Got it</button>
+      <a class="sd-btn sd-btn--primary sd-btn--sm" href="/submit-form"><%= t("common.tab.singer") %></a>
+      <button type="button" class="sd-btn sd-btn--sm" data-action="hub-welcome-done"><%= t("hub.welcome.done") %></button>
     </div>
   </section>
   <% } %>
 
-  <ul class="sd-hub__stats" aria-label="Your counts">
-    <li class="sd-card sd-hub__stat"><span class="sd-stat__value sd-num"><%= sungThisYear %></span><span class="sd-caption">sung this year</span></li>
-    <li class="sd-card sd-hub__stat"><span class="sd-stat__value sd-num" id="hubRepertoireCount"><%= repertoire.length %></span><span class="sd-caption">in your repertoire</span></li>
-    <li class="sd-card sd-hub__stat"><span class="sd-stat__value sd-num"><%= upcoming.length %></span><span class="sd-caption">marked to sing</span></li>
+  <ul class="sd-hub__stats" aria-label="<%= t('hub.counts') %>">
+    <li class="sd-card sd-hub__stat"><span class="sd-stat__value sd-num"><%= sungThisYear %></span><span class="sd-caption"><%= t("hub.stat.sung") %></span></li>
+    <li class="sd-card sd-hub__stat"><span class="sd-stat__value sd-num" id="hubRepertoireCount"><%= repertoire.length %></span><span class="sd-caption"><%= t("hub.stat.repertoire") %></span></li>
+    <li class="sd-card sd-hub__stat"><span class="sd-stat__value sd-num"><%= upcoming.length %></span><span class="sd-caption"><%= t("hub.stat.marked") %></span></li>
   </ul>
 
   <% if (thursdays.length) { %>
   <section class="sd-card sd-card--pad sd-hub__away" aria-labelledby="hubAwayTitle" data-testid="hub-away">
-    <h2 class="sd-heading" id="hubAwayTitle">Away on a Thursday?</h2>
-    <p class="sd-meta">Tap the Thursdays you cannot come, so the coordinators know early.</p>
+    <h2 class="sd-heading" id="hubAwayTitle"><%= t("hub.away.title") %></h2>
+    <p class="sd-meta"><%= t("hub.away.text") %></p>
     <div class="sd-hub__thursdays">
       <% thursdays.forEach((thu) => { const isAway = away.includes(thu.date); %>
       <button type="button" class="sd-hub__thursday<%= isAway ? ' is-away' : '' %>" data-action="hub-away" data-date="<%= thu.date %>" aria-pressed="<%= isAway ? 'true' : 'false' %>">
         <span class="sd-hub__thursday-day"><%= dayLabel(thu.date) %></span>
-        <span class="sd-hub__thursday-state"><%= isAway ? "Away" : "Coming" %></span>
+        <span class="sd-hub__thursday-state"><%= isAway ? t("js.hub.away") : t("js.hub.coming") %></span>
       </button>
       <% }) %>
     </div>
@@ -86,7 +84,7 @@
 
   <section class="sd-hub__section" aria-labelledby="hubNextTitle">
     <div class="sd-hub__section-head">
-      <h2 class="sd-heading" id="hubNextTitle">Your next bhajans</h2>
+      <h2 class="sd-heading" id="hubNextTitle"><%= t("hub.next.title") %></h2>
     </div>
     <% if (upcoming.length) { %>
     <ul class="sd-card sd-list">
@@ -96,7 +94,7 @@
           <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(s.deity) %>" aria-hidden="true"><%- deityEmblem(s.deity) %></span>
           <a class="sd-row__body sd-row__link" href="/plan-view?session_date=<%= s.session_date %>">
             <span class="sd-row__title"><%= s.title %></span>
-            <span class="sd-row__meta"><%= dayLabel(s.session_date) %><%= s.list_order ? ` · bhajan ${s.list_order}` : "" %><%= isLead(s) ? (s.partner_name ? ` · with ${s.partner_name}` : "") : ` · with ${s.singer_name}` %></span>
+            <span class="sd-row__meta"><%= dayLabel(s.session_date) %><%= s.list_order ? " · " + t("hub.next.order", { n: s.list_order }) : "" %><%= isLead(s) ? (s.partner_name ? withName(s.partner_name) : "") : withName(s.singer_name) %></span>
           </a>
           <% if (keyOf(s.scale)) { %><span class="sd-row__trail"><span class="sd-key sd-key--soft"><%= keyOf(s.scale) %></span></span><% } %>
         </div>
@@ -106,17 +104,17 @@
     <% } else { %>
     <div class="sd-card sd-empty">
       <span class="sd-empty__icon"><%- icon("mic") %></span>
-      <p class="sd-subheading">Nothing marked yet</p>
-      <p class="sd-meta">Marking opens on Thursday at 8 PM for the next Thursday.</p>
-      <a class="sd-btn sd-btn--primary sd-btn--sm" href="/submit-form">Mark a bhajan</a>
+      <p class="sd-subheading"><%= t("hub.next.emptyTitle") %></p>
+      <p class="sd-meta"><%= t("hub.next.emptyText") %></p>
+      <a class="sd-btn sd-btn--primary sd-btn--sm" href="/submit-form"><%= t("common.tab.singer") %></a>
     </div>
     <% } %>
   </section>
 
   <section class="sd-hub__section" aria-labelledby="hubRepertoireTitle" data-testid="hub-repertoire">
     <div class="sd-hub__section-head">
-      <h2 class="sd-heading" id="hubRepertoireTitle">Your repertoire</h2>
-      <a class="sd-hub__section-link" href="/master-bank">Songbook<%- icon("chevron-right", { size: 16 }) %></a>
+      <h2 class="sd-heading" id="hubRepertoireTitle"><%= t("bank.repertoire") %></h2>
+      <a class="sd-hub__section-link" href="/master-bank"><%= t("common.tab.bank") %><%- icon("chevron-right", { size: 16 }) %></a>
     </div>
     <% if (repertoire.length) { %>
     <ul class="sd-card sd-list" id="hubRepertoireList">
@@ -126,40 +124,40 @@
           <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(b.deity) %>" aria-hidden="true"><%- deityEmblem(b.deity) %></span>
           <a class="sd-row__body sd-row__link" href="/bhajan/<%= b.id %>" data-title="<%= b.title %>">
             <span class="sd-row__title"><%= b.title %></span>
-            <span class="sd-row__meta"><%= item.notes ? `“${item.notes}”` : (kept ? "Your pitch" : (b.deity || "")) %></span>
+            <span class="sd-row__meta"><%= item.notes ? `“${item.notes}”` : (kept ? t("hub.repertoire.yourPitch") : i18n.deity(b.deity || "")) %></span>
           </a>
           <span class="sd-row__trail">
             <% if (keyOf(pitch)) { %><span class="sd-key sd-key--soft"><%= keyOf(pitch) %></span><% } %>
-            <button type="button" class="sd-icon-btn sd-hub__row-more" data-action="row-more" aria-expanded="false" aria-label="More for <%= b.title %>"><%- icon("dots") %></button>
+            <button type="button" class="sd-icon-btn sd-hub__row-more" data-action="row-more" aria-expanded="false" aria-label="<%= t('js.bank.moreFor', { title: b.title }) %>"><%- icon("dots") %></button>
           </span>
         </div>
         <div class="sd-row__actions" hidden>
-          <button type="button" class="sd-swipe-act sd-swipe-act--primary" data-action="hub-edit" data-id="<%= b.id %>" data-title="<%= b.title %>" data-scale="<%= kept || pitch || '' %>" data-notes="<%= item.notes || '' %>"><%- icon("edit") %>Pitch</button>
-          <button type="button" class="sd-swipe-act sd-swipe-act--danger" data-action="hub-unsave" data-id="<%= b.id %>" data-title="<%= b.title %>"><%- icon("trash") %>Take out</button>
+          <button type="button" class="sd-swipe-act sd-swipe-act--primary" data-action="hub-edit" data-id="<%= b.id %>" data-title="<%= b.title %>" data-scale="<%= kept || pitch || '' %>" data-notes="<%= item.notes || '' %>"><%- icon("edit") %><%= t("bhajan.pitch") %></button>
+          <button type="button" class="sd-swipe-act sd-swipe-act--danger" data-action="hub-unsave" data-id="<%= b.id %>" data-title="<%= b.title %>"><%- icon("trash") %><%= t("js.bhajan.takeOut") %></button>
         </div>
       </li>
       <% }) %>
     </ul>
-    <% if (repertoire.length > REPERTOIRE_SHOWN) { %><button type="button" class="sd-btn sd-btn--sm sd-btn--ghost sd-hub__all" data-action="hub-show-all" data-group="repertoire">Show all <%= repertoire.length %></button><% } %>
+    <% if (repertoire.length > REPERTOIRE_SHOWN) { %><button type="button" class="sd-btn sd-btn--sm sd-btn--ghost sd-hub__all" data-action="hub-show-all" data-group="repertoire"><%= t("hub.showAll", { n: repertoire.length }) %></button><% } %>
     <% } else { %>
     <div class="sd-card sd-empty">
       <span class="sd-empty__icon"><%- icon("heart") %></span>
-      <p class="sd-subheading">No saved bhajans yet</p>
-      <p class="sd-meta">In the Songbook, swipe a bhajan (or use its "more" button) and choose Save: it comes here, with your pitch.</p>
-      <a class="sd-btn sd-btn--sm" href="/master-bank">Open the Songbook</a>
+      <p class="sd-subheading"><%= t("hub.repertoire.emptyTitle") %></p>
+      <p class="sd-meta"><%= t("hub.repertoire.emptyText") %></p>
+      <a class="sd-btn sd-btn--sm" href="/master-bank"><%= t("hub.repertoire.open") %></a>
     </div>
     <% } %>
   </section>
 
   <section class="sd-hub__section" aria-labelledby="hubHistoryTitle" data-testid="hub-history">
     <div class="sd-hub__section-head">
-      <h2 class="sd-heading" id="hubHistoryTitle">Singing history</h2>
-      <a class="sd-hub__section-link" href="/database">Archives<%- icon("chevron-right", { size: 16 }) %></a>
+      <h2 class="sd-heading" id="hubHistoryTitle"><%= t("hub.history.title") %></h2>
+      <a class="sd-hub__section-link" href="/database"><%= t("common.nav.archives") %><%- icon("chevron-right", { size: 16 }) %></a>
     </div>
     <% if (history.length) { %>
     <% const deities = Object.keys(deitySummary); %>
     <% if (deities.length) { %>
-    <p class="sd-hub__deities" aria-label="Your bhajans by deity"><% deities.forEach((d) => { %><span class="sd-chip sd-hub__deity"><span class="sd-chip__dot sd-dot-<%= deityTone(d) %>" aria-hidden="true"></span><%= d %><span class="sd-hub__deity-count"><%= deitySummary[d] %></span></span><% }) %></p>
+    <p class="sd-hub__deities" aria-label="<%= t('hub.history.byDeity') %>"><% deities.forEach((d) => { %><span class="sd-chip sd-hub__deity"><span class="sd-chip__dot sd-dot-<%= deityTone(d) %>" aria-hidden="true"></span><%= i18n.deity(d) %><span class="sd-hub__deity-count"><%= deitySummary[d] %></span></span><% }) %></p>
     <% } %>
     <ul class="sd-card sd-list">
       <% history.forEach((s, i) => { const ts = s.audioTimestamp || (s.dataValues && s.dataValues.audioTimestamp); const audio = ts && ts.sessionAudio && ts.sessionAudio.audio_url ? ts : null; %>
@@ -168,83 +166,83 @@
           <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(s.deity) %>" aria-hidden="true"><%- deityEmblem(s.deity) %></span>
           <a class="sd-row__body sd-row__link" href="/database?search=<%= encodeURIComponent(s.title || '') %>">
             <span class="sd-row__title"><%= s.title %></span>
-            <span class="sd-row__meta"><%= dayLabel(s.session_date) %><%= isLead(s) ? "" : ` · with ${s.singer_name}` %></span>
+            <span class="sd-row__meta"><%= dayLabel(s.session_date) %><%= isLead(s) ? "" : withName(s.singer_name) %></span>
           </a>
           <span class="sd-row__trail">
             <% if (keyOf(s.scale)) { %><span class="sd-key sd-key--soft"><%= keyOf(s.scale) %></span><% } %>
             <% if (audio) { const m = Math.floor(audio.start_seconds / 60); const sec = String(audio.start_seconds % 60).padStart(2, "0"); %>
-            <button type="button" class="sd-icon-btn" data-action="hub-play" data-start="<%= audio.start_seconds %>" data-title="<%= s.title %>" data-singer="<%= s.singer_name %>" data-url="<%= audio.sessionAudio.audio_url %>"><%- icon("play", { label: `Play the recording from ${m}:${sec}` }) %></button>
+            <button type="button" class="sd-icon-btn" data-action="hub-play" data-start="<%= audio.start_seconds %>" data-title="<%= s.title %>" data-singer="<%= s.singer_name %>" data-url="<%= audio.sessionAudio.audio_url %>"><%- icon("play", { label: t("hub.history.play", { time: `${m}:${sec}` }) }) %></button>
             <% } %>
           </span>
         </div>
       </li>
       <% }) %>
     </ul>
-    <% if (history.length > HISTORY_SHOWN) { %><button type="button" class="sd-btn sd-btn--sm sd-btn--ghost sd-hub__all" data-action="hub-show-all" data-group="history">Show all <%= history.length %></button><% } %>
+    <% if (history.length > HISTORY_SHOWN) { %><button type="button" class="sd-btn sd-btn--sm sd-btn--ghost sd-hub__all" data-action="hub-show-all" data-group="history"><%= t("hub.showAll", { n: history.length }) %></button><% } %>
     <% } else { %>
     <div class="sd-card sd-empty">
       <span class="sd-empty__icon"><%- icon("clock") %></span>
-      <p class="sd-subheading">No sessions yet</p>
-      <p class="sd-meta">The bhajans you sing under “<%= singer.name %>” come here after each session.</p>
+      <p class="sd-subheading"><%= t("hub.history.emptyTitle") %></p>
+      <p class="sd-meta"><%= t("hub.history.emptyText", { name: singer.name }) %></p>
     </div>
     <% } %>
   </section>
 
   <section class="sd-hub__section" aria-labelledby="hubReportsTitle" data-testid="hub-reports">
     <div class="sd-hub__section-head">
-      <h2 class="sd-heading" id="hubReportsTitle">Your reports</h2>
-      <a class="sd-hub__section-link" href="/my-reports">All<%- icon("chevron-right", { size: 16 }) %></a>
+      <h2 class="sd-heading" id="hubReportsTitle"><%= t("bhajan.reports") %></h2>
+      <a class="sd-hub__section-link" href="/my-reports"><%= t("hub.reports.all") %><%- icon("chevron-right", { size: 16 }) %></a>
     </div>
     <% if (reports.length) { %>
     <ul class="sd-card sd-list">
-      <% reports.slice(0, 3).forEach((r) => { const st = STATUS[r.status] || STATUS.pending; const cats = Array.isArray(r.categories) ? r.categories : []; const general = r.report_type === "general"; %>
+      <% reports.slice(0, 3).forEach((r) => { const st = statusOf(r.status); const cats = Array.isArray(r.categories) ? r.categories : []; const general = r.report_type === "general"; %>
       <li class="sd-row sd-hub__report">
         <div class="sd-row__main">
           <span class="sd-row__body">
-            <span class="sd-hub__report-tags"><span class="sd-hub__ticket sd-num"><%= r.ticket_code %></span><span class="sd-status <%= st[0] %>"><%= st[1] %></span><span class="sd-caption"><%= general ? "General / App" : "Songbook" %></span></span>
+            <span class="sd-hub__report-tags"><span class="sd-hub__ticket sd-num"><%= r.ticket_code %></span><span class="sd-status <%= STATUS[st] %>"><%= t("common.reportStatus." + st) %></span><span class="sd-caption"><%= general ? t("common.reportKind.general") : t("common.reportKind.songbook") %></span></span>
             <% if (r.master_id) { %><a class="sd-row__title sd-hub__report-title" href="/bhajan/<%= r.master_id %>"><%= r.bhajan_title %></a><% } else { %><span class="sd-row__title"><%= r.bhajan_title %></span><% } %>
-            <% if (cats.length) { %><span class="sd-row__meta"><%= cats.map((c) => CATEGORY[c] || c).join(" · ") %></span><% } %>
-            <% if (r.admin_response) { %><span class="sd-hub__reply"><strong>Reply<%= r.reviewed_by ? ` from ${r.reviewed_by}` : "" %>:</strong> <%= r.admin_response %></span><% } %>
+            <% if (cats.length) { %><span class="sd-row__meta"><%= cats.map(categoryWord).join(" · ") %></span><% } %>
+            <% if (r.admin_response) { %><span class="sd-hub__reply"><strong><%= r.reviewed_by ? t("hub.reports.replyFrom", { name: r.reviewed_by }) : t("hub.reports.reply") %></strong> <%= r.admin_response %></span><% } %>
           </span>
         </div>
       </li>
       <% }) %>
     </ul>
     <% } else { %>
-    <p class="sd-meta sd-hub__none">No reports yet. A mistake in a bhajan, or something in the app? Tell the coordinators.</p>
+    <p class="sd-meta sd-hub__none"><%= t("hub.reports.none") %></p>
     <% } %>
-    <a class="sd-btn sd-btn--sm" href="/my-reports?new=1&amp;from=/singer-hub"><%- icon("flag", { size: 18 }) %>New report</a>
+    <a class="sd-btn sd-btn--sm" href="/my-reports?new=1&amp;from=/singer-hub"><%- icon("flag", { size: 18 }) %><%= t("hub.reports.new") %></a>
   </section>
 
   <nav class="sd-hub__section" aria-labelledby="hubSettingsTitle">
     <div class="sd-hub__section-head">
-      <h2 class="sd-heading" id="hubSettingsTitle">Settings</h2>
+      <h2 class="sd-heading" id="hubSettingsTitle"><%= t("hub.settings") %></h2>
     </div>
     <ul class="sd-card sd-list sd-hub__menu">
-      <li class="sd-row"><button type="button" class="sd-row__main sd-hub__menu-item" data-action="hub-sheet" data-target="hubScaleSheet" aria-haspopup="dialog"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("note") %></span><span class="sd-row__body"><span class="sd-row__title">Usual pitch</span><span class="sd-row__meta" id="hubScaleMeta"><%= usualKey ? `${usualKey}, filled in when you mark` : "Not set" %></span></span><%- icon("chevron-right", { size: 18 }) %></button></li>
-      <li class="sd-row"><button type="button" class="sd-row__main sd-hub__menu-item" data-action="hub-sheet" data-target="hubPinSheet" aria-haspopup="dialog" data-testid="hub-change-pin"><span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("lock") %></span><span class="sd-row__body"><span class="sd-row__title">Change PIN</span><span class="sd-row__meta">Signed in here for <%= locals.daysRemaining || 90 %> more days</span></span><%- icon("chevron-right", { size: 18 }) %></button></li>
-      <li class="sd-row"><a class="sd-row__main sd-hub__menu-item" href="/notification-settings"><span class="sd-tile-icon sd-tone-devi" aria-hidden="true"><%- icon("bell") %></span><span class="sd-row__body"><span class="sd-row__title">Reminders</span><span class="sd-row__meta">Notifications on this phone</span></span><%- icon("chevron-right", { size: 18 }) %></a></li>
+      <li class="sd-row"><button type="button" class="sd-row__main sd-hub__menu-item" data-action="hub-sheet" data-target="hubScaleSheet" aria-haspopup="dialog"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("note") %></span><span class="sd-row__body"><span class="sd-row__title"><%= t("hub.set.pitch") %></span><span class="sd-row__meta" id="hubScaleMeta"><%= usualKey ? t("js.hub.pitchMeta", { key: usualKey }) : t("js.hub.pitchNotSet") %></span></span><%- icon("chevron-right", { size: 18 }) %></button></li>
+      <li class="sd-row"><button type="button" class="sd-row__main sd-hub__menu-item" data-action="hub-sheet" data-target="hubPinSheet" aria-haspopup="dialog" data-testid="hub-change-pin"><span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("lock") %></span><span class="sd-row__body"><span class="sd-row__title"><%= t("hub.set.pin") %></span><span class="sd-row__meta"><%= t("hub.set.pinMeta", { n: locals.daysRemaining || 90 }) %></span></span><%- icon("chevron-right", { size: 18 }) %></button></li>
+      <li class="sd-row"><a class="sd-row__main sd-hub__menu-item" href="/notification-settings"><span class="sd-tile-icon sd-tone-devi" aria-hidden="true"><%- icon("bell") %></span><span class="sd-row__body"><span class="sd-row__title"><%= t("hub.set.reminders") %></span><span class="sd-row__meta"><%= t("hub.set.remindersMeta") %></span></span><%- icon("chevron-right", { size: 18 }) %></a></li>
       <li class="sd-row sd-hub__appearance" data-testid="hub-language"><div class="sd-row__main"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("globe") %></span><span class="sd-row__body"><span class="sd-row__title" id="hubLanguageLabel"><%= t('common.language.label') %></span><span class="sd-row__meta"><%= t('hub.language.meta') %></span></span></div>
         <%- include('partials/language-switch', { switchPlace: 'row', switchLabelId: 'hubLanguageLabel', testid: 'language-switch-row' }) %>
       </li>
       <% if (devSite) { %>
-      <li class="sd-row sd-hub__appearance"><div class="sd-row__main"><span class="sd-tile-icon sd-tone-other" aria-hidden="true"><%- icon("moon") %></span><span class="sd-row__body"><span class="sd-row__title" id="hubThemeLabel">Appearance</span><span class="sd-row__meta">Development site only: the app follows the sunset</span></span></div>
+      <li class="sd-row sd-hub__appearance"><div class="sd-row__main"><span class="sd-tile-icon sd-tone-other" aria-hidden="true"><%- icon("moon") %></span><span class="sd-row__body"><span class="sd-row__title" id="hubThemeLabel"><%= t("hub.set.appearance") %></span><span class="sd-row__meta"><%= t("hub.set.appearanceMeta") %></span></span></div>
         <div class="sd-segmented sd-hub__theme" role="radiogroup" aria-labelledby="hubThemeLabel" data-theme-switch hidden>
-          <input type="radio" id="hubThemeAuto" name="hub-theme" value="auto"><label for="hubThemeAuto">Auto</label>
-          <input type="radio" id="hubThemeDay" name="hub-theme" value="day"><label for="hubThemeDay">Day</label>
-          <input type="radio" id="hubThemeNight" name="hub-theme" value="night"><label for="hubThemeNight">Night</label>
+          <input type="radio" id="hubThemeAuto" name="hub-theme" value="auto"><label for="hubThemeAuto"><%= t("hub.theme.auto") %></label>
+          <input type="radio" id="hubThemeDay" name="hub-theme" value="day"><label for="hubThemeDay"><%= t("hub.theme.day") %></label>
+          <input type="radio" id="hubThemeNight" name="hub-theme" value="night"><label for="hubThemeNight"><%= t("hub.theme.night") %></label>
         </div>
       </li>
       <% } %>
-      <li class="sd-row"><a class="sd-row__main sd-hub__menu-item" href="/my-reports?new=1&amp;from=/singer-hub"><span class="sd-tile-icon sd-tone-shiva" aria-hidden="true"><%- icon("info") %></span><span class="sd-row__body"><span class="sd-row__title">Help and feedback</span><span class="sd-row__meta">A question, a bug, an idea</span></span><%- icon("chevron-right", { size: 18 }) %></a></li>
-      <li class="sd-row"><a class="sd-row__main sd-hub__menu-item" href="/about" data-testid="hub-about"><span class="sd-tile-icon sd-tone-ganesha" aria-hidden="true"><%- icon("sparkle") %></span><span class="sd-row__body"><span class="sd-row__title">About Bhajan Planner</span><span class="sd-row__meta">Who made it, and the photos' credits</span></span><%- icon("chevron-right", { size: 18 }) %></a></li>
+      <li class="sd-row"><a class="sd-row__main sd-hub__menu-item" href="/my-reports?new=1&amp;from=/singer-hub"><span class="sd-tile-icon sd-tone-shiva" aria-hidden="true"><%- icon("info") %></span><span class="sd-row__body"><span class="sd-row__title"><%= t("hub.set.help") %></span><span class="sd-row__meta"><%= t("hub.set.helpMeta") %></span></span><%- icon("chevron-right", { size: 18 }) %></a></li>
+      <li class="sd-row"><a class="sd-row__main sd-hub__menu-item" href="/about" data-testid="hub-about"><span class="sd-tile-icon sd-tone-ganesha" aria-hidden="true"><%- icon("sparkle") %></span><span class="sd-row__body"><span class="sd-row__title"><%= t("hub.set.about") %></span><span class="sd-row__meta"><%= t("hub.set.aboutMeta") %></span></span><%- icon("chevron-right", { size: 18 }) %></a></li>
       <% if (locals.isAdmin && (locals.allSingers || []).length) { %>
-      <li class="sd-row"><button type="button" class="sd-row__main sd-hub__menu-item" data-action="hub-sheet" data-target="hubSwitchSheet" aria-haspopup="dialog"><span class="sd-tile-icon sd-tone-rama" aria-hidden="true"><%- icon("users") %></span><span class="sd-row__body"><span class="sd-row__title">Switch singer</span><span class="sd-row__meta">Admins: act for another singer</span></span><%- icon("chevron-right", { size: 18 }) %></button></li>
+      <li class="sd-row"><button type="button" class="sd-row__main sd-hub__menu-item" data-action="hub-sheet" data-target="hubSwitchSheet" aria-haspopup="dialog"><span class="sd-tile-icon sd-tone-rama" aria-hidden="true"><%- icon("users") %></span><span class="sd-row__body"><span class="sd-row__title"><%= t("hub.set.switch") %></span><span class="sd-row__meta"><%= t("hub.set.switchMeta") %></span></span><%- icon("chevron-right", { size: 18 }) %></button></li>
       <% } %>
     </ul>
     <form class="sd-hub__signout" id="hubSignOut" method="POST" action="<%= locals.isAdmin ? '/logout' : '/singer/logout' %>" target="_top" data-admin="<%= locals.isAdmin ? 1 : 0 %>">
       <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
-      <button type="submit" class="sd-btn sd-btn--danger sd-btn--block"><%- icon("logout", { size: 18 }) %><%= locals.isAdmin ? "Sign out of the admin account" : "Sign out" %></button>
+      <button type="submit" class="sd-btn sd-btn--danger sd-btn--block"><%- icon("logout", { size: 18 }) %><%= locals.isAdmin ? t("hub.signOutAdmin") : t("hub.signOut") %></button>
     </form>
   </nav>
 
@@ -252,22 +250,22 @@
   <dialog class="sd-sheet sd-chrome sd-hub-sheet" id="hubScaleSheet" aria-labelledby="hubScaleTitle">
     <div class="sd-sheet__grab" aria-hidden="true"></div>
     <div class="sd-sheet__head">
-      <h2 class="sd-title-3" id="hubScaleTitle" tabindex="-1">Your usual pitch</h2>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+      <h2 class="sd-title-3" id="hubScaleTitle" tabindex="-1"><%= t("hub.scale.title") %></h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: t("common.close") }) %></button>
     </div>
     <form id="hubScaleForm" class="sd-hub-sheet__form">
-      <p class="sd-sheet-text">Filled in for you when you mark a bhajan. You can still change it for each bhajan.</p>
+      <p class="sd-sheet-text"><%= t("hub.scale.text") %></p>
       <div class="sd-field">
-        <label class="sd-field__label" for="inputPreferredScale">Pitch</label>
-        <input type="text" class="sd-input" id="inputPreferredScale" value="<%= singer.preferred_scale || '' %>" placeholder="5P, 4.5 or 2M" autocomplete="off">
+        <label class="sd-field__label" for="inputPreferredScale"><%= t("bhajan.pitch") %></label>
+        <input type="text" class="sd-input" id="inputPreferredScale" value="<%= singer.preferred_scale || '' %>" placeholder="<%= t('hub.scale.placeholder') %>" autocomplete="off">
       </div>
-      <div class="sd-hub-sheet__picks" role="group" aria-label="Common pitches">
+      <div class="sd-hub-sheet__picks" role="group" aria-label="<%= t('hub.scale.common') %>">
         <% SUGGESTED.forEach((p) => { %><button type="button" class="sd-chip" data-action="hub-scale-pick" data-scale="<%= p %>"><%= p %></button><% }) %>
       </div>
       <p class="sd-hub-sheet__alert" id="preferredScaleAlert" role="alert" hidden></p>
       <div class="sd-hub-sheet__actions">
-        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
-        <button type="submit" class="sd-btn sd-btn--primary" id="savePreferredScaleBtn">Save</button>
+        <button type="button" class="sd-btn" data-action="sheet-close"><%= t("common.cancel") %></button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="savePreferredScaleBtn"><%= t("common.save") %></button>
       </div>
     </form>
   </dialog>
@@ -276,22 +274,22 @@
   <dialog class="sd-sheet sd-chrome sd-hub-sheet" id="hubPinSheet" aria-labelledby="hubPinTitle">
     <div class="sd-sheet__grab" aria-hidden="true"></div>
     <div class="sd-sheet__head">
-      <h2 class="sd-title-3" id="hubPinTitle" tabindex="-1">Change your PIN</h2>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+      <h2 class="sd-title-3" id="hubPinTitle" tabindex="-1"><%= t("hub.pin.title") %></h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: t("common.close") }) %></button>
     </div>
     <form id="hubPinForm" class="sd-hub-sheet__form">
       <div class="sd-field">
-        <label class="sd-field__label" for="currentPin">Your PIN now</label>
+        <label class="sd-field__label" for="currentPin"><%= t("hub.pin.now") %></label>
         <input type="password" class="sd-input sd-hub-sheet__pin" id="currentPin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" required>
       </div>
       <div class="sd-field">
-        <label class="sd-field__label" for="newPin">New PIN (4 numbers)</label>
+        <label class="sd-field__label" for="newPin"><%= t("hub.pin.new") %></label>
         <input type="password" class="sd-input sd-hub-sheet__pin" id="newPin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" required>
       </div>
       <p class="sd-hub-sheet__alert" id="pinChangeAlert" role="alert" hidden></p>
       <div class="sd-hub-sheet__actions">
-        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
-        <button type="submit" class="sd-btn sd-btn--primary" id="changePinBtn">Change PIN</button>
+        <button type="button" class="sd-btn" data-action="sheet-close"><%= t("common.cancel") %></button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="changePinBtn"><%= t("hub.set.pin") %></button>
       </div>
     </form>
   </dialog>
@@ -301,24 +299,24 @@
     <div class="sd-sheet__grab" aria-hidden="true"></div>
     <div class="sd-sheet__head">
       <div>
-        <h2 class="sd-title-3" id="hubSongbookTitle" tabindex="-1">Your pitch and notes</h2>
+        <h2 class="sd-title-3" id="hubSongbookTitle" tabindex="-1"><%= t("hub.song.title") %></h2>
         <p class="sd-meta" id="modalBhajanTitle"></p>
       </div>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: t("common.close") }) %></button>
     </div>
     <form id="hubSongbookForm" class="sd-hub-sheet__form">
       <input type="hidden" id="modalMasterId">
       <div class="sd-field">
-        <label class="sd-field__label" for="modalCustomScale">Your pitch for it</label>
-        <input type="text" class="sd-input" id="modalCustomScale" placeholder="5P, 4.5 or G#" autocomplete="off">
+        <label class="sd-field__label" for="modalCustomScale"><%= t("bhajan.save.pitch") %></label>
+        <input type="text" class="sd-input" id="modalCustomScale" placeholder="<%= t('bhajan.save.pitchPlaceholder') %>" autocomplete="off">
       </div>
       <div class="sd-field">
-        <label class="sd-field__label" for="modalNotes">Notes for practice (optional)</label>
+        <label class="sd-field__label" for="modalNotes"><%= t("bhajan.save.notes") %></label>
         <textarea class="sd-input sd-hub-sheet__notes" id="modalNotes" rows="3"></textarea>
       </div>
       <div class="sd-hub-sheet__actions">
-        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
-        <button type="submit" class="sd-btn sd-btn--primary" id="saveSongbookBtn">Save</button>
+        <button type="button" class="sd-btn" data-action="sheet-close"><%= t("common.cancel") %></button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="saveSongbookBtn"><%= t("common.save") %></button>
       </div>
     </form>
   </dialog>
@@ -328,37 +326,37 @@
   <dialog class="sd-sheet sd-chrome sd-hub-sheet" id="hubSwitchSheet" aria-labelledby="hubSwitchTitle">
     <div class="sd-sheet__grab" aria-hidden="true"></div>
     <div class="sd-sheet__head">
-      <h2 class="sd-title-3" id="hubSwitchTitle" tabindex="-1">Switch singer</h2>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+      <h2 class="sd-title-3" id="hubSwitchTitle" tabindex="-1"><%= t("hub.set.switch") %></h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: t("common.close") }) %></button>
     </div>
     <form id="adminSwitchForm" class="sd-hub-sheet__form">
-      <p class="sd-sheet-text">Act for another singer: their repertoire, their history, a bhajan marked for them.</p>
+      <p class="sd-sheet-text"><%= t("hub.switch.text") %></p>
       <div class="sd-field">
-        <label class="sd-field__label" for="adminSwitchSingerSelect">Singer</label>
+        <label class="sd-field__label" for="adminSwitchSingerSelect"><%= t("hub.switch.singer") %></label>
         <div class="sd-select-wrap">
           <select class="sd-select" id="adminSwitchSingerSelect" required>
-            <% allSingers.forEach((s) => { %><option value="<%= s.id %>"<%= s.id === singer.id ? " selected" : "" %>><%= s.name %><%= s.gender ? ` (${s.gender})` : "" %></option><% }) %>
+            <% allSingers.forEach((s) => { %><option value="<%= s.id %>"<%= s.id === singer.id ? " selected" : "" %>><%= s.name %><%= s.gender ? ` (${i18n.has("common.gender." + String(s.gender).toLowerCase()) ? t("common.gender." + String(s.gender).toLowerCase()) : s.gender})` : "" %></option><% }) %>
           </select>
           <%- icon("chevron-down", { size: 16 }) %>
         </div>
       </div>
       <div class="sd-field">
-        <label class="sd-field__label" for="adminSwitchSingerPin">That singer's PIN</label>
+        <label class="sd-field__label" for="adminSwitchSingerPin"><%= t("hub.switch.pin") %></label>
         <input type="password" class="sd-input sd-hub-sheet__pin" id="adminSwitchSingerPin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
       </div>
-      <label class="sd-hub-sheet__check"><input type="checkbox" id="adminSwitchSavePermanent" value="1" checked><span>Link this singer to my admin account</span></label>
+      <label class="sd-hub-sheet__check"><input type="checkbox" id="adminSwitchSavePermanent" value="1" checked><span><%= t("hub.switch.link") %></span></label>
       <p class="sd-hub-sheet__alert" id="adminSwitchAlert" role="alert" hidden></p>
       <div class="sd-hub-sheet__actions">
-        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
-        <button type="submit" class="sd-btn sd-btn--primary" id="adminSwitchSubmitBtn">Switch</button>
+        <button type="button" class="sd-btn" data-action="sheet-close"><%= t("common.cancel") %></button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="adminSwitchSubmitBtn"><%= t("hub.switch.go") %></button>
       </div>
     </form>
   </dialog>
   <% } %>
 </div>
-<script src="/js/hub.js?v=1"></script>
+<script src="/js/hub.js?v=2"></script>
 
 <% if (!locals.isShellFragment) { %>
 <link rel="stylesheet" href="/css/session-audio.css?v=6.6">
-<script src="/js/session-audio-player.js?v=6.8"></script>
+<script src="/js/session-audio-player.js?v=6.9"></script>
 <% } %>

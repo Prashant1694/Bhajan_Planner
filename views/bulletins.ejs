@@ -7,12 +7,13 @@
     const t = String(text || "").replace(/\s+/g, " ").trim();
     return t.length > 160 ? `${t.slice(0, 157).trimEnd()}…` : t;
   };
-  const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+  const day = (d) => i18n.date(new Date(d), "medium");
+  const label = (b, info) => (i18n.has("common.bulletin.category." + b.category) ? t("common.bulletin.category." + b.category) : info.label);
 %>
 <div class="sd-chrome sd-page sd-news" data-testid="bulletins-page">
   <header class="sd-news__head">
-    <h1 class="sd-title-2">Bulletins</h1>
-    <p class="sd-meta">News and notices from the coordinators.</p>
+    <h1 class="sd-title-2"><%= t("common.nav.bulletins") %></h1>
+    <p class="sd-meta"><%= t("news.lead") %></p>
   </header>
 
   <% if (list.length) { %>
@@ -23,9 +24,9 @@
         <span class="sd-tile-icon sd-tone-<%= info.tone || 'other' %>" aria-hidden="true"><%- icon(info.icon || "megaphone") %></span>
         <a class="sd-row__body sd-row__link" href="/bulletins/<%= b.id %>">
           <span class="sd-news__tags">
-            <span class="sd-caption"><%= info.label %><%= b.published_at ? " · " + day(b.published_at) : "" %></span>
-            <% if (b.is_pinned) { %><span class="sd-status sd-status--locked"><%- icon("pin", { size: 14 }) %>Pinned</span><% } %>
-            <% if (isNew) { %><span class="sd-status sd-status--open">New</span><% } %>
+            <span class="sd-caption"><%= label(b, info) %><%= b.published_at ? " · " + day(b.published_at) : "" %></span>
+            <% if (b.is_pinned) { %><span class="sd-status sd-status--locked"><%- icon("pin", { size: 14 }) %><%= t("home.news.pinned") %></span><% } %>
+            <% if (isNew) { %><span class="sd-status sd-status--open"><%= t("news.new") %></span><% } %>
           </span>
           <span class="sd-news__title"><%= b.title %></span>
           <% if (b.content) { %><span class="sd-news__text"><%= summary(b.content) %></span><% } %>
@@ -37,8 +38,8 @@
   <% } else { %>
   <div class="sd-card sd-empty">
     <span class="sd-empty__icon"><%- icon("megaphone") %></span>
-    <p class="sd-subheading">No bulletins now</p>
-    <p class="sd-meta">News from the coordinators shows here.</p>
+    <p class="sd-subheading"><%= t("news.empty.title") %></p>
+    <p class="sd-meta"><%= t("news.empty.text") %></p>
   </div>
   <% } %>
 </div>

@@ -4,6 +4,7 @@
      this phone (bp_my_report_tickets) and shown with a Copy button.
    - This phone's tickets (/api/reports/my-reports, by the kept codes and the device id), each with its state and the
      coordinators' reply; a reply read here is marked seen. A ticket can also be found by its code.
+   Words and dates: the page's language (window.BPI18n, js.reports.*); a message the server sends is shown as it comes.
    window.BPMyReports.init(root) runs when the page is set up (script.js's initPageEnhancements). */
 (function () {
   "use strict";
@@ -11,35 +12,19 @@
   if (window.BPMyReports) return;
 
   const TICKETS_KEY = "bp_my_report_tickets";
-  const CAT_LABELS = {
-    lyrics: "The words",
-    scale: "The pitch",
-    raga: "The raag",
-    deity: "The deity",
-    tempo: "The tempo",
-    sheet: "The sheet",
-    spelling: "A spelling",
-    other: "Something else",
-    missing_bhajan: "A missing bhajan",
-    app_bug: "Something broken",
-    suggestion: "An idea",
-    session_audio: "The lineup or a recording",
-    account_notif: "Signing in or reminders",
-    general_other: "Something else"
-  };
+  // The translator is `tr` here: `t` names a ticket below.
+  const i18n = () => window.BPI18n || null;
+  const tr = (key, params) => (i18n() ? i18n().t(key, params) : key);
+  const has = (key) => Boolean(i18n() && i18n().has(key));
+  const catWord = (c) => (has("js.reports.cat." + c) ? tr("js.reports.cat." + c) : c);
   const STATUS = {
-    pending: ["sd-status--open", "Waiting"],
-    under_review: ["sd-status--open", "Being checked"],
-    resolved: ["sd-status--published", "Fixed"],
-    closed: ["sd-status--locked", "Closed"]
+    pending: "sd-status--open",
+    under_review: "sd-status--open",
+    resolved: "sd-status--published",
+    closed: "sd-status--locked"
   };
-  // The labels follow the first thing chosen.
-  const LABELS = {
-    missing_bhajan: ["The bhajan's title", "What you know of it: its words, deity, raag or pitch", "Anything more: a link, a recording (optional)"],
-    app_bug: ["What went wrong, in a few words", "Which page, what you tapped, and what happened", "Your phone and browser (optional)"],
-    suggestion: ["Your idea, in a few words", "How it would help singers or coordinators", "Anything more (optional)"],
-    "": ["In a few words", "What happened, or what is missing", "Anything more (optional)"]
-  };
+  // The labels follow the first thing chosen (a missing bhajan, a bug or an idea has its own; the rest "any").
+  const OWN_LABELS = ["missing_bhajan", "app_bug", "suggestion"];
 
   const slot = (node, name) => node.querySelector('[data-slot="' + name + '"]');
 
@@ -99,10 +84,10 @@
 
     function syncLabels() {
       const first = (root.querySelector('input[name="genCat"]:checked') || {}).value || "";
-      const words = LABELS[first] || LABELS[""];
-      $("genReportSubjectLabel").textContent = words[0];
-      root.querySelector('label[for="genReportDescription"]').textContent = words[1];
-      $("genReportSuggestionLabel").textContent = words[2];
+      const kind = OWN_LABELS.indexOf(first) !== -1 ? first : "any";
+      $("genReportSubjectLabel").textContent = tr("js.reports.subject." + kind);
+      $("genReportDescriptionLabel").textContent = tr("js.reports.description." + kind);
+      $("genReportSuggestionLabel").textContent = tr("js.reports.more." + kind);
     }
 
     function openComposer(open) {
@@ -131,28 +116,28 @@
     // ---------------------------------------------------------------- tickets
     function card(t) {
       const node = $("ticketTemplate").content.firstElementChild.cloneNode(true);
-      const st = STATUS[t.status] || STATUS.pending;
+      const st = STATUS[t.status] ? t.status : "pending";
       slot(node, "code").textContent = t.ticket_code || "";
       const status = slot(node, "status");
-      status.classList.add(st[0]);
-      status.textContent = st[1];
-      slot(node, "type").textContent = t.report_type === "general" ? "General / App" : "Songbook";
-      slot(node, "date").textContent = t.created_at ? new Date(t.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+      status.classList.add(STATUS[st]);
+      status.textContent = tr("common.reportStatus." + st);
+      slot(node, "type").textContent = t.report_type === "general" ? tr("common.reportKind.general") : tr("common.reportKind.songbook");
+      slot(node, "date").textContent = t.created_at && i18n() ? i18n().date(new Date(t.created_at), "medium") : "";
       const title = slot(node, "title");
       title.textContent = t.bhajan_title || "";
       if (t.master_id) title.setAttribute("href", "/bhajan/" + (Number(t.master_id) || 0));
       const cats = Array.isArray(t.categories) ? t.categories : [];
       const catsEl = slot(node, "cats");
-      catsEl.textContent = cats.map((c) => CAT_LABELS[c] || c).join(" · ");
+      catsEl.textContent = cats.map(catWord).join(" · ");
       catsEl.hidden = !cats.length;
       slot(node, "description").textContent = t.description || "";
       if (t.suggested_correction) {
         const more = slot(node, "suggestion");
-        more.textContent = (t.report_type === "general" ? "More: " : "The right version: ") + t.suggested_correction;
+        more.textContent = tr(t.report_type === "general" ? "js.reports.moreSaid" : "js.reports.rightVersion", { text: t.suggested_correction });
         more.hidden = false;
       }
       if (t.admin_response) {
-        slot(node, "reply-by").textContent = "Reply from " + (t.reviewed_by || "the coordinators");
+        slot(node, "reply-by").textContent = tr("js.reports.replyFrom", { name: t.reviewed_by || tr("js.reports.coordinators") });
         slot(node, "reply-text").textContent = t.admin_response;
         slot(node, "reply").hidden = false;
       }
@@ -194,7 +179,7 @@
         });
       } catch (_) {
         $("ticketsLoading").hidden = true;
-        show($("ticketsError"), "Your tickets could not load. Check the connection and open this page again.");
+        show($("ticketsError"), tr("js.reports.loadFailed"));
       }
     }
 
@@ -208,13 +193,13 @@
         const res = await fetch("/api/reports/ticket/" + encodeURIComponent(code), { credentials: "same-origin", headers: { Accept: "application/json" } });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data || !data.ticket_code) {
-          show($("ticketsError"), "No ticket " + code + ". Check the code and try again.");
+          show($("ticketsError"), tr("js.reports.noTicket", { code }));
           return;
         }
         keepTicket(data.ticket_code, true);
         showTickets([data]);
       } catch (_) {
-        show($("ticketsError"), "No connection. Try again.");
+        show($("ticketsError"), tr("js.reports.noConnection"));
       }
     }
 
@@ -228,7 +213,7 @@
       const value = (id) => ($(id).value || "").trim();
       const desc = value("genReportDescription");
       if (!desc) {
-        show(error, "Say what happened, or what is missing, so the coordinators can help.");
+        show(error, tr("js.reports.sayWhat"));
         return;
       }
       let page = value("genPageContext");
@@ -239,7 +224,7 @@
         } catch (_) {}
       }
       btn.disabled = true;
-      btn.textContent = "Sending…";
+      btn.textContent = tr("js.bhajan.sending");
       try {
         const res = await fetch("/api/reports/submit", {
           method: "POST",
@@ -262,15 +247,15 @@
         if (!res.ok) throw new Error(data.error || "");
         const code = data.ticket_code || (data.ticket && data.ticket.ticket_code) || "";
         keepTicket(code, true);
-        $("genCreatedTicketCode").textContent = code || "Saved";
+        $("genCreatedTicketCode").textContent = code || tr("common.saved");
         form.hidden = true;
         $("genReportSuccess").hidden = false;
         loadTickets();
       } catch (err) {
-        show(error, (err && err.message) || "The report did not go. Try again.");
+        show(error, (err && err.message) || tr("js.bhajan.reportFailed"));
       } finally {
         btn.disabled = false;
-        btn.textContent = "Send the report";
+        btn.textContent = tr("js.bhajan.send");
       }
     }
 
@@ -292,9 +277,9 @@
           const code = $("genCreatedTicketCode").textContent.trim();
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(code).then(() => {
-              el.textContent = "Copied";
+              el.textContent = tr("js.reports.copied");
               setTimeout(() => {
-                el.textContent = "Copy the code";
+                el.textContent = tr("js.reports.copy");
               }, 1800);
             }, () => {});
           }

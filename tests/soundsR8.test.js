@@ -135,11 +135,14 @@ test("the page and the tanpura's script use them; offline too; the credits say w
   assert.ok(!tanpura.includes('"/audio/tanpura/"'));
   const sw = read("public/sw.js");
   assert.match(sw, /if \(url\.pathname\.startsWith\("\/audio\/tanpura2\/"\) \|\| url\.pathname\.startsWith\("\/audio\/piano\/"\)\) \{/);
+  // The words are in the language files (about.sounds.*), the links in the page.
   const about = read("views/about.ejs");
+  const en = JSON.parse(read("locales/en.json"));
   assert.match(about, /data-testid="about-sounds"/);
-  assert.match(about, /The tanpura is acoustic tanpuras recorded by Sankalp Gulati/);
-  assert.match(about, /href="https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/"/);
-  assert.match(about, /Changed for the app: cut into seamless loops of two cycles, tuned to each of the twelve keys,/);
-  assert.match(about, /Kawai grand from the <a href="https:\/\/github\.com\/sgossner\/VCSL"/);
+  assert.match(en["about.sounds.tanpura"], /The tanpura is acoustic tanpuras recorded by Sankalp Gulati/);
+  assert.match(about, /ccby: "https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/"/);
+  assert.match(en["about.sounds.changed"], /Changed for the app: cut into seamless loops of two cycles, tuned to each of the twelve keys,/);
+  assert.match(en["about.sounds.piano"], /Kawai grand from the \[Versilian Community Sample Library\]\(vcsl\)/);
+  assert.match(about, /vcsl: "https:\/\/github\.com\/sgossner\/VCSL"/);
   assert.match(read("LICENSE"), /the recordings of the tanpura and the piano, which belong to their makers/);
 });

@@ -32,7 +32,10 @@ const BUDGETS = {
   // phrases moved out of the scripts: the app's JS 325 -> 340 KB (88 -> 95 compressed), the pages' JS
   // 160 -> 178 KB (47 -> 53 compressed). Each language's phrases (/i18n/<lang>.js) are not counted: built per
   // language, they grow with the phases.
-  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 340 * KB, jsGz: 95 * KB },
+  // Raised in L4 (2026-12-05): the reminders' prompt and the two players take their words from the page's language
+  // (a translator, an escape for the words put into their markup, the plural and date helpers: +1.5 KB): the app's JS
+  // 340 -> 344 KB.
+  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 344 * KB, jsGz: 95 * KB },
   "views/layouts/main.ejs": { css: 218 * KB, cssGz: 45 * KB, js: 178 * KB, jsGz: 53 * KB }
 };
 

@@ -8,6 +8,13 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const SOURCE = fs.readFileSync(path.join(__dirname, "..", "public", "js", "live-stream-player.js"), "utf8");
+// The page's translator (window.BPI18n), in English: the words of locales/en.json.
+const EN = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", "en.json"), "utf8"));
+function englishT(key, params = {}) {
+  const plural = params.count !== undefined && EN[`${key}.${params.count === 1 ? "one" : "other"}`];
+  const text = plural || EN[key] || key;
+  return text.replace(/\{(\w+)\}/g, (m, name) => (params[name] !== undefined ? String(params[name]) : m));
+}
 
 function makeTimers() {
   let now = 1_000_000;
@@ -137,7 +144,8 @@ async function loadPlayer({ status }) {
     location: { search: "", href: "" },
     crypto: { getRandomValues: (bytes) => bytes.fill(7) },
     addEventListener() {},
-    MediaMetadata: function MediaMetadata() {}
+    MediaMetadata: function MediaMetadata() {},
+    BPI18n: { t: englishT, number: String }
   };
   const document = {
     readyState: "complete",
@@ -240,7 +248,7 @@ test("P3.4: a stream for signed-in singers: no endless retries, the bar asks to 
   assert.equal(h.player.getState().isPlaying, false);
   h.timers.advance(120000);
   assert.equal(audio.srcs.length, 1, "no retries");
-  assert.match(h.elements.get("liveBarSub").textContent, /Sign in via Singer Hub/);
+  assert.match(h.elements.get("liveBarSub").textContent, /Sign in to listen to this stream/);
 });
 
 test("P3.4: no progress for 15 s: the source is loaded again", async () => {

@@ -14,10 +14,20 @@
 (function (window, document) {
   "use strict";
 
+  // Words: the page's language (window.BPI18n, js.live.*); the stream's title and a singer's name are shown as they come.
+  const tr = (key, params) => (window.BPI18n ? window.BPI18n.t(key, params) : key);
+  // A phrase put into the markup is escaped first.
+  const attr = (key) =>
+    String(tr(key)).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const listening = (who) => {
+    const n = currentState.listenerCount || 0;
+    return tr("js.live.listening", { count: n, n: window.BPI18n && window.BPI18n.number ? window.BPI18n.number(n) : String(n), who });
+  };
+
   let liveAudio = null;
   let currentState = {
     isLive: false,
-    title: "Live Bhajan Session",
+    title: "",
     bitrateKbps: 320,
     accessMode: "public",
     canListen: true,
@@ -75,27 +85,27 @@
     bar.id = "stickyLiveStreamBar";
     bar.className = "sticky-live-bar";
     bar.setAttribute("role", "region");
-    bar.setAttribute("aria-label", "Live Bhajan Stream Player");
+    bar.setAttribute("aria-label", tr("js.live.region"));
 
     bar.innerHTML = [
       '<div class="live-bar-row">',
       '  <div class="live-bar-info">',
-      '    <span class="live-bar-badge"><span class="shell-live-dot"></span> LIVE <span id="liveBarBitrate">320k</span></span>',
+      `    <span class="live-bar-badge"><span class="shell-live-dot"></span> ${attr("common.live.badge")} <span id="liveBarBitrate">320k</span></span>`,
       '    <div class="live-bar-text">',
-      '      <h4 class="live-bar-title" id="liveBarTitle">Live Bhajan Session</h4>',
-      '      <p class="live-bar-sub" id="liveBarSub">Tap play to listen live</p>',
+      `      <h4 class="live-bar-title" id="liveBarTitle">${attr("js.player.liveBhajans")}</h4>`,
+      `      <p class="live-bar-sub" id="liveBarSub">${attr("js.live.tapPlay")}</p>`,
       "    </div>",
       "  </div>",
       '  <div class="live-bar-actions">',
-      '    <button type="button" class="live-lyrics-btn" id="liveBarLyricsBtn" style="display:none;">Read Lyrics</button>',
+      `    <button type="button" class="live-lyrics-btn" id="liveBarLyricsBtn" style="display:none;">${attr("js.live.lyrics")}</button>`,
       '    <div class="live-vol-wrap">',
-      '      <input type="range" class="live-vol-range" id="liveBarVol" min="0" max="100" value="95" aria-label="Live stream volume">',
+      `      <input type="range" class="live-vol-range" id="liveBarVol" min="0" max="100" value="95" aria-label="${attr("js.live.volume")}">`,
       "    </div>",
-      '    <button type="button" class="live-play-btn" id="liveBarPlayBtn" aria-label="Play or stop live stream" title="Play / Stop">',
+      `    <button type="button" class="live-play-btn" id="liveBarPlayBtn" aria-label="${attr("js.live.playStop")}" title="${attr("js.live.playStop")}">`,
       '      <span id="livePlayIcon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg></span>',
       '      <span id="liveStopIcon" style="display:none;"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></span>',
       "    </button>",
-      '    <button type="button" class="live-close-btn" id="liveBarCloseBtn" aria-label="Dismiss live bar" title="Hide bar">&times;</button>',
+      `    <button type="button" class="live-close-btn" id="liveBarCloseBtn" aria-label="${attr("js.live.hide")}" title="${attr("js.live.hide")}">&times;</button>`,
       "  </div>",
       "</div>"
     ].join("\n");
@@ -159,13 +169,12 @@
     if (!("mediaSession" in navigator)) return;
     try {
       const ns = currentState.nowSinging;
-      const title = ns && ns.title ? ns.title : currentState.title || "Live Bhajan Session";
-      const artist =
-        ns && ns.singerName ? `Singing: ${ns.singerName}` : "Sri Sathya Sai Seva Organisation";
+      const title = ns && ns.title ? ns.title : currentState.title || tr("js.player.liveBhajans");
+      const artist = ns && ns.singerName ? tr("js.live.singing", { name: ns.singerName }) : tr("common.orgName");
       navigator.mediaSession.metadata = new window.MediaMetadata({
         title,
         artist,
-        album: "Bhajan Planner Live Stream",
+        album: tr("js.live.album"),
         artwork: [{ src: "/images/icons/icon-192x192.png", sizes: "192x192", type: "image/png" }]
       });
       navigator.mediaSession.setActionHandler("play", startPlayback);
@@ -182,8 +191,10 @@
       pill.style.display = currentState.isLive ? "inline-flex" : "none";
       const pillLabel = document.getElementById("shellLivePillLabel");
       if (pillLabel) {
-        // Static markup only.
-        pillLabel.innerHTML = isPlaying ? 'LIVE<span class="shell-live-pill-state"> · Playing</span>' : "LIVE";
+        // Fixed markup; the words are escaped.
+        pillLabel.innerHTML = isPlaying
+          ? `${attr("common.live.badge")}<span class="shell-live-pill-state"> · ${attr("js.live.playing")}</span>`
+          : attr("common.live.badge");
       }
     }
     // The app bar may style itself while a stream is live.
@@ -211,15 +222,15 @@
 
     const ns = currentState.nowSinging;
     if (titleEl) {
-      titleEl.textContent = ns && ns.title ? ns.title : currentState.title || "Live Bhajan Session";
+      titleEl.textContent = ns && ns.title ? ns.title : currentState.title || tr("js.player.liveBhajans");
     }
     if (subEl) {
       if (currentState.canListen === false) {
-        subEl.textContent = "Sign in via Singer Hub to listen to this private stream";
+        subEl.textContent = tr("js.player.signInToListen");
       } else if (ns && ns.singerName) {
-        subEl.textContent = `${ns.singerName} · ${currentState.listenerCount || 0} listening`;
+        subEl.textContent = listening(ns.singerName);
       } else {
-        subEl.textContent = `${currentState.title || "Live Satsang"} · ${currentState.listenerCount || 0} listening`;
+        subEl.textContent = listening(currentState.title || tr("js.live.satsang"));
       }
     }
     if (lyricsBtn) {

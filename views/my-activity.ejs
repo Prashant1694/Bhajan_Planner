@@ -7,23 +7,23 @@
 %>
 <div class="sd-chrome sd-page sd-activity" data-testid="activity-page">
   <header class="sd-activity__head">
-    <h1 class="sd-title-2">My activity</h1>
-    <p class="sd-meta">Your steps in the app, newest first. They are kept for 30 days.</p>
+    <h1 class="sd-title-2"><%= t("activity.title") %></h1>
+    <p class="sd-meta"><%= t("activity.lead") %></p>
   </header>
 
   <div class="sd-card sd-card--pad sd-activity__who">
     <span class="sd-avatar sd-avatar--lg sd-tone-<%= singer ? 'krishna' : 'shiva' %>" aria-hidden="true"><%= (who.charAt(0) || "?").toUpperCase() %></span>
     <div class="sd-activity__who-text">
       <p class="sd-subheading"><%= who %></p>
-      <p class="sd-caption"><%= singer ? "Singer" : "Coordinator" %><%= count ? ` · ${count} ${count === 1 ? "step" : "steps"}` : "" %></p>
+      <p class="sd-caption"><%= singer ? t("activity.singer") : t("activity.coordinator") %><%= count ? " · " + t("activity.steps", { count, n: count }) : "" %></p>
     </div>
   </div>
 
   <% if (!days.length) { %>
   <div class="sd-card sd-empty">
     <span class="sd-empty__icon"><%- icon("clock") %></span>
-    <p class="sd-subheading">Nothing yet</p>
-    <p class="sd-meta">Marking a bhajan, saving one or setting your pitch shows here.</p>
+    <p class="sd-subheading"><%= t("activity.empty.title") %></p>
+    <p class="sd-meta"><%= t("activity.empty.text") %></p>
   </div>
   <% } %>
 
@@ -37,7 +37,7 @@
           <span class="sd-tile-icon sd-tone-<%= step.tone %>" aria-hidden="true"><%- icon(step.icon, { size: 20 }) %></span>
           <div class="sd-row__body">
             <p class="sd-row__title sd-activity__text"><%= step.text %></p>
-            <p class="sd-row__meta"><span class="sd-num"><%= step.time %></span><% if (step.times > 1) { %> · <%= step.times %> times<% } %></p>
+            <p class="sd-row__meta"><span class="sd-num"><%= step.time %></span><% if (step.times > 1) { %> · <%= t("bhajan.times", { n: step.times }) %><% } %></p>
           </div>
         </div>
       </li>

@@ -7,91 +7,93 @@
   const fromPage = locals.fromPage || "";
   const nameNow = locals.currentSinger && currentSinger.name ? currentSinger.name : "";
   const CATS = [
-    ["missing_bhajan", "A missing bhajan", "book"],
-    ["app_bug", "Something broken", "alert"],
-    ["suggestion", "An idea", "sparkle"],
-    ["session_audio", "The lineup or a recording", "headphones"],
-    ["account_notif", "Signing in or reminders", "bell"],
-    ["general_other", "Something else", "info"]
+    ["missing_bhajan", "book"],
+    ["app_bug", "alert"],
+    ["suggestion", "sparkle"],
+    ["session_audio", "headphones"],
+    ["account_notif", "bell"],
+    ["general_other", "info"]
   ];
+  // The form's labels follow the first thing chosen (public/js/my-reports.js changes them as the choice changes).
+  const first = CATS.some(([value]) => value === prefill) && i18n.has("js.reports.subject." + prefill) ? prefill : "any";
 %>
 <div class="sd-chrome sd-page sd-reports" data-reports-root data-testid="reports-page">
   <header class="sd-reports__head">
-    <h1 class="sd-title-2">Reports and feedback</h1>
-    <p class="sd-meta">A missing bhajan, a mistake, a bug or an idea: the coordinators read each one and reply here.</p>
-    <button type="button" class="sd-btn sd-btn--primary" data-action="report-new" aria-expanded="<%= open ? 'true' : 'false' %>" aria-controls="generalReportComposer"<%= open ? " hidden" : "" %> id="toggleGeneralReportBtn"><%- icon("plus", { size: 18 }) %>New report</button>
+    <h1 class="sd-title-2"><%= t("reports.title") %></h1>
+    <p class="sd-meta"><%= t("reports.lead") %></p>
+    <button type="button" class="sd-btn sd-btn--primary" data-action="report-new" aria-expanded="<%= open ? 'true' : 'false' %>" aria-controls="generalReportComposer"<%= open ? " hidden" : "" %> id="toggleGeneralReportBtn"><%- icon("plus", { size: 18 }) %><%= t("hub.reports.new") %></button>
   </header>
 
   <section class="sd-card sd-card--pad sd-reports__composer" id="generalReportComposer" aria-labelledby="genReportTitle"<%= open ? "" : " hidden" %>>
     <div class="sd-reports__composer-head">
-      <h2 class="sd-heading" id="genReportTitle" tabindex="-1">New report</h2>
-      <button type="button" class="sd-icon-btn" data-action="report-cancel"><%- icon("x", { label: "Close the new report" }) %></button>
+      <h2 class="sd-heading" id="genReportTitle" tabindex="-1"><%= t("hub.reports.new") %></h2>
+      <button type="button" class="sd-icon-btn" data-action="report-cancel"><%- icon("x", { label: t("reports.closeNew") }) %></button>
     </div>
     <form id="generalReportForm" class="sd-reports__form">
       <input type="hidden" id="genPageContext" value="<%= fromPage %>">
       <fieldset class="sd-reports__cats" id="genCategoryGrid">
-        <legend class="sd-field__label">What is it about? Choose any.</legend>
-        <% CATS.forEach(([value, label, ic]) => { %>
-        <label class="sd-reports__cat"><input type="checkbox" name="genCat" value="<%= value %>"<%= prefill === value ? " checked" : "" %>><span><%- icon(ic, { size: 18 }) %><%= label %></span></label>
+        <legend class="sd-field__label"><%= t("reports.what") %></legend>
+        <% CATS.forEach(([value, ic]) => { %>
+        <label class="sd-reports__cat"><input type="checkbox" name="genCat" value="<%= value %>"<%= prefill === value ? " checked" : "" %>><span><%- icon(ic, { size: 18 }) %><%= t("js.reports.cat." + value) %></span></label>
         <% }) %>
       </fieldset>
       <div class="sd-field">
-        <label class="sd-field__label" for="genReportSubject" id="genReportSubjectLabel">In a few words</label>
+        <label class="sd-field__label" for="genReportSubject" id="genReportSubjectLabel"><%= t("js.reports.subject." + first) %></label>
         <input type="text" class="sd-input" id="genReportSubject" maxlength="200" autocomplete="off">
       </div>
       <div class="sd-field">
-        <label class="sd-field__label" for="genReportDescription">What happened, or what is missing</label>
+        <label class="sd-field__label" for="genReportDescription" id="genReportDescriptionLabel"><%= t("js.reports.description." + first) %></label>
         <textarea class="sd-input sd-reports__text" id="genReportDescription" rows="4" maxlength="2000" required></textarea>
       </div>
       <div class="sd-field">
-        <label class="sd-field__label" for="genReportSuggestion" id="genReportSuggestionLabel">Anything more (optional)</label>
+        <label class="sd-field__label" for="genReportSuggestion" id="genReportSuggestionLabel"><%= t("js.reports.more." + first) %></label>
         <textarea class="sd-input sd-reports__text" id="genReportSuggestion" rows="3" maxlength="2000"></textarea>
       </div>
       <div class="sd-reports__pair">
         <div class="sd-field">
-          <label class="sd-field__label" for="genReporterName">Your name (optional)</label>
+          <label class="sd-field__label" for="genReporterName"><%= t("bhajan.reportForm.name") %></label>
           <input type="text" class="sd-input" id="genReporterName" maxlength="80" value="<%= nameNow %>" autocomplete="name">
         </div>
         <div class="sd-field">
-          <label class="sd-field__label" for="genReporterContact">Phone or email (optional)</label>
+          <label class="sd-field__label" for="genReporterContact"><%= t("bhajan.reportForm.contact") %></label>
           <input type="text" class="sd-input" id="genReporterContact" maxlength="100" autocomplete="off" aria-describedby="genReporterContactHint">
-          <p class="sd-field__hint" id="genReporterContactHint">Only if the coordinators need to ask you something.</p>
+          <p class="sd-field__hint" id="genReporterContactHint"><%= t("reports.contactHint") %></p>
         </div>
       </div>
       <p class="sd-reports__error" id="genReportError" role="alert" hidden></p>
       <div class="sd-reports__actions">
-        <button type="button" class="sd-btn" data-action="report-cancel">Cancel</button>
-        <button type="submit" class="sd-btn sd-btn--primary" id="submitGeneralReportBtn">Send the report</button>
+        <button type="button" class="sd-btn" data-action="report-cancel"><%= t("common.cancel") %></button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="submitGeneralReportBtn"><%= t("js.bhajan.send") %></button>
       </div>
     </form>
     <div class="sd-reports__done" id="genReportSuccess" hidden>
       <span class="sd-empty__icon"><%- icon("check") %></span>
-      <p class="sd-subheading">Thank you. Sai Ram.</p>
-      <p class="sd-meta">Your ticket is kept on this phone: its reply shows below.</p>
+      <p class="sd-subheading"><%= t("reports.thanks") %></p>
+      <p class="sd-meta"><%= t("reports.kept") %></p>
       <p class="sd-reports__ticket-code sd-num" id="genCreatedTicketCode">REP-0000</p>
       <div class="sd-reports__actions">
-        <button type="button" class="sd-btn" id="copyGenTicketBtn" data-action="report-copy">Copy the code</button>
-        <button type="button" class="sd-btn sd-btn--primary" data-action="report-again">Send another</button>
+        <button type="button" class="sd-btn" id="copyGenTicketBtn" data-action="report-copy"><%= t("js.reports.copy") %></button>
+        <button type="button" class="sd-btn sd-btn--primary" data-action="report-again"><%= t("reports.again") %></button>
       </div>
     </div>
   </section>
 
   <form class="sd-search sd-reports__lookup" id="searchTicketForm" role="search">
     <%- icon("search") %>
-    <label for="ticketCodeInput" class="sd-visually-hidden">Find a ticket by its code</label>
-    <input type="text" id="ticketCodeInput" placeholder="A ticket's code, like REP-1234" autocomplete="off" autocapitalize="characters" spellcheck="false">
-    <button type="submit" class="sd-btn sd-btn--sm">Find</button>
+    <label for="ticketCodeInput" class="sd-visually-hidden"><%= t("reports.findLabel") %></label>
+    <input type="text" id="ticketCodeInput" placeholder="<%= t('reports.findPlaceholder') %>" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <button type="submit" class="sd-btn sd-btn--sm"><%= t("reports.find") %></button>
   </form>
 
   <section class="sd-reports__mine" aria-labelledby="ticketsTitle">
-    <h2 class="sd-heading" id="ticketsTitle">Your tickets <span class="sd-reports__count" id="ticketCountBadge" hidden></span></h2>
-    <p class="sd-meta" id="ticketsLoading">Loading your tickets…</p>
+    <h2 class="sd-heading" id="ticketsTitle"><%= t("reports.tickets") %> <span class="sd-reports__count" id="ticketCountBadge" hidden></span></h2>
+    <p class="sd-meta" id="ticketsLoading"><%= t("reports.loading") %></p>
     <ul class="sd-reports__tickets" id="ticketsList" hidden></ul>
     <div class="sd-card sd-empty" id="emptyTicketsState" hidden>
       <span class="sd-empty__icon"><%- icon("flag") %></span>
-      <p class="sd-subheading">No tickets yet</p>
-      <p class="sd-meta">Reports sent from this phone show here, with the coordinators' replies.</p>
-      <button type="button" class="sd-btn sd-btn--sm sd-btn--primary" data-action="report-new">New report</button>
+      <p class="sd-subheading"><%= t("reports.empty.title") %></p>
+      <p class="sd-meta"><%= t("reports.empty.text") %></p>
+      <button type="button" class="sd-btn sd-btn--sm sd-btn--primary" data-action="report-new"><%= t("hub.reports.new") %></button>
     </div>
     <p class="sd-reports__error" id="ticketsError" role="alert" hidden></p>
   </section>
@@ -116,4 +118,4 @@
     </li>
   </template>
 </div>
-<script src="/js/my-reports.js?v=1"></script>
+<script src="/js/my-reports.js?v=2"></script>

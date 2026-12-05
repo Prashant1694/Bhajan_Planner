@@ -3,82 +3,82 @@
   // or off, and whether they also show on the lock screen (Web Push), with a test. To turn them on, the singer's name
   // and PIN (the PIN keeps a singer's partner alerts theirs); later, another name or off. Then the taps you can feel
   // (vibration, the soft click for iPhones) with a try for each. The behaviour is public/js/reminders.js.
-  const TRIES = [["selection", "Tick"], ["light", "Light"], ["medium", "Medium"], ["heavy", "Strong"], ["toggle", "Switch"], ["success", "Done"], ["warning", "Careful"], ["error", "Wrong"]];
-  const pinHelp = 'No PIN yet? Ask a coordinator for a setup code, then make your PIN on the <a href="/singer/login?redirect=%2Fnotification-settings">sign-in page</a>. Forgot it? A coordinator can reset it.';
+  const TRIES = ["selection", "light", "medium", "heavy", "toggle", "success", "warning", "error"];
+  const pinHelp = tRich("rem.pinHelp", {}, { signin: "/singer/login?redirect=%2Fnotification-settings" });
 %>
 <div class="sd-chrome sd-page sd-reminders" data-reminders-root data-testid="reminders-page">
   <header class="sd-reminders__head">
-    <h1 class="sd-title-2">Reminders</h1>
-    <p class="sd-meta">On this phone: before marking closes, when someone sings with you, when the lineup is out, and the coordinators' news.</p>
+    <h1 class="sd-title-2"><%= t("hub.set.reminders") %></h1>
+    <p class="sd-meta"><%= t("rem.lead") %></p>
   </header>
 
   <section class="sd-card sd-card--pad sd-reminders__status" aria-labelledby="notifStatusLabel">
-    <p class="sd-label" id="notifStatusLabel">This phone</p>
-    <p class="sd-subheading" id="notifStatusText" aria-live="polite">Checking…</p>
+    <p class="sd-label" id="notifStatusLabel"><%= t("rem.thisPhone") %></p>
+    <p class="sd-subheading" id="notifStatusText" aria-live="polite"><%= t("js.rem.checking") %></p>
     <p class="sd-reminders__note" id="nativePushStatusBox" hidden></p>
     <div class="sd-reminders__actions">
-      <button type="button" class="sd-btn sd-btn--primary" id="notifEnableNativeBtn" hidden>Show them on the lock screen</button>
-      <button type="button" class="sd-btn" id="notifTestNativeBtn" hidden>Send a test</button>
+      <button type="button" class="sd-btn sd-btn--primary" id="notifEnableNativeBtn" hidden><%= t("rem.lockScreen") %></button>
+      <button type="button" class="sd-btn" id="notifTestNativeBtn" hidden><%= t("rem.test") %></button>
     </div>
     <p class="sd-reminders__msg" id="nativePushActionMsg" role="status" hidden></p>
   </section>
 
   <section class="sd-card sd-card--pad sd-reminders__form" id="notifEnableSection" aria-labelledby="notifEnableTitle" hidden>
-    <h2 class="sd-heading" id="notifEnableTitle">Turn on reminders</h2>
+    <h2 class="sd-heading" id="notifEnableTitle"><%= t("js.rem.enable") %></h2>
     <div class="sd-field">
-      <label class="sd-field__label" for="singerSelect">Your name</label>
+      <label class="sd-field__label" for="singerSelect"><%= t("common.yourName") %></label>
       <div class="sd-select-wrap">
-        <select class="sd-select" id="singerSelect"><option value="">Choose your name</option></select>
+        <select class="sd-select" id="singerSelect"><option value=""><%= t("common.chooseName") %></option></select>
         <%- icon("chevron-down", { size: 16 }) %>
       </div>
     </div>
     <div class="sd-field" id="settingsPinSection" hidden>
-      <label class="sd-field__label" id="settingsPinLabel" for="settingsPinInput">Your PIN</label>
+      <label class="sd-field__label" id="settingsPinLabel" for="settingsPinInput"><%= t("rem.yourPin") %></label>
       <div class="sd-reminders__pin">
         <input type="password" class="sd-input" id="settingsPinInput" maxlength="4" pattern="[0-9]*" inputmode="numeric" autocomplete="off" aria-describedby="settingsPinHelp">
-        <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="pin-show" data-target="settingsPinInput" aria-pressed="false">Show</button>
+        <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="pin-show" data-target="settingsPinInput" aria-pressed="false"><%= t("common.show") %></button>
       </div>
       <p class="sd-field__hint" id="settingsPinHelp"><%- pinHelp %></p>
       <p class="sd-reminders__error" id="settingsPinError" role="alert" hidden></p>
     </div>
-    <button type="button" class="sd-btn sd-btn--primary sd-btn--block" id="notifEnableBtn" disabled>Turn on reminders</button>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--block" id="notifEnableBtn" disabled><%= t("js.rem.enable") %></button>
   </section>
 
   <section class="sd-card sd-card--pad sd-reminders__form" id="notifManageSection" aria-labelledby="notifManageTitle" hidden>
-    <h2 class="sd-heading" id="notifManageTitle">Reminders for another name</h2>
+    <h2 class="sd-heading" id="notifManageTitle"><%= t("rem.another") %></h2>
     <div class="sd-field">
-      <label class="sd-field__label" for="singerChangeSelect">Name</label>
+      <label class="sd-field__label" for="singerChangeSelect"><%= t("rem.name") %></label>
       <div class="sd-select-wrap">
-        <select class="sd-select" id="singerChangeSelect"><option value="">Choose a name</option></select>
+        <select class="sd-select" id="singerChangeSelect"><option value=""><%= t("rem.chooseName") %></option></select>
         <%- icon("chevron-down", { size: 16 }) %>
       </div>
     </div>
     <div class="sd-field" id="settingsChangePinSection" hidden>
-      <label class="sd-field__label" id="settingsChangePinLabel" for="settingsChangePinInput">That name's PIN</label>
+      <label class="sd-field__label" id="settingsChangePinLabel" for="settingsChangePinInput"><%= t("rem.thatPin") %></label>
       <div class="sd-reminders__pin">
         <input type="password" class="sd-input" id="settingsChangePinInput" maxlength="4" pattern="[0-9]*" inputmode="numeric" autocomplete="off">
-        <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="pin-show" data-target="settingsChangePinInput" aria-pressed="false">Show</button>
+        <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="pin-show" data-target="settingsChangePinInput" aria-pressed="false"><%= t("common.show") %></button>
       </div>
       <p class="sd-reminders__error" id="settingsChangePinError" role="alert" hidden></p>
     </div>
-    <button type="button" class="sd-btn sd-btn--block" id="notifChangeBtn" disabled>Change the name</button>
-    <button type="button" class="sd-btn sd-btn--danger sd-btn--block" id="notifDisableBtn">Turn off reminders on this phone</button>
+    <button type="button" class="sd-btn sd-btn--block" id="notifChangeBtn" disabled><%= t("js.rem.change") %></button>
+    <button type="button" class="sd-btn sd-btn--danger sd-btn--block" id="notifDisableBtn"><%= t("js.rem.offTitle") %></button>
   </section>
 
   <section class="sd-card sd-card--pad sd-reminders__haptics" aria-labelledby="hapticsTitle">
-    <h2 class="sd-heading" id="hapticsTitle">Taps you can feel</h2>
+    <h2 class="sd-heading" id="hapticsTitle"><%= t("rem.haptics") %></h2>
     <label class="sd-toggle sd-reminders__switch">
-      <span class="sd-reminders__switch-text"><span class="sd-subheading">Vibration</span><span class="sd-meta">A short buzz on taps, on phones that can</span></span>
+      <span class="sd-reminders__switch-text"><span class="sd-subheading"><%= t("rem.vibe") %></span><span class="sd-meta"><%= t("rem.vibeMeta") %></span></span>
       <input type="checkbox" id="hapticVibeToggle" role="switch">
     </label>
     <label class="sd-toggle sd-reminders__switch">
-      <span class="sd-reminders__switch-text"><span class="sd-subheading">A soft click</span><span class="sd-meta">A small sound on taps, for iPhones, which do not buzz</span></span>
+      <span class="sd-reminders__switch-text"><span class="sd-subheading"><%= t("rem.click") %></span><span class="sd-meta"><%= t("rem.clickMeta") %></span></span>
       <input type="checkbox" id="hapticSoundToggle" role="switch">
     </label>
-    <p class="sd-label">Try them</p>
+    <p class="sd-label"><%= t("rem.try") %></p>
     <div class="sd-reminders__tries">
-      <% TRIES.forEach(([type, label]) => { %><button type="button" class="sd-chip" data-action="haptic-try" data-type="<%= type %>"><%= label %></button><% }) %>
+      <% TRIES.forEach((type) => { %><button type="button" class="sd-chip" data-action="haptic-try" data-type="<%= type %>"><%= t("rem.tries." + type) %></button><% }) %>
     </div>
   </section>
 </div>
-<script src="/js/reminders.js?v=1"></script>
+<script src="/js/reminders.js?v=2"></script>

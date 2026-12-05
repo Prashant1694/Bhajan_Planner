@@ -8,17 +8,22 @@
   const pitch = String(row.scale || "").trim();
   const note = pitch ? westernKey(pitch) : "-";
   const key = pitch && pitch !== "-" ? (note && note !== "-" ? `${pitch} · ${note}` : pitch) : "";
+  // The deity and tempo in the page's language (data-deity keeps the stored name).
+  const speedWord = (v) => {
+    const word = i18n.term("speed", v);
+    return word === v ? v.charAt(0).toUpperCase() + v.slice(1) : word;
+  };
 %>
 <li class="sd-row archive-bhajan-row"<% if (b) { %> data-title="<%= String(row.title || '').toLowerCase() %>" data-singer="<%= String(row.singer_name || '').toLowerCase() %>" data-deity="<%= String(row.deity || '').toLowerCase() %>"<% } %>>
   <div class="sd-row__main sd-archive__row">
     <span class="sd-archive__num sd-num" data-slot="num"><%= b ? i + 1 : "" %></span>
     <span class="sd-row__body">
       <% if (!b || row.master_id) { %><a class="sd-row__title sd-archive__title" data-slot="title"<% if (b) { %> href="/bhajan/<%= row.master_id %>"<% } %>><%= row.title || "" %></a><% } else { %><span class="sd-row__title" data-slot="title"><%= row.title %></span><% } %>
-      <span class="sd-row__meta" data-slot="meta"><%= b ? [row.singer_name, row.deity, row.speed].filter(Boolean).join(" · ") : "" %></span>
+      <span class="sd-row__meta" data-slot="meta"><%= b ? [row.singer_name, row.deity ? i18n.deity(row.deity) : "", row.speed ? speedWord(String(row.speed)) : ""].filter(Boolean).join(" · ") : "" %></span>
     </span>
     <span class="sd-row__trail">
       <span class="sd-key sd-key--soft" data-slot="key"<%= key ? "" : " hidden" %>><%= key %></span>
-      <a class="sd-icon-btn" data-slot="sheet" target="_blank" rel="noopener noreferrer"<% if (row.sheet_filename) { %> href="/sheets/<%= encodeURIComponent(row.sheet_filename) %>"<% } else { %> hidden<% } %>><%- icon("file", { size: 18, label: "Sheet" }) %></a>
+      <a class="sd-icon-btn" data-slot="sheet" target="_blank" rel="noopener noreferrer"<% if (row.sheet_filename) { %> href="/sheets/<%= encodeURIComponent(row.sheet_filename) %>"<% } else { %> hidden<% } %>><%- icon("file", { size: 18, label: t("common.sheet") }) %></a>
       <button type="button" class="sd-btn sd-btn--sm sd-archive__play" data-slot="play" data-action="archive-play"<% if (ts) { %> data-start="<%= ts.start_seconds %>" data-title="<%= row.title %>" data-singer="<%= row.singer_name %>" data-url="<%= audioUrl %>"<% } else { %> hidden<% } %>><%- icon("play", { size: 14 }) %><span data-slot="at"><%= at %></span></button>
     </span>
   </div>

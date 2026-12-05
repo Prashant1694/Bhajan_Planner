@@ -4,6 +4,7 @@
    - "Show older sessions" adds the next ones from the page's own data (cards cloned from the page's templates and
      filled as text).
    - A recording plays from the start of the session or of a bhajan (the session player: playSessionAudioBtn).
+   Words, dates, deity and tempo names: the page's language (window.BPI18n, js.archive.*).
    window.BPArchives.init(root) runs when the page is set up (script.js's initPageEnhancements). */
 (function () {
   "use strict";
@@ -12,6 +13,16 @@
 
   const BATCH = 12;
   const slot = (node, name) => node.querySelector('[data-slot="' + name + '"]');
+  const i18n = () => window.BPI18n || null;
+  const t = (key, params) => (i18n() ? i18n().t(key, params) : key);
+  const fmt = (n) => (i18n() ? i18n().number(n) : String(n));
+  const counted = (key, n, params) => t(key, Object.assign({ count: n, n: fmt(n) }, params || {}));
+  const deityName = (v) => (i18n() ? i18n().deity(v) : v);
+  const speedName = (v) => {
+    const word = i18n() ? i18n().term("speed", v) : v;
+    return word === v ? v.charAt(0).toUpperCase() + v.slice(1) : word;
+  };
+  const dayName = (s) => (i18n() && s.date ? i18n().date(s.date, "long") : s.heading || s.date || "");
 
   function keyOf(pitch) {
     const p = String(pitch || "").trim();
@@ -34,7 +45,7 @@
     title.textContent = b.title || "";
     if (b.master_id) title.setAttribute("href", "/bhajan/" + (Number(b.master_id) || 0));
     else title.removeAttribute("href");
-    slot(row, "meta").textContent = [b.singer_name, b.deity, b.speed].filter(Boolean).join(" · ");
+    slot(row, "meta").textContent = [b.singer_name, b.deity ? deityName(b.deity) : "", b.speed ? speedName(String(b.speed)) : ""].filter(Boolean).join(" · ");
     const key = keyOf(b.scale);
     const keyEl = slot(row, "key");
     keyEl.textContent = key;
@@ -62,14 +73,15 @@
     const card = root.querySelector("#archiveSessionTemplate").content.firstElementChild.cloneNode(true);
     const rowTemplate = root.querySelector("#archiveRowTemplate");
     card.setAttribute("data-date", s.date || "");
-    slot(card, "heading").textContent = s.heading || s.date || "";
+    const day = dayName(s);
+    slot(card, "heading").textContent = day;
     const n = (s.bhajans || []).length;
-    slot(card, "count").textContent = n + (n === 1 ? " bhajan" : " bhajans");
+    slot(card, "count").textContent = counted("js.bank.count", n);
     const audio = s.sessionAudio && s.sessionAudio.audio_url ? s.sessionAudio : null;
     if (audio) {
       const rec = slot(card, "recording");
-      rec.setAttribute("data-title", audio.title || "Session recording");
-      rec.setAttribute("data-singer", s.heading || "");
+      rec.setAttribute("data-title", audio.title || t("js.archive.recording"));
+      rec.setAttribute("data-singer", day);
       rec.setAttribute("data-url", audio.audio_url);
       rec.hidden = false;
     }
@@ -108,8 +120,8 @@
       const left = rest.length - added;
       const more = $("historyLoadMoreContainer");
       if (more) more.hidden = left <= 0;
-      const count = $("historyRemainingCount");
-      if (count) count.textContent = String(left);
+      const text = $("historyMoreText");
+      if (text) text.textContent = t("js.archive.more", { n: fmt(left) });
     }
 
     function filter() {
@@ -141,8 +153,8 @@
       $("archiveNoMatch").hidden = !(filtering && sessions === 0);
       $("archiveClearBtn").hidden = !filtering;
       $("archiveResultsText").textContent = filtering
-        ? bhajans + (bhajans === 1 ? " bhajan" : " bhajans") + " in " + sessions + (sessions === 1 ? " session" : " sessions")
-        : "Newest first";
+        ? counted("js.archive.found", sessions, { bhajans: counted("js.bank.count", bhajans) })
+        : t("js.archive.newest");
     }
 
     let timer = 0;

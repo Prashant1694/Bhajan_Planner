@@ -6,6 +6,7 @@ const { flushActivityBuffer } = require("../middleware/activityTracker");
 const { recordAudit, recentAudit } = require("../services/auditLog");
 const { sendError, serverFailed } = require("../services/errorResponse");
 const { activityDays } = require("../services/activityWords");
+const i18n = require("../services/i18n");
 
 // Online: seen within the last 90 s. Pages send a heartbeat every 60 s and it is written within 5 s, so a 30 s
 // window showed an open page as offline half the time (audit P6.5).
@@ -241,6 +242,7 @@ exports.showMyActivity = async (req, res) => {
       return res.redirect(`/singer/login?redirect=${encodeURIComponent("/my-activity")}${embedParam}`);
     }
 
+    const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
     // The last steps, without the app's own data calls (they are not steps: redesign R3.4).
     const logs = await ActivityLog.findAll({
       where: {
@@ -255,10 +257,10 @@ exports.showMyActivity = async (req, res) => {
       username,
       singer: currentSinger,
       admin: currentAdmin,
-      days: activityDays(logs),
+      days: activityDays(logs, new Date(), tr),
       page: "my-activity",
       // The detail sheet's title (redesign R1.3) and the tab's title.
-      pageTitle: "My activity"
+      pageTitle: tr.t("activity.title")
     });
   } catch (err) {
     serverFailed(req, res, err, "load your activity");

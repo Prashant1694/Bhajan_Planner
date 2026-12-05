@@ -7,6 +7,13 @@
 (function () {
   "use strict";
 
+  // Words: the page's language (window.BPI18n, js.notif.*); a message the server sends is shown as it comes.
+  const tr = (key, params) => (window.BPI18n ? window.BPI18n.t(key, params) : key);
+  const trCount = (key, n) => tr(key, { count: n, n: window.BPI18n ? window.BPI18n.number(n) : String(n) });
+  // A phrase put into HTML is escaped first.
+  const escapeAttr = (text) =>
+    String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
   // ── Safe UUID generator (supports non-secure HTTP / LAN IP contexts) ──
   function generateUUID() {
     if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -157,21 +164,21 @@
       return {
         ok: false,
         reason: "insecure_context",
-        message: "This address cannot send notifications to your phone. Open the app from its usual link."
+        message: tr("js.notif.insecure")
       };
     }
     if (info.needsIosInstall) {
       return {
         ok: false,
         reason: "ios_install_required",
-        message: "On iPhone or iPad, add the app to your home screen first (tap Share, then Add to Home Screen), then turn them on from the app."
+        message: tr("js.notif.iosFirst")
       };
     }
     if (!info.hasApis) {
       return {
         ok: false,
         reason: "unsupported",
-        message: "This browser cannot show notifications from the app."
+        message: tr("js.notif.unsupported")
       };
     }
 
@@ -189,14 +196,14 @@
       return {
         ok: false,
         reason: "permission_denied",
-        message: "Notifications are turned off for this site in your browser's settings. Turn them on there, then try again."
+        message: tr("js.notif.denied")
       };
     }
     if (perm !== "granted") {
       return {
         ok: false,
         reason: "permission_dismissed",
-        message: "Notifications were not allowed."
+        message: tr("js.notif.dismissed")
       };
     }
 
@@ -205,7 +212,7 @@
       return {
         ok: false,
         reason: "vapid_missing",
-        message: "Notifications to phones are not set up yet. Please tell a coordinator."
+        message: tr("js.notif.vapid")
       };
     }
 
@@ -218,7 +225,7 @@
       return {
         ok: false,
         reason: "sw_unavailable",
-        message: "The app is still starting. Reload the page and try again.",
+        message: tr("js.notif.starting"),
         error: swErr
       };
     }
@@ -256,7 +263,7 @@
           return {
             ok: false,
             reason: "subscribe_failed",
-            message: "They could not be turned on. Try again.",
+            message: tr("js.notif.failed"),
             error: retryErr
           };
         }
@@ -266,7 +273,7 @@
       return {
         ok: false,
         reason: "subscribe_failed",
-        message: "They could not be turned on. Try again.",
+        message: tr("js.notif.failed"),
         error: subErr
       };
     }
@@ -310,7 +317,7 @@
       return {
         ok: false,
         reason: syncRes.status === 401 ? "auth_required" : "sync_failed",
-        message: (syncRes.data && syncRes.data.error) || "They could not be turned on. Try again."
+        message: (syncRes.data && syncRes.data.error) || tr("js.notif.failed")
       };
     }
     return { ok: true, subscription: subRes.subscription, data: syncRes.data };
@@ -401,7 +408,7 @@
   function setBadgeCount(count) {
     // The bell's name says the number its badge shows ("Notifications, 2 new"), so what is seen is what is read.
     const shown = count > 99 ? "99+" : String(count);
-    bellButtons.forEach((b) => b.setAttribute("aria-label", count > 0 ? `Notifications, ${shown} new` : "Notifications"));
+    bellButtons.forEach((b) => b.setAttribute("aria-label", count > 0 ? tr("js.notif.bellNew", { n: shown }) : tr("common.notifications")));
     badges.forEach((b) => {
       if (count > 0) {
         b.textContent = shown;
@@ -444,11 +451,11 @@
     const diffHr = Math.floor(diffMs / 3600000);
     const diffDay = Math.floor(diffMs / 86400000);
 
-    if (diffMin < 1) return "Just now";
-    if (diffMin < 60) return diffMin === 1 ? "1 minute ago" : `${diffMin} minutes ago`;
-    if (diffHr < 24) return diffHr === 1 ? "1 hour ago" : `${diffHr} hours ago`;
-    if (diffDay < 7) return diffDay === 1 ? "Yesterday" : `${diffDay} days ago`;
-    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    if (diffMin < 1) return tr("js.notif.justNow");
+    if (diffMin < 60) return trCount("js.notif.minutes", diffMin);
+    if (diffHr < 24) return trCount("js.notif.hours", diffHr);
+    if (diffDay < 7) return diffDay === 1 ? tr("js.notif.yesterday") : trCount("js.notif.days", diffDay);
+    return window.BPI18n ? window.BPI18n.date(date, "dayMonthShort") : date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   }
 
   // ── The sheet's icons ────────────────────────────────────
@@ -552,11 +559,11 @@
     if (isSheet) {
       panelBody.setAttribute("aria-busy", "true");
       panelBody.innerHTML =
-        '<div class="sd-notif-sheet__loading" aria-label="Loading">' +
+        `<div class="sd-notif-sheet__loading" aria-label="${escapeAttr(tr("js.notif.loading"))}">` +
         '<div class="sd-skeleton sd-placeholder__row"></div>'.repeat(3) +
         "</div>";
     } else {
-      panelBody.innerHTML = '<div class="notif-loading">Loading...</div>';
+      panelBody.innerHTML = '<div class="notif-loading">' + escapeAttr(tr("js.notif.loading")) + "</div>";
     }
 
     fetch(`/api/notifications?device_id=${encodeURIComponent(deviceId)}`)
@@ -567,7 +574,7 @@
         if (isSheet) {
           panelBody.setAttribute("aria-busy", "false");
           if (notifications.length === 0) {
-            panelBody.innerHTML = sheetNote("bell", "Nothing new", "Reminders and news from the coordinators show here.");
+            panelBody.innerHTML = sheetNote("bell", escapeAttr(tr("js.notif.nothing")), escapeAttr(tr("js.notif.nothingText")));
             return;
           }
           const list = document.createElement("ul");
@@ -622,10 +629,10 @@
       .catch(() => {
         if (isSheet) {
           panelBody.setAttribute("aria-busy", "false");
-          panelBody.innerHTML = sheetNote("alert", "Could not load your notifications", "Check the connection and try again.");
+          panelBody.innerHTML = sheetNote("alert", escapeAttr(tr("js.notif.loadFailed")), escapeAttr(tr("js.notif.checkConnection")));
           return;
         }
-        panelBody.innerHTML = '<div class="notif-loading">Could not load your notifications.</div>';
+        panelBody.innerHTML = '<div class="notif-loading">' + escapeAttr(tr("js.notif.loadFailed")) + "</div>";
       });
   }
 
@@ -675,8 +682,8 @@
       return;
     }
     if (info.needsIosInstall) {
-      pushBannerText.textContent = "On iPhone, add the app to your home screen first: tap Share, then Add to Home Screen.";
-      pushBannerBtn.textContent = "How";
+      pushBannerText.textContent = tr("js.notif.iosBanner");
+      pushBannerBtn.textContent = tr("js.notif.how");
       pushBannerBtn.disabled = false;
       pushBannerBtn.onclick = () => {
         closePanel();
@@ -694,8 +701,8 @@
       return;
     }
     if (info.permission === "denied") {
-      pushBannerText.textContent = "Notifications are turned off for this site in your browser's settings.";
-      pushBannerBtn.textContent = "Settings";
+      pushBannerText.textContent = tr("js.notif.offInBrowser");
+      pushBannerBtn.textContent = tr("js.notif.settings");
       pushBannerBtn.disabled = false;
       pushBannerBtn.onclick = () => {
         closePanel();
@@ -726,26 +733,26 @@
       }
 
       if (status.subscribed || status.hasSessionSinger) {
-        pushBannerText.textContent = "Get these on your phone too, like a message.";
-        pushBannerBtn.textContent = "Turn on";
+        pushBannerText.textContent = tr("js.notif.pushAsk");
+        pushBannerBtn.textContent = tr("js.notif.turnOn");
         pushBannerBtn.disabled = false;
         pushBannerBtn.onclick = async () => {
           pushBannerBtn.disabled = true;
-          pushBannerBtn.textContent = "Turning on…";
+          pushBannerBtn.textContent = tr("js.notif.turningOn");
           const out = await enableNativePushOneTap();
           if (out.ok) {
-            pushBannerText.textContent = "Done: they come to this phone now.";
-            pushBannerBtn.textContent = "On";
+            pushBannerText.textContent = tr("js.notif.pushDone");
+            pushBannerBtn.textContent = tr("js.notif.on");
             setTimeout(() => pushBanner.classList.remove("show"), 1600);
           } else {
             pushBannerBtn.disabled = false;
-            pushBannerBtn.textContent = "Try again";
-            pushBannerText.textContent = out.message || "They could not be turned on.";
+            pushBannerBtn.textContent = tr("js.notif.tryAgain");
+            pushBannerText.textContent = out.message || tr("js.notif.notOn");
           }
         };
       } else {
-        pushBannerText.textContent = "Get these on your phone too: choose your name in the settings.";
-        pushBannerBtn.textContent = "Set up";
+        pushBannerText.textContent = tr("js.notif.pushSetUp");
+        pushBannerBtn.textContent = tr("js.notif.setUp");
         pushBannerBtn.disabled = false;
         pushBannerBtn.onclick = () => {
           closePanel();
@@ -864,7 +871,7 @@
 
     if (!promptOverlay || !singerSelect || !enableBtn || !dismissBtn) return;
 
-    const ENABLE_LABEL = "Turn on reminders";
+    const ENABLE_LABEL = tr("js.rem.enable");
     // In the app shell the prompt is a sheet (<dialog>, views/partials/shell-prompts.ejs); on the other pages it is
     // the old overlay (partials/notification-bell.ejs). Both keep the same ids.
     const isSheet = promptOverlay.tagName === "DIALOG";
@@ -911,7 +918,7 @@
         const hidden = pinInput.type === "password";
         pinInput.type = hidden ? "text" : "password";
         // The sheet's button says what it does; the old one is an eye icon.
-        if (isSheet) pinToggleBtn.textContent = hidden ? "Hide" : "Show";
+        if (isSheet) pinToggleBtn.textContent = hidden ? tr("common.hide") : tr("common.show");
       });
     }
 
@@ -930,7 +937,7 @@
             if (list.length === 0) return;
 
             list.sort((a, b) => a.name.localeCompare(b.name));
-            singerSelect.innerHTML = '<option value="">Choose your name</option>';
+            singerSelect.innerHTML = '<option value="">' + escapeAttr(tr("common.chooseName")) + "</option>";
             list.forEach((s) => {
               const opt = document.createElement("option");
               opt.value = s.id;
@@ -983,13 +990,13 @@
       const name = option ? option.textContent : "";
       if (pinSection) pinSection.style.display = "block";
       if (pinNotice) pinNotice.classList.add("existing");
-      if (pinLabel) pinLabel.textContent = `PIN for ${name}`;
-      if (pinDesc) pinDesc.textContent = `Type the 4-digit PIN for ${name} to get reminders on this device.`;
-      if (pinReminder) {
-        pinReminder.innerHTML =
-          '<strong>No PIN yet?</strong> Ask a coordinator for a setup code, then create your PIN on the <a href="/singer/login">sign-in page</a>. <strong>Forgot it?</strong> A coordinator can reset it.';
+      if (pinLabel) pinLabel.textContent = tr("js.notif.pinFor", { name });
+      if (pinDesc) pinDesc.textContent = tr("js.notif.pinForText", { name });
+      if (pinReminder && window.BPI18n) {
+        // The phrase with its link (escaped by the translator; the link is the app's own sign-in page).
+        pinReminder.innerHTML = window.BPI18n.rich("js.notif.pinHelp", {}, { signin: "/singer/login" });
       }
-      if (pinHelp) pinHelp.textContent = "4 numbers";
+      if (pinHelp) pinHelp.textContent = tr("js.notif.fourNumbers");
       enableBtn.disabled = !pinInput || pinInput.value.length !== 4;
     });
 
@@ -1020,7 +1027,7 @@
       if (!singerId || pin.length !== 4) return;
 
       enableBtn.disabled = true;
-      enableBtn.textContent = "Checking your PIN…";
+      enableBtn.textContent = tr("js.notif.checkingPin");
 
       // Request OS notification permission immediately inside click gesture BEFORE any network awaits
       let subscription = null;
@@ -1055,14 +1062,9 @@
           if (pinError) {
             if (loginData.needsSetupCode) {
               // No PIN yet: it is created on the sign-in page with a coordinator's setup code.
-              pinError.textContent = "This name has no PIN yet. Ask a coordinator for a setup code, then create your PIN on the ";
-              const link = document.createElement("a");
-              link.href = "/singer/login";
-              link.textContent = "sign-in page";
-              pinError.appendChild(link);
-              pinError.appendChild(document.createTextNode("."));
+              pinError.innerHTML = window.BPI18n ? window.BPI18n.rich("js.rem.noPin", {}, { signin: "/singer/login" }) : "";
             } else {
-              pinError.textContent = loginData.error || "That PIN did not work. Try again.";
+              pinError.textContent = loginData.error || tr("js.notif.pinWrong");
             }
             showPinError(true);
           }
@@ -1093,7 +1095,7 @@
           enableBtn.disabled = false;
           enableBtn.textContent = ENABLE_LABEL;
           if (pinError) {
-            pinError.textContent = data.error || "Reminders could not be turned on. Try again.";
+            pinError.textContent = data.error || tr("js.rem.onFailed");
             showPinError(true);
           }
           markPinInvalid();
@@ -1102,7 +1104,7 @@
         enableBtn.disabled = false;
         enableBtn.textContent = ENABLE_LABEL;
         if (pinError) {
-          pinError.textContent = "Could not reach the server. Check the connection and try again.";
+          pinError.textContent = tr("js.notif.noServer");
           showPinError(true);
         }
       }

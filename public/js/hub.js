@@ -4,11 +4,14 @@
    - The history: play a bhajan's recording from where it starts (the session player).
    - Settings sheets: the usual pitch, the PIN, switching singer (admins); signing out forgets this phone's names.
    - "Show all" opens the rest of a long list.
+   Words: the page's language (window.BPI18n, js.hub.*); a message the server sends is shown as it comes.
    window.BPHub.init(root) runs when the page is set up (script.js's initPageEnhancements). */
 (function () {
   "use strict";
 
   if (window.BPHub) return;
+
+  const t = (key, params) => (window.BPI18n ? window.BPI18n.t(key, params) : key);
 
   const toast = (message) => {
     if (window.BPUI && typeof window.BPUI.toast === "function") window.BPUI.toast(message);
@@ -84,11 +87,11 @@
         el.classList.toggle("is-away", isAway);
         el.setAttribute("aria-pressed", isAway ? "true" : "false");
         const state = el.querySelector(".sd-hub__thursday-state");
-        if (state) state.textContent = isAway ? "Away" : "Coming";
+        if (state) state.textContent = isAway ? t("js.hub.away") : t("js.hub.coming");
       });
-      if (status) status.textContent = "Saved: the coordinators can see it.";
+      if (status) status.textContent = t("js.hub.awaySaved");
     } catch (err) {
-      if (status) status.textContent = (err && err.message) || "Not saved. Try again.";
+      if (status) status.textContent = (err && err.message) || t("js.bhajan.notSaved");
     } finally {
       btn.disabled = false;
     }
@@ -116,22 +119,22 @@
       });
       if (!res.ok) throw new Error(res.data.error || "");
       closeSheet(root.querySelector("#hubSongbookSheet"));
-      toast("Your pitch and notes are saved");
+      toast(t("js.bhajan.pitchSaved"));
       refresh();
     } catch (err) {
-      toast((err && err.message) || "Not saved. Try again.");
+      toast((err && err.message) || t("js.bhajan.notSaved"));
     } finally {
       btn.disabled = false;
     }
   }
 
   async function takeOut(root, btn) {
-    const title = btn.getAttribute("data-title") || "this bhajan";
+    const title = btn.getAttribute("data-title") || t("js.hub.thisBhajan");
     const more = closeRow(btn);
     const ok =
       window.BPUI && typeof window.BPUI.confirm === "function"
-        ? await window.BPUI.confirm({ title: "Take it out of your repertoire?", message: "“" + title + "”, with your pitch and notes for it.", confirmText: "Take it out", isDestructive: true })
-        : window.confirm("Take “" + title + "” out of your repertoire?");
+        ? await window.BPUI.confirm({ title: t("js.bhajan.takeOutTitle"), message: t("js.hub.takeOutText", { title }), confirmText: t("js.bhajan.takeOut"), isDestructive: true })
+        : window.confirm(t("js.hub.takeOutAsk", { title }));
     if (!ok) {
       if (more) more.focus();
       return;
@@ -143,10 +146,10 @@
       if (row) row.remove();
       const count = root.querySelector("#hubRepertoireCount");
       if (count) count.textContent = String(Math.max(0, (Number(count.textContent) || 1) - 1));
-      toast("Taken out of your repertoire");
+      toast(t("js.bank.takenOut"));
       if (window.AppShell && typeof window.AppShell.markStale === "function") window.AppShell.markStale(["bank"]);
     } catch (err) {
-      toast((err && err.message) || "It is still in your repertoire. Try again.");
+      toast((err && err.message) || t("js.bhajan.stillIn"));
     }
   }
 
@@ -162,13 +165,13 @@
       if (!res.ok) throw new Error(res.data.error || "");
       const scale = res.data.preferred_scale || "";
       const shown = root.querySelector("#displayPreferredScale");
-      if (shown) shown.textContent = scale || "not set";
+      if (shown) shown.textContent = scale || t("js.hub.notSet");
       const meta = root.querySelector("#hubScaleMeta");
-      if (meta) meta.textContent = scale ? scale + ", filled in when you mark" : "Not set";
+      if (meta) meta.textContent = scale ? t("js.hub.pitchMeta", { key: scale }) : t("js.hub.pitchNotSet");
       closeSheet(root.querySelector("#hubScaleSheet"));
-      toast(scale ? "Your usual pitch is " + scale : "Your usual pitch is cleared");
+      toast(scale ? t("js.hub.usualIs", { scale }) : t("js.hub.usualCleared"));
     } catch (err) {
-      say(alert, (err && err.message) || "Not saved. Try again.");
+      say(alert, (err && err.message) || t("js.bhajan.notSaved"));
     } finally {
       btn.disabled = false;
     }
@@ -182,19 +185,19 @@
     const next = root.querySelector("#newPin").value.trim();
     say(alert, "");
     if (!/^\d{4}$/.test(next)) {
-      say(alert, "The new PIN is 4 numbers.");
+      say(alert, t("js.hub.pin4"));
       return;
     }
     btn.disabled = true;
     try {
       const res = await postJson("/api/singer/change-pin", { current_pin: now, new_pin: next });
       if (!res.ok) throw new Error(res.data.error || "");
-      say(alert, res.data.message || "Your PIN is changed.", true);
+      say(alert, res.data.message || t("js.hub.pinChanged"), true);
       root.querySelector("#currentPin").value = "";
       root.querySelector("#newPin").value = "";
       setTimeout(() => closeSheet(root.querySelector("#hubPinSheet")), 1200);
     } catch (err) {
-      say(alert, (err && err.message) || "Your PIN did not change. Try again.");
+      say(alert, (err && err.message) || t("js.hub.pinNotChanged"));
     } finally {
       btn.disabled = false;
     }
@@ -213,14 +216,14 @@
         save_permanent: root.querySelector("#adminSwitchSavePermanent").checked
       });
       if (!res.ok) throw new Error(res.data.error || "");
-      say(alert, res.data.message || "Switched.", true);
+      say(alert, res.data.message || t("js.hub.switched"), true);
       setTimeout(() => {
         closeSheet(root.querySelector("#hubSwitchSheet"));
         if (window.AppShell && res.data.singer && typeof window.AppShell.onAuthChange === "function") window.AppShell.onAuthChange(res.data.singer);
         refresh();
       }, 450);
     } catch (err) {
-      say(alert, (err && err.message) || "Not switched. Try again.");
+      say(alert, (err && err.message) || t("js.hub.notSwitched"));
       btn.disabled = false;
     }
   }

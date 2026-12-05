@@ -6,6 +6,26 @@
 (function (window) {
   "use strict";
 
+  // Words: the page's language (window.BPI18n, js.audio.*); a bhajan's title or a singer's name is shown as it comes.
+  function tr(key, params) {
+    return window.BPI18n ? window.BPI18n.t(key, params) : key;
+  }
+  // A phrase put into the markup is escaped first.
+  function attr(key) {
+    return String(tr(key)).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function deityName(name) {
+    return window.BPI18n && window.BPI18n.deity ? window.BPI18n.deity(name) : name;
+  }
+  // "2026-11-26" in the page's language; any other text as it comes.
+  function dayWords(value) {
+    var text = String(value || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !window.BPI18n) return text;
+    return window.BPI18n.date(new Date(text + "T00:00:00"), "long");
+  }
+
   // The bar's height, for pages shown outside the app shell (in the shell the bar lives in the player sheet: R1.1).
   function reserveBarSpace() {
     var bar = document.getElementById("stickySessionAudioBar");
@@ -107,12 +127,12 @@
     bar.id = "stickySessionAudioBar";
     bar.className = "sticky-audio-bar";
     bar.setAttribute("role", "region");
-    bar.setAttribute("aria-label", "Session Audio Player");
+    bar.setAttribute("aria-label", tr("js.audio.region"));
 
     bar.innerHTML = [
       '<div class="audio-scrubber-wrap">',
       '  <span class="audio-time-label" id="stickyAudioCurrent">00:00</span>',
-      '  <input type="range" class="audio-progress-slider" id="stickyAudioSlider" min="0" max="100" value="0" aria-label="Audio scrubber">',
+      `  <input type="range" class="audio-progress-slider" id="stickyAudioSlider" min="0" max="100" value="0" aria-label="${attr("js.audio.position")}">`,
       '  <span class="audio-time-label" id="stickyAudioDuration">00:00</span>',
       "</div>",
       '<div class="audio-controls-row">',
@@ -121,15 +141,15 @@
       '      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
       "    </div>",
       '    <div class="audio-track-details">',
-      '      <h4 class="audio-track-title" id="stickyAudioTitle">Session Recording</h4>',
-      '      <p class="audio-track-meta" id="stickyAudioMeta">Full Devotional Session</p>',
+      `      <h4 class="audio-track-title" id="stickyAudioTitle">${attr("common.player.session")}</h4>`,
+      `      <p class="audio-track-meta" id="stickyAudioMeta">${attr("js.audio.whole")}</p>`,
       "    </div>",
       "  </div>",
       '  <div class="audio-center-buttons">',
-      '    <button type="button" class="audio-ctrl-btn" data-sap="back" title="Rewind 10 seconds" aria-label="Rewind 10 seconds">',
+      `    <button type="button" class="audio-ctrl-btn" data-sap="back" title="${attr("js.audio.back")}" aria-label="${attr("js.audio.back")}">`,
       '      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
       "    </button>",
-      '    <button type="button" class="audio-play-pause-btn" id="stickyAudioPlayBtn" data-sap="toggle" title="Play / Pause" aria-label="Play or pause recording">',
+      `    <button type="button" class="audio-play-pause-btn" id="stickyAudioPlayBtn" data-sap="toggle" title="${attr("js.audio.playPause")}" aria-label="${attr("js.audio.playPause")}">`,
       '      <span id="stickyPlayIcon">',
       '        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>',
       "      </span>",
@@ -137,21 +157,21 @@
       '        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>',
       "      </span>",
       "    </button>",
-      '    <button type="button" class="audio-ctrl-btn" data-sap="forward" title="Forward 10 seconds" aria-label="Forward 10 seconds">',
+      `    <button type="button" class="audio-ctrl-btn" data-sap="forward" title="${attr("js.audio.forward")}" aria-label="${attr("js.audio.forward")}">`,
       '      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
       "    </button>",
       "  </div>",
       '  <div class="audio-secondary-actions">',
-      '    <button type="button" class="audio-markers-btn" id="stickyMarkersBtn" data-sap="markers" title="Jump to bhajan" aria-label="Jump to bhajan" aria-haspopup="dialog">',
+      `    <button type="button" class="audio-markers-btn" id="stickyMarkersBtn" data-sap="markers" title="${attr("js.audio.jump")}" aria-label="${attr("js.audio.jump")}" aria-haspopup="dialog">`,
       '      <svg class="marker-btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h7"/></svg>',
-      '      <span id="stickyMarkersBtnText" class="marker-btn-text">Jump to Bhajan...</span>',
+      `      <span id="stickyMarkersBtnText" class="marker-btn-text">${attr("js.audio.jumpMore")}</span>`,
       '      <svg class="marker-btn-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>',
       "    </button>",
       '    <select class="audio-markers-select" id="stickyMarkersSelect" style="display:none;" aria-hidden="true">',
-      '      <option value="0">Jump to Bhajan...</option>',
+      `      <option value="0">${attr("js.audio.jumpMore")}</option>`,
       "    </select>",
-      '    <button type="button" class="audio-speed-btn" id="stickySpeedBtn" data-sap="speed" title="Playback speed">1x</button>',
-      '    <button type="button" class="audio-close-bar-btn" title="Dismiss player" aria-label="Close player">&times;</button>',
+      `    <button type="button" class="audio-speed-btn" id="stickySpeedBtn" data-sap="speed" title="${attr("js.audio.speed")}">1x</button>`,
+      `    <button type="button" class="audio-close-bar-btn" title="${attr("js.audio.close")}" aria-label="${attr("js.audio.close")}">&times;</button>`,
       "  </div>",
       "</div>"
     ].join("\n");
@@ -271,25 +291,25 @@
     modal.innerHTML = [
       '<div class="audio-markers-backdrop" data-sap="markers-close"></div>',
       '<div class="audio-markers-sheet">',
-      '  <div class="audio-markers-drag-handle" data-sap="markers-close" aria-label="Close sheet"></div>',
+      `  <div class="audio-markers-drag-handle" data-sap="markers-close" aria-label="${attr("common.close")}"></div>`,
       '  <div class="audio-markers-header">',
       '    <div class="audio-markers-title-wrap">',
       '      <div class="audio-markers-icon-pill">',
       '        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
       "      </div>",
       "      <div>",
-      '        <h3 id="audioMarkersTitle" class="audio-markers-heading">Jump to Bhajan</h3>',
-      '        <p class="audio-markers-subheading">Tap any recorded bhajan in the sequence</p>',
+      `        <h3 id="audioMarkersTitle" class="audio-markers-heading">${attr("js.audio.jump")}</h3>`,
+      `        <p class="audio-markers-subheading">${attr("js.audio.sheetLead")}</p>`,
       "      </div>",
       "    </div>",
-      '    <button type="button" class="audio-markers-close-btn" data-sap="markers-close" aria-label="Close menu">&times;</button>',
+      `    <button type="button" class="audio-markers-close-btn" data-sap="markers-close" aria-label="${attr("common.close")}">&times;</button>`,
       "  </div>",
       '  <div class="audio-markers-search-wrap">',
       '    <svg class="markers-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
-      '    <input type="text" id="audioMarkersSearchInput" class="audio-markers-search-input" placeholder="Search bhajan or singer..." autocomplete="off">',
+      `    <input type="text" id="audioMarkersSearchInput" class="audio-markers-search-input" placeholder="${attr("js.audio.search")}" autocomplete="off">`,
       "  </div>",
       '  <div class="audio-markers-list" id="audioMarkersList">',
-      '    <div class="markers-empty-state">No recorded timestamps available.</div>',
+      `    <div class="markers-empty-state">${attr("js.audio.noStarts")}</div>`,
       "  </div>",
       "</div>"
     ].join("\n");
@@ -330,15 +350,14 @@
     var btnEl = document.getElementById("stickyMarkersBtn");
 
     if (selectEl) {
-      selectEl.innerHTML = '<option value="0">Jump to Bhajan...</option>';
+      selectEl.innerHTML = `<option value="0">${attr("js.audio.jumpMore")}</option>`;
     }
 
     if (!timestamps || timestamps.length === 0) {
       if (btnEl) btnEl.style.display = "none";
       if (selectEl) selectEl.style.display = "none";
       if (listEl) {
-        listEl.innerHTML =
-          '<div class="markers-empty-state">No recorded bhajan markers for this session.</div>';
+        listEl.innerHTML = `<div class="markers-empty-state">${attr("js.audio.noStarts")}</div>`;
       }
       return;
     }
@@ -362,7 +381,7 @@
         deityLower === "aarthi" ||
         titleLower.indexOf("aarti") !== -1 ||
         titleLower.indexOf("aarthi") !== -1;
-      var indexChipText = isAarti ? "Aarthi" : "#" + (idx + 1);
+      var indexChipText = isAarti ? tr("js.audio.aarti") : "#" + (idx + 1);
 
       // Built with DOM calls: a title, singer or deity is text, never markup or script (audit P2.3).
       var seconds = Number(t.start_seconds) || 0;
@@ -382,7 +401,7 @@
       info.appendChild(el("div", "marker-title", t.bhajan_title || ""));
       var sub = el("div", "marker-sub");
       sub.appendChild(el("span", "marker-singer", t.singer_name || ""));
-      if (t.deity) sub.appendChild(el("span", "marker-deity-pill" + (isAarti ? " marker-pill-aarti" : ""), t.deity));
+      if (t.deity) sub.appendChild(el("span", "marker-deity-pill" + (isAarti ? " marker-pill-aarti" : ""), deityName(t.deity)));
       info.appendChild(sub);
       item.appendChild(info);
       var action = el("div", "marker-action-wrap");
@@ -416,11 +435,9 @@
 
     var titleEl = document.getElementById("stickyAudioTitle");
     var metaEl = document.getElementById("stickyAudioMeta");
-    if (titleEl) titleEl.textContent = data.title || "Session Recording";
+    if (titleEl) titleEl.textContent = data.title || tr("common.player.session");
     if (metaEl) {
-      metaEl.textContent = data.session_date
-        ? "Satsang \u2013 " + data.session_date
-        : "Devotional Session";
+      metaEl.textContent = data.session_date ? tr("js.audio.sessionOn", { date: dayWords(data.session_date) }) : tr("js.audio.whole");
     }
 
     populateMarkersDropdown(currentTimestamps);
@@ -669,7 +686,7 @@
           var el = document.createElement("div");
           el.id = "audioMarkersNoMatch";
           el.className = "markers-empty-state";
-          el.textContent = "No bhajans matching search query";
+          el.textContent = tr("js.audio.noMatch");
           listEl.appendChild(el);
         } else if (noMatchEl) {
           noMatchEl.style.display = "block";

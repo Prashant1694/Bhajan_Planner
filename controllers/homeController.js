@@ -212,5 +212,6 @@ exports.home = async (req, res) => {
 // public/images/swami/credits.json) and of the fonts.
 exports.about = (req, res) => {
   const { CREDITS } = require("../services/photoCredits");
-  res.render("about", { pageTitle: "About Bhajan Planner", photos: CREDITS.photos, pageCSS: null });
+  const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
+  res.render("about", { pageTitle: tr.t("hub.set.about"), photos: CREDITS.photos, pageCSS: null });
 };

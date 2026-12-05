@@ -5,33 +5,34 @@
   const SHOWN = 12;
   const list = locals.sessions || [];
   const fmt = (n) => Number(n || 0).toLocaleString("en-IN");
+  const counted = (key, n) => t(key, { count: n, n: fmt(n) });
 %>
 <div class="sd-chrome sd-page sd-archive" data-archive-root data-shown="<%= SHOWN %>" data-testid="archives-page">
   <header class="sd-archive__head">
-    <h1 class="sd-title-2">Archives</h1>
-    <p class="sd-meta"><%= fmt(list.length) %> sessions · <%= fmt(totalBhajans) %> bhajans sung</p>
+    <h1 class="sd-title-2"><%= t("common.nav.archives") %></h1>
+    <p class="sd-meta"><%= counted("js.archive.sessions", list.length) %> · <%= counted("archive.sung", totalBhajans) %></p>
   </header>
 
   <% if (!list.length) { %>
   <div class="sd-card sd-empty">
     <span class="sd-empty__icon"><%- icon("archive") %></span>
-    <p class="sd-subheading">No past sessions yet</p>
-    <p class="sd-meta">Each Thursday's lineup comes here once it is sung.</p>
+    <p class="sd-subheading"><%= t("archive.empty.title") %></p>
+    <p class="sd-meta"><%= t("archive.empty.text") %></p>
   </div>
   <% } else { %>
   <div class="sd-archive__tools no-print">
     <div class="sd-search sd-archive__search" role="search">
       <%- icon("search") %>
-      <label for="archiveSearchInput" class="sd-visually-hidden">Search the past sessions</label>
-      <input type="search" id="archiveSearchInput" data-testid="archive-search" placeholder="Bhajan or singer" value="<%= locals.initialSearch || '' %>" autocomplete="off" enterkeyhint="search">
+      <label for="archiveSearchInput" class="sd-visually-hidden"><%= t("archive.searchLabel") %></label>
+      <input type="search" id="archiveSearchInput" data-testid="archive-search" placeholder="<%= t('archive.searchPlaceholder') %>" value="<%= locals.initialSearch || '' %>" autocomplete="off" enterkeyhint="search">
     </div>
     <div class="sd-archive__date">
-      <label for="historyDateFilter" class="sd-visually-hidden">Session date</label>
+      <label for="historyDateFilter" class="sd-visually-hidden"><%= t("archive.date") %></label>
       <input type="date" class="sd-input" id="historyDateFilter" value="<%= locals.initialDate || '' %>">
     </div>
-    <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" id="archiveClearBtn" data-action="archive-reset" hidden><%- icon("refresh", { size: 18 }) %>Clear</button>
+    <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" id="archiveClearBtn" data-action="archive-reset" hidden><%- icon("refresh", { size: 18 }) %><%= t("archive.clear") %></button>
   </div>
-  <p class="sd-meta sd-archive__count" id="archiveResultsText" aria-live="polite">Newest first</p>
+  <p class="sd-meta sd-archive__count" id="archiveResultsText" aria-live="polite"><%= t("js.archive.newest") %></p>
 
   <div class="sd-archive__list" id="archiveSessionsList">
     <% list.slice(0, SHOWN).forEach((session) => { %><%- include("partials/archive-session", { session }) %><% }) %>
@@ -39,14 +40,14 @@
 
   <div class="sd-card sd-empty" id="archiveNoMatch" hidden>
     <span class="sd-empty__icon"><%- icon("search") %></span>
-    <p class="sd-subheading">Nothing found</p>
-    <p class="sd-meta">Try another name or title, or another date.</p>
-    <button type="button" class="sd-btn sd-btn--sm" data-action="archive-reset">Clear</button>
+    <p class="sd-subheading"><%= t("archive.none.title") %></p>
+    <p class="sd-meta"><%= t("archive.none.text") %></p>
+    <button type="button" class="sd-btn sd-btn--sm" data-action="archive-reset"><%= t("archive.clear") %></button>
   </div>
 
   <% if (list.length > SHOWN) { %>
   <div class="sd-archive__more no-print" id="historyLoadMoreContainer">
-    <button type="button" class="sd-btn sd-btn--sm" id="historyLoadMoreBtn" data-action="archive-more"><span>Show older sessions (<span id="historyRemainingCount"><%= fmt(list.length - SHOWN) %></span> left)</span></button>
+    <button type="button" class="sd-btn sd-btn--sm" id="historyLoadMoreBtn" data-action="archive-more"><span id="historyMoreText"><%= t("js.archive.more", { n: fmt(list.length - SHOWN) }) %></span></button>
   </div>
   <% } %>
 
@@ -56,9 +57,9 @@
   <script id="remainingSessionsData" type="application/json"><%- safeJson(list.slice(SHOWN)) %></script>
   <% } %>
 </div>
-<script src="/js/archives.js?v=1"></script>
+<script src="/js/archives.js?v=2"></script>
 
 <% if (!locals.isShellFragment) { %>
 <link rel="stylesheet" href="/css/session-audio.css?v=6.6">
-<script src="/js/session-audio-player.js?v=6.8"></script>
+<script src="/js/session-audio-player.js?v=6.9"></script>
 <% } %>

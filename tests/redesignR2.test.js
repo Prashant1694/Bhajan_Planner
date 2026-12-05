@@ -774,7 +774,8 @@ test("The app's copyright: the About page names its creators and SSSSO Gandhinag
   const section = page.slice(at, page.indexOf("</section>", at));
   assert.match(section, /<h2 class="sd-heading" id="aboutMadeTitle">Who made it<\/h2>/);
   assert.match(section, /Created and managed by Prashant Bhatt and Soham Bhatt, and given to the Sri Sathya Sai Seva Organisation,\s+Gandhinagar, for its seva\./);
-  assert.match(section, /&copy; 2025&ndash;2026 Prashant Bhatt and Soham Bhatt\. All rights reserved\./);
+  // The words come from the language files now (raw © and –; once they were &copy; and &ndash;).
+  assert.match(section, /(?:&copy;|©) 2025(?:&ndash;|–)2026 Prashant Bhatt and Soham Bhatt\. All rights reserved\./);
   assert.doesNotMatch(section, /\son[a-z]+=|\sstyle="/);
 
   const root = path.join(__dirname, "..");

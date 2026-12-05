@@ -35,7 +35,18 @@ const VIEWS = [
   "views/partials/bank-card.ejs",
   "views/bhajan-details.ejs",
   "views/partials/bhajan-mala.ejs",
-  "views/partials/sd-tanpura.ejs"
+  "views/partials/sd-tanpura.ejs",
+  // L4: My Hub, Archives, Bulletins (reading), reports, activity, notification settings, About, password help
+  "views/singer-hub.ejs",
+  "views/database.ejs",
+  "views/partials/archive-session.ejs",
+  "views/partials/archive-row.ejs",
+  "views/bulletins.ejs",
+  "views/bulletin-detail.ejs",
+  "views/my-activity.ejs",
+  "views/user-reports.ejs",
+  "views/notification-settings.ejs",
+  "views/about.ejs"
 ];
 const SCRIPTS = [
   // L1
@@ -53,14 +64,22 @@ const SCRIPTS = [
   // L3
   "public/js/songbook.js",
   "public/js/bhajan-page.js",
-  "public/js/ui/tanpura-player.js"
+  "public/js/ui/tanpura-player.js",
+  // L4
+  "public/js/hub.js",
+  "public/js/archives.js",
+  "public/js/my-reports.js",
+  "public/js/reminders.js",
+  "public/js/notifications.js",
+  "public/js/session-audio-player.js",
+  "public/js/live-stream-player.js"
 ];
 // Static pages: every visible word is there in all three languages (data-l), or is a name.
 const STATIC = ["public/offline.html", "public/launch.html"];
 
 // Words that stay as they are in every language: the app's and the organisation's names, signs, the setup code's
 // shape (XXXX-XXXX), a file kind (PDF).
-const KEPT = [/^Bhajan Planner$/, /^PDF$/, /^SSSSO Gandhinagar$/, /^SSSSO$/, /^Bhajan DEV$/, /^DEV$/, /^X{4}-X{4}$/, /^REP-X{4}$/, /^YouTube$/];
+const KEPT = [/^Bhajan Planner$/, /^PDF$/, /^SSSSO Gandhinagar$/, /^SSSSO$/, /^Bhajan DEV$/, /^DEV$/, /^X{4}-X{4}$/, /^REP-(X{4}|0{4})$/, /^YouTube$/];
 
 const kept = (text) => KEPT.some((re) => re.test(text));
 const english = (text) => /[A-Za-z]{2,}/.test(text) && !kept(text);
@@ -101,7 +120,7 @@ function scriptWords(source) {
     for (const m of line.matchAll(/(["'`])((?:\\.|(?!\1).)*?)\1/g)) {
       const s = m[2].replace(/\$\{[^}]*\}/g, " ").replace(/<[^>]+>/g, " ").trim();
       // A key, a selector, a class, an attribute name, an address: not words.
-      if (/^[a-z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/.test(s)) continue;
+      if (/^[a-z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+\.?$/.test(s)) continue;
       if (!/[A-Za-z]{2,}[^A-Za-z]+[A-Za-z]{2,}/.test(s) && !/^[A-Z][a-z]+$/.test(s)) continue;
       if (/^[a-z0-9_.:#\[\]=*>+~ ,()"'$/-]+$/.test(s) && !/ [a-z]{3,} [a-z]{3,}/.test(s)) continue;
       if (english(s)) words.push(`${i + 1}: ${s}`);

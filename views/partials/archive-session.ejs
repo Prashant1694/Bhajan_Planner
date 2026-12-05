@@ -5,16 +5,18 @@
   const s = session || null;
   const audio = s && s.sessionAudio && s.sessionAudio.audio_url ? s.sessionAudio : null;
   const n = s ? s.bhajans.length : 0;
+  // The day in the page's language ("Thursday 26 November 2026"); the stored heading is English.
+  const heading = s ? i18n.date(s.date, "long") : "";
 %>
 <section class="sd-card sd-archive__session history-session"<% if (s) { %> data-date="<%= s.date %>"<% } %>>
   <header class="sd-archive__session-head">
     <div class="sd-archive__session-text">
-      <h2 class="sd-subheading" data-slot="heading"><%= s ? s.heading : "" %></h2>
-      <p class="sd-caption" data-slot="count"><%= s ? `${n} bhajan${n === 1 ? "" : "s"}` : "" %></p>
+      <h2 class="sd-subheading" data-slot="heading"><%= heading %></h2>
+      <p class="sd-caption" data-slot="count"><%= s ? t("js.bank.count", { count: n, n }) : "" %></p>
     </div>
     <div class="sd-archive__session-actions">
-      <button type="button" class="sd-btn sd-btn--sm" data-slot="recording" data-action="archive-play" data-start="0"<% if (audio) { %> data-title="<%= audio.title || 'Session recording' %>" data-singer="<%= s.heading %>" data-url="<%= audio.audio_url %>"<% } %><%= audio ? "" : " hidden" %>><%- icon("play", { size: 16 }) %>Recording</button>
-      <a class="sd-btn sd-btn--sm sd-btn--ghost" data-slot="plan"<% if (s) { %> href="/plan-view?session_date=<%= s.date %>"<% } %>>Lineup</a>
+      <button type="button" class="sd-btn sd-btn--sm" data-slot="recording" data-action="archive-play" data-start="0"<% if (audio) { %> data-title="<%= audio.title || t('js.archive.recording') %>" data-singer="<%= heading %>" data-url="<%= audio.audio_url %>"<% } %><%= audio ? "" : " hidden" %>><%- icon("play", { size: 16 }) %><%= t("archive.recording") %></button>
+      <a class="sd-btn sd-btn--sm sd-btn--ghost" data-slot="plan"<% if (s) { %> href="/plan-view?session_date=<%= s.date %>"<% } %>><%= t("archive.lineup") %></a>
     </div>
   </header>
   <ol class="sd-list sd-archive__bhajans" data-slot="rows">

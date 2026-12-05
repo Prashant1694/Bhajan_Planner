@@ -327,8 +327,9 @@ test("Singer Hub & key routes: /singer/hub renders general reports safely withou
   assert.strictEqual(hubRes.status, 200);
   assert.ok(hubRes.text.includes(submitRes.body.ticket_code));
   assert.ok(hubRes.text.includes("Hub Test Missing Bhajan &amp; Bug") || hubRes.text.includes("Hub Test Missing Bhajan & Bug"));
-  assert.ok(hubRes.text.includes("Missing Bhajan"));
-  assert.ok(hubRes.text.includes("App Bug"));
+  // The categories in the words of the reports page (one set for My Hub, the reports page and a bhajan's page).
+  assert.ok(hubRes.text.includes("A missing bhajan"));
+  assert.ok(hubRes.text.includes("Something broken"));
   assert.ok(hubRes.text.includes("General / App"));
 
   const [homeRes, bankRes] = await Promise.all([

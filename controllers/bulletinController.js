@@ -7,6 +7,7 @@ const Bulletin = require("../models/Bulletin");
 const notificationService = require("../services/notificationService");
 const { Sequelize } = require("sequelize");
 const { sendError, serverFailed } = require("../services/errorResponse");
+const i18n = require("../services/i18n");
 
 // ── Sanitize content to prevent XSS ──────────────────────────
 function sanitizeHtml(str) {
@@ -53,7 +54,7 @@ exports.listBulletins = async (req, res) => {
       bulletins,
       CATEGORY_INFO,
       formatContent,
-      pageTitle: "Bulletins"
+      pageTitle: (res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE)).t("common.nav.bulletins")
     });
   } catch (error) {
     serverFailed(req, res, error, "load the bulletins");

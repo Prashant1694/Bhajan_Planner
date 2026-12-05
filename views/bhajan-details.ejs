@@ -271,7 +271,7 @@
         <fieldset class="sd-bhajan-report__cats">
           <legend class="sd-field__label"><%= t("bhajan.reportForm.what") %></legend>
           <% ["lyrics", "scale", "raga", "deity", "tempo", "sheet", "spelling", "other"].forEach((value, i) => { %>
-          <label class="sd-bhajan-report__cat"><input type="checkbox" name="reportCat" value="<%= value %>"<%= i === 0 ? " checked" : "" %>><span><%= t("bhajan.reportForm.cat." + value) %></span></label>
+          <label class="sd-bhajan-report__cat"><input type="checkbox" name="reportCat" value="<%= value %>"<%= i === 0 ? " checked" : "" %>><span><%= t("js.reports.cat." + value) %></span></label>
           <% }) %>
         </fieldset>
         <div class="sd-field">

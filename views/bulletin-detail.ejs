@@ -3,22 +3,23 @@
   // date and words (escaped, with their line breaks: formatContent).
   const info = CATEGORY_INFO[bulletin.category] || CATEGORY_INFO.announcement;
   const isNew = bulletin.published_at && Date.now() - new Date(bulletin.published_at).getTime() < 5 * 24 * 60 * 60 * 1000;
+  const label = i18n.has("common.bulletin.category." + bulletin.category) ? t("common.bulletin.category." + bulletin.category) : info.label;
 %>
 <article class="sd-chrome sd-page sd-news sd-news--one" data-testid="bulletin-page">
   <header class="sd-news__head sd-news__head--one">
     <span class="sd-tile-icon sd-tile-icon--lg sd-tone-<%= info.tone || 'other' %>" aria-hidden="true"><%- icon(info.icon || "megaphone", { size: 28 }) %></span>
     <div class="sd-news__head-text">
       <span class="sd-news__tags">
-        <span class="sd-label"><%= info.label %></span>
-        <% if (bulletin.is_pinned) { %><span class="sd-status sd-status--locked"><%- icon("pin", { size: 14 }) %>Pinned</span><% } %>
-        <% if (isNew) { %><span class="sd-status sd-status--open">New</span><% } %>
+        <span class="sd-label"><%= label %></span>
+        <% if (bulletin.is_pinned) { %><span class="sd-status sd-status--locked"><%- icon("pin", { size: 14 }) %><%= t("home.news.pinned") %></span><% } %>
+        <% if (isNew) { %><span class="sd-status sd-status--open"><%= t("news.new") %></span><% } %>
       </span>
       <h1 class="sd-title-2 sd-news__headline"><%= bulletin.title %></h1>
-      <% if (bulletin.published_at) { %><p class="sd-meta"><%= new Date(bulletin.published_at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }) %></p><% } %>
+      <% if (bulletin.published_at) { %><p class="sd-meta"><%= i18n.date(new Date(bulletin.published_at), "long") %></p><% } %>
     </div>
   </header>
 
   <div class="sd-card sd-card--pad sd-news__body"><%- formatContent(bulletin.content) %></div>
 
-  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-news__all" href="/bulletins"><%- icon("chevron-left", { size: 18 }) %>All bulletins</a>
+  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-news__all" href="/bulletins"><%- icon("chevron-left", { size: 18 }) %><%= t("news.all") %></a>
 </article>

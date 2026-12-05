@@ -18,8 +18,14 @@ const DYNAMIC_PREFIXES = [
   "common.bulletin.category.",
   "error.4",
   "error.5",
-  "bhajan.reportForm.cat.",
-  "js.tanpura.speed"
+  "js.reports.cat.",
+  "js.reports.subject.",
+  "js.reports.description.",
+  "js.reports.more.",
+  "js.tanpura.speed",
+  "common.reportStatus.",
+  "activity.place.",
+  "rem.tries."
 ];
 // A Hindi or Gujarati phrase may equal the English one only when it has no Latin words in it (a number, a sign) or
 // its key is listed here (a name that stays as it is).

@@ -12,6 +12,8 @@
   if (window.BPReminders) return;
 
   const SIGN_IN = "/singer/login?redirect=%2Fnotification-settings";
+  // Words: the page's language (window.BPI18n, js.rem.*); a message the server sends is shown as it comes.
+  const t = (key, params) => (window.BPI18n ? window.BPI18n.t(key, params) : key);
 
   function deviceId() {
     if (window.BP_DEVICE_ID) return window.BP_DEVICE_ID;
@@ -118,17 +120,17 @@
       testNativeBtn.hidden = true;
       nativeBox.classList.remove("is-on");
       let note;
-      if (!data.vapidConfigured) note = "Reminders show in the app; the lock screen is not set up on the server yet.";
-      else if (support.needsIosInstall) note = "On an iPhone: tap Share, then Add to Home Screen, and open the app from there to see reminders on the lock screen.";
-      else if (!support.isSecureContext) note = "The lock screen needs the app's secure address (https).";
-      else if (!support.supported) note = "This browser cannot show reminders on the lock screen.";
-      else if (support.permission === "denied") note = "This phone blocks notifications for the app. Allow them in the site's settings, then open this page again.";
+      if (!data.vapidConfigured) note = t("js.rem.noServer");
+      else if (support.needsIosInstall) note = t("js.rem.iphone");
+      else if (!support.isSecureContext) note = t("js.rem.https");
+      else if (!support.supported) note = t("js.rem.browser");
+      else if (support.permission === "denied") note = t("js.rem.blocked");
       else if (data.hasNativePush && support.permission === "granted") {
-        note = "They also show on the lock screen, even when the app is closed.";
+        note = t("js.rem.onLock");
         nativeBox.classList.add("is-on");
         testNativeBtn.hidden = false;
       } else {
-        note = data.subscribed ? "In the app only, for now." : "Choose your name below to turn them on.";
+        note = data.subscribed ? t("js.rem.appOnly") : t("js.rem.chooseBelow");
         if (data.subscribed || data.hasSessionSinger) enableNativeBtn.hidden = false;
       }
       show(nativeBox, note);
@@ -140,14 +142,14 @@
         .then((data) => {
           if (!root.isConnected) return;
           root.classList.toggle("is-on", Boolean(data.subscribed));
-          statusText.textContent = data.subscribed ? "Reminders are on, for " + data.singer_name : "Reminders are off";
+          statusText.textContent = data.subscribed ? t("js.rem.onFor", { name: data.singer_name }) : t("js.rem.off");
           $("notifEnableSection").hidden = Boolean(data.subscribed);
           $("notifManageSection").hidden = !data.subscribed;
           if (data.subscribed) changeSelect.value = String(data.singer_id || "");
           renderPush(data);
         })
         .catch(() => {
-          statusText.textContent = "The reminders' state could not be read. Check the connection.";
+          statusText.textContent = t("js.rem.stateFailed");
         });
     }
 
@@ -181,15 +183,11 @@
 
     function pinError(errorEl, data) {
       if (data && data.needsSetupCode) {
-        errorEl.textContent = "This name has no PIN yet. Ask a coordinator for a setup code, then make your PIN on the ";
-        const link = document.createElement("a");
-        link.href = SIGN_IN;
-        link.textContent = "sign-in page";
-        errorEl.appendChild(link);
-        errorEl.appendChild(document.createTextNode("."));
+        // The phrase with its link (escaped by the translator; the link is this page's own address).
+        errorEl.innerHTML = window.BPI18n ? window.BPI18n.rich("js.rem.noPin", {}, { signin: SIGN_IN }) : "";
         errorEl.hidden = false;
       } else {
-        show(errorEl, (data && data.error) || "That PIN did not match. Try again.");
+        show(errorEl, (data && data.error) || t("js.rem.pinWrong"));
       }
     }
 
@@ -236,14 +234,14 @@
             } catch (_) {}
           }
           if (pushNote && !res.data.hasNativePush) message(pushNote, true);
-          else if (res.data.hasNativePush) message("Reminders are on, on the lock screen too.");
+          else if (res.data.hasNativePush) message(t("js.rem.onLockToo"));
           return true;
         }
-        show(errorEl, res.data.error || "Reminders did not turn on. Try again.");
+        show(errorEl, res.data.error || t("js.rem.onFailed"));
         return false;
       } catch (err) {
         console.error("Subscription error:", err);
-        show(errorEl, "No connection. Try again.");
+        show(errorEl, t("js.reports.noConnection"));
         return false;
       }
     }
@@ -256,9 +254,9 @@
     enableBtn.addEventListener("click", async () => {
       if (!singerSelect.value || $("settingsPinInput").value.length !== 4) return;
       enableBtn.disabled = true;
-      enableBtn.textContent = "Checking the PIN…";
+      enableBtn.textContent = t("js.rem.checkingPin");
       const ok = await subscribe(singerSelect.value, $("settingsPinInput").value, $("settingsPinError"));
-      enableBtn.textContent = "Turn on reminders";
+      enableBtn.textContent = t("js.rem.enable");
       enableBtn.disabled = false;
       if (ok) checkStatus();
     });
@@ -266,9 +264,9 @@
     changeBtn.addEventListener("click", async () => {
       if (!changeSelect.value || $("settingsChangePinInput").value.length !== 4) return;
       changeBtn.disabled = true;
-      changeBtn.textContent = "Checking the PIN…";
+      changeBtn.textContent = t("js.rem.checkingPin");
       const ok = await subscribe(changeSelect.value, $("settingsChangePinInput").value, $("settingsChangePinError"));
-      changeBtn.textContent = "Change the name";
+      changeBtn.textContent = t("js.rem.change");
       changeBtn.disabled = false;
       if (ok) checkStatus();
     });
@@ -276,8 +274,8 @@
     disableBtn.addEventListener("click", async () => {
       const ok =
         window.BPUI && typeof window.BPUI.confirm === "function"
-          ? await window.BPUI.confirm({ title: "Turn off reminders on this phone?", message: "You can turn them on again here.", confirmText: "Turn off", isDestructive: true })
-          : window.confirm("Turn off reminders on this phone?");
+          ? await window.BPUI.confirm({ title: t("js.rem.offAsk"), message: t("js.rem.offAgain"), confirmText: t("js.rem.turnOff"), isDestructive: true })
+          : window.confirm(t("js.rem.offAsk"));
       if (!ok) return;
       try {
         // The push address goes with the request (it proves this is the device): read before the subscription ends.
@@ -294,20 +292,20 @@
         checkStatus();
       } catch (err) {
         console.error("Unsubscribe error:", err);
-        message("Reminders did not turn off. Try again.", true);
+        message(t("js.rem.offFailed"), true);
       }
     });
 
     enableNativeBtn.addEventListener("click", async () => {
       if (!window.BPPush || typeof window.BPPush.enableNativePushOneTap !== "function") {
-        message("Open this page again, then try once more.", true);
+        message(t("js.rem.reopen"), true);
         return;
       }
       enableNativeBtn.disabled = true;
       message("");
       const out = await window.BPPush.enableNativePushOneTap();
       enableNativeBtn.disabled = false;
-      message(out.ok ? "They show on the lock screen now." : out.message || "That did not work. Try again.", !out.ok);
+      message(out.ok ? t("js.rem.lockNow") : out.message || t("js.rem.didNotWork"), !out.ok);
       checkStatus();
     });
 
@@ -316,9 +314,9 @@
       message("");
       try {
         const res = await postJson("/api/notifications/test-device", { device_id: device, endpoint: await currentPushEndpoint() });
-        message(res.ok && res.data.success ? "A test is on its way: look at the lock screen." : res.data.error || "The test did not go.", !(res.ok && res.data.success));
+        message(res.ok && res.data.success ? t("js.rem.testSent") : res.data.error || t("js.rem.testFailed"), !(res.ok && res.data.success));
       } catch (_) {
-        message("No connection. Try again.", true);
+        message(t("js.reports.noConnection"), true);
       } finally {
         testNativeBtn.disabled = false;
       }
@@ -335,7 +333,7 @@
         const showing = input.type === "password";
         input.type = showing ? "text" : "password";
         el.setAttribute("aria-pressed", showing ? "true" : "false");
-        el.textContent = showing ? "Hide" : "Show";
+        el.textContent = showing ? t("common.hide") : t("common.show");
       } else if (action === "haptic-try") {
         const type = el.getAttribute("data-type");
         if (window.BPHaptics && typeof window.BPHaptics.trigger === "function") window.BPHaptics.trigger(type);

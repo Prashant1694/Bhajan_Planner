@@ -5,6 +5,7 @@ const ActivityLog = require("../models/ActivityLog");
 const { getMasterCatalog } = require("../services/catalogCache");
 const { resolveVisitorId } = require("../middleware/activityTracker");
 const { serverFailed } = require("../services/errorResponse");
+const i18n = require("../services/i18n");
 
 function generateTicketCode() {
   const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -325,7 +326,7 @@ exports.showMyReportsPage = async (req, res) => {
 
     res.render("user-reports", {
       page: "my-reports",
-      pageTitle: "Reports and feedback",
+      pageTitle: (res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE)).t("reports.title"),
       currentAdmin: req.session.admin || null,
       prefillCategory,
       openNew,

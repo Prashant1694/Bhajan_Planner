@@ -4,10 +4,12 @@ const router = express.Router();
 const notificationController = require("../controllers/notificationController");
 const { requireLogin, requireApiLogin } = require("../middleware/auth");
 const { testPushLimit } = require("../middleware/security");
+const i18n = require("../services/i18n");
 
 // ── Public API routes (use device_id for identity) ───────────
 router.get("/notification-settings", (req, res) => {
-  res.render("notification-settings", { pageTitle: "Reminders", showLoader: false });
+  const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
+  res.render("notification-settings", { pageTitle: tr.t("hub.set.reminders"), showLoader: false });
 });
 router.get("/api/notifications", notificationController.getNotifications);
 router.get("/api/notifications/unread-count", notificationController.getUnreadCount);

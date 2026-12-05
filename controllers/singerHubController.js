@@ -478,7 +478,7 @@ exports.showHubPage = async (req, res) => {
     const showWelcome = req.query.welcome === "true";
 
     res.render("singer-hub", {
-      pageTitle: `${singer.name} | Singer Hub`,
+      pageTitle: `${singer.name} | ${(res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE)).t("common.tab.hub")}`,
       singer,
       isAdmin,
       allSingers,

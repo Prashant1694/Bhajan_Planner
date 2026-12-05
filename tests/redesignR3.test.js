@@ -143,7 +143,7 @@ test("R3.4: My activity in plain words: each step named, by day, repeats folded,
     ],
     "a page opened again and again is one row; the app's data call and My activity itself are not steps"
   );
-  assert.equal(days[0].steps[0].time, "7:20 pm", "the newest time, in India's time");
+  assert.equal(days[0].steps[0].time, "7:20 PM", "the newest time, in India's time (no break before PM; written as the app writes a time)");
   assert.deepEqual(days[1].steps.map((s) => s.text), ["Sent report REP-1234"], "a report is named once");
   assert.deepEqual(days[2].steps.map((s) => s.text), [
     "Changed the Thursdays you are away",

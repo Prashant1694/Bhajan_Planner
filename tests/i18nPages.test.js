@@ -1,5 +1,6 @@
-// The multilingual module L2-L3: Home, Mark a bhajan (with the page that says a session is not open), the Live Plan,
-// the Songbook, a bhajan's page and the tanpura in Hindi and Gujarati. The data keeps its English (the form still
+// The multilingual module L2-L4: Home, Mark a bhajan (with the page that says a session is not open), the Live Plan,
+// the Songbook, a bhajan's page, the tanpura, My Hub, Archives, Bulletins, the reports, reminders, About and My
+// activity in Hindi and Gujarati. The data keeps its English (the form still
 // sends "Shiva" and "medium slow"); what a person reads is in their language: the words, the deity, raag and tempo
 // names, the dates and times.
 const test = require("node:test");
@@ -178,7 +179,7 @@ test("i18n L3: a bhajan's page in Hindi: deity, raag, tempo, language and level 
     assert.match(page, /<p class="sd-bhajan__kicker">कृष्ण · राग मिश्र कल्याणी \/ यमन<\/p>/);
     assert.match(page, /<p class="sd-bhajan__facts">मध्यम-धीमा · संस्कृत \/ हिंदी · सरल<\/p>/);
     assert.ok(page.includes("L3 Hari Om") && page.includes("Govinda Gopala"), "the title and the words as stored");
-    for (const key of ["bhajan.history.never", "bhajan.words", "bhajan.report", "bhajan.reportForm.cat.lyrics", "bhajan.reportForm.cat.other", "bhajan.markIt"]) {
+    for (const key of ["bhajan.history.never", "bhajan.words", "bhajan.report", "js.reports.cat.lyrics", "js.reports.cat.other", "bhajan.markIt"]) {
       assert.ok(page.includes(shown("hi", key)), `${key} in Hindi`);
     }
     assert.ok(page.includes(shown("hi", "js.bhajan.tanpuraIn", { note: "G" })), "the tanpura in the bhajan's key");
@@ -192,6 +193,57 @@ test("i18n L3: the browser has the Songbook's, the bhajan page's and the tanpura
   const res = await request(app).get("/i18n/hi.js");
   assert.equal(res.status, 200);
   for (const key of ["js.bank.count.one", "js.bank.savedTo", "js.bhajan.playNote", "js.bhajan.keyboardRaag", "js.tanpura.speed3", "js.tanpura.said", "term.raag.yaman", "term.raag.mishra", "term.swaraShort.n", "common.voice.ladies"]) {
+    assert.ok(res.text.includes(JSON.stringify(key)), `${key} is sent`);
+  }
+});
+
+// L4: the rest of the singer side. Each page: its own words in the language asked for, and not their English.
+async function inLanguage(get, url, lang, keys) {
+  const res = await get(url);
+  assert.equal(res.status, 200, url);
+  const page = mainOf(res.text);
+  for (const key of keys) {
+    assert.ok(page.includes(shown(lang, key)), `${url}: ${key} in ${lang}`);
+    assert.ok(!page.includes(`>${shown("en", key)}<`), `${url}: ${key} not in English`);
+  }
+  return res.text;
+}
+const anyone = (lang) => (url) => request(app).get(url).set("Cookie", `bp_lang=${lang}`);
+
+test("i18n L4: My Hub in Gujarati, Archives and Bulletins in Hindi, the reports and reminders pages in Gujarati", async () => {
+  const gu = await singerIn("gu");
+  await inLanguage(gu.get, "/my-hub", "gu", ["hub.pin.title", "hub.history.title", "hub.settings", "hub.set.reminders"]);
+  await inLanguage(gu.get, "/my-reports", "gu", ["reports.title"]);
+  await inLanguage(anyone("gu"), "/notification-settings", "gu", ["rem.lead", "rem.haptics"]);
+  await inLanguage(anyone("hi"), "/database", "hi", ["common.nav.archives", "archive.empty.title"]);
+  await inLanguage(anyone("hi"), "/bulletins", "hi", ["news.lead"]);
+});
+
+test("i18n L4: About in Hindi: its words, the tab's title, the credits' links still open in a new tab", async () => {
+  const html = await inLanguage(anyone("hi"), "/about", "hi", ["about.what.title", "about.made.text", "about.sounds.title", "about.fonts.text"]);
+  assert.ok(html.includes(shown("hi", "hub.set.about")), "the tab's title");
+  for (const url of ["https://freesound.org/s/153262/", "https://creativecommons.org/licenses/by/4.0/", "https://github.com/sgossner/VCSL"]) {
+    assert.ok(html.includes(`<a href="${url}" target="_blank" rel="noopener noreferrer">`), url);
+  }
+});
+
+test("i18n L4: My activity's steps and days in Hindi; English when no language is given", () => {
+  const { activityDays, stepOf } = require("../services/activityWords");
+  const hi = i18n.translator("hi");
+  assert.equal(stepOf({ action: "USER_LOGIN" }, hi).text, i18n.t("hi", "activity.signedIn"));
+  assert.equal(stepOf({ action: "USER_LOGIN" }).text, "Signed in");
+  const opened = stepOf({ action: "VIEW_PAGE", page_url: "/master-bank?deity=Shiva" }, hi).text;
+  assert.equal(opened, i18n.t("hi", "activity.opened", { place: i18n.t("hi", "activity.place.songbook") }));
+  const now = new Date("2026-12-05T12:00:00Z");
+  const days = activityDays([{ action: "USER_LOGIN", created_at: "2026-12-01T14:00:00Z" }], now, hi);
+  assert.equal(days.length, 1);
+  assert.match(days[0].label, /मंगलवार/, "the day in Hindi");
+});
+
+test("i18n L4: the browser has My Hub's, Archives', the reports', the reminders' and the players' words", async () => {
+  const res = await request(app).get("/i18n/gu.js");
+  assert.equal(res.status, 200);
+  for (const key of ["js.hub.away", "js.archive.found.one", "js.reports.cat.lyrics", "js.notif.minutes.one", "js.rem.noPin", "js.audio.jump", "js.live.listening.other", "common.reportStatus.pending"]) {
     assert.ok(res.text.includes(JSON.stringify(key)), `${key} is sent`);
   }
 });
