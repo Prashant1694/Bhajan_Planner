@@ -1,0 +1,91 @@
+/* The admin Languages page (multilingual module L6; views/admin-languages.ejs), loaded by that page only: each
+   phrase as a card row with its three languages side by side on a wide screen, one under the other on a phone; the
+   uploaded file's changes, the old text struck through. */
+.sd-langs__file {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+}
+
+.sd-langs__upload {
+  cursor: pointer;
+}
+
+.sd-langs__row {
+  display: grid;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-3) var(--sd-space-4);
+}
+
+.sd-langs__row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sd-space-2) var(--sd-space-3);
+}
+
+.sd-langs__row-head .sd-btn {
+  margin-inline-start: auto;
+}
+
+.sd-langs__key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.sd-langs__texts {
+  display: grid;
+  gap: var(--sd-space-2) var(--sd-space-4);
+  margin: 0;
+}
+
+@media (min-width: 900px) {
+  .sd-langs__texts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.sd-langs__text dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sd-langs__badge {
+  margin-inline-start: var(--sd-space-2);
+}
+
+.sd-langs__more {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--sd-space-3);
+}
+
+.sd-langs__shipped {
+  overflow-wrap: anywhere;
+}
+
+.sd-langs__changes {
+  max-height: 55vh;
+  overflow: auto;
+}
+
+.sd-langs__change {
+  display: grid;
+  gap: var(--sd-space-1);
+  padding: var(--sd-space-3) var(--sd-space-4);
+}
+
+.sd-langs__change p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sd-langs__from {
+  color: var(--sd-ink-2);
+  text-decoration: line-through;
+}
+
+.sd-langs__change.is-refused .sd-langs__to {
+  color: var(--sd-danger);
+}

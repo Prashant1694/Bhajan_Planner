@@ -833,6 +833,10 @@ process.on("uncaughtException", (error) => {
 async function startServer() {
   try {
     await initializeDatabase();
+    // The admins' corrections of the app's phrases, over the shipped text (multilingual module L6).
+    await require("./services/uiTranslations")
+      .loadIntoMemory()
+      .catch((err) => logger.error({ err }, "Could not load the phrase corrections"));
     await sessionStoreReady;
     // Says once, in the log and the audit log, why the previous run ended (if it crashed).
     await require("./services/crashReport").reportPreviousCrash(logger);

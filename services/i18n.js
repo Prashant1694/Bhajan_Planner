@@ -92,6 +92,17 @@ function setOverrides(next) {
   build();
 }
 
+/** A phrase as shipped in locales/ ("" when that language has none of its own: it then shows the English). */
+function shippedText(lang, key) {
+  if (!shipped) build();
+  return (shipped[lang] && shipped[lang][key]) || "";
+}
+
+/** A phrase as the app shows it now, the admin's corrections included. */
+function currentText(lang, key) {
+  return tables()[normalizeLocale(lang) || DEFAULT_LOCALE][key] || "";
+}
+
 /** Read the language files again (tests; a deploy restarts the app anyway). */
 function reload() {
   shipped = null;
@@ -209,6 +220,8 @@ module.exports = {
   cookieOptions,
   languages,
   setOverrides,
+  shippedText,
+  currentText,
   reload,
   loadShipped
 };

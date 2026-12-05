@@ -30,6 +30,7 @@ const LiveStream = require("../models/LiveStream");
 require("../models/LiveStreamPreset");
 require("../models/AdminAuditLog"); // so sequelize.sync() creates admin_audit_log (audit P2.8)
 require("../models/NotificationTombstone"); // and notification_tombstones (audit P3.9)
+require("../models/UiTranslation"); // and ui_translations (the Languages page's corrections, multilingual module L6)
 
 // WAL lets pages keep reading while one request writes. The mode is stored in the database file
 // itself, so switching once at start-up covers every connection opened later.

@@ -59,4 +59,17 @@ router.post("/admin/api/sessions/:date/audio/timestamps", requireLogin, sessionA
 router.delete("/admin/api/sessions/:date/audio", requireApiSuperAdmin, sessionAudioController.deleteSessionAudio);
 router.get("/admin/api/cloudflare/audio-files", requireLogin, sessionAudioController.getCloudflareAudioFiles);
 
+// The Languages page (multilingual module L6): every admin corrects the app's phrases in the three languages. The
+// Excel file comes in memory, one file of at most 5 MB.
+const multer = require("multer");
+const languagesController = require("../controllers/languagesController");
+const phrasesFile = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+router.get("/admin/languages", requireLogin, languagesController.showPage);
+router.get("/admin/languages/download", requireLogin, languagesController.download);
+router.get("/api/admin/languages", requireApiLogin, languagesController.list);
+router.post("/api/admin/languages/save", requireApiLogin, languagesController.save);
+router.post("/api/admin/languages/reset", requireApiLogin, languagesController.reset);
+router.post("/api/admin/languages/upload", requireApiLogin, phrasesFile.single("file"), languagesController.upload);
+router.post("/api/admin/languages/apply", requireApiLogin, languagesController.apply);
+
 module.exports = router;

@@ -1,0 +1,112 @@
+<%
+  // The Languages page (multilingual module L6; /admin/languages): every phrase of the app in English, Hindi and
+  // Gujarati, with the deity and raag names. Find a phrase, correct it in place, or take it back to the shipped
+  // text; a change shows on every page at once. The whole list goes out as an Excel file for review and comes back
+  // corrected: the page shows what would change before it changes anything. The list is filled by
+  // public/js/admin-languages.js from /api/admin/languages; no inline handler or style. The page is English, like
+  // every admin page.
+  const LANGS = [["en", "English"], ["hi", "Hindi", "हिन्दी"], ["gu", "Gujarati", "ગુજરાતી"]];
+%>
+<div class="sd-chrome sd-page sd-admin-list sd-langs" data-langs-root data-testid="admin-languages">
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Languages</h1>
+      <p class="sd-meta">Every phrase the singers read, in English, Hindi and Gujarati. Correct one here and it changes on every page at once; "Back to the shipped text" undoes it.</p>
+    </div>
+    <div class="sd-langs__file">
+      <a class="sd-btn sd-btn--ghost" href="/admin/languages/download" data-testid="languages-download"><%- icon("download", { size: 18 }) %>Download for review</a>
+      <label class="sd-btn sd-btn--ghost sd-langs__upload"><%- icon("upload", { size: 18 }) %>Upload a corrected file<input type="file" id="langsFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sd-visually-hidden" data-testid="languages-upload"></label>
+    </div>
+  </header>
+
+  <ul class="sd-console__stats" role="list">
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("globe") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num" id="langsTotal">–</span><span class="sd-console__stat-label">phrases</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("edit") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num" id="langsCorrected">–</span><span class="sd-console__stat-label">corrected here</span></span></li>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-ganesha" aria-hidden="true"><%- icon("alert") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num" id="langsSame">–</span><span class="sd-console__stat-label">same as English</span></span></li>
+  </ul>
+
+  <section class="sd-admin-list__section" aria-labelledby="langsListTitle">
+    <h2 class="sd-console__heading" id="langsListTitle">Phrases</h2>
+    <div class="sd-singers__tools">
+      <div class="sd-search sd-singers__search" role="search">
+        <%- icon("search") %>
+        <label for="langsSearch" class="sd-visually-hidden">Find a phrase</label>
+        <input type="search" id="langsSearch" placeholder="Words in any language, or a key" autocomplete="off" data-testid="languages-search">
+      </div>
+      <div class="sd-select-wrap sd-langs__group">
+        <label for="langsGroup" class="sd-visually-hidden">Page</label>
+        <select class="sd-select" id="langsGroup"><option value="">Every page</option></select><%- icon("chevron-down", { size: 16 }) %>
+      </div>
+    </div>
+    <div class="sd-singers__filters" role="group" aria-label="Show">
+      <button type="button" class="sd-chip" data-action="langs-filter" data-filter="" aria-pressed="true">All</button>
+      <button type="button" class="sd-chip" data-action="langs-filter" data-filter="corrected" aria-pressed="false">Corrected here</button>
+      <button type="button" class="sd-chip" data-action="langs-filter" data-filter="same" aria-pressed="false">Same as English</button>
+    </div>
+    <p class="sd-caption" id="langsCount" aria-live="polite">Loading the phrases…</p>
+    <ul class="sd-card sd-list sd-langs__list" id="langsList" role="list" data-testid="languages-list"></ul>
+    <div class="sd-langs__more"><button type="button" class="sd-btn" id="langsMore" data-action="langs-more" hidden>Show 50 more</button></div>
+  </section>
+
+  <template id="langsRowTemplate">
+    <li class="sd-row sd-langs__row">
+      <div class="sd-langs__row-head">
+        <code class="sd-caption sd-langs__key" data-role="key"></code>
+        <span class="sd-caption" data-role="group"></span>
+        <button type="button" class="sd-btn sd-btn--sm" data-action="langs-edit"><%- icon("edit", { size: 16 }) %>Edit<span class="sd-visually-hidden" data-role="edit-what"></span></button>
+      </div>
+      <dl class="sd-langs__texts">
+        <% LANGS.forEach(([code, name]) => { %>
+        <div class="sd-langs__text" data-lang="<%= code %>"><dt class="sd-label"><%= name %><span class="sd-badge sd-langs__badge" data-role="corrected" hidden>corrected</span></dt><dd lang="<%= code %>" data-role="text"></dd></div>
+        <% }) %>
+      </dl>
+    </li>
+  </template>
+
+  <dialog class="sd-sheet sd-chrome sd-console-sheet sd-langs__sheet" id="langsEditSheet" aria-labelledby="langsEditTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <p class="sd-label" id="langsEditGroup"></p>
+        <h2 class="sd-title-3" id="langsEditTitle" tabindex="-1">A phrase</h2>
+        <p class="sd-caption sd-langs__key" id="langsEditKey"></p>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form class="sd-console__copy-form" id="langsEditForm" novalidate>
+      <p class="sd-caption" id="langsEditUsed"></p>
+      <p class="sd-caption" id="langsEditHint" hidden>Keep each <strong>{name}</strong> as it is: the app puts a value there. In <strong>[words](name)</strong> only the words change; <strong>**words**</strong> are shown in bold.</p>
+      <% LANGS.forEach(([code, name, own]) => { %>
+      <div class="sd-field" data-lang="<%= code %>">
+        <label class="sd-field__label" for="langsEdit-<%= code %>"><%= name %><%= own ? ` · ${own}` : "" %></label>
+        <textarea class="sd-input sd-admin-form__text" id="langsEdit-<%= code %>" lang="<%= code %>" rows="3" maxlength="2000" data-lang="<%= code %>"></textarea>
+        <p class="sd-caption sd-langs__shipped" data-role="shipped"></p>
+        <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="langs-reset" data-lang="<%= code %>" hidden><%- icon("refresh", { size: 16 }) %>Back to the shipped text</button>
+      </div>
+      <% }) %>
+      <p class="sd-auth__error" id="langsEditError" role="alert" hidden></p>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="langsEditSave" data-testid="languages-save"><%- icon("check", { size: 18 }) %>Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sd-sheet sd-chrome sd-console-sheet sd-langs__sheet" id="langsUploadSheet" aria-labelledby="langsUploadTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <p class="sd-label">The uploaded file</p>
+        <h2 class="sd-title-3" id="langsUploadTitle" tabindex="-1">What would change</h2>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <p class="sd-meta" id="langsUploadSummary" aria-live="polite"></p>
+    <ul class="sd-card sd-list sd-langs__changes" id="langsUploadList" role="list"></ul>
+    <div class="sd-console__sheet-actions">
+      <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+      <button type="button" class="sd-btn sd-btn--primary" id="langsApply" data-action="langs-apply" data-testid="languages-apply"><%- icon("check", { size: 18 }) %>Apply the changes</button>
+    </div>
+  </dialog>
+</div>
+<script src="/js/admin-languages.js?v=1"></script>

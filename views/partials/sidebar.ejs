@@ -28,6 +28,7 @@
     item("/admin?copy=true", "file", "Copy a session"),
     ...(isSuper ? [item("/admin/import-sessions", "upload", "Import sessions", "import-sessions")] : []),
     item("/admin/rules", "sliders", "Deity rules", "rules"),
+    item("/admin/languages", "globe", "Languages", "languages"),
     item("/admin/analytics", "chart", "Analytics", "analytics"),
     ...(isSuper
       ? [

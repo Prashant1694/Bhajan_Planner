@@ -19,7 +19,7 @@ function routes(data) {
       "/admin/activity-logs", "/admin/rules", "/admin/import-sessions", "/admin/admin-users", "/admin/admin-users/new",
       "/admin/analytics", "/admin/singers", "/admin/singer-dictionary", "/admin/bulletins", "/admin/bulletins/new",
       { route: `/admin/bulletins/${data.bulletinId}/edit`, name: "admin-bulletin-edit" }, "/admin/notifications",
-      "/admin/reports", "/admin/archived-master-bhajans",
+      "/admin/reports", "/admin/archived-master-bhajans", "/admin/languages",
       "/admin/diwali", "/admin/diwali/entry", "/admin/diwali/import", "/admin/diwali/sequence/editor", "/admin/design"
     ],
     // The studio connects to the local audio bridge: visited only when no real bridge is running.
