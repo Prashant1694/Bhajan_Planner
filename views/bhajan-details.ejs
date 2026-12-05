@@ -14,6 +14,9 @@
   // The Sing view is a dialog: the words alone on the evening sky, the whole bhajan on one screen, the screen kept on.
   // The behaviour is public/js/bhajan-page.js; no inline handler or style. On paper: the title, the pitches and the
   // words in a frame (public/css/print.css).
+  // Words: locales/*.json, bhajan.* and js.bhajan.* (multilingual module L3); the deity, raag, tempo, language and
+  // level through the terms; dates in the page's language. The title, the words and the raag's notes are the
+  // Songbook's own (as stored).
   const me = locals.mine || null;
   const clean = (v) => {
     const s = String(v == null ? "" : v).trim();
@@ -28,9 +31,14 @@
     const dt = new Date(`${d}T00:00:00Z`);
     if (isNaN(dt)) return d;
     const thisYear = dt.getUTCFullYear() === new Date().getUTCFullYear();
-    return dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: thisYear ? undefined : "numeric", timeZone: "UTC" });
+    return i18n.date(d, thisYear ? "dayMonthShort" : "medium");
   };
-  const timesWord = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
+  const timesWord = (n) => (n === 1 ? t("bhajan.once") : n === 2 ? t("bhajan.twice") : t("bhajan.times", { n: n }));
+  // A stored value in the page's language (term.<kind>.*), else as the Songbook writes it.
+  const termOr = (kind, value, fallback) => {
+    const word = i18n.term(kind, value);
+    return word === value ? fallback : word;
+  };
   const recording = locals.recording || null;
 
   const lyrics = String(bhajan.lyrics || "").trim();
@@ -43,23 +51,26 @@
   const tone = deityTone(bhajan.deity);
   const art = deityArt(bhajan.deity);
   const raga = clean(bhajan.raga);
-  const facts = [cap(clean(bhajan.tempo).toLowerCase()), clean(bhajan.language).toLowerCase().replace(/(^|[^a-z])([a-z])/g, (m, before, c) => before + c.toUpperCase()), cap(clean(bhajan.level).toLowerCase())].filter(Boolean);
+  const tempoText = clean(bhajan.tempo).toLowerCase();
+  const languageText = clean(bhajan.language).toLowerCase();
+  const levelText = clean(bhajan.level).toLowerCase();
+  const facts = [
+    tempoText ? termOr("speed", tempoText, cap(tempoText)) : "",
+    languageText ? termOr("language", languageText, languageText.replace(/(^|[^a-z])([a-z])/g, (m, before, c) => before + c.toUpperCase())) : "",
+    levelText ? termOr("level", levelText, cap(levelText)) : ""
+  ].filter(Boolean);
   const sheetHref = bhajan.sheet_filename ? "/sheets/" + encodeURIComponent(bhajan.sheet_filename) : "";
   const gents = clean(bhajan.shruti);
   const ladies = clean(bhajan.shruti_female);
   const mine = me && me.pitch ? me.pitch : null;
-  const SOURCE = {
-    saved: "the pitch you keep for it",
-    last: "the pitch you sang it in last time",
-    usual: "your usual pitch"
-  };
+  const SOURCE = { saved: "bhajan.why.saved", last: "bhajan.why.last", usual: "bhajan.why.usual" };
   // The pitch control: Yours (a signed-in singer's own, unless it is just the bhajan's for their voice), Gents,
   // Ladies. The one picked first: theirs, else the row for their voice, else (a visitor) Gents, which the page
   // changes to the voice last picked on this device.
   const keys = [];
-  if (mine && mine.source !== "voice") keys.push({ voice: "yours", label: "Yours", scale: mine.scale, why: `Yours: ${SOURCE[mine.source] || "your pitch"}.` });
-  keys.push({ voice: "gents", label: "Gents", scale: gents, why: me && !me.female && mine && mine.source === "voice" ? "For your voice: the bhajan's pitch for gents." : "The bhajan's pitch for gents." + (me ? "" : " Sign in to keep your own.") });
-  keys.push({ voice: "ladies", label: "Ladies", scale: ladies, why: me && me.female && mine && mine.source === "voice" ? "For your voice: the bhajan's pitch for ladies." : "The bhajan's pitch for ladies." + (me ? "" : " Sign in to keep your own.") });
+  if (mine && mine.source !== "voice") keys.push({ voice: "yours", label: t("bhajan.key.yours"), scale: mine.scale, why: t(SOURCE[mine.source] || "bhajan.why.yours") });
+  keys.push({ voice: "gents", label: t("common.voice.gents"), scale: gents, why: me && !me.female && mine && mine.source === "voice" ? t("bhajan.why.voiceGents") : t(me ? "bhajan.why.gents" : "bhajan.why.gentsVisitor") });
+  keys.push({ voice: "ladies", label: t("common.voice.ladies"), scale: ladies, why: me && me.female && mine && mine.source === "voice" ? t("bhajan.why.voiceLadies") : t(me ? "bhajan.why.ladies" : "bhajan.why.ladiesVisitor") });
   const firstVoice = mine ? (mine.source === "voice" ? (me.female ? "ladies" : "gents") : "yours") : (gents ? "gents" : ladies ? "ladies" : "gents");
   const picked = keys.find((k) => k.voice === firstVoice) || keys[0];
   const pickedNote = noteOf(picked.scale);
@@ -71,6 +82,7 @@
     "&master_id=" + Number(bhajan.id);
   const raag = locals.raagNotes || null;
   const swaras = raag && raag.swaras.length ? raag.swaras.join(" ") : "";
+  const tanpuraLabel = (note) => (note ? t("js.bhajan.tanpuraIn", { note: note }) : t("js.bhajan.tanpura"));
 %>
 
 <article class="sd-chrome sd-page sd-bhajan sd-deity--<%= tone %> <%= density %>" data-bhajan-root data-id="<%= bhajan.id %>" data-singer="<%= me ? 1 : 0 %>" data-saved="<%= me && me.saved ? 1 : 0 %>" data-sa="<%= pickedNote %>" data-guess="<%= mine ? 0 : 1 %>">
@@ -79,45 +91,45 @@
     <div class="sd-bhajan__shrine-row">
       <span class="sd-bhajan__arch" aria-hidden="true"><% if (art) { %><img src="<%= art %>" alt="" width="256" height="256" decoding="async"><% } else { %><span class="sd-bhajan__arch-emblem"><%- deityEmblem(bhajan.deity) %></span><% } %></span>
       <div class="sd-bhajan__shrine-text">
-        <p class="sd-bhajan__kicker"><%= [deities.join(", "), raga ? "Raag " + raga : ""].filter(Boolean).join(" · ") %></p>
+        <p class="sd-bhajan__kicker"><%= [i18n.deity(deities.join(", ")), raga ? t("common.raagOf", { raag: i18n.raag(raga) }) : ""].filter(Boolean).join(" · ") %></p>
         <h1 class="sd-bhajan__title" id="bhajanTitleDisplay"><%= bhajan.title %></h1>
         <% if (facts.length || recording) { %>
         <div class="sd-bhajan__shrine-meta">
           <% if (facts.length) { %><p class="sd-bhajan__facts"><%= facts.join(" · ") %></p><% } %>
-          <% if (recording && recording.kind === "link") { %><a class="sd-bhajan__listen no-print" href="<%= recording.href %>" target="_blank" rel="noopener noreferrer" data-testid="bhajan-recording-play"><%- icon("headphones", { size: 16 }) %>Listen<%- icon("external", { size: 14 }) %></a><% } else if (recording) { %><button type="button" class="sd-bhajan__listen no-print" data-action="bhajan-listen" data-testid="bhajan-recording-play" aria-expanded="false" aria-controls="bhajanDock"><%- icon("play", { size: 16 }) %>Listen</button><% } %>
+          <% if (recording && recording.kind === "link") { %><a class="sd-bhajan__listen no-print" href="<%= recording.href %>" target="_blank" rel="noopener noreferrer" data-testid="bhajan-recording-play"><%- icon("headphones", { size: 16 }) %><%= t("bhajan.listen") %><%- icon("external", { size: 14 }) %></a><% } else if (recording) { %><button type="button" class="sd-bhajan__listen no-print" data-action="bhajan-listen" data-testid="bhajan-recording-play" aria-expanded="false" aria-controls="bhajanDock"><%- icon("play", { size: 16 }) %><%= t("bhajan.listen") %></button><% } %>
         </div>
         <% } %>
       </div>
     </div>
     <% if (me) { %>
-    <p class="sd-bhajan__history" data-testid="bhajan-history"><%- icon("clock", { size: 16 }) %><span><% if (me.sungCount) { %>You sang it <%= timesWord(me.sungCount) %> here, last on <%= dayLabel(me.lastSung) %>.<% } else { %>You have not sung it here yet.<% } %><% if (me.nextMarked) { %> Marked for <%= dayLabel(me.nextMarked) %>.<% } %></span></p>
+    <p class="sd-bhajan__history" data-testid="bhajan-history"><%- icon("clock", { size: 16 }) %><span><%= me.sungCount ? t("bhajan.history.sung", { times: timesWord(me.sungCount), date: dayLabel(me.lastSung) }) : t("bhajan.history.never") %><% if (me.nextMarked) { %> <%= t("bhajan.history.marked", { date: dayLabel(me.nextMarked) }) %><% } %></span></p>
     <% } %>
   </header>
 
   <section class="sd-bhajan__keys" aria-labelledby="bhajanPitchTitle">
-    <h2 class="sd-visually-hidden" id="bhajanPitchTitle">Pitch</h2>
+    <h2 class="sd-visually-hidden" id="bhajanPitchTitle"><%= t("bhajan.pitch") %></h2>
     <div class="sd-bhajan__keyrow has-<%= keys.length %>">
       <div class="sd-bhajan__keyset" role="radiogroup" aria-labelledby="bhajanPitchTitle">
         <% keys.forEach((k) => { const note = noteOf(k.scale); const on = k === picked; %>
         <button type="button" class="sd-bhajan__key" role="radio" aria-checked="<%= on %>" tabindex="<%= on ? 0 : -1 %>" data-action="bhajan-key" data-voice="<%= k.voice %>" data-scale="<%= clean(k.scale) %>" data-pitch="<%= note %>" data-why="<%= k.why %>"<% if (k.voice === "yours") { %> data-testid="bhajan-your-pitch"<% } %><%= clean(k.scale) ? "" : " disabled" %>>
           <span class="sd-bhajan__key-who"><%= k.label %></span>
           <span class="sd-bhajan__key-scale"><%= clean(k.scale) || "—" %></span>
-          <span class="sd-bhajan__key-note"><%= note || "Not given" %></span>
+          <span class="sd-bhajan__key-note"><%= note || t("common.notGiven") %></span>
         </button>
         <% }) %>
       </div>
-      <button type="button" class="sd-bhajan__tan no-print" data-action="bhajan-tanpura" data-pitch="<%= pickedNote %>" aria-pressed="false" aria-label="<%= pickedNote ? 'Tanpura in ' + pickedNote : 'Tanpura' %>"<%= pickedNote ? "" : " disabled" %>><span class="sd-bhajan__tan-play"><%- icon("play", { size: 20 }) %></span><span class="sd-bhajan__tan-stop"><%- icon("pause", { size: 20 }) %></span><span>Tanpura</span></button>
+      <button type="button" class="sd-bhajan__tan no-print" data-action="bhajan-tanpura" data-pitch="<%= pickedNote %>" aria-pressed="false" aria-label="<%= tanpuraLabel(pickedNote) %>"<%= pickedNote ? "" : " disabled" %>><span class="sd-bhajan__tan-play"><%- icon("play", { size: 20 }) %></span><span class="sd-bhajan__tan-stop"><%- icon("pause", { size: 20 }) %></span><span><%= t("js.bhajan.tanpura") %></span></button>
     </div>
     <p class="sd-bhajan__why" data-role="key-why"><%= picked.why %></p>
   </section>
 
   <section class="sd-bhajan__words" aria-labelledby="bhajanWordsTitle">
     <div class="sd-bhajan__words-head">
-      <h2 class="sd-heading" id="bhajanWordsTitle">Words</h2>
+      <h2 class="sd-heading" id="bhajanWordsTitle"><%= t("bhajan.words") %></h2>
       <% if (hasWords) { %>
-      <div class="sd-bhajan__tools no-print" role="group" aria-label="The words' size">
-        <button type="button" class="sd-chip" id="fontDec" data-action="bhajan-font" data-step="-2"><span aria-hidden="true">A−</span><span class="sd-visually-hidden">Smaller words</span></button>
-        <button type="button" class="sd-chip" id="fontInc" data-action="bhajan-font" data-step="2"><span aria-hidden="true">A+</span><span class="sd-visually-hidden">Larger words</span></button>
+      <div class="sd-bhajan__tools no-print" role="group" aria-label="<%= t('bhajan.size') %>">
+        <button type="button" class="sd-chip" id="fontDec" data-action="bhajan-font" data-step="-2"><span aria-hidden="true">A−</span><span class="sd-visually-hidden"><%= t("bhajan.smaller") %></span></button>
+        <button type="button" class="sd-chip" id="fontInc" data-action="bhajan-font" data-step="2"><span aria-hidden="true">A+</span><span class="sd-visually-hidden"><%= t("bhajan.larger") %></span></button>
       </div>
       <% } %>
     </div>
@@ -126,43 +138,43 @@
     <% } else { %>
     <div class="sd-empty sd-bhajan__no-words">
       <span class="sd-empty__icon"><%- icon("note") %></span>
-      <p class="sd-subheading">The words are not in the Songbook yet</p>
-      <p class="sd-meta">If you have them, send them with a report: the admins add them.</p>
+      <p class="sd-subheading"><%= t("bhajan.noWords.title") %></p>
+      <p class="sd-meta"><%= t("bhajan.noWords.text") %></p>
     </div>
     <% } %>
   </section>
 
   <section class="sd-card sd-bhajan__raag" aria-labelledby="bhajanRaagTitle">
-    <h2 class="sd-heading" id="bhajanRaagTitle"><%= raga ? "Raag " + raga : "Sa on the keyboard" %></h2>
+    <h2 class="sd-heading" id="bhajanRaagTitle"><%= raga ? t("common.raagOf", { raag: i18n.raag(raga) }) : t("bhajan.saKeyboard") %></h2>
     <p class="sd-caption" data-role="raag-key"></p>
-    <svg class="sd-keys" data-role="keyboard" data-swaras="<%= swaras %>" viewBox="0 0 336 100" role="img" aria-label="A keyboard of two octaves"></svg>
+    <svg class="sd-keys" data-role="keyboard" data-swaras="<%= swaras %>" viewBox="0 0 336 100" role="img" aria-label="<%= t('js.bhajan.keyboard') %>"></svg>
     <div class="sd-bhajan__scale" data-role="scale"></div>
     <% if (raag && raag.lead) { %><p class="sd-meta"><%= raag.lead %></p><% } %>
     <% if (raag && raag.footnote) { %><p class="sd-caption"><%= raag.footnote %></p><% } %>
-    <p class="sd-caption"><%= swaras ? "Tap a key or a note to hear it." : "The raag's notes are not in the Songbook yet: Sa and Pa are lit for your key. Tap a key to hear it." %></p>
+    <p class="sd-caption"><%= swaras ? t("bhajan.tapKey") : t("bhajan.noRaagNotes") %></p>
   </section>
 
   <div class="sd-bhajan__end">
-    <p class="sd-bhajan__about"><span class="sd-num">Bhajan #<%= bhajan.id %></span><% if (sheetHref) { %> · <a href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer">The sheet (PDF)</a><% } %></p>
-    <p class="sd-bhajan__report no-print"><button type="button" class="sd-bhajan__link" data-action="bhajan-report" data-testid="report-open" aria-haspopup="dialog">Report a mistake</button> · <a class="sd-bhajan__reports-link" href="/my-reports">Your reports<span class="sd-badge sd-badge--dot" id="unreadReplyDot" hidden><span class="sd-visually-hidden">(a reply)</span></span></a></p>
+    <p class="sd-bhajan__about"><span class="sd-num"><%= t("bhajan.number", { id: bhajan.id }) %></span><% if (sheetHref) { %> · <a href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%= t("bhajan.sheet") %></a><% } %></p>
+    <p class="sd-bhajan__report no-print"><button type="button" class="sd-bhajan__link" data-action="bhajan-report" data-testid="report-open" aria-haspopup="dialog"><%= t("bhajan.report") %></button> · <a class="sd-bhajan__reports-link" href="/my-reports"><%= t("bhajan.reports") %><span class="sd-badge sd-badge--dot" id="unreadReplyDot" hidden><span class="sd-visually-hidden"><%= t("bhajan.reply") %></span></span></a></p>
   </div>
 
   <div class="sd-bhajan__foot no-print">
     <% if (recording && recording.kind !== "link") { %>
-    <div class="sd-bhajan__dock" id="bhajanDock" data-role="dock" data-testid="bhajan-recording" data-kind="<%= recording.kind %>"<% if (recording.kind === "youtube") { %> data-embed="<%= recording.embed %>" data-title="<%= bhajan.title %>, the recording on YouTube"<% } %> hidden>
+    <div class="sd-bhajan__dock" id="bhajanDock" data-role="dock" data-testid="bhajan-recording" data-kind="<%= recording.kind %>"<% if (recording.kind === "youtube") { %> data-embed="<%= recording.embed %>" data-title="<%= t('bhajan.ytTitle', { title: bhajan.title }) %>"<% } %> hidden>
       <div class="sd-bhajan__dock-head">
-        <p class="sd-bhajan__dock-title">The recording<% if (recording.from) { %>, from <%= recording.from %><% } %></p>
+        <p class="sd-bhajan__dock-title"><%= recording.from ? t("bhajan.recordingFrom", { from: recording.from }) : t("js.bhajan.recording") %></p>
         <% if (recording.kind === "youtube") { %><a href="<%= recording.href %>" target="_blank" rel="noopener noreferrer">YouTube<%- icon("external", { size: 14 }) %></a><% } else { %><span class="sd-caption"><%= recording.source %></span><% } %>
-        <button type="button" class="sd-icon-btn" data-action="bhajan-listen-close"><%- icon("x", { label: "Stop and close", size: 20 }) %></button>
+        <button type="button" class="sd-icon-btn" data-action="bhajan-listen-close"><%- icon("x", { label: t("bhajan.stopClose"), size: 20 }) %></button>
       </div>
       <% if (recording.kind === "youtube") { %><div class="sd-bhajan__player" data-role="player"></div><% } else { %><audio class="sd-bhajan__audio" controls preload="none" src="<%= recording.src %>"></audio><% } %>
     </div>
     <% } %>
-    <nav class="sd-bhajan__bar" aria-label="This bhajan">
-      <a class="sd-btn sd-btn--primary" href="<%= markHref %>"><%- icon("mic", { size: 18 }) %>Mark it</a>
-      <button type="button" class="sd-icon-btn sd-bhajan__save" id="songbookBtn" data-action="bhajan-save" aria-haspopup="dialog" aria-pressed="<%= me && me.saved ? 'true' : 'false' %>"><span class="sd-bhajan__save-off"><%- icon("heart", { size: 20 }) %></span><span class="sd-bhajan__save-on"><%- icon("heart-fill", { size: 20 }) %></span><span class="sd-visually-hidden" id="songbookBtnText"><%= me && me.saved ? "Saved" : "Save" %></span></button>
-      <% if (hasWords) { %><button type="button" class="sd-btn sd-bhajan__sing" data-action="bhajan-sing" data-testid="bhajan-sing" aria-haspopup="dialog"><%- icon("wave", { size: 18 }) %>Sing</button><% } %>
-      <button type="button" class="sd-icon-btn" data-action="bhajan-more" aria-haspopup="dialog"><%- icon("dots", { label: "More", size: 20 }) %></button>
+    <nav class="sd-bhajan__bar" aria-label="<%= t('bhajan.bar') %>">
+      <a class="sd-btn sd-btn--primary" href="<%= markHref %>"><%- icon("mic", { size: 18 }) %><%= t("bhajan.markIt") %></a>
+      <button type="button" class="sd-icon-btn sd-bhajan__save" id="songbookBtn" data-action="bhajan-save" aria-haspopup="dialog" aria-pressed="<%= me && me.saved ? 'true' : 'false' %>"><span class="sd-bhajan__save-off"><%- icon("heart", { size: 20 }) %></span><span class="sd-bhajan__save-on"><%- icon("heart-fill", { size: 20 }) %></span><span class="sd-visually-hidden" id="songbookBtnText"><%= me && me.saved ? t("common.saved") : t("common.save") %></span></button>
+      <% if (hasWords) { %><button type="button" class="sd-btn sd-bhajan__sing" data-action="bhajan-sing" data-testid="bhajan-sing" aria-haspopup="dialog"><%- icon("wave", { size: 18 }) %><%= t("bhajan.sing") %></button><% } %>
+      <button type="button" class="sd-icon-btn" data-action="bhajan-more" aria-haspopup="dialog"><%- icon("dots", { label: t("bhajan.more"), size: 20 }) %></button>
     </nav>
   </div>
 
@@ -174,20 +186,20 @@
   <dialog class="sd-sing" id="bhajanSing" aria-labelledby="bhajanSingTitle" data-testid="sing-view">
     <div class="sd-sing__top">
       <p class="sd-sing__title" id="bhajanSingTitle"><%= bhajan.title %></p>
-      <button type="button" class="sd-sing__btn" data-action="sing-close"><%- icon("x", { label: "Close", size: 22 }) %></button>
+      <button type="button" class="sd-sing__btn" data-action="sing-close"><%- icon("x", { label: t("common.close"), size: 22 }) %></button>
     </div>
     <div class="sd-sing__body" data-role="sing-body">
       <%- include('partials/bhajan-mala', { words, id: "" }) %>
     </div>
     <div class="sd-sing__bar">
-      <span class="sd-sing__sa" data-role="sing-sa"><%= pickedNote ? "Sa " + pickedNote + " · " + clean(picked.scale) : "" %></span>
-      <button type="button" class="sd-sing__tan" data-action="bhajan-tanpura" data-pitch="<%= pickedNote %>" aria-pressed="false" aria-label="<%= pickedNote ? 'Tanpura in ' + pickedNote : 'Tanpura' %>"<%= pickedNote ? "" : " disabled" %>><span class="sd-bhajan__tan-play"><%- icon("play", { size: 18 }) %></span><span class="sd-bhajan__tan-stop"><%- icon("pause", { size: 18 }) %></span>Tanpura</button>
-      <span class="sd-sing__size" role="group" aria-label="The words' size">
-        <button type="button" class="sd-sing__btn" data-action="sing-size" data-step="-1"><span aria-hidden="true">A−</span><span class="sd-visually-hidden">Smaller words</span></button>
-        <button type="button" class="sd-sing__btn" data-action="sing-size" data-step="1"><span aria-hidden="true">A+</span><span class="sd-visually-hidden">Larger words</span></button>
+      <span class="sd-sing__sa" data-role="sing-sa"><%= pickedNote ? t("js.bhajan.singSa", { note: pickedNote, scale: clean(picked.scale) }) : "" %></span>
+      <button type="button" class="sd-sing__tan" data-action="bhajan-tanpura" data-pitch="<%= pickedNote %>" aria-pressed="false" aria-label="<%= tanpuraLabel(pickedNote) %>"<%= pickedNote ? "" : " disabled" %>><span class="sd-bhajan__tan-play"><%- icon("play", { size: 18 }) %></span><span class="sd-bhajan__tan-stop"><%- icon("pause", { size: 18 }) %></span><%= t("js.bhajan.tanpura") %></button>
+      <span class="sd-sing__size" role="group" aria-label="<%= t('bhajan.size') %>">
+        <button type="button" class="sd-sing__btn" data-action="sing-size" data-step="-1"><span aria-hidden="true">A−</span><span class="sd-visually-hidden"><%= t("bhajan.smaller") %></span></button>
+        <button type="button" class="sd-sing__btn" data-action="sing-size" data-step="1"><span aria-hidden="true">A+</span><span class="sd-visually-hidden"><%= t("bhajan.larger") %></span></button>
       </span>
     </div>
-    <p class="sd-sing__awake" data-role="sing-awake"><%- icon("sun", { size: 14 }) %>The screen stays on</p>
+    <p class="sd-sing__awake" data-role="sing-awake"><%- icon("sun", { size: 14 }) %><%= t("bhajan.awake") %></p>
   </dialog>
   <% } %>
 
@@ -196,17 +208,17 @@
     <div class="sd-sheet__grab" aria-hidden="true"></div>
     <div class="sd-sheet__head">
       <div>
-        <h2 class="sd-title-3" id="bhajanMoreTitle" tabindex="-1">More</h2>
+        <h2 class="sd-title-3" id="bhajanMoreTitle" tabindex="-1"><%= t("bhajan.more") %></h2>
         <p class="sd-meta"><%= bhajan.title %></p>
       </div>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: t("common.close") }) %></button>
     </div>
     <div class="sd-bhajan-more">
-      <% if (sheetHref) { %><a class="sd-bhajan-more__row" href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 20 }) %><span>The sheet (PDF)</span></a><% } %>
-      <button type="button" class="sd-bhajan-more__row" data-action="bhajan-print"><%- icon("print", { size: 20 }) %><span>Print</span></button>
-      <% if (hasWords) { %><button type="button" class="sd-bhajan-more__row" id="copyLyricsBtn" data-action="bhajan-copy"><%- icon("note", { size: 20 }) %><span>Copy the words</span></button><% } %>
-      <button type="button" class="sd-bhajan-more__row" data-action="bhajan-share"><%- icon("share", { size: 20 }) %><span>Share the link</span></button>
-      <button type="button" class="sd-bhajan-more__row" data-action="bhajan-report" aria-haspopup="dialog"><%- icon("flag", { size: 20 }) %><span>Report a mistake</span></button>
+      <% if (sheetHref) { %><a class="sd-bhajan-more__row" href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 20 }) %><span><%= t("bhajan.sheet") %></span></a><% } %>
+      <button type="button" class="sd-bhajan-more__row" data-action="bhajan-print"><%- icon("print", { size: 20 }) %><span><%= t("plan.print") %></span></button>
+      <% if (hasWords) { %><button type="button" class="sd-bhajan-more__row" id="copyLyricsBtn" data-action="bhajan-copy"><%- icon("note", { size: 20 }) %><span><%= t("bhajan.copy") %></span></button><% } %>
+      <button type="button" class="sd-bhajan-more__row" data-action="bhajan-share"><%- icon("share", { size: 20 }) %><span><%= t("bhajan.share") %></span></button>
+      <button type="button" class="sd-bhajan-more__row" data-action="bhajan-report" aria-haspopup="dialog"><%- icon("flag", { size: 20 }) %><span><%= t("bhajan.report") %></span></button>
     </div>
   </dialog>
 
@@ -215,28 +227,28 @@
     <div class="sd-sheet__grab" aria-hidden="true"></div>
     <div class="sd-sheet__head">
       <div>
-        <h2 class="sd-title-3" id="songbookTitle" tabindex="-1">Your repertoire</h2>
+        <h2 class="sd-title-3" id="songbookTitle" tabindex="-1"><%= t("bank.repertoire") %></h2>
         <p class="sd-meta"><%= bhajan.title %></p>
       </div>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: t("common.close") }) %></button>
     </div>
     <% if (!me) { %>
-    <p class="sd-sheet-text">Sign in with your name and PIN to keep this bhajan with the pitch and notes you sing it with.</p>
-    <a class="sd-btn sd-btn--primary sd-btn--block" href="/singer/login?redirect=<%= encodeURIComponent('/bhajan/' + bhajan.id) %>">Sign in</a>
+    <p class="sd-sheet-text"><%= t("bhajan.save.signIn") %></p>
+    <a class="sd-btn sd-btn--primary sd-btn--block" href="/singer/login?redirect=<%= encodeURIComponent('/bhajan/' + bhajan.id) %>"><%= t("common.signIn") %></a>
     <% } else { %>
     <form id="songbookForm" class="sd-bhajan-sheet__form">
       <div class="sd-field">
-        <label class="sd-field__label" for="sbCustomScale">Your pitch for it</label>
-        <input type="text" class="sd-input" id="sbCustomScale" value="<%= me.keptScale || (mine ? mine.scale : '') %>" placeholder="5P, 4.5 or G#" autocomplete="off" aria-describedby="sbScaleHint">
-        <p class="sd-field__hint" id="sbScaleHint">The bhajan's own pitch: gents <%= gents ? gents + (noteOf(gents) ? " · " + noteOf(gents) : "") : "not given" %>, ladies <%= ladies ? ladies + (noteOf(ladies) ? " · " + noteOf(ladies) : "") : "not given" %>.</p>
+        <label class="sd-field__label" for="sbCustomScale"><%= t("bhajan.save.pitch") %></label>
+        <input type="text" class="sd-input" id="sbCustomScale" value="<%= me.keptScale || (mine ? mine.scale : '') %>" placeholder="<%= t('bhajan.save.pitchPlaceholder') %>" autocomplete="off" aria-describedby="sbScaleHint">
+        <p class="sd-field__hint" id="sbScaleHint"><%= t("bhajan.save.hint", { gents: gents ? gents + (noteOf(gents) ? " · " + noteOf(gents) : "") : t("bhajan.save.notGiven"), ladies: ladies ? ladies + (noteOf(ladies) ? " · " + noteOf(ladies) : "") : t("bhajan.save.notGiven") }) %></p>
       </div>
       <div class="sd-field">
-        <label class="sd-field__label" for="sbNotes">Notes for practice (optional)</label>
-        <textarea class="sd-input sd-bhajan-sheet__notes" id="sbNotes" rows="3" placeholder="A slow alaap first; the second line twice"><%= me.notes %></textarea>
+        <label class="sd-field__label" for="sbNotes"><%= t("bhajan.save.notes") %></label>
+        <textarea class="sd-input sd-bhajan-sheet__notes" id="sbNotes" rows="3" placeholder="<%= t('bhajan.save.notesPlaceholder') %>"><%= me.notes %></textarea>
       </div>
       <div class="sd-bhajan-sheet__actions">
-        <button type="button" class="sd-btn sd-btn--danger" id="sbRemoveBtn" data-action="bhajan-unsave"<%= me.saved ? "" : " hidden" %>>Take it out</button>
-        <button type="submit" class="sd-btn sd-btn--primary" id="sbSaveBtn"><%= me.saved ? "Save changes" : "Save" %></button>
+        <button type="button" class="sd-btn sd-btn--danger" id="sbRemoveBtn" data-action="bhajan-unsave"<%= me.saved ? "" : " hidden" %>><%= t("js.bhajan.takeOut") %></button>
+        <button type="submit" class="sd-btn sd-btn--primary" id="sbSaveBtn"><%= me.saved ? t("js.bhajan.saveChanges") : t("common.save") %></button>
       </div>
     </form>
     <% } %>
@@ -247,62 +259,62 @@
     <div class="sd-sheet__grab" aria-hidden="true"></div>
     <div class="sd-sheet__head">
       <div>
-        <h2 class="sd-title-3" id="reportTitle" tabindex="-1">Report a mistake</h2>
+        <h2 class="sd-title-3" id="reportTitle" tabindex="-1"><%= t("bhajan.report") %></h2>
         <p class="sd-meta"><%= bhajan.title %></p>
       </div>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: t("common.close") }) %></button>
     </div>
     <div id="reportFormBody">
       <form id="bhajanReportForm" class="sd-bhajan-sheet__form">
         <input type="hidden" id="reportMasterId" value="<%= bhajan.id %>">
         <input type="hidden" id="reportBhajanTitle" value="<%= bhajan.title %>">
         <fieldset class="sd-bhajan-report__cats">
-          <legend class="sd-field__label">What is wrong? Choose any.</legend>
-          <% [["lyrics", "The words"], ["scale", "The pitch"], ["raga", "The raag"], ["deity", "The deity"], ["tempo", "The tempo"], ["sheet", "The sheet"], ["spelling", "A spelling"], ["other", "Something else"]].forEach(([value, label], i) => { %>
-          <label class="sd-bhajan-report__cat"><input type="checkbox" name="reportCat" value="<%= value %>"<%= i === 0 ? " checked" : "" %>><span><%= label %></span></label>
+          <legend class="sd-field__label"><%= t("bhajan.reportForm.what") %></legend>
+          <% ["lyrics", "scale", "raga", "deity", "tempo", "sheet", "spelling", "other"].forEach((value, i) => { %>
+          <label class="sd-bhajan-report__cat"><input type="checkbox" name="reportCat" value="<%= value %>"<%= i === 0 ? " checked" : "" %>><span><%= t("bhajan.reportForm.cat." + value) %></span></label>
           <% }) %>
         </fieldset>
         <div class="sd-field">
-          <label class="sd-field__label" for="reportDescription">What should it be? (optional)</label>
+          <label class="sd-field__label" for="reportDescription"><%= t("bhajan.reportForm.should") %></label>
           <textarea class="sd-input sd-bhajan-sheet__notes" id="reportDescription" data-testid="report-description" rows="3"></textarea>
         </div>
         <div class="sd-field">
-          <label class="sd-field__label" for="reportSuggestion">The right words (optional)</label>
-          <textarea class="sd-input sd-bhajan-sheet__notes" id="reportSuggestion" rows="3" placeholder="Paste the words as they should be"></textarea>
+          <label class="sd-field__label" for="reportSuggestion"><%= t("bhajan.reportForm.rightWords") %></label>
+          <textarea class="sd-input sd-bhajan-sheet__notes" id="reportSuggestion" rows="3" placeholder="<%= t('bhajan.reportForm.paste') %>"></textarea>
         </div>
         <div class="sd-bhajan-sheet__pair">
           <div class="sd-field">
-            <label class="sd-field__label" for="reporterName">Your name (optional)</label>
+            <label class="sd-field__label" for="reporterName"><%= t("bhajan.reportForm.name") %></label>
             <input type="text" class="sd-input" id="reporterName" autocomplete="name">
           </div>
           <div class="sd-field">
-            <label class="sd-field__label" for="reporterContact">Phone or email (optional)</label>
+            <label class="sd-field__label" for="reporterContact"><%= t("bhajan.reportForm.contact") %></label>
             <input type="text" class="sd-input" id="reporterContact" autocomplete="off" aria-describedby="reporterContactHint">
-            <p class="sd-field__hint" id="reporterContactHint">Only to tell you when it is fixed.</p>
+            <p class="sd-field__hint" id="reporterContactHint"><%= t("bhajan.reportForm.contactHint") %></p>
           </div>
         </div>
         <div class="sd-bhajan-sheet__actions">
-          <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
-          <button type="submit" class="sd-btn sd-btn--primary" id="submitReportBtn" data-testid="report-submit">Send the report</button>
+          <button type="button" class="sd-btn" data-action="sheet-close"><%= t("common.cancel") %></button>
+          <button type="submit" class="sd-btn sd-btn--primary" id="submitReportBtn" data-testid="report-submit"><%= t("js.bhajan.send") %></button>
         </div>
       </form>
     </div>
     <div class="sd-bhajan-report__done" id="reportSuccessBody" hidden>
       <span class="sd-empty__icon"><%- icon("check") %></span>
-      <p class="sd-subheading">Thank you</p>
-      <p class="sd-meta">The admins look at every report. Your ticket:</p>
+      <p class="sd-subheading"><%= t("bhajan.reportForm.thanks") %></p>
+      <p class="sd-meta"><%= t("bhajan.reportForm.ticket") %></p>
       <p class="sd-bhajan-report__ticket sd-num" id="createdTicketCode" data-testid="report-ticket">REP-XXXX</p>
       <div class="sd-bhajan-sheet__actions">
-        <a class="sd-btn" href="/my-reports">Follow it</a>
-        <button type="button" class="sd-btn sd-btn--primary" data-action="sheet-close">Done</button>
+        <a class="sd-btn" href="/my-reports"><%= t("bhajan.reportForm.follow") %></a>
+        <button type="button" class="sd-btn sd-btn--primary" data-action="sheet-close"><%= t("bhajan.reportForm.done") %></button>
       </div>
     </div>
   </dialog>
 </article>
-<script src="/js/bhajan-page.js?v=5"></script>
+<script src="/js/bhajan-page.js?v=6"></script>
 
 <% if (!locals.isShellFragment) { %>
 <link rel="stylesheet" href="/css/tanpura.css?v=6.7">
 <%- include('partials/tanpura-widget') %>
-<script src="/js/tanpura.js?v=6.11"></script>
+<script src="/js/tanpura.js?v=6.12"></script>
 <% } %>

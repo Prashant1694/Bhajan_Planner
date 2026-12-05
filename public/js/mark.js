@@ -57,8 +57,8 @@
     set("modalDeityName", deity ? t("js.mark.full", { deity: deityName(deity) }) : t("js.mark.placeFull"));
     set("modalSinger", singer || "---");
     set("modalBhajan", bhajan || "---");
-    set("modalScale", scale || t("js.mark.notGiven"));
-    set("modalSpeed", speed ? speedName(speed) : t("js.mark.notGiven"));
+    set("modalScale", scale || t("common.notGiven"));
+    set("modalSpeed", speed ? speedName(speed) : t("common.notGiven"));
     openSheet("detailsModal", opener);
   }
 
@@ -867,8 +867,8 @@
       set("modSinger", partner ? t("common.withPartner", { name: singer, partner }) : singer);
       set("modDeity", deityText);
       set("modTitle", titleInput?.value || "");
-      set("modScale", scale ? `${scale}${noteOf(scale) ? " · " + noteOf(scale) : ""}` : t("js.mark.notGiven"));
-      set("modSpeed", speedText || t("js.mark.notGiven"));
+      set("modScale", scale ? `${scale}${noteOf(scale) ? " · " + noteOf(scale) : ""}` : t("common.notGiven"));
+      set("modSpeed", speedText || t("common.notGiven"));
       const put = (name, text) => {
         const el = role(name);
         if (el) el.textContent = text;

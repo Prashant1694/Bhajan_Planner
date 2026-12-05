@@ -1544,6 +1544,66 @@ async function markInGujarati(browser, data) {
   }
 }
 
+// Multilingual L3: the Songbook in Hindi. A search in Hindi script finds Shiva's bhajans (the deity's Hindi name is
+// in the search's words), the count and the rows say so in Hindi; a bhajan's keyboard names its notes सा, प ...
+async function songbookInHindi(browser, data) {
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await E.skipLaunchScreen(page);
+    await page.setViewport(MOBILE);
+    await page.setUserAgent(MOBILE_UA);
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
+        localStorage.setItem("pwa-install-dismissed", String(Date.now()));
+        localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+        localStorage.setItem("bp_language_asked", "1");
+      } catch (_) {}
+    });
+    await page.setCookie({ name: "bp_lang", value: "hi", url: E.BASE });
+    await page.goto(E.BASE + "/singer/login", { waitUntil: "load", timeout: 60000 });
+    const login = await postJson(page, "/api/singer/login", { singer_id: data.singerIds["Bhavesh Patel"], pin: E.SINGER_PIN, confirm_pin: E.SINGER_PIN });
+    await page.goto(E.BASE + "/master-bank", { waitUntil: "load", timeout: 60000 });
+    const search = await page.waitForSelector(tid("bank-search"), { visible: true, timeout: 15000 });
+    await search.type("शिव");
+    await page
+      .waitForFunction(() => /मिल/.test((document.querySelector('[data-testid="bank-count"]') || {}).textContent || ""), { timeout: 8000 })
+      .catch(() => null);
+    const seen = { login: login.status };
+    Object.assign(seen, await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[data-slot="meta"]')].filter((m) => m.offsetParent).slice(0, 3);
+      const link = document.querySelector('[data-testid="bhajan-details-link"][href^="/bhajan/"]');
+      return {
+        count: document.querySelector('[data-testid="bank-count"]').textContent.trim(),
+        metas: rows.map((m) => m.textContent.trim()),
+        href: link ? link.getAttribute("href") : ""
+      };
+    }));
+    if (seen.href) {
+      await page.goto(E.BASE + seen.href, { waitUntil: "load", timeout: 60000 });
+      await page
+        .waitForFunction(() => /:/.test((document.querySelector('[data-role="keyboard"]') || { getAttribute: () => "" }).getAttribute("aria-label") || ""), { timeout: 8000 })
+        .catch(() => null);
+      Object.assign(seen, await page.evaluate(() => ({
+        keyboard: (document.querySelector('[data-role="keyboard"]') || { getAttribute: () => "" }).getAttribute("aria-label") || "",
+        labels: [...document.querySelectorAll(".sd-keys__label")].map((l) => l.textContent).join(" ")
+      })));
+    }
+    record(
+      "languages",
+      "Songbook in Hindi: a search in Hindi script finds Shiva's bhajans, the count and rows in Hindi; a bhajan's keyboard names its notes in Hindi",
+      seen.login === 200 && /^\d[\d,]* भजन मिल/.test(seen.count) && seen.metas.length > 0 && seen.metas.every((m) => /शिव/.test(m)) &&
+        /सा/.test(seen.keyboard || "") && /सा/.test(seen.labels || "") && !/\bSa\b/.test(seen.labels || ""),
+      seen
+    );
+  } catch (err) {
+    record("languages", "Songbook in Hindi ran", false, String((err && err.message) || err).slice(0, 300));
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- welcome
 // Redesign R2.1: a singer signs in on the welcome screen with the PIN pad, in a browser profile of its own (the
 // other pages share a signed-in session). A wrong PIN first: the pad empties and says why; then the right one.
@@ -1927,6 +1987,7 @@ async function designGuide(browser) {
     await promptChecks(browser);
     await languageChecks(browser);
     await markInGujarati(browser, data);
+    await songbookInHindi(browser, data);
     await welcomeScreen(browser, data);
     await homeChecks(browser);
     await launchScreen(browser);

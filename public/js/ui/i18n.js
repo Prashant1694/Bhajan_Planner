@@ -220,6 +220,34 @@
       return new Intl.NumberFormat(tag, { numberingSystem: "latn" }).format(value);
     }
 
+    function termWord(kind, name) {
+      var text = lookup("term." + kind + "." + termKey(name));
+      return text === undefined ? name : text;
+    }
+
+    // A raag's name is made of names: "mishra kalyani / yaman" -> Mishra + Kalyani + " / " + Yaman, each through
+    // term.raag.*. The whole name is looked up first (a term for it wins); "~" (close to the raag) stays in front.
+    function raagName(name) {
+      var m = /^~\s*(.+)$/.exec(name);
+      if (m) return "~ " + raagName(m[1]);
+      if (lookup("term.raag." + termKey(name)) !== undefined) return termWord("raag", name);
+      m = /^(major|minor)\s*\((.+)\)$/i.exec(name);
+      if (m) return termWord("raag", m[1]) + " (" + raagName(m[2].trim()) + ")";
+      if (name.indexOf("/") !== -1) {
+        return name
+          .split("/")
+          .map(function (half) {
+            return half.trim();
+          })
+          .filter(Boolean)
+          .map(raagName)
+          .join(" / ");
+      }
+      m = /^(mishra)\s+(.+)$/i.exec(name);
+      if (m) return termWord("raag", m[1]) + " " + raagName(m[2]);
+      return name;
+    }
+
     // Names: "Rama, Krishna" -> each part through term.<kind>.<key>; an unknown part stays as written.
     function term(kind, value) {
       var raw = String(value === undefined || value === null ? "" : value);
@@ -229,8 +257,7 @@
         .map(function (part) {
           var name = part.trim();
           if (!name) return name;
-          var text = lookup("term." + kind + "." + termKey(name));
-          return text === undefined ? name : text;
+          return kind === "raag" ? raagName(name) : termWord(kind, name);
         })
         .filter(Boolean)
         .join(", ");

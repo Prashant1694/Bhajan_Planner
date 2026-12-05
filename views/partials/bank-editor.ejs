@@ -1,0 +1,161 @@
+<%
+  // The admins' Songbook editor (moved here from views/master-bank.ejs for the multilingual module L3): an admin
+  // tool, so it stays in English (lang="en") whatever the page's language. Its locals: bhajans, uniqueRagas.
+  const getWesternScale = westernKey;
+  // The editor's lists: the usual deities first, then the combinations in use; every raag, pitch, language and sheet
+  // in use (a value outside the list is added when a bhajan is opened, so nothing is lost).
+  const primaryDeities = ["Ganesha", "Guru", "Hanuman", "Krishna", "Mata", "Narasimha", "Narayana", "Rama", "Sai", "SarvaDharma", "Shiva", "Subrahmanya", "Surya", "Vitthala", "Ayyappa"];
+  const dbDeitiesRaw = [...new Set(bhajans.map((b) => (b.deity || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const comboDeitiesList = dbDeitiesRaw.filter((d) => d.includes(",") || !primaryDeities.some((s) => s.toLowerCase() === d.toLowerCase()));
+  const titleCase = (s) => s.split(/([\s/,-]+)/).map((w) => (/^[a-zA-Z]+$/.test(w) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w)).join("");
+  const ragaOptions = new Map();
+  uniqueRagas.forEach((r) => ragaOptions.set(r.name.toLowerCase().trim(), r.name));
+  bhajans.forEach((b) => {
+    const cleaned = String(b.raga || "").replace(/^~\s*/, "").trim();
+    if (cleaned && !ragaOptions.has(cleaned.toLowerCase())) ragaOptions.set(cleaned.toLowerCase(), titleCase(cleaned));
+  });
+  const sortedRagas = Array.from(ragaOptions.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const standardShrutis = ["1P", "1.5P", "2P", "2.5P", "3P", "4P", "4.5P", "5P", "5.5P", "6P", "6.5P", "7P", "1M", "1.5M", "2M", "2.5M", "3M", "4M", "4.5M", "5M", "5.5M", "6M", "6.5M", "7M"];
+  const byPitch = (a, b) => {
+    const na = parseFloat(a) || 0;
+    const nb = parseFloat(b) || 0;
+    return na === nb ? a.localeCompare(b) : na - nb;
+  };
+  const maleShrutis = [...new Set([...standardShrutis, ...bhajans.map((b) => (b.shruti || "").trim()).filter(Boolean)])].sort(byPitch);
+  const femaleShrutis = [...new Set([...standardShrutis, ...bhajans.map((b) => (b.shruti_female || "").trim()).filter(Boolean)])].sort(byPitch);
+  const languages = new Map();
+  ["Sanskrit / Hindi", "Hindi", "Sanskrit", "Telugu", "Tamil", "Kannada", "Marathi", "Malayalam", "Gujarati", "Bengali", "English"].forEach((l) => languages.set(l.toLowerCase(), l));
+  bhajans.forEach((b) => {
+    const l = (b.language || "").trim();
+    if (l && !languages.has(l.toLowerCase())) languages.set(l.toLowerCase(), titleCase(l));
+  });
+  const sortedLanguages = Array.from(languages.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const sheets = [...new Set(bhajans.map((b) => (b.sheet_filename || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const pitchLabel = (p) => {
+    const note = getWesternScale(p);
+    return note && note !== "-" ? `${p} (${note})` : p;
+  };
+%>
+<dialog class="sd-sheet sd-chrome sd-bank-edit" id="adminEditBhajanModal" aria-labelledby="adminEditBhajanTitle" lang="en">
+  <div class="sd-sheet__grab" aria-hidden="true"></div>
+  <div class="sd-sheet__head">
+    <div>
+      <p class="sd-label" id="adminEditBhajanBadge">Songbook editor</p>
+      <h2 class="sd-title-3" id="adminEditBhajanTitle" tabindex="-1">Edit the bhajan</h2>
+    </div>
+    <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+  </div>
+  <form id="adminEditBhajanForm" class="sd-bank-edit__form">
+    <input type="hidden" id="editBhajanId" name="id">
+    <div class="sd-field sd-bank-edit__wide">
+      <label class="sd-field__label" for="editBhajanTitle">Title</label>
+      <input type="text" class="sd-input" id="editBhajanTitle" name="title" required autocomplete="off" placeholder="Vinayaka Vinayaka">
+    </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="editBhajanDeity">Deity</label>
+      <div class="sd-select-wrap">
+        <select class="sd-select" id="editBhajanDeity" name="deity" required>
+          <option value="">Choose the deity</option>
+          <optgroup label="Deities">
+            <% primaryDeities.forEach((d) => { %><option value="<%= d %>"><%= d %></option><% }) %>
+          </optgroup>
+          <% if (comboDeitiesList.length) { %>
+          <optgroup label="Several deities">
+            <% comboDeitiesList.forEach((d) => { %><option value="<%= d %>"><%= d %></option><% }) %>
+          </optgroup>
+          <% } %>
+        </select>
+        <%- icon("chevron-down", { size: 16 }) %>
+      </div>
+    </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="editBhajanTempo">Tempo</label>
+      <div class="sd-select-wrap">
+        <select class="sd-select" id="editBhajanTempo" name="tempo">
+          <option value="">Not given</option>
+          <option value="Slow">Slow</option>
+          <option value="Medium slow">Medium slow</option>
+          <option value="Medium">Medium</option>
+          <option value="Medium fast">Medium fast</option>
+          <option value="Fast">Fast</option>
+        </select>
+        <%- icon("chevron-down", { size: 16 }) %>
+      </div>
+    </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="editBhajanRaga">Raag</label>
+      <div class="sd-select-wrap">
+        <select class="sd-select" id="editBhajanRaga" name="raga">
+          <option value="">None</option>
+          <% sortedRagas.forEach((r) => { %><option value="<%= r %>"><%= r %></option><% }) %>
+        </select>
+        <%- icon("chevron-down", { size: 16 }) %>
+      </div>
+    </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="editBhajanLevel">Level</label>
+      <div class="sd-select-wrap">
+        <select class="sd-select" id="editBhajanLevel" name="level">
+          <option value="">Not given</option>
+          <option value="simple">Simple</option>
+          <option value="intermediate">Intermediate</option>
+          <option value="advanced">Advanced</option>
+        </select>
+        <%- icon("chevron-down", { size: 16 }) %>
+      </div>
+    </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="editBhajanShrutiMale">Gents' pitch</label>
+      <div class="sd-select-wrap">
+        <select class="sd-select" id="editBhajanShrutiMale" name="shruti">
+          <option value="">Not given</option>
+          <% maleShrutis.forEach((p) => { %><option value="<%= p %>"><%= pitchLabel(p) %></option><% }) %>
+        </select>
+        <%- icon("chevron-down", { size: 16 }) %>
+      </div>
+    </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="editBhajanShrutiFemale">Ladies' pitch</label>
+      <div class="sd-select-wrap">
+        <select class="sd-select" id="editBhajanShrutiFemale" name="shruti_female">
+          <option value="">Not given</option>
+          <% femaleShrutis.forEach((p) => { %><option value="<%= p %>"><%= pitchLabel(p) %></option><% }) %>
+        </select>
+        <%- icon("chevron-down", { size: 16 }) %>
+      </div>
+    </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="editBhajanLanguage">Language</label>
+      <div class="sd-select-wrap">
+        <select class="sd-select" id="editBhajanLanguage" name="language">
+          <option value="">Not given</option>
+          <% sortedLanguages.forEach((l) => { %><option value="<%= l %>"><%= l %></option><% }) %>
+        </select>
+        <%- icon("chevron-down", { size: 16 }) %>
+      </div>
+    </div>
+    <div class="sd-field">
+      <label class="sd-field__label" for="editBhajanSheet">Sheet (PDF)</label>
+      <div class="sd-select-wrap">
+        <select class="sd-select" id="editBhajanSheet" name="sheet_filename">
+          <option value="">No sheet</option>
+          <% sheets.forEach((s) => { %><option value="<%= s %>"><%= s %></option><% }) %>
+        </select>
+        <%- icon("chevron-down", { size: 16 }) %>
+      </div>
+    </div>
+    <div class="sd-field sd-bank-edit__wide">
+      <label class="sd-field__label" for="editBhajanRecording">Recording link</label>
+      <input type="text" class="sd-input" id="editBhajanRecording" name="recording_url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="500" placeholder="https://youtu.be/…" aria-describedby="editBhajanRecordingHint">
+      <p class="sd-field__hint" id="editBhajanRecordingHint">A YouTube video or a sound file (MP3) plays on the bhajan's page; any other link opens in a new tab. For a start time, copy YouTube's link "at" the moment. Empty for none.</p>
+    </div>
+    <div class="sd-field sd-bank-edit__wide">
+      <label class="sd-field__label" for="editBhajanLyrics">Words</label>
+      <textarea class="sd-input sd-bank-edit__lyrics" id="editBhajanLyrics" name="lyrics" rows="8" placeholder="One verse after another, with an empty line between them"></textarea>
+    </div>
+    <div class="sd-bank-edit__actions sd-bank-edit__wide">
+      <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+      <button type="submit" class="sd-btn sd-btn--primary" id="btnSaveAdminEdit">Save changes</button>
+    </div>
+  </form>
+</dialog>

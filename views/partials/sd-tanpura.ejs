@@ -2,7 +2,8 @@
   // The tanpura's player (redesign R2.6), in the app's player sheet: the 12 notes round the dial with Sa in the middle,
   // a half step down or up and play in the middle row, the first string (Pa or Ma), how fast a new Sa takes over, and
   // the volume. Exactly what the engine has (public/js/tanpura.js): no fine tune, no Ni, no "Sa only" (decided
-  // 2026-11-30). The behaviour is public/js/ui/tanpura-player.js; no inline handler.
+  // 2026-11-30). The behaviour is public/js/ui/tanpura-player.js; no inline handler. Words: js.tanpura.* and the swara
+  // terms (Sa, Pa, Ma) in the page's language (multilingual module L3).
   const NOTES = [
     ["C", "1"], ["C#", "1.5"], ["D", "2"], ["D#", "2.5"], ["E", "3"], ["F", "4"],
     ["F#", "4.5"], ["G", "5"], ["G#", "5.5"], ["A", "6"], ["A#", "6.5"], ["B", "7"]
@@ -10,53 +11,53 @@
 %>
 <div class="sd-tanpura" data-tanpura-root data-testid="tanpura-player">
   <div class="sd-tanpura__dial">
-    <div class="sd-tanpura__notes" role="radiogroup" aria-label="Sa, the tanpura's key">
+    <div class="sd-tanpura__notes" role="radiogroup" aria-label="<%= t('js.tanpura.key') %>">
       <% NOTES.forEach(([note, scale], i) => { %>
-      <button type="button" class="sd-tanpura__note" role="radio" aria-checked="false" tabindex="-1" data-note="<%= note %>" aria-label="<%= note %>, scale <%= scale %>"><%= note %></button>
+      <button type="button" class="sd-tanpura__note" role="radio" aria-checked="false" tabindex="-1" data-note="<%= note %>" aria-label="<%= t('js.tanpura.noteLabel', { note: note, scale: scale }) %>"><%= note %></button>
       <% }) %>
     </div>
     <div class="sd-tanpura__center" aria-hidden="true">
-      <span class="sd-tanpura__sa">Sa</span>
+      <span class="sd-tanpura__sa"><%= i18n.term("swara", "Sa") %></span>
       <span class="sd-tanpura__key" data-tp="note">C#</span>
-      <span class="sd-tanpura__scale" data-tp="scale">Scale 1.5</span>
+      <span class="sd-tanpura__scale" data-tp="scale"><%= t("js.mark.scale", { scale: "1.5" }) %></span>
     </div>
   </div>
   <p class="sd-visually-hidden" aria-live="polite" data-tp="said"></p>
 
   <div class="sd-tanpura__strings" aria-hidden="true">
-    <span class="sd-tanpura__string"><span data-tp="first">Pa</span></span>
-    <span class="sd-tanpura__string"><span>Sa</span></span>
-    <span class="sd-tanpura__string"><span>Sa</span></span>
-    <span class="sd-tanpura__string"><span>Sa</span></span>
+    <span class="sd-tanpura__string"><span data-tp="first"><%= i18n.term("swara", "Pa") %></span></span>
+    <span class="sd-tanpura__string"><span><%= i18n.term("swara", "Sa") %></span></span>
+    <span class="sd-tanpura__string"><span><%= i18n.term("swara", "Sa") %></span></span>
+    <span class="sd-tanpura__string"><span><%= i18n.term("swara", "Sa") %></span></span>
   </div>
 
   <div class="sd-tanpura__transport">
-    <button type="button" class="sd-tanpura__step" data-tp-action="step" data-step="-1"><%- icon("minus", { size: 22 }) %><span>½ step down</span></button>
-    <button type="button" class="sd-tanpura__play" data-tp-action="toggle" data-testid="tanpura-play" aria-pressed="false" aria-label="Play the tanpura">
+    <button type="button" class="sd-tanpura__step" data-tp-action="step" data-step="-1"><%- icon("minus", { size: 22 }) %><span><%= t("js.tanpura.down") %></span></button>
+    <button type="button" class="sd-tanpura__play" data-tp-action="toggle" data-testid="tanpura-play" aria-pressed="false" aria-label="<%= t('js.tanpura.play') %>">
       <span class="sd-tanpura__play-on"><%- icon("play", { size: 34 }) %></span>
       <span class="sd-tanpura__play-off"><%- icon("pause", { size: 34 }) %></span>
     </button>
-    <button type="button" class="sd-tanpura__step" data-tp-action="step" data-step="1"><%- icon("plus", { size: 22 }) %><span>½ step up</span></button>
+    <button type="button" class="sd-tanpura__step" data-tp-action="step" data-step="1"><%- icon("plus", { size: 22 }) %><span><%= t("js.tanpura.up") %></span></button>
   </div>
 
   <div class="sd-tanpura__settings">
     <div class="sd-field">
-      <p class="sd-field__label" id="tpFirstLabel">First string</p>
+      <p class="sd-field__label" id="tpFirstLabel"><%= t("js.tanpura.first") %></p>
       <div class="sd-segmented" role="radiogroup" aria-labelledby="tpFirstLabel">
-        <input type="radio" name="tpFirst" id="tpFirstPa" value="Pa" checked><label for="tpFirstPa">Pa</label>
-        <input type="radio" name="tpFirst" id="tpFirstMa" value="Ma"><label for="tpFirstMa">Ma</label>
+        <input type="radio" name="tpFirst" id="tpFirstPa" value="Pa" checked><label for="tpFirstPa"><%= i18n.term("swara", "Pa") %></label>
+        <input type="radio" name="tpFirst" id="tpFirstMa" value="Ma"><label for="tpFirstMa"><%= i18n.term("swara", "Ma") %></label>
       </div>
     </div>
     <div class="sd-field">
       <div class="sd-tanpura__range-head">
-        <label class="sd-field__label" for="tpSpeed">Change-over</label>
-        <output class="sd-caption" for="tpSpeed" data-tp="speed">Medium</output>
+        <label class="sd-field__label" for="tpSpeed"><%= t("js.tanpura.changeOver") %></label>
+        <output class="sd-caption" for="tpSpeed" data-tp="speed"><%= t("js.tanpura.speed3") %></output>
       </div>
       <input type="range" class="sd-tanpura__range" id="tpSpeed" min="1" max="5" step="1" value="3" aria-describedby="tpSpeedHint">
-      <p class="sd-field__hint" id="tpSpeedHint">How slowly a new Sa takes over from the last.</p>
+      <p class="sd-field__hint" id="tpSpeedHint"><%= t("js.tanpura.changeOverHint") %></p>
     </div>
     <div class="sd-field">
-      <label class="sd-field__label" for="tpVolume">Volume</label>
+      <label class="sd-field__label" for="tpVolume"><%= t("js.tanpura.volume") %></label>
       <input type="range" class="sd-tanpura__range" id="tpVolume" min="0" max="1" step="0.05" value="0.7">
     </div>
     <%# The development site only: how the tanpura sounds on this phone, for the lock screen (R7.5 follow-up). %>

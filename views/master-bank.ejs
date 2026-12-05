@@ -5,6 +5,9 @@
   // or Save it, and, for admins, to Edit it (super admins: Archive). The first INITIAL_RENDER rows come with the page;
   // search, filters and the rest use the catalog from its own versioned URL (audit P4.6). The behaviour is
   // public/js/songbook.js; no inline handler.
+  // Words: locales/*.json, bank.* and js.bank.* (multilingual module L3); deity, raag and tempo names through the
+  // terms, sorted as the page's language sorts them; the filters' values stay the stored English (the search and the
+  // saved state use them). The admins' editor is partials/bank-editor (English, an admin tool).
   const INITIAL_RENDER = 24;
   const isFragment = Boolean(locals.isShellFragment);
   const voice = locals.voice === "f" ? "f" : "m";
@@ -63,53 +66,62 @@
   const letters = [...new Set(bhajans.map((b) => letterOf(b.title)))].sort();
   const rowData = (b) => ({ b, keyText: keyOf(b, voice), saved: savedIds.has(Number(b.id)), letter: letterOf(b.title), markHref: markHref(b, voice), isAdmin, isSuperAdmin });
   const missingHref = "/my-reports?new=1&cat=missing_bhajan&from=/master-bank";
+  const byLabel = (a, b) => a.label.localeCompare(b.label, locale, { sensitivity: "base" });
+  const deityChips = uniqueDeities.map((d) => ({ ...d, label: i18n.deity(d.name) })).sort(byLabel);
+  // One option per tempo: "Medium" and "medium" are the same to the filter (it compares in lower case).
+  const tempoOptions = [...new Map(uniqueTempos.map((v) => [v.toLowerCase(), v])).values()].map((v) => {
+    const word = i18n.term("speed", v);
+    return { value: v, label: word === v ? v.charAt(0).toUpperCase() + v.slice(1) : word };
+  });
+  const raagOptions = uniqueRagas.map((r) => ({ ...r, label: i18n.raag(r.name) })).sort(byLabel);
+  const countText = (n) => t("js.bank.count", { count: n, n: fmt(n) });
 %>
 
 <div class="sd-chrome sd-page sd-bank" data-bank-root data-admin="<%= isAdmin ? 1 : 0 %>" data-superadmin="<%= isSuperAdmin ? 1 : 0 %>" data-singer="<%= locals.isSinger ? 1 : 0 %>" data-voice="<%= voice %>" data-saved="<%= Array.from(savedIds).join(',') %>" data-initial="<%= INITIAL_RENDER %>">
   <header class="sd-bank__head">
-    <h1 class="sd-large-title">Songbook</h1>
-    <p class="sd-meta"><%= fmt(total) %> bhajans, with their words, pitch and sheets</p>
+    <h1 class="sd-large-title"><%= t("common.tab.bank") %></h1>
+    <p class="sd-meta"><%= t("bank.lead", { count: total, n: fmt(total) }) %></p>
   </header>
 
   <% if (isAdmin) { %>
-  <div class="sd-bank__admin" role="group" aria-label="Songbook tools for admins">
+  <div class="sd-bank__admin" role="group" aria-label="<%= t('bank.adminTools') %>">
     <% if (isSuperAdmin) { %>
-    <button type="button" class="sd-btn sd-btn--sm sd-btn--primary" id="btnAddMasterBhajan" data-action="bank-add"><%- icon("plus", { size: 18 }) %>Add a bhajan</button>
+    <button type="button" class="sd-btn sd-btn--sm sd-btn--primary" id="btnAddMasterBhajan" data-action="bank-add"><%- icon("plus", { size: 18 }) %><%= t("bank.add") %></button>
     <% } %>
-    <a class="sd-btn sd-btn--sm" href="/admin/archived-master-bhajans"><%- icon("archive", { size: 18 }) %>Archived</a>
-    <a class="sd-btn sd-btn--sm" href="/admin/export-master"><%- icon("download", { size: 18 }) %>Export JSON</a>
+    <a class="sd-btn sd-btn--sm" href="/admin/archived-master-bhajans"><%- icon("archive", { size: 18 }) %><%= t("bank.archived") %></a>
+    <a class="sd-btn sd-btn--sm" href="/admin/export-master"><%- icon("download", { size: 18 }) %><%= t("bank.export") %></a>
   </div>
   <% } %>
 
   <div class="sd-bank__searchbar">
     <div class="sd-search sd-bank__search" role="search">
       <%- icon("search") %>
-      <label for="filterBankTitle" class="sd-visually-hidden">Search the Songbook</label>
-      <input type="search" id="filterBankTitle" data-testid="bank-search" placeholder="Title, deity, raag or tempo" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-      <button type="button" class="sd-icon-btn sd-bank__clear" id="clearBankSearchBtn" data-testid="bank-clear" data-action="bank-clear" hidden><%- icon("x", { size: 18, label: "Clear the search" }) %></button>
+      <label for="filterBankTitle" class="sd-visually-hidden"><%= t("bank.searchLabel") %></label>
+      <input type="search" id="filterBankTitle" data-testid="bank-search" placeholder="<%= t('bank.searchPlaceholder') %>" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <button type="button" class="sd-icon-btn sd-bank__clear" id="clearBankSearchBtn" data-testid="bank-clear" data-action="bank-clear" hidden><%- icon("x", { size: 18, label: t("bank.clearSearch") }) %></button>
     </div>
   </div>
 
-  <div class="sd-bank__chips" role="group" aria-label="Deity and filters">
-    <button type="button" class="sd-chip sd-bank__filters-chip" id="bankFiltersChip" data-testid="bank-filters" data-action="sheet-open" data-target="bankFilterSheet" aria-haspopup="dialog"><%- icon("sliders", { size: 18 }) %>Filters<span class="sd-bank__filters-count" id="bankFilterCount" hidden></span></button>
-    <button type="button" class="sd-chip" data-action="bank-deity" data-deity="" aria-pressed="true">All</button>
-    <% uniqueDeities.forEach((d) => { %>
-    <button type="button" class="sd-chip" data-action="bank-deity" data-deity="<%= d.name.toLowerCase() %>" aria-pressed="false"><span class="sd-chip__dot sd-dot-<%= deityTone(d.name) %>" aria-hidden="true"></span><%= d.name %><span class="sd-bank__chip-count"><%= d.count %></span></button>
+  <div class="sd-bank__chips" role="group" aria-label="<%= t('bank.chips') %>">
+    <button type="button" class="sd-chip sd-bank__filters-chip" id="bankFiltersChip" data-testid="bank-filters" data-action="sheet-open" data-target="bankFilterSheet" aria-haspopup="dialog"><%- icon("sliders", { size: 18 }) %><%= t("bank.filters") %><span class="sd-bank__filters-count" id="bankFilterCount" hidden></span></button>
+    <button type="button" class="sd-chip" data-action="bank-deity" data-deity="" aria-pressed="true"><%= t("bank.all") %></button>
+    <% deityChips.forEach((d) => { %>
+    <button type="button" class="sd-chip" data-action="bank-deity" data-deity="<%= d.name.toLowerCase() %>" aria-pressed="false"><span class="sd-chip__dot sd-dot-<%= deityTone(d.name) %>" aria-hidden="true"></span><%= d.label %><span class="sd-bank__chip-count"><%= d.count %></span></button>
     <% }) %>
   </div>
 
   <!-- What the filters found, while one is on; screen readers hear each new count. -->
   <div class="sd-bank__status" id="bankStatus" hidden>
-    <p class="sd-meta" id="bankCount" data-testid="bank-count"><span id="totalMatchingDisplay"><%= fmt(total) %></span> <span id="bankCountWord">bhajans</span></p>
-    <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" id="bankResetBtn" data-action="bank-reset"><%- icon("refresh", { size: 18 }) %>Clear filters</button>
+    <p class="sd-meta" id="bankCount" data-testid="bank-count"><%= countText(total) %></p>
+    <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" id="bankResetBtn" data-action="bank-reset"><%- icon("refresh", { size: 18 }) %><%= t("bank.clearFilters") %></button>
   </div>
   <p class="sd-visually-hidden" id="bankLive" aria-live="polite"></p>
 
   <% if (locals.isSinger) { %>
   <section class="sd-bank__practise" id="bankPractise" aria-labelledby="bankPractiseTitle"<%= practise.length ? "" : " hidden" %>>
     <div class="sd-bank__section-head">
-      <h2 class="sd-heading" id="bankPractiseTitle">Keep practising</h2>
-      <a class="sd-bank__section-link" href="/my-hub">Your repertoire<%- icon("chevron-right", { size: 16 }) %></a>
+      <h2 class="sd-heading" id="bankPractiseTitle"><%= t("bank.practise") %></h2>
+      <a class="sd-bank__section-link" href="/my-hub"><%= t("bank.repertoire") %><%- icon("chevron-right", { size: 16 }) %></a>
     </div>
     <ul class="sd-bank__cards" id="bankPractiseList">
       <% practise.forEach((p) => { %><%- include("partials/bank-card", { p, keyText: p.customScale || keyOf(p.bhajan, voice) }) %><% }) %>
@@ -118,74 +130,74 @@
   <% } %>
 
   <div class="sd-bank__body">
-    <ol class="sd-card sd-list sd-bank__list" id="masterBankCatalog" aria-label="Bhajans, A to Z"<%= total ? "" : " hidden" %>>
+    <ol class="sd-card sd-list sd-bank__list" id="masterBankCatalog" aria-label="<%= t('bank.list') %>"<%= total ? "" : " hidden" %>>
       <% bhajans.slice(0, INITIAL_RENDER).forEach((b) => { %><%- include("partials/bank-row", rowData(b)) %><% }) %>
     </ol>
     <% if (letters.length > 1) { %>
-    <nav class="sd-az sd-bank__az" id="bankAz" data-testid="bank-az" aria-label="Jump to a letter">
-      <% letters.forEach((l) => { %><button type="button" data-action="bank-letter" data-letter="<%= l %>" aria-label="Bhajans from <%= l %>"><%= l %></button><% }) %>
+    <nav class="sd-az sd-bank__az" id="bankAz" data-testid="bank-az" aria-label="<%= t('bank.az') %>">
+      <% letters.forEach((l) => { %><button type="button" data-action="bank-letter" data-letter="<%= l %>" aria-label="<%= t('bank.azLetter', { letter: l }) %>"><%= l %></button><% }) %>
     </nav>
     <% } %>
   </div>
 
   <div class="sd-card sd-empty sd-bank__empty" id="bankEmpty"<%= total ? " hidden" : "" %>>
     <span class="sd-empty__icon"><%- icon("search") %></span>
-    <p class="sd-subheading">No bhajans found</p>
-    <p class="sd-meta">Try another word or deity, or clear the filters.</p>
+    <p class="sd-subheading"><%= t("bank.empty.title") %></p>
+    <p class="sd-meta"><%= t("bank.empty.text") %></p>
     <div class="sd-bank__empty-actions">
-      <button type="button" class="sd-btn sd-btn--sm" data-action="bank-reset">Clear filters</button>
-      <a class="sd-btn sd-btn--sm sd-btn--ghost" href="<%= missingHref %>">Ask for a bhajan</a>
+      <button type="button" class="sd-btn sd-btn--sm" data-action="bank-reset"><%= t("bank.clearFilters") %></button>
+      <a class="sd-btn sd-btn--sm sd-btn--ghost" href="<%= missingHref %>"><%= t("bank.empty.ask") %></a>
     </div>
   </div>
 
   <div class="sd-bank__more" id="masterBankLoadMore"<%= total > INITIAL_RENDER ? "" : " hidden" %>>
-    <button type="button" class="sd-btn sd-btn--sm" id="bankLoadMoreBtn" data-action="bank-more"><span>Show more (<span id="bankRemainingCount"><%= fmt(Math.max(0, total - INITIAL_RENDER)) %></span> left)</span></button>
+    <button type="button" class="sd-btn sd-btn--sm" id="bankLoadMoreBtn" data-action="bank-more"><span id="bankRemainingCount"><%= t("js.bank.more", { count: Math.max(0, total - INITIAL_RENDER), n: fmt(Math.max(0, total - INITIAL_RENDER)) }) %></span></button>
   </div>
 
-  <p class="sd-caption sd-bank__ask">A bhajan missing? <a href="<%= missingHref %>">Ask for it</a> and the admins add it.</p>
+  <p class="sd-caption sd-bank__ask"><%- tRich("bank.ask", {}, { ask: missingHref }) %></p>
 
   <!-- Tempo, raag and whose pitch the rows show: a sheet, so that the list starts near the top. -->
   <dialog class="sd-sheet sd-chrome sd-bank-sheet" id="bankFilterSheet" aria-labelledby="bankFilterTitle">
     <div class="sd-sheet__grab" aria-hidden="true"></div>
     <div class="sd-sheet__head">
-      <h2 class="sd-title-3" id="bankFilterTitle" tabindex="-1">Filters</h2>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+      <h2 class="sd-title-3" id="bankFilterTitle" tabindex="-1"><%= t("bank.filters") %></h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: t("common.close") }) %></button>
     </div>
     <div class="sd-bank-sheet__body">
       <div class="sd-field">
-        <label class="sd-field__label" for="filterBankTempo">Tempo</label>
+        <label class="sd-field__label" for="filterBankTempo"><%= t("mark.tempo") %></label>
         <div class="sd-select-wrap">
           <select id="filterBankTempo" class="sd-select">
-            <option value="">Any tempo</option>
-            <% uniqueTempos.forEach((t) => { %>
-            <option value="<%= t.toLowerCase() %>"><%= t.charAt(0).toUpperCase() + t.slice(1) %></option>
+            <option value=""><%= t("bank.anyTempo") %></option>
+            <% tempoOptions.forEach((o) => { %>
+            <option value="<%= o.value.toLowerCase() %>"><%= o.label %></option>
             <% }) %>
           </select>
           <%- icon("chevron-down", { size: 16 }) %>
         </div>
       </div>
       <div class="sd-field">
-        <label class="sd-field__label" for="filterBankRaga">Raag</label>
+        <label class="sd-field__label" for="filterBankRaga"><%= t("mark.raag") %></label>
         <div class="sd-select-wrap">
           <select id="filterBankRaga" class="sd-select">
-            <option value="">Any raag</option>
-            <% uniqueRagas.forEach((r) => { %>
-            <option value="<%= r.name.toLowerCase() %>"><%= r.name %> (<%= r.count %>)</option>
+            <option value=""><%= t("bank.anyRaag") %></option>
+            <% raagOptions.forEach((r) => { %>
+            <option value="<%= r.name.toLowerCase() %>"><%= r.label %> (<%= r.count %>)</option>
             <% }) %>
           </select>
           <%- icon("chevron-down", { size: 16 }) %>
         </div>
       </div>
       <div class="sd-field">
-        <p class="sd-field__label" id="bankVoiceLabel">Show the pitch for</p>
+        <p class="sd-field__label" id="bankVoiceLabel"><%= t("bank.voice") %></p>
         <div class="sd-segmented" role="radiogroup" aria-labelledby="bankVoiceLabel">
-          <input type="radio" name="bankVoice" id="bankVoiceM" value="m"<%= voice === "m" ? " checked" : "" %>><label for="bankVoiceM">Gents</label>
-          <input type="radio" name="bankVoice" id="bankVoiceF" value="f"<%= voice === "f" ? " checked" : "" %>><label for="bankVoiceF">Ladies</label>
+          <input type="radio" name="bankVoice" id="bankVoiceM" value="m"<%= voice === "m" ? " checked" : "" %>><label for="bankVoiceM"><%= t("common.voice.gents") %></label>
+          <input type="radio" name="bankVoice" id="bankVoiceF" value="f"<%= voice === "f" ? " checked" : "" %>><label for="bankVoiceF"><%= t("common.voice.ladies") %></label>
         </div>
       </div>
       <div class="sd-bank-sheet__actions">
-        <button type="button" class="sd-btn" data-action="bank-reset">Clear all</button>
-        <button type="button" class="sd-btn sd-btn--primary" data-action="sheet-close"><span>Show <span id="bankFilterShow"><%= fmt(total) %></span> bhajans</span></button>
+        <button type="button" class="sd-btn" data-action="bank-reset"><%= t("bank.clearAll") %></button>
+        <button type="button" class="sd-btn sd-btn--primary" data-action="sheet-close"><span id="bankFilterShow"><%= t("js.bank.show", { count: total, n: fmt(total) }) %></span></button>
       </div>
     </div>
   </dialog>
@@ -196,175 +208,16 @@
   <template id="bankCardTemplate"><%- include("partials/bank-card", { p: null, keyText: "" }) %></template>
   <% } %>
 
-  <% if (isAdmin) { %>
-  <%
-    // The editor's lists: the usual deities first, then the combinations in use; every raag, pitch, language and sheet
-    // in use (a value outside the list is added when a bhajan is opened, so nothing is lost).
-    const primaryDeities = ["Ganesha", "Guru", "Hanuman", "Krishna", "Mata", "Narasimha", "Narayana", "Rama", "Sai", "SarvaDharma", "Shiva", "Subrahmanya", "Surya", "Vitthala", "Ayyappa"];
-    const dbDeitiesRaw = [...new Set(bhajans.map((b) => (b.deity || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-    const comboDeitiesList = dbDeitiesRaw.filter((d) => d.includes(",") || !primaryDeities.some((s) => s.toLowerCase() === d.toLowerCase()));
-    const titleCase = (s) => s.split(/([\s/,-]+)/).map((w) => (/^[a-zA-Z]+$/.test(w) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w)).join("");
-    const ragaOptions = new Map();
-    uniqueRagas.forEach((r) => ragaOptions.set(r.name.toLowerCase().trim(), r.name));
-    bhajans.forEach((b) => {
-      const cleaned = String(b.raga || "").replace(/^~\s*/, "").trim();
-      if (cleaned && !ragaOptions.has(cleaned.toLowerCase())) ragaOptions.set(cleaned.toLowerCase(), titleCase(cleaned));
-    });
-    const sortedRagas = Array.from(ragaOptions.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-    const standardShrutis = ["1P", "1.5P", "2P", "2.5P", "3P", "4P", "4.5P", "5P", "5.5P", "6P", "6.5P", "7P", "1M", "1.5M", "2M", "2.5M", "3M", "4M", "4.5M", "5M", "5.5M", "6M", "6.5M", "7M"];
-    const byPitch = (a, b) => {
-      const na = parseFloat(a) || 0;
-      const nb = parseFloat(b) || 0;
-      return na === nb ? a.localeCompare(b) : na - nb;
-    };
-    const maleShrutis = [...new Set([...standardShrutis, ...bhajans.map((b) => (b.shruti || "").trim()).filter(Boolean)])].sort(byPitch);
-    const femaleShrutis = [...new Set([...standardShrutis, ...bhajans.map((b) => (b.shruti_female || "").trim()).filter(Boolean)])].sort(byPitch);
-    const languages = new Map();
-    ["Sanskrit / Hindi", "Hindi", "Sanskrit", "Telugu", "Tamil", "Kannada", "Marathi", "Malayalam", "Gujarati", "Bengali", "English"].forEach((l) => languages.set(l.toLowerCase(), l));
-    bhajans.forEach((b) => {
-      const l = (b.language || "").trim();
-      if (l && !languages.has(l.toLowerCase())) languages.set(l.toLowerCase(), titleCase(l));
-    });
-    const sortedLanguages = Array.from(languages.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-    const sheets = [...new Set(bhajans.map((b) => (b.sheet_filename || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-    const pitchLabel = (p) => {
-      const note = getWesternScale(p);
-      return note && note !== "-" ? `${p} (${note})` : p;
-    };
-  %>
-  <dialog class="sd-sheet sd-chrome sd-bank-edit" id="adminEditBhajanModal" aria-labelledby="adminEditBhajanTitle">
-    <div class="sd-sheet__grab" aria-hidden="true"></div>
-    <div class="sd-sheet__head">
-      <div>
-        <p class="sd-label" id="adminEditBhajanBadge">Songbook editor</p>
-        <h2 class="sd-title-3" id="adminEditBhajanTitle" tabindex="-1">Edit the bhajan</h2>
-      </div>
-      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
-    </div>
-    <form id="adminEditBhajanForm" class="sd-bank-edit__form">
-      <input type="hidden" id="editBhajanId" name="id">
-      <div class="sd-field sd-bank-edit__wide">
-        <label class="sd-field__label" for="editBhajanTitle">Title</label>
-        <input type="text" class="sd-input" id="editBhajanTitle" name="title" required autocomplete="off" placeholder="Vinayaka Vinayaka">
-      </div>
-      <div class="sd-field">
-        <label class="sd-field__label" for="editBhajanDeity">Deity</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="editBhajanDeity" name="deity" required>
-            <option value="">Choose the deity</option>
-            <optgroup label="Deities">
-              <% primaryDeities.forEach((d) => { %><option value="<%= d %>"><%= d %></option><% }) %>
-            </optgroup>
-            <% if (comboDeitiesList.length) { %>
-            <optgroup label="Several deities">
-              <% comboDeitiesList.forEach((d) => { %><option value="<%= d %>"><%= d %></option><% }) %>
-            </optgroup>
-            <% } %>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
-        </div>
-      </div>
-      <div class="sd-field">
-        <label class="sd-field__label" for="editBhajanTempo">Tempo</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="editBhajanTempo" name="tempo">
-            <option value="">Not given</option>
-            <option value="Slow">Slow</option>
-            <option value="Medium slow">Medium slow</option>
-            <option value="Medium">Medium</option>
-            <option value="Medium fast">Medium fast</option>
-            <option value="Fast">Fast</option>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
-        </div>
-      </div>
-      <div class="sd-field">
-        <label class="sd-field__label" for="editBhajanRaga">Raag</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="editBhajanRaga" name="raga">
-            <option value="">None</option>
-            <% sortedRagas.forEach((r) => { %><option value="<%= r %>"><%= r %></option><% }) %>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
-        </div>
-      </div>
-      <div class="sd-field">
-        <label class="sd-field__label" for="editBhajanLevel">Level</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="editBhajanLevel" name="level">
-            <option value="">Not given</option>
-            <option value="simple">Simple</option>
-            <option value="intermediate">Intermediate</option>
-            <option value="advanced">Advanced</option>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
-        </div>
-      </div>
-      <div class="sd-field">
-        <label class="sd-field__label" for="editBhajanShrutiMale">Gents' pitch</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="editBhajanShrutiMale" name="shruti">
-            <option value="">Not given</option>
-            <% maleShrutis.forEach((p) => { %><option value="<%= p %>"><%= pitchLabel(p) %></option><% }) %>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
-        </div>
-      </div>
-      <div class="sd-field">
-        <label class="sd-field__label" for="editBhajanShrutiFemale">Ladies' pitch</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="editBhajanShrutiFemale" name="shruti_female">
-            <option value="">Not given</option>
-            <% femaleShrutis.forEach((p) => { %><option value="<%= p %>"><%= pitchLabel(p) %></option><% }) %>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
-        </div>
-      </div>
-      <div class="sd-field">
-        <label class="sd-field__label" for="editBhajanLanguage">Language</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="editBhajanLanguage" name="language">
-            <option value="">Not given</option>
-            <% sortedLanguages.forEach((l) => { %><option value="<%= l %>"><%= l %></option><% }) %>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
-        </div>
-      </div>
-      <div class="sd-field">
-        <label class="sd-field__label" for="editBhajanSheet">Sheet (PDF)</label>
-        <div class="sd-select-wrap">
-          <select class="sd-select" id="editBhajanSheet" name="sheet_filename">
-            <option value="">No sheet</option>
-            <% sheets.forEach((s) => { %><option value="<%= s %>"><%= s %></option><% }) %>
-          </select>
-          <%- icon("chevron-down", { size: 16 }) %>
-        </div>
-      </div>
-      <div class="sd-field sd-bank-edit__wide">
-        <label class="sd-field__label" for="editBhajanRecording">Recording link</label>
-        <input type="text" class="sd-input" id="editBhajanRecording" name="recording_url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="500" placeholder="https://youtu.be/…" aria-describedby="editBhajanRecordingHint">
-        <p class="sd-field__hint" id="editBhajanRecordingHint">A YouTube video or a sound file (MP3) plays on the bhajan's page; any other link opens in a new tab. For a start time, copy YouTube's link "at" the moment. Empty for none.</p>
-      </div>
-      <div class="sd-field sd-bank-edit__wide">
-        <label class="sd-field__label" for="editBhajanLyrics">Words</label>
-        <textarea class="sd-input sd-bank-edit__lyrics" id="editBhajanLyrics" name="lyrics" rows="8" placeholder="One verse after another, with an empty line between them"></textarea>
-      </div>
-      <div class="sd-bank-edit__actions sd-bank-edit__wide">
-        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
-        <button type="submit" class="sd-btn sd-btn--primary" id="btnSaveAdminEdit">Save changes</button>
-      </div>
-    </form>
-  </dialog>
-  <% } %>
+  <% if (isAdmin) { %><%- include("partials/bank-editor", { bhajans, uniqueRagas }) %><% } %>
 
   <!-- The catalog for search and filters: its own versioned URL, cached by the browser and the service worker
        (it was ~268 KB of JSON inline in every Songbook page; audit P4.6). -->
   <script id="allMasterBhajansData" type="application/json" data-src="/api/master-bhajans/catalog.json<%= typeof catalogVersion !== 'undefined' && catalogVersion ? '?v=' + catalogVersion : '' %>"></script>
 </div>
-<script src="/js/songbook.js?v=10"></script>
+<script src="/js/songbook.js?v=11"></script>
 
 <% if (!isFragment) { %>
 <link rel="stylesheet" href="/css/tanpura.css?v=6.7">
 <%- include('partials/tanpura-widget') %>
-<script src="/js/tanpura.js?v=6.11"></script>
+<script src="/js/tanpura.js?v=6.12"></script>
 <% } %>

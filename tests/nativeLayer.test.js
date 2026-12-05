@@ -226,8 +226,10 @@ test("Native Layer: Master Bank renders max 24 initial SSR cards and guards admi
     masterBankEjs.includes("const INITIAL_RENDER = 24"),
     "master-bank.ejs should define const INITIAL_RENDER = 24"
   );
+  // The admins' editor is its own partial (multilingual L3: it stays English), included for an admin only.
+  const editorEjs = fs.readFileSync(path.join(__dirname, "../views/partials/bank-editor.ejs"), "utf8");
   assert.ok(
-    masterBankEjs.includes("<% if (isAdmin) { %>") && masterBankEjs.includes("adminEditBhajanModal"),
+    masterBankEjs.includes('<% if (isAdmin) { %><%- include("partials/bank-editor"') && editorEjs.includes('id="adminEditBhajanModal"'),
     "adminEditBhajanModal should be wrapped in <% if (isAdmin) { %>"
   );
 
@@ -311,7 +313,8 @@ test("Native Layer: App-shell router idle pre-warm does not mount inactive panes
 // sheet, and the admins' editor is a <dialog> sheet (the top layer: the page behind is inert and does not scroll).
 // No page has an old-style modal left, so the old sheets' pane lock went with them (redesign R6.2).
 test("Native Layer: the Songbook's editor is a dialog sheet; no page has an old-style modal left", () => {
-  const masterBankEjs = fs.readFileSync(path.join(__dirname, "../views/master-bank.ejs"), "utf8");
+  const masterBankEjs =
+    fs.readFileSync(path.join(__dirname, "../views/master-bank.ejs"), "utf8") + fs.readFileSync(path.join(__dirname, "../views/partials/bank-editor.ejs"), "utf8");
   const songbookJs = fs.readFileSync(path.join(__dirname, "../public/js/songbook.js"), "utf8");
   const nativeJs = fs.readFileSync(path.join(__dirname, "../public/js/native-ui.js"), "utf8");
 

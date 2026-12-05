@@ -3,12 +3,21 @@
   // pitch for the chosen voice. The row's link opens the bhajan's page (the app's detail sheet). Swipe the row left,
   // or use its "more" button: Mark (the Mark page, filled in), Save (your repertoire), Edit (admins), Archive (super
   // admins). With b null this is the empty row public/js/songbook.js fills in (the page's <template>): one markup.
+  // Words in the page's language (js.bank.*, the terms); public/js/songbook.js's metaOf writes the same line.
   const row = b || {};
   const id = Number(row.id) || 0;
   const title = row.title || "";
   const tone = b ? deityTone(row.deity) : "other";
+  const tempoWord = (v) => {
+    const word = i18n.term("speed", v);
+    return word === v ? v.charAt(0).toUpperCase() + v.slice(1) : word;
+  };
   const meta = b
-    ? [String(row.deity || "").split(/[,;&/]+/).map((s) => s.trim()).filter(Boolean).join(", "), row.raga ? "Raag " + row.raga : "", row.tempo ? row.tempo.charAt(0).toUpperCase() + row.tempo.slice(1) : ""].filter(Boolean).join(" · ")
+    ? [
+        i18n.deity(String(row.deity || "").split(/[,;&/]+/).map((s) => s.trim()).filter(Boolean).join(", ")),
+        row.raga ? t("common.raagOf", { raag: i18n.raag(row.raga) }) : "",
+        row.tempo ? tempoWord(row.tempo) : ""
+      ].filter(Boolean).join(" · ")
     : "";
 %>
 <li class="sd-row sd-bank__row<%= saved ? ' is-saved' : '' %>"<% if (b) { %> id="card-<%= id %>" data-id="<%= id %>" data-letter="<%= letter %>"<% } %>>
@@ -19,19 +28,19 @@
       <span class="sd-row__meta" data-slot="meta"><%= meta %></span>
     </a>
     <span class="sd-row__trail">
-      <span class="sd-bank__saved" data-slot="saved"<%= saved ? "" : " hidden" %>><%- icon("heart-fill", { size: 16, label: "Saved" }) %></span>
+      <span class="sd-bank__saved" data-slot="saved"<%= saved ? "" : " hidden" %>><%- icon("heart-fill", { size: 16, label: t("common.saved") }) %></span>
       <span class="sd-key sd-key--soft" data-slot="key"<%= keyText ? "" : " hidden" %>><%= keyText %></span>
-      <button type="button" class="sd-icon-btn sd-bank__row-more" data-slot="more" data-testid="bank-more" data-action="row-more" aria-expanded="false" aria-label="More for <%= title %>"><%- icon("dots") %></button>
+      <button type="button" class="sd-icon-btn sd-bank__row-more" data-slot="more" data-testid="bank-more" data-action="row-more" aria-expanded="false" aria-label="<%= t('js.bank.moreFor', { title: title }) %>"><%- icon("dots") %></button>
     </span>
   </div>
   <div class="sd-row__actions" hidden>
-    <a class="sd-swipe-act sd-swipe-act--primary" data-slot="mark" data-testid="bank-mark"<% if (b) { %> href="<%= markHref %>"<% } %>><%- icon("mic") %>Mark</a>
-    <button type="button" class="sd-swipe-act sd-bank__save" data-slot="save" data-testid="bank-save" data-action="bank-save" data-id="<%= id || '' %>" aria-pressed="<%= saved ? 'true' : 'false' %>"><span class="sd-bank__save-off"><%- icon("heart") %></span><span class="sd-bank__save-on"><%- icon("heart-fill") %></span><span data-slot="save-text"><%= saved ? "Saved" : "Save" %></span></button>
+    <a class="sd-swipe-act sd-swipe-act--primary" data-slot="mark" data-testid="bank-mark"<% if (b) { %> href="<%= markHref %>"<% } %>><%- icon("mic") %><%= t("bank.row.mark") %></a>
+    <button type="button" class="sd-swipe-act sd-bank__save" data-slot="save" data-testid="bank-save" data-action="bank-save" data-id="<%= id || '' %>" aria-pressed="<%= saved ? 'true' : 'false' %>"><span class="sd-bank__save-off"><%- icon("heart") %></span><span class="sd-bank__save-on"><%- icon("heart-fill") %></span><span data-slot="save-text"><%= saved ? t("common.saved") : t("common.save") %></span></button>
     <% if (isAdmin) { %>
-    <button type="button" class="sd-swipe-act" data-slot="edit" data-action="bank-edit" data-id="<%= id || '' %>"><%- icon("edit") %>Edit</button>
+    <button type="button" class="sd-swipe-act" data-slot="edit" data-action="bank-edit" data-id="<%= id || '' %>"><%- icon("edit") %><%= t("bank.row.edit") %></button>
     <% } %>
     <% if (isSuperAdmin) { %>
-    <button type="button" class="sd-swipe-act sd-swipe-act--danger" data-slot="delete" data-action="bank-delete" data-id="<%= id || '' %>"><%- icon("archive") %>Archive</button>
+    <button type="button" class="sd-swipe-act sd-swipe-act--danger" data-slot="delete" data-action="bank-delete" data-id="<%= id || '' %>"><%- icon("archive") %><%= t("bank.row.archive") %></button>
     <% } %>
   </div>
 </li>

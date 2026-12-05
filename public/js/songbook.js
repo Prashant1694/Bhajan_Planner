@@ -7,7 +7,9 @@
      the latest), Edit for admins (a sheet), Archive for super admins.
    - The search, the filters and how far down you were come back when you return (sessionStorage, as before).
    window.BPSongbook.init(root) runs when the page is set up (script.js's initPageEnhancements): on the first load and
-   each time the app shell mounts the page. Stored text is only ever set as text (audit P2.3). */
+   each time the app shell mounts the page. Stored text is only ever set as text (audit P2.3).
+   Words: the page's language (window.BPI18n, js.bank.*); deity, raag and tempo names through its terms, and a
+   search finds them in that language too. The admins' editor and Archive stay English (admin tools). */
 (function () {
   "use strict";
 
@@ -57,6 +59,15 @@
 
   // ---------------------------------------------------------------- small helpers
   const fmt = (n) => Number(n).toLocaleString("en-IN");
+  const t = (key, params) => (window.BPI18n ? window.BPI18n.t(key, params) : key);
+  const term = (kind, value) => (window.BPI18n && window.BPI18n.term ? window.BPI18n.term(kind, value) : String(value || ""));
+  // A tempo in the page's language; one the terms do not know ("8 Beat / Keherwa / Adi") as written, capitalised.
+  const tempoWord = (value) => {
+    const word = term("speed", value);
+    return word === value ? value.charAt(0).toUpperCase() + value.slice(1) : word;
+  };
+  // A count with its words: "1,024 bhajans" (the number as India writes it, the plural from the count).
+  const counted = (key, n) => t(key, { count: n, n: fmt(n) });
   const slot = (node, name) => node.querySelector('[data-slot="' + name + '"]');
 
   function westernNote(pitch) {
@@ -97,8 +108,8 @@
       .map((s) => s.trim())
       .filter(Boolean)
       .join(", ");
-    const tempo = b.tempo ? b.tempo.charAt(0).toUpperCase() + b.tempo.slice(1) : "";
-    return [deities, b.raga ? "Raag " + b.raga : "", tempo].filter(Boolean).join(" · ");
+    const tempo = b.tempo ? tempoWord(b.tempo) : "";
+    return [term("deity", deities), b.raga ? t("common.raagOf", { raag: term("raag", b.raga) }) : "", tempo].filter(Boolean).join(" · ");
   }
 
   // Mark, filled in (the same link the page renders: views/master-bank.ejs).
@@ -169,6 +180,10 @@
     const deityWords = words(b.deity);
     const ragaWords = words(b.raga);
     const tempoWords = words(b.tempo);
+    // The names as the page's language writes them ("शिव", "यमन"), so a search in that language finds them.
+    const localDeity = words(term("deity", String(b.deity || "").split(/[;&/]+/).join(",")));
+    const localRaag = words(term("raag", String(b.raga || "").replace(/~/g, "")));
+    const localTempo = b.tempo ? words(term("speed", b.tempo)) : [];
     const deityList = [];
     String(b.deity || "")
       .toLowerCase()
@@ -184,10 +199,10 @@
       item: b,
       titleWords,
       titleNorm: titleWords.join(" "),
-      deityWords,
-      ragaWords,
-      tempoWords,
-      allWords: titleWords.concat(deityWords, ragaWords, tempoWords, words(b.language)),
+      deityWords: deityWords.concat(localDeity),
+      ragaWords: ragaWords.concat(localRaag),
+      tempoWords: tempoWords.concat(localTempo),
+      allWords: titleWords.concat(deityWords, ragaWords, tempoWords, words(b.language), localDeity, localRaag, localTempo),
       deityList,
       tempoLower: String(b.tempo || "").toLowerCase().trim(),
       ragaList: String(b.raga || "")
@@ -256,8 +271,7 @@
       filterCount: $("#bankFilterCount"),
       filterShow: $("#bankFilterShow"),
       filtersChip: $("#bankFiltersChip"),
-      count: $("#totalMatchingDisplay"),
-      countWord: $("#bankCountWord"),
+      count: $("#bankCount"),
       empty: $("#bankEmpty"),
       more: $("#masterBankLoadMore"),
       remaining: $("#bankRemainingCount"),
@@ -297,7 +311,7 @@
       () => {
         if (page.root.isConnected) fn();
       },
-      () => toast("The Songbook's list did not load. Check the connection and open the Songbook again.")
+      () => toast(t("js.bank.loadFailed"))
     );
   }
 
@@ -309,7 +323,7 @@
     const btn = slot(node, "save");
     if (btn) btn.setAttribute("aria-pressed", on ? "true" : "false");
     const text = slot(node, "save-text");
-    if (text) text.textContent = on ? "Saved" : "Save";
+    if (text) text.textContent = on ? t("common.saved") : t("common.save");
   }
 
   // The deity's emblem in its colour (R7.2): the template's tile holds the sprite's <use>, pointed at the emblem.
@@ -365,7 +379,7 @@
     const keyEl = slot(row, "key");
     keyEl.textContent = key;
     keyEl.hidden = !key;
-    slot(row, "more").setAttribute("aria-label", "More for " + (b.title || "this bhajan"));
+    slot(row, "more").setAttribute("aria-label", t("js.bank.moreFor", { title: b.title || "" }));
     slot(row, "mark").setAttribute("href", markHref(b, page.voice));
     ["save", "edit", "delete"].forEach((name) => {
       const el = slot(row, name);
@@ -473,16 +487,15 @@
     if (!o.noSave) saveState(page);
     if (!o.quiet && page.live) {
       const n = page.matches.length;
-      page.live.textContent = page.filtered ? (n === 1 ? "1 bhajan found" : fmt(n) + " bhajans found") : "Every bhajan: " + fmt(n);
+      page.live.textContent = counted(page.filtered ? "js.bank.countFound" : "js.bank.every", n);
     }
   }
 
   function updateControls(page) {
     const n = page.matches ? page.matches.length : page.list ? page.list.children.length : 0;
     if (page.matches) {
-      if (page.count) page.count.textContent = fmt(n);
-      if (page.countWord) page.countWord.textContent = (n === 1 ? "bhajan" : "bhajans") + (page.filtered ? " found" : "");
-      if (page.filterShow) page.filterShow.textContent = fmt(n);
+      if (page.count) page.count.textContent = counted(page.filtered ? "js.bank.countFound" : "js.bank.count", n);
+      if (page.filterShow) page.filterShow.textContent = counted("js.bank.show", n);
       if (page.empty) page.empty.hidden = n > 0;
       if (page.list) page.list.hidden = n === 0;
       if (page.az) page.az.hidden = page.query || n < 2;
@@ -507,7 +520,7 @@
     if (!page.matches) return;
     const left = page.matches.length - page.rendered;
     if (page.more) page.more.hidden = left <= 0;
-    if (page.remaining) page.remaining.textContent = fmt(Math.max(0, left));
+    if (page.remaining) page.remaining.textContent = counted("js.bank.more", Math.max(0, left));
     observe(page);
   }
 
@@ -686,7 +699,7 @@
   async function toggleSave(page, id, el) {
     if (!id) return;
     if (!page.singer && !page.admin) {
-      toast("Sign in with your name and PIN to save bhajans");
+      toast(t("js.bank.signInToSave"));
       setTimeout(() => goTo("/singer/login?redirect=" + encodeURIComponent("/master-bank")), 900);
       return;
     }
@@ -708,22 +721,23 @@
       });
       if (res.status === 401) {
         apply(was);
-        toast("Sign in with your name and PIN to save bhajans");
+        toast(t("js.bank.signInToSave"));
         setTimeout(() => goTo("/singer/login?redirect=" + encodeURIComponent("/master-bank")), 900);
         return;
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) throw new Error(data.error || "");
       if (typeof data.bookmarked === "boolean" && data.bookmarked !== !was) apply(data.bookmarked);
-      toast(page.saved.has(id) ? "Saved to your repertoire" : "Taken out of your repertoire");
+      toast(page.saved.has(id) ? t("js.bank.savedTo") : t("js.bank.takenOut"));
       if (window.AppShell && typeof window.AppShell.markStale === "function") window.AppShell.markStale(["hub"]);
     } catch (err) {
       apply(was);
-      toast((err && err.message) || "Your repertoire did not change. Try again.");
+      toast((err && err.message) || t("js.bank.notChanged"));
     }
   }
 
   // ---------------------------------------------------------------- the admins' editor
+  // i18n: English from here (the admins' editor and Archive are admin tools; tests/i18nLeft.test.js skips them).
   // Chooses value in a list, as it is stored or written differently; a value the list does not have is added, so a
   // save never loses it.
   function setSelect(sel, value) {
@@ -935,6 +949,8 @@
     }
   }
 
+  // i18n: English ends here.
+
   // ---------------------------------------------------------------- the catalog
   function loadCatalog(page) {
     const tag = page.root.querySelector("#allMasterBhajansData");
@@ -961,7 +977,7 @@
     const note = document.createElement("p");
     note.className = "sd-bank__error";
     note.setAttribute("role", "alert");
-    note.textContent = "Search and filters could not load. Check the connection and open the Songbook again.";
+    note.textContent = t("js.bank.searchFailed");
     const body = page.root.querySelector(".sd-bank__body");
     if (body) body.parentNode.insertBefore(note, body);
   }

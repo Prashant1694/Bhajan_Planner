@@ -1,6 +1,7 @@
-// The multilingual module L2: Home, Mark a bhajan (with the page that says a session is not open) and the Live Plan
-// in Hindi and Gujarati. The data keeps its English (the form still sends "Shiva" and "medium slow"); what a person
-// reads is in their language: the words, the deity names, the tempos, the dates and times.
+// The multilingual module L2-L3: Home, Mark a bhajan (with the page that says a session is not open), the Live Plan,
+// the Songbook, a bhajan's page and the tanpura in Hindi and Gujarati. The data keeps its English (the form still
+// sends "Shiva" and "medium slow"); what a person reads is in their language: the words, the deity, raag and tempo
+// names, the dates and times.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const request = require("supertest");
@@ -119,6 +120,78 @@ test("i18n L2: the browser has Mark's and the Live Plan's words, the deity names
   const res = await request(app).get("/i18n/gu.js");
   assert.equal(res.status, 200);
   for (const key of ["js.mark.stepOf", "js.mark.cooldown.lately", "js.plan.nextYou", "common.withPartner", "common.raagOf", "term.deity.sarvadharma", "term.speed.mediumslow"]) {
+    assert.ok(res.text.includes(JSON.stringify(key)), `${key} is sent`);
+  }
+});
+
+// L3: the Songbook, a bhajan's page and the tanpura. Titles and words stay as stored; the deity, raag, tempo,
+// language and level are read through the terms.
+async function bhajanFor(fields) {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const { invalidateMasterCache } = require("../services/catalogCache");
+  const b = await MasterBhajan.create({ deity: "Krishna", shruti: "5P", shruti_female: "2P", is_active: true, ...fields });
+  invalidateMasterCache();
+  return b;
+}
+
+test("i18n L3: a raag's name is translated name by name, '~' and the stored English kept apart", () => {
+  const hi = i18n.translator("hi");
+  const en = i18n.translator("en");
+  assert.equal(hi.raag("Kalyani / Yaman"), "कल्याणी / यमन");
+  assert.equal(hi.raag("mishra abheri / bhimpalas"), "मिश्र आभेरि / भीमपलास");
+  assert.equal(hi.raag("minor (sindhu bhairavi / bhairavi)"), "माइनर (सिंधु भैरवी / भैरवी)");
+  assert.equal(hi.raag("charukeshi, pilu, ~ darbari"), "चारुकेशी, पीलू, ~ दरबारी", "'close to' stays");
+  assert.equal(hi.raag("Unknown Raag"), "Unknown Raag", "an unknown name stays as written");
+  assert.equal(en.raag("mishra kalyani / yaman"), "Mishra Kalyani / Yaman");
+  assert.equal(en.raag("Shree - Carnatic"), "Shree - Carnatic");
+});
+
+test("i18n L3: the Songbook in Gujarati: its words, the filters' names in Gujarati with their stored values", async () => {
+  const b = await bhajanFor({ title: "L3 Gujarati Raag", raga: "mishra kalyani / yaman", tempo: "medium slow" });
+  try {
+    const agent = await singerIn("gu");
+    const res = await agent.get("/master-bank");
+    assert.equal(res.status, 200);
+    const page = mainOf(res.text);
+    for (const key of ["bank.searchLabel", "bank.anyTempo", "bank.anyRaag", "bank.practise", "bank.repertoire"]) {
+      assert.ok(page.includes(shown("gu", key)), `${key} in Gujarati`);
+    }
+    assert.ok(page.includes(shown("gu", "bank.searchPlaceholder")), "the search's hint");
+    assert.match(page, /<option value="mishra kalyani \/ yaman">મિશ્ર કલ્યાણી \/ યમન \(1\)<\/option>/, "the raag filter: stored value, Gujarati name");
+    assert.match(page, /<option value="medium slow">મધ્યમ-ધીમું<\/option>/, "the tempo filter");
+    const tempos = [...page.matchAll(/<select id="filterBankTempo"[\s\S]*?<\/select>/g)][0][0];
+    assert.equal((tempos.match(/<option value="medium">/g) || []).length, 1, "a tempo once, whatever its case");
+    assert.match(page, /સાઈ · રાગ [^<]+ · [^<]+/, "a row's deity, raag and tempo in Gujarati");
+    assert.doesNotMatch(page, />\s*(Filters|Clear filters|Keep practising|Your repertoire|Mark|Save|Any tempo|Any raag)\s*</, "no English label left");
+  } finally {
+    await b.destroy();
+  }
+});
+
+test("i18n L3: a bhajan's page in Hindi: deity, raag, tempo, language and level in Hindi; title and words as stored", async () => {
+  const b = await bhajanFor({ title: "L3 Hari Om", raga: "mishra kalyani / yaman", tempo: "medium slow", language: "sanskrit / hindi", level: "simple", lyrics: "Hari Om Hari Om\nGovinda Gopala" });
+  try {
+    const agent = await singerIn("hi");
+    const res = await agent.get(`/bhajan/${b.id}`);
+    assert.equal(res.status, 200);
+    const page = mainOf(res.text);
+    assert.match(page, /<p class="sd-bhajan__kicker">कृष्ण · राग मिश्र कल्याणी \/ यमन<\/p>/);
+    assert.match(page, /<p class="sd-bhajan__facts">मध्यम-धीमा · संस्कृत \/ हिंदी · सरल<\/p>/);
+    assert.ok(page.includes("L3 Hari Om") && page.includes("Govinda Gopala"), "the title and the words as stored");
+    for (const key of ["bhajan.history.never", "bhajan.words", "bhajan.report", "bhajan.reportForm.cat.lyrics", "bhajan.reportForm.cat.other", "bhajan.markIt"]) {
+      assert.ok(page.includes(shown("hi", key)), `${key} in Hindi`);
+    }
+    assert.ok(page.includes(shown("hi", "js.bhajan.tanpuraIn", { note: "G" })), "the tanpura in the bhajan's key");
+    assert.doesNotMatch(page, />\s*(Pitch|Words|Listen|Report a mistake|Mark it|Sing|More|Send the report|Thank you)\s*</, "no English label left");
+  } finally {
+    await b.destroy();
+  }
+});
+
+test("i18n L3: the browser has the Songbook's, the bhajan page's and the tanpura's words, the raag names and the swaras", async () => {
+  const res = await request(app).get("/i18n/hi.js");
+  assert.equal(res.status, 200);
+  for (const key of ["js.bank.count.one", "js.bank.savedTo", "js.bhajan.playNote", "js.bhajan.keyboardRaag", "js.tanpura.speed3", "js.tanpura.said", "term.raag.yaman", "term.raag.mishra", "term.swaraShort.n", "common.voice.ladies"]) {
     assert.ok(res.text.includes(JSON.stringify(key)), `${key} is sent`);
   }
 });

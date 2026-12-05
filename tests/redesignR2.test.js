@@ -559,7 +559,7 @@ test("R2.6: the tanpura's player in the player sheet: 12 notes on a dial, half s
   const at = html.indexOf('id="sdPlayerTanpura"');
   const slot = html.slice(at, html.indexOf("</dialog>", at));
   assert.match(slot, /<div class="sd-tanpura" data-tanpura-root data-testid="tanpura-player">/);
-  assert.match(slot, /<div class="sd-tanpura__notes" role="radiogroup" aria-label="Sa, the tanpura's key">/);
+  assert.match(slot, /<div class="sd-tanpura__notes" role="radiogroup" aria-label="Sa, the tanpura(?:'|&#39;)s key">/);
   const notes = [...slot.matchAll(/role="radio" aria-checked="false" tabindex="-1" data-note="([A-G]#?)" aria-label="\1, scale ([0-9.]+)">\1<\/button>/g)];
   assert.deepEqual(notes.map((m) => m[1]), ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]);
   assert.match(slot, /data-tp-action="step" data-step="-1"><svg[^>]+>[\s\S]*?<\/svg><span>½ step down<\/span>/);

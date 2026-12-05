@@ -28,7 +28,14 @@ const VIEWS = [
   "views/partials/deity-cards-grid.ejs",
   "views/session-select.ejs",
   "views/plan-view.ejs",
-  "views/partials/plan-table-rows.ejs"
+  "views/partials/plan-table-rows.ejs",
+  // L3: the Songbook, a bhajan's page, the tanpura
+  "views/master-bank.ejs",
+  "views/partials/bank-row.ejs",
+  "views/partials/bank-card.ejs",
+  "views/bhajan-details.ejs",
+  "views/partials/bhajan-mala.ejs",
+  "views/partials/sd-tanpura.ejs"
 ];
 const SCRIPTS = [
   // L1
@@ -42,14 +49,18 @@ const SCRIPTS = [
   // L2
   "public/js/home.js",
   "public/js/mark.js",
-  "public/js/plan-view.js"
+  "public/js/plan-view.js",
+  // L3
+  "public/js/songbook.js",
+  "public/js/bhajan-page.js",
+  "public/js/ui/tanpura-player.js"
 ];
 // Static pages: every visible word is there in all three languages (data-l), or is a name.
 const STATIC = ["public/offline.html", "public/launch.html"];
 
 // Words that stay as they are in every language: the app's and the organisation's names, signs, the setup code's
 // shape (XXXX-XXXX), a file kind (PDF).
-const KEPT = [/^Bhajan Planner$/, /^PDF$/, /^SSSSO Gandhinagar$/, /^SSSSO$/, /^Bhajan DEV$/, /^DEV$/, /^X{4}-X{4}$/];
+const KEPT = [/^Bhajan Planner$/, /^PDF$/, /^SSSSO Gandhinagar$/, /^SSSSO$/, /^Bhajan DEV$/, /^DEV$/, /^X{4}-X{4}$/, /^REP-X{4}$/, /^YouTube$/];
 
 const kept = (text) => KEPT.some((re) => re.test(text));
 const english = (text) => /[A-Za-z]{2,}/.test(text) && !kept(text);
@@ -80,9 +91,13 @@ function scriptWords(source) {
   const words = [];
   // Block comments out, their lines kept (so the numbers stay right).
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ""));
+  // An admin tool inside a singer's script (the Songbook's editor) stays English, between two marked lines.
+  let admin = false;
   code.split(/\r?\n/).forEach((line, i) => {
     const t = line.trim();
-    if (t.startsWith("//") || t.startsWith("*") || t.startsWith("/*") || !WRITES.test(line)) return;
+    if (/^\/\/ i18n: English from here\b/.test(t)) admin = true;
+    if (/^\/\/ i18n: English ends here\b/.test(t)) admin = false;
+    if (admin || t.startsWith("//") || t.startsWith("*") || t.startsWith("/*") || !WRITES.test(line)) return;
     for (const m of line.matchAll(/(["'`])((?:\\.|(?!\1).)*?)\1/g)) {
       const s = m[2].replace(/\$\{[^}]*\}/g, " ").replace(/<[^>]+>/g, " ").trim();
       // A key, a selector, a class, an attribute name, an address: not words.

@@ -2,9 +2,20 @@
    engine in public/js/tanpura.js. Tap a note on the dial, or a half step down or up; play and pause; the first string
    (Pa or Ma); how slowly a new Sa takes over; the volume. The dial is one radio group: the arrow keys move round it.
    It follows the engine's "bp:media" events, so it shows a pitch chosen anywhere (a bhajan's Tanpura button, Mark's
-   "hear Sa"). */
+   "hear Sa"). Words: the page's language (js.tanpura.*; Sa, Pa and Ma through the swara terms). */
 (function () {
   "use strict";
+
+  // (Not "t": the engine is "t" in the functions below.)
+  function tr(key, params) {
+    return window.BPI18n ? window.BPI18n.t(key, params) : key;
+  }
+  function swara(name) {
+    return window.BPI18n && window.BPI18n.term ? window.BPI18n.term("swara", name) : name;
+  }
+  function speedName(level) {
+    return tr("js.tanpura.speed" + (Number(level) || 3));
+  }
 
   var root = document.querySelector("[data-tanpura-root]");
   if (!root || root.getAttribute("data-ready") === "1") return;
@@ -34,22 +45,22 @@
       btn.tabIndex = on ? 0 : -1;
     });
     part("note").textContent = s.pitchNote;
-    part("scale").textContent = "Scale " + s.pitchNum;
-    part("first").textContent = s.firstString;
-    if (lastNote && lastNote !== s.pitchNote) part("said").textContent = "Sa is " + s.pitchNote + ", scale " + s.pitchNum;
+    part("scale").textContent = tr("js.mark.scale", { scale: s.pitchNum });
+    part("first").textContent = swara(s.firstString);
+    if (lastNote && lastNote !== s.pitchNote) part("said").textContent = tr("js.tanpura.said", { note: s.pitchNote, scale: s.pitchNum });
     lastNote = s.pitchNote;
     root.querySelectorAll('input[name="tpFirst"]').forEach(function (input) {
       input.checked = input.value === s.firstString;
     });
     var speed = root.querySelector("#tpSpeed");
     if (speed && document.activeElement !== speed) speed.value = String(s.transitionSpeedLevel);
-    part("speed").textContent = typeof t.speedName === "function" ? t.speedName(s.transitionSpeedLevel) : "";
+    part("speed").textContent = speedName(s.transitionSpeedLevel);
     var volume = root.querySelector("#tpVolume");
     if (volume && document.activeElement !== volume) volume.value = String(s.volume);
     var play = root.querySelector('[data-tp-action="toggle"]');
     if (play) {
       play.setAttribute("aria-pressed", s.isPlaying ? "true" : "false");
-      play.setAttribute("aria-label", s.isPlaying ? "Pause the tanpura" : "Play the tanpura");
+      play.setAttribute("aria-label", s.isPlaying ? tr("js.tanpura.pause") : tr("js.tanpura.play"));
     }
     showDiagnosis(t, s);
   }
@@ -58,6 +69,7 @@
   // why the lock screen shows it or not (R7.5 follow-up).
   var DEV = Boolean(document.querySelector('meta[name="bp-theme-switch"][content="1"]'));
   var diagTimer = null;
+  // i18n: English from here (a check for the development site only).
   function showDiagnosis(t, s) {
     var line = part("diag");
     if (!DEV || !line || typeof t.diagnose !== "function") return;
@@ -72,6 +84,7 @@
     clearTimeout(diagTimer);
     if (s.isPlaying) diagTimer = setTimeout(schedule, 1500);
   }
+  // i18n: English ends here.
 
   function schedule() {
     if (scheduled) return;
@@ -131,7 +144,7 @@
     if (!t) return;
     if (e.target.id === "tpSpeed") {
       t.setTransitionSpeed(parseInt(e.target.value, 10));
-      part("speed").textContent = typeof t.speedName === "function" ? t.speedName(parseInt(e.target.value, 10)) : "";
+      part("speed").textContent = speedName(parseInt(e.target.value, 10));
     } else if (e.target.id === "tpVolume") {
       t.setVolume(parseFloat(e.target.value));
     }

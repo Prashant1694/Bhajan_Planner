@@ -14,11 +14,22 @@
    - Save (the singer's repertoire), Report a mistake (a ticket kept on the device; a dot on "Your reports" when the
      admins have replied), More (the sheet, print, copy, share, report).
    window.BPBhajanPage.init(root) runs when the page is set up (script.js's initPageEnhancements): on a first load and
-   each time the app shows a bhajan in its detail sheet. */
+   each time the app shows a bhajan in its detail sheet.
+   Words: the page's language (window.BPI18n, js.bhajan.*); the keyboard's swaras in its letters (term.swaraShort.*:
+   S R G M P D N, सा रे ग म प ध नि), the deity through its terms. */
 (function () {
   "use strict";
 
   if (window.BPBhajanPage) return;
+
+  const t = (key, params) => (window.BPI18n ? window.BPI18n.t(key, params) : key);
+  const term = (kind, value) => (window.BPI18n && window.BPI18n.term ? window.BPI18n.term(kind, value) : String(value || ""));
+  // A swara as the keyboard writes it: "R2" -> "R2" in English, "रे2" in Hindi (the letter through the terms).
+  const swaraName = (s) => {
+    const m = /^([SRGMPDN])(\d?)$/.exec(String(s || ""));
+    return m ? term("swaraShort", m[1]) + m[2] : String(s || "");
+  };
+  const tanpuraLabel = (note) => (note ? t("js.bhajan.tanpuraIn", { note }) : t("js.bhajan.tanpura"));
 
   const WORDS_KEY = "bp_bhajan_words_size";
   const VOICE_KEY = "bp_bank_voice";
@@ -112,10 +123,10 @@
     root.querySelectorAll("[data-action='bhajan-tanpura']").forEach((t) => {
       t.dataset.pitch = note;
       t.disabled = !note;
-      t.setAttribute("aria-label", note ? "Tanpura in " + note : "Tanpura");
+      t.setAttribute("aria-label", tanpuraLabel(note));
     });
     const sa = root.querySelector("[data-role='sing-sa']");
-    if (sa) sa.textContent = note ? "Sa " + note + " · " + scale : "";
+    if (sa) sa.textContent = note ? t("js.bhajan.singSa", { note, scale }) : "";
     drawKeyboard(root);
     if (how === "tap") {
       if (btn.dataset.voice === "gents" || btn.dataset.voice === "ladies") store(VOICE_KEY, btn.dataset.voice === "ladies" ? "f" : "m");
@@ -133,7 +144,7 @@
       window.BhajanTanpura.stop();
     } else if (typeof window.playTanpuraPitch === "function") {
       window.playTanpuraPitch(note);
-      toast("Tanpura in " + note);
+      toast(t("js.bhajan.tanpuraIn", { note }));
     }
     setTimeout(() => syncTanpura(root), 60);
   }
@@ -201,16 +212,16 @@
     if (!raw) return;
     const words = (raw.content ? raw.content.textContent : raw.textContent || "").trim();
     if (!words) return;
-    const title = raw.getAttribute("data-title") || "Bhajan";
-    const deity = raw.getAttribute("data-deity") || "";
-    const text = title + (deity ? " (" + deity + ")" : "") + "\n\n" + words + "\n\n— Sri Sathya Sai Seva Organisation, Gandhinagar";
+    const title = raw.getAttribute("data-title") || t("common.bhajan");
+    const deity = term("deity", raw.getAttribute("data-deity") || "");
+    const text = title + (deity ? " (" + deity + ")" : "") + "\n\n" + words + "\n\n— " + t("common.orgName");
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(
-        () => toast("The words are copied"),
-        () => toast("The words could not be copied")
+        () => toast(t("js.bhajan.copied")),
+        () => toast(t("js.bhajan.copyFailed"))
       );
     } else {
-      toast("This browser cannot copy here");
+      toast(t("js.bhajan.cannotCopy"));
     }
   }
 
@@ -222,8 +233,8 @@
       navigator.share({ title: title, text: title, url: url }).catch(() => {});
     } else if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(url).then(
-        () => toast("The link is copied"),
-        () => toast("The link could not be copied")
+        () => toast(t("js.bhajan.linkCopied")),
+        () => toast(t("js.bhajan.linkFailed"))
       );
     } else {
       toast(url);
@@ -473,24 +484,26 @@
     whites.forEach((k, i) => {
       const c = kind(k);
       board.appendChild(svg("rect", { class: "sd-keys__w " + c, "data-k": k, x: i * kw + 0.5, y: 0.5, width: kw - 1, height: H - 1, rx: 4 }));
-      if (c) board.appendChild(svg("text", { class: "sd-keys__label" + (c === "is-on" ? " on-ink" : ""), x: i * kw + kw / 2, y: H - 9 }, lit.get(k)));
+      if (c) board.appendChild(svg("text", { class: "sd-keys__label" + (c === "is-on" ? " on-ink" : ""), x: i * kw + kw / 2, y: H - 9 }, swaraName(lit.get(k))));
     });
     blacks.forEach((k) => {
       const x = whites.indexOf(k - 1) * kw + kw * 0.68;
       const c = kind(k);
       board.appendChild(svg("rect", { class: "sd-keys__b " + c, "data-k": k, x: x, y: 0, width: kw * 0.64, height: H * 0.6, rx: 3 }));
-      if (c) board.appendChild(svg("text", { class: "sd-keys__label" + (c === "is-on" ? " on-ink" : ""), x: x + kw * 0.32, y: H * 0.6 - 7 }, lit.get(k)));
+      if (c) board.appendChild(svg("text", { class: "sd-keys__label" + (c === "is-on" ? " on-ink" : ""), x: x + kw * 0.32, y: H * 0.6 - 7 }, swaraName(lit.get(k))));
     });
     const who = root.querySelector("[data-action='bhajan-key'][aria-checked='true']");
-    const label = who ? (who.dataset.voice === "yours" ? "yours" : "for " + who.dataset.voice) : "";
+    const label = who ? t(who.dataset.voice === "yours" ? "js.bhajan.whoYours" : who.dataset.voice === "ladies" ? "js.bhajan.whoLadies" : "js.bhajan.whoGents") : "";
     board.setAttribute(
       "aria-label",
       sa === -1
-        ? "A keyboard of two octaves (no pitch is given)"
-        : "A keyboard of two octaves: Sa is " + NOTES[sa] + (swaras.length ? "; the raag's notes: " + swaras.map((s) => s + " " + NOTES[(sa + SWARA[s]) % 12]).join(", ") : "; Pa is " + NOTES[(sa + 7) % 12])
+        ? t("js.bhajan.keyboardNoPitch")
+        : swaras.length
+          ? t("js.bhajan.keyboardRaag", { sa: NOTES[sa], notes: swaras.map((s) => swaraName(s) + " " + NOTES[(sa + SWARA[s]) % 12]).join(", ") })
+          : t("js.bhajan.keyboardPa", { sa: NOTES[sa], pa: NOTES[(sa + 7) % 12] })
     );
     const caption = root.querySelector("[data-role='raag-key']");
-    if (caption) caption.textContent = sa === -1 ? "No pitch is given for this bhajan yet." : "On the keyboard: Sa is " + NOTES[sa] + " (" + (who ? who.dataset.scale : "") + ", " + label + ").";
+    if (caption) caption.textContent = sa === -1 ? t("js.bhajan.noPitch") : t("js.bhajan.onKeyboard", { sa: NOTES[sa], scale: who ? who.dataset.scale : "", who: label });
     const scale = root.querySelector("[data-role='scale']");
     if (scale) {
       while (scale.firstChild) scale.removeChild(scale.firstChild);
@@ -502,10 +515,10 @@
           b.dataset.action = "bhajan-note";
           b.dataset.k = String(sa + SWARA[s]);
           const strong = document.createElement("b");
-          strong.textContent = s;
+          strong.textContent = swaraName(s);
           b.appendChild(strong);
           b.appendChild(document.createTextNode(NOTES[(sa + SWARA[s]) % 12]));
-          b.setAttribute("aria-label", "Play " + s + ", " + NOTES[(sa + SWARA[s]) % 12]);
+          b.setAttribute("aria-label", t("js.bhajan.playNote", { swara: swaraName(s), note: NOTES[(sa + SWARA[s]) % 12] }));
           scale.appendChild(b);
         });
       }
@@ -525,7 +538,7 @@
     if (box && PLAYER.test(src) && !box.querySelector("iframe")) {
       const frame = document.createElement("iframe");
       frame.src = src;
-      frame.title = dock.getAttribute("data-title") || "The recording";
+      frame.title = dock.getAttribute("data-title") || t("js.bhajan.recording");
       frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
       frame.allowFullscreen = true;
       frame.referrerPolicy = "strict-origin-when-cross-origin";
@@ -547,7 +560,7 @@
     });
     dock.hidden = true;
     root.querySelectorAll("[data-action='bhajan-listen']").forEach((b) => b.setAttribute("aria-expanded", "false"));
-    if (quiet) toast("The recording stops while the Sing view is open");
+    if (quiet) toast(t("js.bhajan.recordingStops"));
   }
 
   // The app's detail sheet closed: what plays on its page stops, and the Sing view closes.
@@ -564,11 +577,11 @@
     const btn = root.querySelector("#songbookBtn");
     if (btn) btn.setAttribute("aria-pressed", saved ? "true" : "false");
     const label = root.querySelector("#songbookBtnText");
-    if (label) label.textContent = saved ? "Saved" : "Save";
+    if (label) label.textContent = saved ? t("common.saved") : t("common.save");
     const remove = root.querySelector("#sbRemoveBtn");
     if (remove) remove.hidden = !saved;
     const save = root.querySelector("#sbSaveBtn");
-    if (save) save.textContent = saved ? "Save changes" : "Save";
+    if (save) save.textContent = saved ? t("js.bhajan.saveChanges") : t("common.save");
   }
 
   // The page may come from the app's cache: the repertoire is asked again.
@@ -603,10 +616,10 @@
       if (!res.ok) throw new Error(res.data.error || "");
       showSaved(root, true);
       closeSheet(root.querySelector("#songbookModal"));
-      toast(saved ? "Your pitch and notes are saved" : "Saved to your repertoire");
+      toast(saved ? t("js.bhajan.pitchSaved") : t("js.bank.savedTo"));
       if (window.AppShell && typeof window.AppShell.markStale === "function") window.AppShell.markStale(["hub", "bank"]);
     } catch (err) {
-      toast((err && err.message) || "Not saved. Try again.");
+      toast((err && err.message) || t("js.bhajan.notSaved"));
     } finally {
       btn.disabled = false;
     }
@@ -615,18 +628,18 @@
   async function takeOut(root) {
     const ok =
       window.BPUI && typeof window.BPUI.confirm === "function"
-        ? await window.BPUI.confirm({ title: "Take it out of your repertoire?", message: "Your pitch and notes for it go too.", confirmText: "Take it out", isDestructive: true })
-        : window.confirm("Take it out of your repertoire?");
+        ? await window.BPUI.confirm({ title: t("js.bhajan.takeOutTitle"), message: t("js.bhajan.takeOutText"), confirmText: t("js.bhajan.takeOut"), isDestructive: true })
+        : window.confirm(t("js.bhajan.takeOutTitle"));
     if (!ok) return;
     try {
       const res = await postJson("/api/singer/songbook/toggle", { master_id: Number(root.dataset.id) });
       if (!res.ok) throw new Error(res.data.error || "");
       showSaved(root, false);
       closeSheet(root.querySelector("#songbookModal"));
-      toast("Taken out of your repertoire");
+      toast(t("js.bank.takenOut"));
       if (window.AppShell && typeof window.AppShell.markStale === "function") window.AppShell.markStale(["hub", "bank"]);
     } catch (err) {
-      toast((err && err.message) || "It is still in your repertoire. Try again.");
+      toast((err && err.message) || t("js.bhajan.stillIn"));
     }
   }
 
@@ -647,12 +660,12 @@
     const value = (id) => (root.querySelector("#" + id) ? root.querySelector("#" + id).value : "");
     const categories = Array.from(form.querySelectorAll('input[name="reportCat"]:checked')).map((cb) => cb.value);
     if (!categories.length && !value("reportDescription").trim()) {
-      toast("Choose what is wrong, or write it down");
+      toast(t("js.bhajan.chooseWrong"));
       return;
     }
     const visitor = read("bp_device_id");
     btn.disabled = true;
-    btn.textContent = "Sending…";
+    btn.textContent = t("js.bhajan.sending");
     try {
       const res = await postJson("/api/reports/submit", {
         master_id: value("reportMasterId"),
@@ -678,10 +691,10 @@
       root.querySelector("#reportSuccessBody").hidden = false;
       form.reset();
     } catch (err) {
-      toast((err && err.message) || "The report did not go. Try again.");
+      toast((err && err.message) || t("js.bhajan.reportFailed"));
     } finally {
       btn.disabled = false;
-      btn.textContent = "Send the report";
+      btn.textContent = t("js.bhajan.send");
     }
   }
 

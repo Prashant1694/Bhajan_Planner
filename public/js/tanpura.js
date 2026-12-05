@@ -833,9 +833,12 @@
   function mediaMeta() {
     if (!mediaOwned || !("mediaSession" in navigator) || typeof window.MediaMetadata !== "function") return;
     try {
+      // The lock screen's words in the page's language (js.tanpura.*), the strings' names through the swara terms.
+      var i18n = window.BPI18n;
+      var first = i18n && i18n.term ? i18n.term("swara", state.firstString) : state.firstString;
       navigator.mediaSession.metadata = new window.MediaMetadata({
-        title: "Tanpura · Sa = " + state.pitchNote,
-        artist: "Scale " + state.pitchNum + " · first string " + state.firstString,
+        title: i18n ? i18n.t("js.tanpura.lockTitle", { note: state.pitchNote }) : "Tanpura · Sa = " + state.pitchNote,
+        artist: i18n ? i18n.t("js.tanpura.lockArtist", { scale: state.pitchNum, first: first }) : "Scale " + state.pitchNum + " · first string " + state.firstString,
         album: "Bhajan Planner",
         artwork: [{ src: "/images/icons/icon-192x192.png", sizes: "192x192", type: "image/png" }]
       });
