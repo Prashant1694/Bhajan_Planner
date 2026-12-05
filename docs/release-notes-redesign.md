@@ -45,6 +45,33 @@ replies all stay as they are.
 - **The Live Studio** has a calmer look, a header that folds away and one status strip. Its tools work as before.
 - **The coordinator sign-in** and the steps for a forgotten password are in the new look too.
 
+## In Hindi and Gujarati
+
+- **The app in your language.** Everything a singer sees is in English, Hindi or Gujarati. A phone set to Hindi or
+  Gujarati opens the app in it; otherwise Home asks once. Change it any time under Language: in My Hub, on the
+  sign-in page, or in the bell before you sign in. Each phone keeps its own choice.
+- **The deities, the raags and the speeds** have their names in your language, and a search in Hindi or Gujarati
+  letters finds them in the Songbook and in Mark a bhajan.
+- **A bhajan's words in Devanagari or Gujarati letters.** In Hindi a bhajan's words and its Sing view are in
+  Devanagari, in Gujarati in Gujarati letters. "Roman letters" shows them as before, and the phone remembers. The
+  Songbook finds a bhajan by its title in either letters. The words were written by computer: until someone has
+  checked a bhajan, its page says so, and "Report" tells the coordinators about a mistake.
+- **Notifications in your language:** the lineup, "marking closes soon", someone singing with you, a reply to your
+  report and the recordings arrive in the language you chose. A bulletin is in Hindi or Gujarati where the
+  coordinators wrote it so, and in English where they did not.
+- The bhajans' titles in the lists, the plan's PDF and its WhatsApp text stay in English.
+
+### For the coordinators
+
+- The admin pages stay in English.
+- **Languages** (in the sidebar) lists every phrase of the app in the three languages. Correct a word and it changes
+  at once for everyone; or download them all as an Excel file, correct them there and upload it.
+- **Bulletins** have "In Hindi" and "In Gujarati" under the English; what is left empty shows in English.
+- **The Songbook's editor** has a bhajan's title and words in Devanagari and "Checked by someone who reads Hindi".
+  Tick it once someone has read the words: the page then stops saying they were written by computer. Gujarati
+  letters are made from the Devanagari, so one check covers both.
+- A notification typed by a coordinator goes out as typed.
+
 ## What stays the same
 
 - How marking opens and closes (Thursday 8 PM to midnight before the session, or locked by a coordinator).

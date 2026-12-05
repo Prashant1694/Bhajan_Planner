@@ -6,8 +6,11 @@
 //   npm run visual -- --label after-r1 --compare <E2E_RUN>/visual/before-r1
 //   npm run visual -- --compare <dir> --against <dir>     compare two saved runs without starting the app
 //   --only public|singer|admin, --route <part of a path>, --width phone|desktop: a smaller run
+//   --lang hi|gu|en: the pages in that language (the device's choice, the bp_lang cookie; multilingual module L10)
 // Writes shots/<who>__<page>__<phone|desktop>__<day|night>.png and axe.json; with --compare also report.html (each
-// screenshot beside the earlier one, with the share of pixels that changed) and compare.json.
+// screenshot beside the earlier one, with the share of pixels that changed) and compare.json. text.json (L10), at
+// phone width: the page's language, any phrase key shown as text instead of its words, and the text cut off by its
+// box (an ellipsis or a clipped box), to compare one language's run with another's.
 // The mode is forced for both kinds of page: today's pages follow the system setting or a stored "bp-theme"; the
 // redesigned ones read the session's choice (what ?theme= sets). Animations are stopped, and the window is made as
 // tall as the page (up to 12,000 px), so a shot shows all of it, also where the page scrolls inside a pane. Not part
@@ -37,6 +40,11 @@ const MOBILE_UA =
 const STILL = "*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important;caret-color:transparent!important}";
 
 const BRIDGE_PORT = 17940;
+const LANG = arg("lang");
+if (LANG && !["en", "hi", "gu"].includes(LANG)) throw new Error(`--lang ${LANG}: en, hi or gu`);
+// The phrase keys, to find one shown as text where its words should be (tests/e2e/textScan.js).
+const { phraseKeys, textScan } = require("./textScan");
+const KEYS = phraseKeys();
 
 const slug = (route) => route.replace(/^\//, "").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "home";
 
@@ -103,6 +111,7 @@ async function preparePage(context, viewportName, mode) {
     } catch (_) {}
   }, mode, MODES[mode]);
   page.on("dialog", (d) => d.dismiss().catch(() => {}));
+  if (LANG) await page.setCookie({ name: "bp_lang", value: LANG, url: E.BASE });
   return page;
 }
 
@@ -144,6 +153,10 @@ async function shootRun(out) {
   try {
     axe = JSON.parse(fs.readFileSync(path.join(out, "axe.json"), "utf8"));
   } catch (_) {}
+  let text = {};
+  try {
+    text = JSON.parse(fs.readFileSync(path.join(out, "text.json"), "utf8"));
+  } catch (_) {}
   const shots = path.join(out, "shots");
   fs.mkdirSync(shots, { recursive: true });
   let count = 0;
@@ -171,6 +184,7 @@ async function shootRun(out) {
                   window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }, resultTypes: ["violations"] })
                 );
                 axe[`${who} ${pageName || route} ${mode}`] = result.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, help: v.help }));
+                if (mode === "day") text[`${who} ${pageName || route}`] = await page.evaluate(textScan, KEYS);
               }
               // A window as tall as the page (twice: the layout can change once it has the room), then one shot of it.
               let height = VIEWPORTS[width].height;
@@ -200,6 +214,11 @@ async function shootRun(out) {
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   }
   fs.writeFileSync(path.join(out, "axe.json"), JSON.stringify(axe, null, 1));
+  fs.writeFileSync(path.join(out, "text.json"), JSON.stringify(text, null, 1));
+  const keysShown = Object.entries(text).filter(([, v]) => v.keys.length);
+  const wrongLang = Object.entries(text).filter(([, v]) => LANG && v.lang !== LANG);
+  console.log(`text: ${keysShown.length} pages show a phrase key as text${keysShown.length ? " (" + keysShown.map(([k, v]) => `${k}: ${v.keys.join(", ")}`).join("; ") + ")" : ""}`);
+  if (LANG) console.log(`text: ${wrongLang.length} pages not in ${LANG}${wrongLang.length ? " (" + wrongLang.map(([k, v]) => `${k}: ${v.lang}`).join("; ") + ")" : ""}`);
   const totals = {};
   for (const list of Object.values(axe)) for (const v of list) totals[v.impact] = (totals[v.impact] || 0) + v.nodes;
   console.log(`\n${count} screenshots in ${shots}`);

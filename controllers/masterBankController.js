@@ -74,7 +74,8 @@ exports.showMasterBank = async (req, res) => {
       bhajans: catalog.lightRows,
       catalogVersion: catalog.catalogVersion,
       aggregates: catalog.aggregates,
-      pageTitle: "Songbook",
+      // in the reader's language, as the tab names it (L10)
+      pageTitle: (res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE)).t("common.tab.bank"),
       page: "master-bank",
       isAdmin,
       isSuperAdmin,

@@ -5,6 +5,10 @@ const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const { getLocalDateStr, deityOrderKey, SPEED_ORDER, deityNamesOf } = require("../services/helpers");
 const { getMasterCatalog, normalizeTitleKey } = require("../services/catalogCache");
+const i18n = require("../services/i18n");
+
+// The Archives' title in the reader's language, as the menu names it (multilingual module L10).
+const archivesTitle = (res) => (res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE)).t("common.nav.archives");
 
 /** Allocate integer percentages summing strictly to 100 using largest remainder. */
 function allocatePercentages(counts) {
@@ -92,7 +96,7 @@ exports.showDatabase = async (req, res) => {
         initialDate: (req.query.date || "").trim(),
         totalBhajans: archiveCache.totalBhajans,
         page: "database",
-        pageTitle: "Bhajan Archives"
+        pageTitle: archivesTitle(res)
       });
     }
 
@@ -228,7 +232,7 @@ exports.showDatabase = async (req, res) => {
       initialDate,
       totalBhajans,
       page: "database",
-      pageTitle: "Bhajan Archives"
+      pageTitle: archivesTitle(res)
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] showDatabase error:`, error);

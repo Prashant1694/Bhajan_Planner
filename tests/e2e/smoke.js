@@ -31,6 +31,7 @@ const E = require("./env");
 const server = require("./server");
 const KNOWN = require("./known-issues");
 const { routes } = require("./routes");
+const { phraseKeys, textScan } = require("./textScan");
 
 let puppeteer;
 try {
@@ -1604,6 +1605,64 @@ async function songbookInHindi(browser, data) {
   }
 }
 
+// Multilingual L10: every visitor and singer page of the crawl in Hindi and in Gujarati (the device's choice, the
+// bp_lang cookie). Each one answers as in English, says its language (<html lang>; the admin sign-in and password
+// pages stay English), shows no phrase key where its words should be, and has no script error.
+async function crawlInLanguages(browser, data) {
+  const keys = phraseKeys();
+  const list = routes(data);
+  const english = (route) => /^\/(admin|forgot-password)/.test(route);
+  for (const [lang, name] of [["hi", "Hindi"], ["gu", "Gujarati"]]) {
+    const context = await browser.createBrowserContext();
+    const problems = [];
+    let pages = 0;
+    try {
+      const page = await context.newPage();
+      await E.skipLaunchScreen(page);
+      await page.setViewport(MOBILE);
+      await page.setUserAgent(MOBILE_UA);
+      await page.evaluateOnNewDocument(() => {
+        try {
+          localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
+          localStorage.setItem("pwa-install-dismissed", String(Date.now()));
+          localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+          localStorage.setItem("bp_language_asked", "1");
+        } catch (_) {}
+      });
+      await page.setCookie({ name: "bp_lang", value: lang, url: E.BASE });
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String((e && e.message) || e).slice(0, 160)));
+      const visit = async (entry) => {
+        const { route, expect = 200 } = typeof entry === "string" ? { route: entry } : entry;
+        errors.length = 0;
+        const res = await page.goto(E.BASE + route, { waitUntil: "load", timeout: 60000 });
+        await page.waitForNetworkIdle({ idleTime: 400, timeout: 6000, concurrency: 1 }).catch(() => {});
+        const seen = await page.evaluate(textScan, keys);
+        pages += 1;
+        if (!res || res.status() !== expect) problems.push(`${route}: answered ${res ? res.status() : 0}`);
+        if (seen.lang !== (english(route) ? "en" : lang)) problems.push(`${route}: lang="${seen.lang}"`);
+        if (seen.keys.length) problems.push(`${route}: shows ${seen.keys.join(", ")}`);
+        errors.forEach((e) => problems.push(`${route}: ${e}`));
+      };
+      for (const entry of list.public) await visit(entry);
+      await page.goto(E.BASE + "/singer/login", { waitUntil: "load", timeout: 60000 });
+      const login = await postJson(page, "/api/singer/login", { singer_id: data.singerIds["Bhavesh Patel"], pin: E.SINGER_PIN, confirm_pin: E.SINGER_PIN });
+      if (login.status !== 200) problems.push(`singer sign-in answered ${login.status}`);
+      for (const entry of list.singer) await visit(entry);
+    } catch (err) {
+      problems.push(String((err && err.message) || err).slice(0, 200));
+    } finally {
+      await context.close().catch(() => {});
+    }
+    record(
+      "languages",
+      `every visitor and singer page in ${name} (${pages}): in ${name}, no phrase key shown as text, no script error`,
+      pages > 0 && problems.length === 0,
+      problems.slice(0, 12)
+    );
+  }
+}
+
 // Multilingual L9: a bhajan's words in Hindi script. In Hindi, Anjana Nanda Veeram's page (bhajan 2) shows its title
 // and words in Devanagari, the Roman letters hidden; the switch shows the Roman letters, the page remembers it after a
 // reload, and a second tap goes back. The Songbook finds the bhajan by a word of its Devanagari title.
@@ -2060,6 +2119,7 @@ async function designGuide(browser) {
     await markInGujarati(browser, data);
     await songbookInHindi(browser, data);
     await bhajanLettersInHindi(browser);
+    await crawlInLanguages(browser, data);
     await welcomeScreen(browser, data);
     await homeChecks(browser);
     await launchScreen(browser);
