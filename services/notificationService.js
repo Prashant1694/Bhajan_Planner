@@ -5,6 +5,8 @@ const PushSubscription = require("../models/PushSubscription");
 const { Sequelize } = require("sequelize");
 const { getPwaMetadata } = require("./pwaConfig");
 const { enqueuePush, whenIdle: whenPushesSent } = require("./pushQueue");
+const notificationTexts = require("./notificationTexts");
+const i18n = require("./i18n");
 
 const VAPID_PUBLIC_KEY = (process.env.VAPID_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY || "").trim();
@@ -120,11 +122,13 @@ function isNativePushSubscription(sub) {
   );
 }
 
-function buildPushPayload(notification) {
+// The push for one language: the notification's words in it (multilingual module L8), else its English.
+function buildPushPayload(notification, lang = "en") {
   const pwaIcon = getPwaMetadata().icon192Path;
+  const words = notificationTexts.wordsIn(notification, lang);
   return JSON.stringify({
-    title: notification.title,
-    body: notification.body,
+    title: words.title,
+    body: words.body,
     url: safeLink(notification.link),
     icon: pwaIcon,
     badge: pwaIcon,
@@ -141,8 +145,18 @@ async function createNotification({
   link,
   eventKey,
   targetSingerId = null,
-  metadata = null
+  metadata = null,
+  texts = null
 }) {
+  // Written in every language (services/notificationTexts.js inEveryLanguage): the English in the row, the others
+  // in its metadata for the bell and the pushes.
+  if (texts && texts.en) {
+    title = texts.en.title;
+    body = texts.en.body;
+    const others = {};
+    for (const [lang, words] of Object.entries(texts)) if (lang !== "en" && words && (words.title || words.body)) others[lang] = words;
+    if (Object.keys(others).length) metadata = { ...(metadata || {}), texts: others };
+  }
   try {
     // A notification an admin deleted is never created (and pushed) again (audit P3.9).
     if (await NotificationTombstone.findByPk(eventKey)) {
@@ -196,6 +210,27 @@ async function dispatchBatchedPush(subscriptions, payload, batchSize = 15, ttlSe
   return summary;
 }
 
+/**
+ * The language each phone's pushes are in (multilingual module L8): its singer's choice, else the language the
+ * phone was in when it subscribed, else English. Returns Map(lang -> [subscription]).
+ */
+async function byLanguage(subscriptions) {
+  const Singer = require("../models/Singer");
+  const ids = [...new Set(subscriptions.map((s) => s.singer_id).filter(Boolean))];
+  const chosen = new Map();
+  if (ids.length) {
+    const singers = await Singer.findAll({ where: { id: ids }, attributes: ["id", "preferred_language"], raw: true });
+    for (const s of singers) if (i18n.LOCALES.includes(s.preferred_language)) chosen.set(s.id, s.preferred_language);
+  }
+  const groups = new Map();
+  for (const sub of subscriptions) {
+    const lang = chosen.get(sub.singer_id) || (i18n.LOCALES.includes(sub.locale) ? sub.locale : i18n.DEFAULT_LOCALE);
+    if (!groups.has(lang)) groups.set(lang, []);
+    groups.get(lang).push(sub);
+  }
+  return groups;
+}
+
 async function deliverTo(where, notification, ttlSeconds) {
   if (!vapidConfigured) {
     return { total: 0, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: false };
@@ -204,7 +239,13 @@ async function deliverTo(where, notification, ttlSeconds) {
   if (subscriptions.length === 0) {
     return { total: 0, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: true };
   }
-  return dispatchBatchedPush(subscriptions, buildPushPayload(notification), 15, ttlFor(ttlSeconds));
+  // One payload per language; the counts are added up.
+  const summary = { total: 0, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: true };
+  for (const [lang, subs] of await byLanguage(subscriptions)) {
+    const part = await dispatchBatchedPush(subs, buildPushPayload(notification, lang), 15, ttlFor(ttlSeconds));
+    for (const k of ["total", "sent", "inAppOnly", "gone", "failed"]) summary[k] += part[k];
+  }
+  return summary;
 }
 
 // Sends now and waits (scripts and tests); the app itself queues sends (queueDelivery).
@@ -326,12 +367,14 @@ async function sendPushToDevice(deviceId, notification) {
       error: "This device only has an in-app subscription without browser push keys."
     };
   }
-  const payload = buildPushPayload(notification);
+  const [lang] = [...(await byLanguage([sub])).keys()];
+  const payload = buildPushPayload(notification, lang);
   const res = await sendPush(sub, payload);
   return { ...res, vapidConfigured: true };
 }
 
-async function getNotificationsForDevice(deviceId, singerId = null, limit = 30) {
+// In the reader's language `lang` where the notification was written in it (L8), else its English.
+async function getNotificationsForDevice(deviceId, singerId = null, limit = 30, lang = "en") {
   const whereClause = singerId
     ? {
         [Sequelize.Op.or]: [{ target_singer_id: null }, { target_singer_id: singerId }]
@@ -365,15 +408,16 @@ async function getNotificationsForDevice(deviceId, singerId = null, limit = 30) 
         parsedMeta = JSON.parse(n.metadata);
       } catch (_) {}
     }
+    const words = notificationTexts.wordsIn({ ...n, metadata: parsedMeta }, lang);
     return {
       id: n.id,
       type: n.type,
-      title: n.title,
-      body: n.body,
+      title: words.title,
+      body: words.body,
       link: n.link ? safeLink(n.link) : null, // also for rows saved before the check
       isRead: readSet.has(n.id),
       createdAt: n.created_at,
-      metadata: parsedMeta
+      metadata: notificationTexts.withoutTexts(parsedMeta)
     };
   });
 }
@@ -449,7 +493,7 @@ async function markAllRead(deviceId, singerId = null) {
   return true;
 }
 
-async function createAndBroadcast({ type, title, body, link, eventKey, metadata = null, ttlSeconds }) {
+async function createAndBroadcast({ type, title, body, link, eventKey, metadata = null, ttlSeconds, texts = null }) {
   const { notification, created, suppressed = false } = await createNotification({
     type,
     title,
@@ -457,7 +501,8 @@ async function createAndBroadcast({ type, title, body, link, eventKey, metadata 
     link,
     eventKey,
     targetSingerId: null,
-    metadata
+    metadata,
+    texts
   });
   let pushSummary = null;
   if (created && notification) {
@@ -474,7 +519,8 @@ async function createPersonalized({
   eventKey,
   singerId,
   metadata = null,
-  ttlSeconds
+  ttlSeconds,
+  texts = null
 }) {
   const { notification, created, suppressed = false } = await createNotification({
     type,
@@ -483,7 +529,8 @@ async function createPersonalized({
     link,
     eventKey,
     targetSingerId: singerId,
-    metadata
+    metadata,
+    texts
   });
   let pushSummary = null;
   if (created && notification) {
@@ -522,6 +569,7 @@ module.exports = {
   sendPushToSinger,
   sendPushToDevice,
   buildPushPayload,
+  byLanguage,
   cleanNotificationLink,
   isVapidConfigured,
   isNativePushSubscription,

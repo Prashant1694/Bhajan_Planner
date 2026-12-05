@@ -5,6 +5,7 @@ const LiveStreamPreset = require("../models/LiveStreamPreset");
 const audioStorageService = require("../services/audioStorageService");
 const liveStreamService = require("../services/liveStreamService");
 const notificationService = require("../services/notificationService");
+const notificationTexts = require("../services/notificationTexts");
 const { getLocalDateStr } = require("../services/helpers");
 const { recordAudit, isSuperAdmin } = require("../services/auditLog");
 // Versioned console-settings / DAW-project formats shared with the browser (public/js, UMD).
@@ -186,8 +187,11 @@ exports.startBroadcast = async (req, res) => {
       try {
         const pushRes = await notificationService.createAndBroadcast({
           type: "live_stream",
-          title: "Live Bhajan Stream Started",
-          body: `${result.stream.title} is now streaming live in high quality. Tap to listen.`,
+          // In each singer's language (multilingual module L8); the stream's title as it was typed.
+          texts: notificationTexts.inEveryLanguage((tr) => ({
+            title: tr.t("srv.push.live.title"),
+            body: tr.t("srv.push.live.body", { title: result.stream.title })
+          })),
           link: "/?live=1",
           eventKey: `live_stream:${result.stream.streamId}:${Date.now()}`,
           metadata: { streamId: result.stream.streamId },

@@ -34,6 +34,12 @@ const PushSubscription = sequelize.define(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: true
+    },
+    // The language the phone was in when it subscribed (multilingual module L8): its pushes use it when its singer
+    // has not chosen one. "en" | "hi" | "gu".
+    locale: {
+      type: DataTypes.STRING(5),
+      allowNull: true
     }
   },
   {

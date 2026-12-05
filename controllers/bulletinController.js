@@ -9,6 +9,7 @@ const { Sequelize } = require("sequelize");
 const { sendError, serverFailed } = require("../services/errorResponse");
 const i18n = require("../services/i18n");
 const bulletinText = require("../services/bulletinText");
+const notificationTexts = require("../services/notificationTexts");
 
 // The reader's language (the page's translator; English where the language middleware has not run).
 const readerLang = (res) => (res.locals.i18n && res.locals.i18n.lang) || i18n.DEFAULT_LOCALE;
@@ -38,6 +39,21 @@ const CATEGORY_INFO = {
   announcement: { label: "Announcement", icon: "megaphone", tone: "krishna", color: "#4f46e5" },
   bhajan_info: { label: "Bhajan Info", icon: "book", tone: "shiva", color: "#16a34a" }
 };
+
+// The "bulletin published" notification: its title and the start of its words, in each reader's language where the
+// coordinators wrote it (multilingual module L7/L8), else the English.
+function bulletinNotice(bulletin) {
+  return {
+    type: "bulletin_published",
+    link: `/bulletins/${bulletin.id}`,
+    eventKey: `bulletin_published:${bulletin.id}`,
+    texts: notificationTexts.inEveryLanguage((tr) => {
+      const own = bulletinText.inLanguage(bulletin, tr.lang);
+      const words = own.content || "";
+      return { title: "📢 " + own.title, body: words.substring(0, 150) + (words.length > 150 ? "..." : "") };
+    })
+  };
+}
 
 // ── Public: List published bulletins ─────────────────────────
 exports.listBulletins = async (req, res) => {
@@ -151,13 +167,7 @@ exports.adminCreateBulletin = async (req, res) => {
 
     // Send notification if requested and bulletin is published
     if (send_notification === "on" && status === "published") {
-      await notificationService.createAndBroadcast({
-        type: "bulletin_published",
-        title: "📢 " + cleanTitle,
-        body: (content || "").substring(0, 150) + (content && content.length > 150 ? "..." : ""),
-        link: `/bulletins/${bulletin.id}`,
-        eventKey: `bulletin_published:${bulletin.id}`
-      });
+      await notificationService.createAndBroadcast(bulletinNotice(bulletin));
     }
 
     res.redirect("/admin/bulletins");
@@ -212,13 +222,7 @@ exports.adminUpdateBulletin = async (req, res) => {
 
     // Send notification only when first publishing with notification checkbox
     if (send_notification === "on" && !wasPublished && nowPublished) {
-      await notificationService.createAndBroadcast({
-        type: "bulletin_published",
-        title: "📢 " + cleanTitle,
-        body: (content || "").substring(0, 150) + (content && content.length > 150 ? "..." : ""),
-        link: `/bulletins/${bulletin.id}`,
-        eventKey: `bulletin_published:${bulletin.id}`
-      });
+      await notificationService.createAndBroadcast(bulletinNotice(bulletin));
     }
 
     res.redirect("/admin/bulletins");

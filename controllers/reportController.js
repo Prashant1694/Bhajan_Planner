@@ -482,22 +482,28 @@ exports.updateReport = async (req, res) => {
     if (report.singer_id && (replyChanged || statusChanged)) {
       try {
         const notificationService = require("../services/notificationService");
-        const statusLabel = (status || report.status).replace("_", " ");
+        const notificationTexts = require("../services/notificationTexts");
+        const finalStatus = String(status || report.status || "");
         const isGeneral = report.report_type === "general";
-        const notifTitle =
-          status === "resolved"
-            ? `✅ ${isGeneral ? "Report" : "Ticket"} Resolved: ${report.bhajan_title}`
-            : `💬 Coordinator Update: ${report.ticket_code}`;
-        const notifBody = replyChanged && newReply
-          ? `${adminName} replied: "${newReply.slice(0, 100)}${newReply.length > 100 ? "..." : ""}"`
-          : isGeneral
-            ? `Your report (${report.ticket_code}) for "${report.bhajan_title}" is now ${statusLabel}.`
-            : `Your correction ticket for "${report.bhajan_title}" status is now ${statusLabel}.`;
+        const reply = replyChanged && newReply ? `${newReply.slice(0, 100)}${newReply.length > 100 ? "..." : ""}` : "";
+        // In the singer's language (multilingual module L8): the status in its words; the reply as it was written.
+        const texts = notificationTexts.inEveryLanguage((tr) => {
+          const statusKey = `common.reportStatus.${finalStatus}`;
+          const statusLabel = tr.lang === "en" || !tr.has(statusKey) ? finalStatus.replace("_", " ") : tr.t(statusKey);
+          return {
+            title:
+              status === "resolved"
+                ? tr.t(isGeneral ? "srv.push.report.resolvedReport" : "srv.push.report.resolvedTicket", { title: report.bhajan_title })
+                : tr.t("srv.push.report.update", { code: report.ticket_code }),
+            body: reply
+              ? tr.t("srv.push.report.replied", { name: adminName, reply })
+              : tr.t(isGeneral ? "srv.push.report.reportNow" : "srv.push.report.ticketNow", { code: report.ticket_code, title: report.bhajan_title, status: statusLabel })
+          };
+        });
 
         await notificationService.createPersonalized({
           type: "report_update",
-          title: notifTitle,
-          body: notifBody,
+          texts,
           link: `/my-hub#tab-reports`,
           eventKey: `ticket_update:${report.id}:${Date.now()}`,
           singerId: report.singer_id,

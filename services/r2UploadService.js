@@ -11,6 +11,7 @@ const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const ActivityLog = require("../models/ActivityLog");
 const audioStorageService = require("./audioStorageService");
 const notificationService = require("./notificationService");
+const notificationTexts = require("./notificationTexts");
 const { safeRedirect } = require("./securityHelpers");
 
 class UploadError extends Error {
@@ -547,8 +548,11 @@ async function publishSessionAudio(input, ctx) {
     try {
       const pushRes = await notificationService.createAndBroadcast({
         type: "session_audio_published",
-        title: "Devotional Session Audio Available",
-        body: `The recorded audio for ${cleanDate} (${cleanTitle}) is now available in Live Plan & Archives.`,
+        // In each singer's language (multilingual module L8); the English as it always was.
+        texts: notificationTexts.inEveryLanguage((tr) => ({
+          title: tr.t("srv.push.audio.title"),
+          body: tr.t("srv.push.audio.bodyTitled", { date: tr.lang === "en" ? cleanDate : notificationTexts.fullDateOf(tr, cleanDate), title: cleanTitle })
+        })),
         link: `/plan-view?session_date=${cleanDate}`,
         eventKey: `session_audio_${cleanDate}_${Date.now()}`,
         metadata: { session_date: cleanDate, audio_id: audio.id, title: audio.title }

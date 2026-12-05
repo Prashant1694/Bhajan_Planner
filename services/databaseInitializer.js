@@ -732,6 +732,11 @@ async function ensureNotificationTables() {
     if (bulletinCols && !bulletinCols.some((col) => col.name === "translations")) {
       await sequelize.query("ALTER TABLE bulletins ADD COLUMN translations TEXT");
     }
+    // The language a phone's pushes are in (multilingual module L8): one additive column.
+    const [pushCols] = await sequelize.query("PRAGMA table_info(push_subscriptions)");
+    if (pushCols && !pushCols.some((col) => col.name === "locale")) {
+      await sequelize.query("ALTER TABLE push_subscriptions ADD COLUMN locale VARCHAR(5)");
+    }
     await BhajanReport.sync();
     await SingerBookmark.sync();
     await SessionAudio.sync();

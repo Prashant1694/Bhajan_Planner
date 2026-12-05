@@ -7,6 +7,7 @@ const BhajanSubmission = require("../models/BhajanSubmission");
 const audioStorageService = require("../services/audioStorageService");
 const ActivityLog = require("../models/ActivityLog");
 const notificationService = require("../services/notificationService");
+const notificationTexts = require("../services/notificationTexts");
 const { isValidCalendarDate } = require("../services/validators");
 const { recordAudit, isSuperAdmin } = require("../services/auditLog");
 const { isAllowedAudioUrl } = require("../services/r2UploadService");
@@ -197,15 +198,20 @@ exports.saveSessionAudio = async (req, res) => {
           dayName = dObj.toLocaleDateString("en-US", { weekday: "long" });
           formattedDate = dObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
         }
-        const notifTitle = "Devotional Session Audio Available";
-        const notifBody = dayName
-          ? `The recorded audio for the ${dayName} (${formattedDate}) bhajan session is now available to hear in Live Plan & Archives.`
-          : `The recorded audio for the ${formattedDate} bhajan session is now available to hear in Live Plan & Archives.`;
+        // In each singer's language (multilingual module L8); the English as it always was.
+        const texts = notificationTexts.inEveryLanguage((tr) => {
+          const english = tr.lang === "en";
+          const weekday = dayName ? (english ? dayName : notificationTexts.weekdayOf(tr, date)) : "";
+          const when = english ? formattedDate : notificationTexts.fullDateOf(tr, date);
+          return {
+            title: tr.t("srv.push.audio.title"),
+            body: weekday ? tr.t("srv.push.audio.body", { weekday, date: when }) : tr.t("srv.push.audio.bodyDate", { date: when })
+          };
+        });
 
         await notificationService.createAndBroadcast({
           type: "session_audio_published",
-          title: notifTitle,
-          body: notifBody,
+          texts,
           link: `/plan-view?session_date=${date}`,
           eventKey: `session_audio_${date}_${Date.now()}`,
           metadata: {

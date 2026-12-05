@@ -554,6 +554,7 @@ exports.submitForm = async (req, res) => {
     if (partner_name && partner_name.trim() && newSubmission) {
       try {
         const notificationService = require("../services/notificationService");
+        const notificationTexts = require("../services/notificationTexts");
         const partnerNormalized = normalizeName(partner_name);
         const latestSingers = singerMutated ? await getSingersCatalog() : singersCatalog;
         const partnerSinger = latestSingers.rows.find(
@@ -561,22 +562,13 @@ exports.submitForm = async (req, res) => {
         );
 
         if (partnerSinger) {
-          let dateText = session_date;
-          try {
-            const [y, m, d] = session_date.split("-").map(Number);
-            const dateObj = new Date(y, m - 1, d);
-            const dayName = dateObj.toLocaleDateString("en-US", { weekday: "long" });
-            const dateFormatted = dateObj.toLocaleDateString("en-GB", {
-              day: "numeric",
-              month: "long"
-            });
-            dateText = `${dayName}, ${dateFormatted}`;
-          } catch (_) {}
-
           await notificationService.createPersonalized({
             type: "partner_bhajan",
-            title: "🔔 Bhajan Added With You",
-            body: `${effectiveSingerName} added "${title}" with you as partner for ${dateText}. Tap to view.`,
+            // In the partner's language (multilingual module L8): "Thursday, 10 December" in each.
+            texts: notificationTexts.inEveryLanguage((tr) => ({
+              title: tr.t("srv.push.partner.title"),
+              body: tr.t("srv.push.partner.body", { name: effectiveSingerName, title, day: notificationTexts.weekdayDayMonthOf(tr, session_date) })
+            })),
             link: `/session-link?session_date=${session_date}`,
             eventKey: `partner_bhajan:${newSubmission.id}`,
             singerId: partnerSinger.id

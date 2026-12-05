@@ -11,6 +11,7 @@ const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionPermission = require("../models/SessionPermission");
 const { getThursdaySubmissionStatus, getLocalDateStr } = require("./helpers");
 const notificationService = require("./notificationService");
+const notificationTexts = require("./notificationTexts");
 
 const CHECK_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 const REMINDER_HOURS_BEFORE = 6; // Send deadline reminder 6 hours before midnight lock
@@ -20,6 +21,15 @@ let schedulerTimer = null;
 // ── Start the scheduler ──────────────────────────────────────
 // Calling it again while it runs does nothing: each extra call used to add another timer (the
 // old Import Sessions page re-ran the whole start-up on every import).
+// A session's "marking closes soon" or "the lineup is out" notification, in each singer's language (multilingual
+// module L8): "Thursday" and "10 December" said in each; the English as it always was.
+function sessionWords(ymd, titleKey, bodyKey) {
+  return notificationTexts.inEveryLanguage((tr) => ({
+    title: tr.t(titleKey),
+    body: tr.t(bodyKey, { weekday: notificationTexts.weekdayOf(tr, ymd), date: notificationTexts.dayMonthOf(tr, ymd) })
+  }));
+}
+
 function startSessionScheduler() {
   if (process.env.NODE_ENV === "test") return;
   if (schedulerTimer) return;
@@ -91,18 +101,10 @@ async function checkDeadlineReminders() {
     if (hoursUntil > 0 && hoursUntil <= REMINDER_HOURS_BEFORE) {
       const eventKey = `submission_deadline_reminder:${session.date}`;
 
-      // Format a nice date string
-      const dateObj = new Date(session.date + "T12:00:00+05:30");
-      const dayName = dateObj.toLocaleDateString("en-US", { weekday: "long" });
-      const dateFormatted = dateObj.toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "long"
-      });
-
       const result = await notificationService.createAndBroadcast({
         type: "deadline_reminder",
-        title: "🔔 Bhajan Submission Reminder",
-        body: `The bhajan submission window for ${dayName}'s session (${dateFormatted}) will close soon. Please submit your bhajan before the deadline.`,
+        // In each singer's language (multilingual module L8): "Thursday", "10 December" in each.
+        texts: sessionWords(session.date, "srv.push.deadline.title", "srv.push.deadline.body"),
         link: `/session-link?session_date=${session.date}`,
         eventKey,
         // Worthless once the window has closed: a phone that comes online later does not get it.
@@ -146,18 +148,9 @@ async function checkSchedulePublished() {
 
     const eventKey = `schedule_published:${sessionDate}`;
 
-    // Format date
-    const dateObj = new Date(sessionDate + "T12:00:00+05:30");
-    const dayName = dateObj.toLocaleDateString("en-US", { weekday: "long" });
-    const dateFormatted = dateObj.toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "long"
-    });
-
     const result = await notificationService.createAndBroadcast({
       type: "schedule_published",
-      title: "📖 Bhajan Schedule Published",
-      body: `The bhajan schedule for ${dayName}, ${dateFormatted} is now available. Tap to view the sequence.`,
+      texts: sessionWords(sessionDate, "srv.push.lineup.title", "srv.push.lineup.body"),
       link: `/database`,
       eventKey
     });
@@ -172,17 +165,9 @@ async function checkSchedulePublished() {
 async function triggerSchedulePublished(sessionDate) {
   const eventKey = `schedule_published:${sessionDate}`;
 
-  const dateObj = new Date(sessionDate + "T12:00:00+05:30");
-  const dayName = dateObj.toLocaleDateString("en-US", { weekday: "long" });
-  const dateFormatted = dateObj.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long"
-  });
-
   const result = await notificationService.createAndBroadcast({
     type: "schedule_published",
-    title: "📖 Bhajan Schedule Published",
-    body: `The bhajan schedule for ${dayName}, ${dateFormatted} is now available. Tap to view the sequence.`,
+    texts: sessionWords(sessionDate, "srv.push.lineup.title", "srv.push.lineup.body"),
     link: `/database`,
     eventKey
   });

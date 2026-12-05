@@ -44,10 +44,12 @@ exports.getNotifications = async (req, res) => {
     const sub = await PushSubscription.findOne({ where: { device_id: deviceId } });
     const singerId = req.session?.singer?.id || (sub ? sub.singer_id : null);
 
+    // In the reader's language where the notification was written in it (multilingual module L8).
     const notifications = await notificationService.getNotificationsForDevice(
       deviceId,
       singerId,
-      30
+      30,
+      i18n.LOCALES.includes(req.locale) ? req.locale : i18n.DEFAULT_LOCALE
     );
     res.json({ notifications });
   } catch (error) {
@@ -217,6 +219,8 @@ exports.subscribe = async (req, res) => {
         : "";
 
     if (req.session?.singer?.id) bindDevice(req, device_id); // this session may manage the device later
+    // The phone's language now: its pushes use it when the singer has not chosen one (L8).
+    const locale = i18n.LOCALES.includes(req.locale) ? req.locale : null;
 
     if (existing) {
       await existing.update({
@@ -225,7 +229,8 @@ exports.subscribe = async (req, res) => {
         endpoint,
         p256dh,
         auth,
-        enabled: true
+        enabled: true,
+        ...(locale ? { locale } : {})
       });
       return res.json({
         success: true,
@@ -241,7 +246,8 @@ exports.subscribe = async (req, res) => {
       endpoint,
       p256dh,
       auth,
-      enabled: true
+      enabled: true,
+      locale
     });
 
     res.json({
@@ -343,7 +349,7 @@ exports.sendTestToDevice = async (req, res) => {
       id: Date.now(),
       type: "test",
       title: "Bhajan Planner",
-      body: "Native notification bar alerts are active on this device!",
+      body: i18n.say(req, "srv.push.test.body"),
       link: "/notification-settings",
       event_key: `device_test:${Date.now()}`
     });
