@@ -1949,8 +1949,9 @@ async function promptChecks(browser) {
         return Boolean(d && d.open);
       }, { timeout }, id)
       .then(() => true, () => false);
-  const tab = async (unanswered) => {
-    const page = await newPage(browser, MOBILE);
+  // owner: the browser, or a context of its own (a visitor, signed in as nobody).
+  const tab = async (unanswered, owner = browser) => {
+    const page = await newPage(owner, MOBILE);
     await page.evaluateOnNewDocument((key) => {
       try {
         if (location.protocol === "about:" || sessionStorage.getItem("e2e-unanswered")) return;
@@ -1961,6 +1962,7 @@ async function promptChecks(browser) {
     return page;
   };
   const pages = [];
+  let visitor = null;
   try {
     // What's New: on Home, alone; "Got it" closes it for good.
     let page = await tab("bp_whats_new_2026_12_new_look");
@@ -2009,8 +2011,34 @@ async function promptChecks(browser) {
       overSheet
     );
 
-    // Reminders: a name opens the PIN part, the button waits for four numbers, and Escape counts as "Not now".
+    // Reminders, for the singer signed in (this browser): one tap, no name to pick or PIN (release plan S7c); Escape
+    // counts as "Not now".
     page = await tab("bp_notif_prompt_shown");
+    pages.push(page);
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    const quickAsked = await isOpen(page, "prompt-reminders", 12000);
+    const quick = quickAsked
+      ? await page.evaluate(() => {
+          const button = document.getElementById("notifPromptEnableBtn");
+          const field = document.getElementById("notifPromptSingerSelect").closest(".sd-field");
+          return { text: button.textContent.trim(), ready: !button.disabled, nameHidden: Boolean(field && field.closest("[hidden]")) };
+        })
+      : null;
+    await page.keyboard.press("Escape");
+    await sleep(500);
+    const quickAnswered = { open: await openDialogs(page), key: await page.evaluate(() => localStorage.getItem("bp_notif_prompt_shown")) };
+    record(
+      "prompts",
+      "the reminders prompt offers the singer signed in one tap, with no name or PIN; Escape counts as Not now",
+      Boolean(quickAsked && quick && /^Turn on reminders for \S/.test(quick.text) && quick.ready && quick.nameHidden && quickAnswered.open.length === 0 &&
+        quickAnswered.key === "dismissed"),
+      { quickAsked, quick, quickAnswered }
+    );
+
+    // Reminders, for a visitor (a browser of its own): a name opens the PIN part, the button waits for four numbers,
+    // and Escape counts as "Not now".
+    visitor = await browser.createBrowserContext();
+    page = await tab("bp_notif_prompt_shown", visitor);
     pages.push(page);
     await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
     const asked = await isOpen(page, "prompt-reminders", 12000);
@@ -2101,6 +2129,7 @@ async function promptChecks(browser) {
         .catch(() => {});
     }
     for (const page of pages) await page.close().catch(() => {});
+    if (visitor) await visitor.close().catch(() => {});
   }
 }
 

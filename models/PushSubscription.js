@@ -40,6 +40,11 @@ const PushSubscription = sequelize.define(
     locale: {
       type: DataTypes.STRING(5),
       allowNull: true
+    },
+    // The kinds of push this phone turned off (release plan S7a, services/pushKinds.js): ",lineup,news,", or null.
+    muted: {
+      type: DataTypes.TEXT,
+      allowNull: true
     }
   },
   {

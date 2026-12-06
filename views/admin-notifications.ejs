@@ -82,7 +82,7 @@
         <tbody>
           <% subs.forEach((s) => { const isNative = Boolean(s.endpoint && !String(s.endpoint).startsWith("in_app_") && s.p256dh && s.auth); %>
           <tr>
-            <td data-label="Singer"><strong><%= singerMap[s.singer_id] || "Unknown" %></strong></td>
+            <td data-label="Singer"><strong><%= Number(s.singer_id) === 0 ? "Listener (announcements, no name)" : singerMap[s.singer_id] || "Unknown" %></strong></td>
             <td data-label="Device"><span class="sd-num sd-notify__device"><%= String(s.device_id || "").slice(0, 16) %>…</span></td>
             <td data-label="How"><span class="sd-status <%= isNative ? 'sd-status--published' : 'sd-status--locked' %>"><%= isNative ? "On the phone" : "In the app only" %></span></td>
             <td data-label="State"><%= s.enabled ? "On" : "Off" %></td>

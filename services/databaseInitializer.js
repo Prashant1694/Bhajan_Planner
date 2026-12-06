@@ -796,6 +796,10 @@ async function ensureNotificationTables() {
     if (pushCols && !pushCols.some((col) => col.name === "locale")) {
       await sequelize.query("ALTER TABLE push_subscriptions ADD COLUMN locale VARCHAR(5)");
     }
+    // The kinds of push a phone turned off (release plan S7a): one additive column.
+    if (pushCols && !pushCols.some((col) => col.name === "muted")) {
+      await sequelize.query("ALTER TABLE push_subscriptions ADD COLUMN muted TEXT");
+    }
     await BhajanReport.sync();
     await SingerBookmark.sync();
     await SessionAudio.sync();

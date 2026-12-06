@@ -14,9 +14,19 @@ const Singer = require("../models/Singer");
 const { getThursdaySubmissionStatus, getLocalDateStr, normalizeName } = require("./helpers");
 const notificationService = require("./notificationService");
 const notificationTexts = require("./notificationTexts");
+const { sessionTimes, addDays } = require("./sessionTimes");
+const { sortLineup } = require("./lineup");
 
 const CHECK_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 const REMINDER_HOURS_BEFORE = 6; // Send deadline reminder 6 hours before midnight lock
+// "Marking is open" goes in the first 3 hours after marking opens (8 PM on the Thursday before): a server that was
+// down at 8 PM still sends it that evening, never days later (release plan S7a).
+const MARKING_OPEN_WINDOW_MS = 3 * 60 * 60 * 1000;
+// "You sing tonight" (release plan S7a, question 4): at 5 PM on the session's day, or 2 h 30 min before a session
+// that starts earlier; until the session starts (3 hours when its start is not known).
+const SING_TONIGHT_HOUR = 17;
+const SING_TONIGHT_BEFORE_MS = 150 * 60 * 1000;
+const SING_TONIGHT_UNKNOWN_START_MS = 3 * 60 * 60 * 1000;
 
 let schedulerTimer = null;
 
@@ -62,6 +72,14 @@ async function runSchedulerCheck() {
     await checkSchedulePublished();
   } catch (error) {
     console.error("[Scheduler] Check error:", error);
+  }
+  // Each on its own: one failing does not hold up the other.
+  for (const check of [checkMarkingOpen, checkSingTonight]) {
+    try {
+      await check();
+    } catch (error) {
+      console.error(`[Scheduler] ${check.name} failed:`, error);
+    }
   }
 }
 
@@ -218,6 +236,106 @@ async function triggerSchedulePublished(sessionDate) {
   return result;
 }
 
+// ── "Marking is open" (release plan S7a) ─────────────────────
+// At 8 PM on Thursday marking opens for the next Thursday: one push, in each singer's language, to the singers who
+// have not marked yet and are not away that day. Not when the coordinators locked that session already.
+async function checkMarkingOpen(now = new Date()) {
+  const date = getThursdaySubmissionStatus(now).openThursday;
+  if (!date) return null;
+  const { opensAt } = sessionTimes(date);
+  if (!opensAt || now < opensAt || now - opensAt > MARKING_OPEN_WINDOW_MS) return null;
+  const meta = await SessionMeta.findByPk(date, { raw: true });
+  if (meta && meta.is_locked) return null;
+  const nothingToMark = await singersWithNothingToMark(date);
+  const result = await notificationService.createAndBroadcast({
+    type: "marking_open",
+    texts: notificationTexts.inEveryLanguage((tr) => ({
+      title: tr.t("srv.push.markingOpen.title"),
+      body: tr.t("srv.push.markingOpen.body", {
+        weekday: notificationTexts.weekdayOf(tr, date),
+        date: notificationTexts.dayMonthOf(tr, date),
+        closes: notificationTexts.weekdayOf(tr, addDays(date, -1))
+      })
+    })),
+    link: `/session-link?session_date=${date}`,
+    eventKey: `marking_open:${date}`,
+    pushWhere: nothingToMark.length
+      ? { [Sequelize.Op.or]: [{ singer_id: null }, { singer_id: { [Sequelize.Op.notIn]: nothingToMark } }] }
+      : null,
+    ttlSeconds: 12 * 60 * 60
+  });
+  if (result.created) console.log(`[Scheduler] Marking is open for ${date}: push sent`);
+  return result;
+}
+
+// ── "You sing tonight" (release plan S7a) ────────────────────
+// On a session's day, each singer in its lineup (and each partner) gets one push of their own: their place in the
+// lineup, the bhajan and its scale, when the session starts, and a tap to the bhajan's page (its words, the Sing
+// view and the tanpura). A singer with two bhajans gets one push naming both.
+function singTonightWindow(today, times) {
+  const fivePm = new Date(`${today}T${String(SING_TONIGHT_HOUR).padStart(2, "0")}:00:00+05:30`);
+  if (!times.startsAt) return { from: fivePm, until: new Date(fivePm.getTime() + SING_TONIGHT_UNKNOWN_START_MS) };
+  const from = new Date(Math.min(fivePm.getTime(), times.startsAt.getTime() - SING_TONIGHT_BEFORE_MS));
+  return { from, until: times.startsAt };
+}
+
+async function checkSingTonight(now = new Date()) {
+  const today = getLocalDateStr(now);
+  const special = await SessionPermission.findOne({ where: { date: today }, raw: true });
+  const isThursday = new Date(`${today}T12:00:00+05:30`).getUTCDay() === 4;
+  if (!special && !isThursday) return [];
+  const times = sessionTimes(today, { special: Boolean(special), description: special ? special.description || "" : "" });
+  const { from, until } = singTonightWindow(today, times);
+  if (now < from || now >= until) return [];
+
+  const entries = await BhajanSubmission.findAll({ where: { session_date: today }, raw: true });
+  if (!entries.length) return [];
+  const lineup = sortLineup(entries);
+  const singers = await Singer.findAll({ attributes: ["id", "name"], raw: true });
+  const idByName = new Map(singers.map((s) => [normalizeName(s.name), s.id]));
+
+  // singer id -> [{ place, entry }], in lineup order.
+  const parts = new Map();
+  lineup.forEach((entry, index) => {
+    const ids = new Set([entry.singer_name, entry.partner_name].filter(Boolean).map((name) => idByName.get(normalizeName(name))));
+    for (const id of ids) {
+      if (!id) continue;
+      if (!parts.has(id)) parts.set(id, []);
+      parts.get(id).push({ place: index + 1, entry });
+    }
+  });
+
+  const results = [];
+  for (const [singerId, mine] of parts) {
+    // One bhajan from the Songbook: its page (the words, the Sing view, the tanpura); otherwise the lineup.
+    const one = mine.length === 1 && Number(mine[0].entry.master_id) > 0 ? mine[0].entry.master_id : null;
+    const texts = notificationTexts.inEveryLanguage((tr) => ({
+      title: times.startsAt ? tr.t("srv.push.singTonight.title", { time: tr.date(times.startsAt, "time") }) : tr.t("srv.push.singTonight.titleNoTime"),
+      body: tr.t(one ? "srv.push.singTonight.body" : "srv.push.singTonight.bodyPlan", {
+        items: mine
+          .map(({ place, entry }) => {
+            const scale = String(entry.scale || "").trim();
+            const words = { place, count: lineup.length, title: String(entry.title || "").trim() };
+            return scale ? tr.t("srv.push.singTonight.item", { ...words, scale }) : tr.t("srv.push.singTonight.itemNoScale", words);
+          })
+          .join("; ")
+      })
+    }));
+    const result = await notificationService.createPersonalized({
+      type: "sing_tonight",
+      texts,
+      link: one ? `/bhajan/${one}` : `/plan-view?session_date=${today}`,
+      eventKey: `sing_tonight:${today}:${singerId}`,
+      singerId,
+      ttlSeconds: Math.max(60, Math.floor((until - now) / 1000))
+    });
+    results.push(result);
+  }
+  const created = results.filter((r) => r.created).length;
+  if (created) console.log(`[Scheduler] "You sing tonight" sent to ${created} singer(s) for ${today}`);
+  return results;
+}
+
 function isSessionSchedulerRunning() {
   return Boolean(schedulerTimer);
 }
@@ -228,5 +346,8 @@ module.exports = {
   isSessionSchedulerRunning,
   runSchedulerCheck,
   triggerSchedulePublished,
-  singersWithNothingToMark
+  singersWithNothingToMark,
+  checkMarkingOpen,
+  checkSingTonight,
+  singTonightWindow
 };

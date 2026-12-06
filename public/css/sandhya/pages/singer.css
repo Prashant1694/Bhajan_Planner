@@ -2941,6 +2941,7 @@ a.sd-plan__title:hover {
 
 .sd-reminders__status,
 .sd-reminders__form,
+.sd-reminders__kinds,
 .sd-reminders__haptics {
   display: grid;
   gap: var(--sd-space-3);

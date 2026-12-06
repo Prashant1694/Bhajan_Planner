@@ -4,6 +4,9 @@
    - Turning them on: the name and its PIN (a sign-in), then the subscription; another name the same way; off ends
      this phone's subscription and remembers the opt-out (audit P6.7).
    - Whether a name has a PIN is not public (audit P2.6): this always asks for the PIN.
+   - A singer signed in turns them on in one tap, with no name to pick or PIN (release plan S7c). Someone who is not
+     a singer gets the announcements only, with no name (S7a: the browser's push is needed for that).
+   - Which pushes this phone gets: a switch per kind (S7a, /api/notifications/kinds); the bell lists everything.
    - The taps you can feel: vibration and the soft click (public/js/haptics.js BPHaptics), with a try for each.
    window.BPReminders.init(root) runs when the page is set up (script.js's initPageEnhancements). */
 (function () {
@@ -101,6 +104,7 @@
     const enableNativeBtn = $("notifEnableNativeBtn");
     const testNativeBtn = $("notifTestNativeBtn");
     const actionMsg = $("nativePushActionMsg");
+    const manageTitle = $("notifManageTitle").textContent;
 
     function message(text, isError) {
       show(actionMsg, text);
@@ -138,16 +142,67 @@
       show(nativeBox, note);
     }
 
+    // ------------------------------------------------------------ which pushes this phone gets (S7a)
+    const kindsSection = $("notifKindsSection");
+    const kindsMsg = $("notifKindsMsg");
+
+    function renderKinds(data) {
+      kindsSection.hidden = !data.subscribed;
+      const allowed = Array.isArray(data.kinds) ? data.kinds : [];
+      const muted = Array.isArray(data.muted) ? data.muted : [];
+      root.querySelectorAll("[data-kind-row]").forEach((row) => {
+        const kind = row.getAttribute("data-kind-row");
+        row.hidden = !allowed.includes(kind);
+        row.querySelector("input").checked = !muted.includes(kind);
+      });
+    }
+
+    kindsSection.addEventListener("change", async (e) => {
+      const input = e.target.closest("input[data-kind]");
+      if (!input) return;
+      const muted = Array.from(root.querySelectorAll("[data-kind-row]"))
+        .filter((row) => !row.hidden && !row.querySelector("input").checked)
+        .map((row) => row.getAttribute("data-kind-row"));
+      input.disabled = true;
+      show(kindsMsg, "");
+      kindsMsg.classList.remove("is-error");
+      let saved = false;
+      let error = "";
+      try {
+        const res = await postJson("/api/notifications/kinds", { device_id: device, endpoint: await currentPushEndpoint(), muted });
+        saved = res.ok && res.data.success;
+        error = (res.data && res.data.error) || "";
+      } catch (_) {
+        error = t("js.reports.noConnection");
+      }
+      input.disabled = false;
+      if (!saved) {
+        input.checked = !input.checked;
+        show(kindsMsg, error || t("js.rem.kindsFailed"));
+        kindsMsg.classList.add("is-error");
+      } else {
+        show(kindsMsg, t("js.rem.kindsSaved"));
+      }
+    });
+
     function checkStatus() {
       fetch("/api/notifications/subscription-status?device_id=" + encodeURIComponent(device), { credentials: "same-origin" })
         .then((r) => r.json())
         .then((data) => {
           if (!root.isConnected) return;
-          root.classList.toggle("is-on", Boolean(data.subscribed));
-          statusText.textContent = data.subscribed ? t("js.rem.onFor", { name: data.singer_name }) : t("js.rem.off");
-          $("notifEnableSection").hidden = Boolean(data.subscribed);
-          $("notifManageSection").hidden = !data.subscribed;
-          if (data.subscribed) changeSelect.value = String(data.singer_id || "");
+          const on = Boolean(data.subscribed);
+          const signedIn = Boolean(data.hasSessionSinger && data.session_singer_name);
+          root.classList.toggle("is-on", on);
+          statusText.textContent = !on ? t("js.rem.off") : data.listener ? t("js.rem.onListener") : t("js.rem.onFor", { name: data.singer_name });
+          // Signed in: one tap for them; otherwise the name and its PIN, or the announcements only.
+          $("notifQuickSection").hidden = on || !signedIn;
+          if (!on && signedIn) $("notifQuickText").textContent = t("js.rem.quickFor", { name: data.session_singer_name });
+          $("notifEnableSection").hidden = on || signedIn;
+          $("notifListenerSection").hidden = on || signedIn;
+          $("notifManageSection").hidden = !on;
+          $("notifManageTitle").textContent = data.listener ? t("js.rem.asSinger") : manageTitle;
+          if (on) changeSelect.value = data.listener ? "" : String(data.singer_id || "");
+          renderKinds(data);
           renderPush(data);
         })
         .catch(() => {
@@ -193,42 +248,58 @@
       }
     }
 
-    // The permission is asked inside the tap, then the name and PIN are checked (a sign-in), then this phone is
-    // subscribed for that name.
-    async function subscribe(singerId, pin, errorEl) {
-      try {
-        let subscription = null;
-        let pushNote = null;
-        if (window.BPPush && typeof window.BPPush.subscribeDevice === "function") {
-          const out = await window.BPPush.subscribeDevice({ requestPermission: true });
-          if (out && out.ok && out.subscription) subscription = out.subscription;
-          else if (out && out.message && out.reason !== "vapid_missing") pushNote = out.message;
-        } else if ("Notification" in window && "serviceWorker" in navigator && "PushManager" in window) {
-          try {
-            if ((await Notification.requestPermission()) === "granted") {
-              const { publicKey } = await (await fetch("/api/notifications/vapid-key")).json();
-              if (publicKey) {
-                const reg = await navigator.serviceWorker.ready;
-                subscription = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) })).toJSON();
-              }
+    // The browser's push subscription, asked for inside the tap (the permission prompt needs it): { subscription,
+    // pushNote }, the subscription null when the phone cannot or will not (pushNote then says why).
+    async function browserSubscription() {
+      let subscription = null;
+      let pushNote = null;
+      if (window.BPPush && typeof window.BPPush.subscribeDevice === "function") {
+        const out = await window.BPPush.subscribeDevice({ requestPermission: true });
+        if (out && out.ok && out.subscription) subscription = out.subscription;
+        else if (out && out.message && out.reason !== "vapid_missing") pushNote = out.message;
+      } else if ("Notification" in window && "serviceWorker" in navigator && "PushManager" in window) {
+        try {
+          if ((await Notification.requestPermission()) === "granted") {
+            const { publicKey } = await (await fetch("/api/notifications/vapid-key")).json();
+            if (publicKey) {
+              const reg = await navigator.serviceWorker.ready;
+              subscription = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) })).toJSON();
             }
-          } catch (err) {
-            console.warn("Web Push setup note:", err);
           }
+        } catch (err) {
+          console.warn("Web Push setup note:", err);
         }
+      }
+      return { subscription, pushNote };
+    }
 
-        const login = await postJson("/api/singer/login", { singer_id: parseInt(singerId, 10), pin });
-        if (!login.ok || !login.data.success) {
-          pinError(errorEl, login.data);
+    // The permission is asked inside the tap, then the name and PIN are checked (a sign-in), then this phone is
+    // subscribed for that name. With no name (singerId null): for the singer signed in, or, with `listener`, for
+    // the announcements only.
+    async function subscribe(singerId, pin, errorEl, { listener = false } = {}) {
+      try {
+        const { subscription, pushNote } = await browserSubscription();
+        if (listener && !subscription) {
+          show(errorEl, pushNote || t("js.rem.listenerNeedsAllow"));
           return false;
         }
-        if (login.data.singer && window.AppShell && typeof window.AppShell.onAuthChange === "function") window.AppShell.onAuthChange(login.data.singer);
+
+        if (singerId) {
+          const login = await postJson("/api/singer/login", { singer_id: parseInt(singerId, 10), pin });
+          if (!login.ok || !login.data.success) {
+            pinError(errorEl, login.data);
+            return false;
+          }
+          if (login.data.singer && window.AppShell && typeof window.AppShell.onAuthChange === "function") window.AppShell.onAuthChange(login.data.singer);
+        }
 
         let previous = "";
         try {
           previous = localStorage.getItem("bp_last_push_endpoint") || "";
         } catch (_) {}
-        const res = await postJson("/api/notifications/subscribe", { device_id: device, subscription, previous_endpoint: previous });
+        const body = { device_id: device, subscription, previous_endpoint: previous };
+        if (listener) body.listener = true;
+        const res = await postJson("/api/notifications/subscribe", body);
         if (res.ok && res.data.success) {
           if (subscription && subscription.endpoint) {
             try {
@@ -262,6 +333,19 @@
       enableBtn.disabled = false;
       if (ok) checkStatus();
     });
+
+    // One tap for the singer signed in (S7c), and the announcements only for someone who is not a singer (S7a).
+    function oneTap(button, errorEl, options) {
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        show(errorEl, "");
+        const ok = await subscribe(null, null, errorEl, options);
+        button.disabled = false;
+        if (ok) checkStatus();
+      });
+    }
+    oneTap($("notifQuickBtn"), $("notifQuickError"), {});
+    oneTap($("notifListenerBtn"), $("notifListenerError"), { listener: true });
 
     changeBtn.addEventListener("click", async () => {
       if (!changeSelect.value || $("settingsChangePinInput").value.length !== 4) return;

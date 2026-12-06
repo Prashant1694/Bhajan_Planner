@@ -7,6 +7,7 @@ const { getPwaMetadata } = require("./pwaConfig");
 const { enqueuePush, whenIdle: whenPushesSent } = require("./pushQueue");
 const notificationTexts = require("./notificationTexts");
 const i18n = require("./i18n");
+const pushKinds = require("./pushKinds");
 
 const VAPID_PUBLIC_KEY = (process.env.VAPID_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY || "").trim();
@@ -250,13 +251,14 @@ async function deliverTo(where, notification, ttlSeconds) {
   return summary;
 }
 
-// Sends now and waits (scripts and tests); the app itself queues sends (queueDelivery).
+// Sends now and waits (scripts and tests); the app itself queues sends (queueDelivery). Phones that turned the
+// notification's kind off are left out (release plan S7a).
 async function sendPushToAll(notification, { ttlSeconds } = {}) {
-  return deliverTo({ enabled: true }, notification, ttlSeconds);
+  return deliverTo(pushKinds.withoutMuted({ enabled: true }, pushKinds.kindOf(notification.type)), notification, ttlSeconds);
 }
 
 async function sendPushToSinger(singerId, notification, { ttlSeconds } = {}) {
-  return deliverTo({ singer_id: singerId, enabled: true }, notification, ttlSeconds);
+  return deliverTo(pushKinds.withoutMuted({ singer_id: singerId, enabled: true }, pushKinds.kindOf(notification.type)), notification, ttlSeconds);
 }
 
 // The outcome of a notification's pushes, kept in its metadata for the admin list (audit P3.8).
@@ -280,12 +282,14 @@ async function recordDelivery(notification, delivery) {
 
 /**
  * Queues the pushes for a notification and answers at once with how many devices they go to
- * ({ queued: true, total }); the counts of sent, failed and gone come later, in its metadata.
+ * ({ queued: true, total }); the counts of sent, failed and gone come later, in its metadata. `kind`: the kind of
+ * push (services/pushKinds.js; by default the notification type's), so phones that turned it off are left out.
  */
-async function queueDelivery(notification, where, ttlSeconds) {
+async function queueDelivery(notification, devices, ttlSeconds, kind = pushKinds.kindOf(notification.type)) {
   if (!vapidConfigured) {
     return { total: 0, sent: 0, inAppOnly: 0, gone: 0, failed: 0, vapidConfigured: false, queued: false };
   }
+  const where = pushKinds.withoutMuted(devices, kind);
   const total = await PushSubscription.count({ where });
   const queuedAt = new Date().toISOString();
   await recordDelivery(notification, { total, queuedAt });
@@ -550,7 +554,9 @@ async function createPersonalized({
   });
   let pushSummary = null;
   if (created && notification) {
-    pushSummary = await queueDelivery(notification, { singer_id: singerId, enabled: true }, ttlSeconds);
+    // A coordinator's message to this one singer always goes, whatever the phone turned off (S7a).
+    const kind = type === "custom" ? null : pushKinds.kindOf(type);
+    pushSummary = await queueDelivery(notification, { singer_id: singerId, enabled: true }, ttlSeconds, kind);
   }
   return { notification, created, pushSummary, suppressed };
 }

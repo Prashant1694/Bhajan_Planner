@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.115";
+const CACHE_VERSION = "v6.116";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 // Kept across app updates (release plan S5): the pages kept for offline use, and the tanpura's and the keyboard's
 // sounds (an update used to empty them with everything else, and the tanpura went silent offline until played again).
@@ -46,7 +46,7 @@ const PRECACHE_URLS = [
   "/css/sandhya/base.css?v=6",
   "/css/sandhya/components.css?v=8",
   "/css/sandhya/shell.css?v=9",
-  "/css/sandhya/pages/singer.css?v=24",
+  "/css/sandhya/pages/singer.css?v=25",
   "/css/print.css?v=3",
   "/images/icons.svg?v=9",
   "/images/deities/ganesha.webp?v=1",
@@ -78,7 +78,7 @@ const PRECACHE_URLS = [
   "/js/songbook.js?v=11",
   "/js/bhajan-page.js?v=6",
   "/js/hub.js?v=3",
-  "/js/reminders.js?v=2",
+  "/js/reminders.js?v=3",
   "/js/archives.js?v=2",
   "/js/my-reports.js?v=2",
   "/js/home.js?v=1",
@@ -86,7 +86,7 @@ const PRECACHE_URLS = [
   "/js/singer-login.js?v=2",
   "/js/ui/shell-boot.js?v=1",
   "/js/pwa.js?v=6.12",
-  "/js/notifications.js?v=6.23",
+  "/js/notifications.js?v=6.24",
   "/js/diwali.js?v=8",
   "/js/tanpura.js?v=6.12",
   "/js/ui/tanpura-player.js?v=3",

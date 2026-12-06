@@ -88,7 +88,9 @@ test("P2.2: a notification link is a page on this site, from the form, the store
   // The bell builds its items with DOM calls, never from the link as markup.
   const bell = require("fs").readFileSync(require("path").join(__dirname, "../public/js/notifications.js"), "utf8");
   assert.ok(!bell.includes('href="${n.link'), "no link inside an HTML string");
-  assert.ok(bell.includes('item.setAttribute("href", sameSitePath(n.link) || "#")'));
+  // (The bell's list is the sheet's rows since S7a: the old floating panel's builder is gone.)
+  assert.ok(bell.includes("const path = sameSitePath(n.link);"));
+  assert.ok(bell.includes('if (path) body.setAttribute("href", path);'));
 });
 
 test("P2.2: session audio handlers take only a real calendar date", async () => {

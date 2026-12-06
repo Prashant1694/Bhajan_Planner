@@ -17,6 +17,8 @@ router.post("/api/notifications/mark-read", notificationController.markRead);
 router.post("/api/notifications/mark-all-read", notificationController.markAllRead);
 router.post("/api/notifications/subscribe", notificationController.subscribe);
 router.post("/api/notifications/unsubscribe", notificationController.unsubscribe);
+// Which kinds of push this phone gets (release plan S7a).
+router.post("/api/notifications/kinds", notificationController.setKinds);
 router.get("/api/notifications/subscription-status", notificationController.subscriptionStatus);
 router.get("/api/notifications/singer-pin-status", notificationController.getSingerPinStatus);
 router.get("/api/notifications/vapid-key", notificationController.getVapidKey);

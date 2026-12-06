@@ -478,6 +478,11 @@
   // From the icon sprite (services/icons.js), as the views draw them; a notification's type picks one.
   const NOTIF_ICONS = {
     deadline_reminder: "clock",
+    marking_open: "calendar",
+    sing_tonight: "mic",
+    entry_changed: "edit",
+    entry_removed: "edit",
+    live_stream: "live",
     schedule_published: "plan",
     session_audio_published: "headphones",
     partner_bhajan: "users",
@@ -532,26 +537,6 @@
     return row;
   }
 
-  // ── Type icons ───────────────────────────────────────────
-  function getTypeIcon(type) {
-    switch (type) {
-      case "deadline_reminder":
-        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
-      case "schedule_published":
-        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>';
-      case "session_audio_published":
-        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
-      case "partner_bhajan":
-        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>';
-      case "bulletin_published":
-      case "custom":
-        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
-      case "test":
-      default:
-        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>';
-    }
-  }
-
   // ── Mark all as read silently ────────────────────────────
   function markAllAsReadSilently() {
     setBadgeCount(0);
@@ -572,83 +557,33 @@
 
   // ── Load notifications ───────────────────────────────────
   function loadNotifications() {
-    if (isSheet) {
-      panelBody.setAttribute("aria-busy", "true");
-      panelBody.innerHTML =
-        `<div class="sd-notif-sheet__loading" aria-label="${escapeAttr(tr("js.notif.loading"))}">` +
-        '<div class="sd-skeleton sd-placeholder__row"></div>'.repeat(3) +
-        "</div>";
-    } else {
-      panelBody.innerHTML = '<div class="notif-loading">' + escapeAttr(tr("js.notif.loading")) + "</div>";
-    }
+    // The bell's list is always the sheet (views/partials/notification-bell.ejs); the old floating panel is gone.
+    panelBody.setAttribute("aria-busy", "true");
+    panelBody.innerHTML =
+      `<div class="sd-notif-sheet__loading" aria-label="${escapeAttr(tr("js.notif.loading"))}">` +
+      '<div class="sd-skeleton sd-placeholder__row"></div>'.repeat(3) +
+      "</div>";
 
     fetch(`/api/notifications?device_id=${encodeURIComponent(deviceId)}${sinceParam()}`)
       .then((r) => r.json())
       .then((data) => {
         const notifications = data.notifications || [];
-
-        if (isSheet) {
-          panelBody.setAttribute("aria-busy", "false");
-          if (notifications.length === 0) {
-            panelBody.innerHTML = sheetNote("bell", escapeAttr(tr("js.notif.nothing")), escapeAttr(tr("js.notif.nothingText")));
-            return;
-          }
-          const list = document.createElement("ul");
-          list.className = "sd-list sd-notif-list";
-          list.setAttribute("role", "list");
-          notifications.forEach((n) => list.appendChild(sheetRow(n)));
-          panelBody.textContent = "";
-          panelBody.appendChild(list);
-          return;
-        }
-
+        panelBody.setAttribute("aria-busy", "false");
         if (notifications.length === 0) {
-          panelBody.innerHTML = `
-            <div class="notif-empty">
-              <div class="notif-empty-icon" style="display:flex; justify-content:center; margin-bottom:8px;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-              </div>
-              <div class="notif-empty-text">No notifications yet.<br>You're all caught up!</div>
-            </div>
-          `;
+          panelBody.innerHTML = sheetNote("bell", escapeAttr(tr("js.notif.nothing")), escapeAttr(tr("js.notif.nothingText")));
           return;
         }
-
         // Built with DOM calls: a stored link or text never becomes markup (audit P2.2).
-        const list = document.createDocumentFragment();
-        notifications.forEach((n) => {
-          const item = document.createElement("a");
-          item.className = "notif-item";
-          item.setAttribute("href", sameSitePath(n.link) || "#");
-          item.dataset.id = String(n.id);
-          const icon = document.createElement("div");
-          icon.className = "notif-item-icon";
-          icon.innerHTML = getTypeIcon(n.type); // fixed SVG markup for each type
-          const content = document.createElement("div");
-          content.className = "notif-item-content";
-          [
-            ["notif-item-title", n.title],
-            ["notif-item-body", n.body],
-            ["notif-item-time", timeAgo(n.createdAt)]
-          ].forEach(([className, text]) => {
-            const line = document.createElement("div");
-            line.className = className;
-            line.textContent = text || "";
-            content.appendChild(line);
-          });
-          item.append(icon, content);
-          list.appendChild(item);
-        });
+        const list = document.createElement("ul");
+        list.className = "sd-list sd-notif-list";
+        list.setAttribute("role", "list");
+        notifications.forEach((n) => list.appendChild(sheetRow(n)));
         panelBody.textContent = "";
         panelBody.appendChild(list);
       })
       .catch(() => {
-        if (isSheet) {
-          panelBody.setAttribute("aria-busy", "false");
-          panelBody.innerHTML = sheetNote("alert", escapeAttr(tr("js.notif.loadFailed")), escapeAttr(tr("js.notif.checkConnection")));
-          return;
-        }
-        panelBody.innerHTML = '<div class="notif-loading">' + escapeAttr(tr("js.notif.loadFailed")) + "</div>";
+        panelBody.setAttribute("aria-busy", "false");
+        panelBody.innerHTML = sheetNote("alert", escapeAttr(tr("js.notif.loadFailed")), escapeAttr(tr("js.notif.checkConnection")));
       });
   }
 
@@ -901,6 +836,17 @@
     if (!promptOverlay || !singerSelect || !enableBtn || !dismissBtn) return;
 
     const ENABLE_LABEL = tr("js.rem.enable");
+    // A singer signed in turns reminders on in one tap: no name to pick, no PIN (release plan S7c).
+    const quickError = document.getElementById("notifPromptQuickError");
+    let quick = false;
+    function quickMode(name) {
+      quick = true;
+      const field = singerSelect.closest(".sd-field");
+      if (field) field.hidden = true;
+      if (pinSection) pinSection.style.display = "none";
+      enableBtn.textContent = tr("js.rem.quickFor", { name });
+      enableBtn.disabled = false;
+    }
     // In the app shell the prompt is a sheet (<dialog>, views/partials/shell-prompts.ejs); on the other pages it is
     // the old overlay (partials/notification-bell.ejs). Both keep the same ids.
     const isSheet = promptOverlay.tagName === "DIALOG";
@@ -956,6 +902,14 @@
       .then((data) => {
         if (data && data.subscribed && data.hasNativePush) {
           localStorage.setItem(PROMPT_KEY, "enabled");
+          return;
+        }
+        if (data && !data.subscribed && data.hasSessionSinger && data.session_singer_name) {
+          quickMode(data.session_singer_name);
+          setTimeout(() => {
+            if (!window.BPInterstitial || !window.BPInterstitial.claim("notifications")) return;
+            openPrompt();
+          }, 1500);
           return;
         }
 
@@ -1051,6 +1005,28 @@
     });
 
     enableBtn.addEventListener("click", async () => {
+      if (quick) {
+        enableBtn.disabled = true;
+        if (quickError) quickError.hidden = true;
+        let subscription = null;
+        try {
+          const pushRes = await subscribeDevice({ requestPermission: true });
+          if (pushRes && pushRes.ok && pushRes.subscription) subscription = pushRes.subscription;
+        } catch (e) {
+          console.warn("[Push] Browser push setup note:", e);
+        }
+        const done = await syncPushSubscriptionToServer(subscription).catch(() => ({ ok: false, data: { error: tr("js.notif.noServer") } }));
+        enableBtn.disabled = false;
+        if (done.ok) {
+          localStorage.setItem(PROMPT_KEY, "enabled");
+          closePrompt();
+          updateUnreadCount();
+        } else if (quickError) {
+          quickError.textContent = (done.data && done.data.error) || tr("js.rem.onFailed");
+          quickError.hidden = false;
+        }
+        return;
+      }
       const singerId = singerSelect.value;
       const pin = pinInput ? pinInput.value.trim() : "";
       if (!singerId || pin.length !== 4) return;

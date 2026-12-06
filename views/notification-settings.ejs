@@ -1,9 +1,19 @@
 <%
   // Reminders (redesign R2.7, from My Hub and the notifications sheet; a detail page). This phone's state: reminders on
   // or off, and whether they also show on the lock screen (Web Push), with a test. To turn them on, the singer's name
-  // and PIN (the PIN keeps a singer's partner alerts theirs); later, another name or off. Then the taps you can feel
+  // and PIN (the PIN keeps a singer's partner alerts theirs), or one tap for the singer signed in (release plan S7c),
+  // or the announcements only for someone who is not a singer (S7a); later, another name or off; and a switch for
+  // each kind of push (S7a: services/pushKinds.js, which the bell ignores). Then the taps you can feel
   // (vibration, the soft click for iPhones) with a try for each. The behaviour is public/js/reminders.js.
   const TRIES = ["selection", "light", "medium", "heavy", "toggle", "success", "warning", "error"];
+  // Which pushes this phone gets (release plan S7a): one switch per kind, in services/pushKinds.js's order.
+  const KIND_WORDS = [
+    ["marking", t("rem.kind.marking"), t("rem.kind.markingMeta")],
+    ["lineup", t("rem.kind.lineup"), t("rem.kind.lineupMeta")],
+    ["mine", t("rem.kind.mine"), t("rem.kind.mineMeta")],
+    ["live", t("rem.kind.live"), t("rem.kind.liveMeta")],
+    ["news", t("rem.kind.news"), t("rem.kind.newsMeta")]
+  ];
   const pinHelp = tRich("rem.pinHelp", {}, { signin: "/singer/login?redirect=%2Fnotification-settings" });
 %>
 <div class="sd-chrome sd-page sd-reminders" data-reminders-root data-testid="reminders-page">
@@ -21,6 +31,13 @@
       <button type="button" class="sd-btn" id="notifTestNativeBtn" hidden><%= t("rem.test") %></button>
     </div>
     <p class="sd-reminders__msg" id="nativePushActionMsg" role="status" hidden></p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-reminders__form" id="notifQuickSection" aria-labelledby="notifQuickTitle" hidden>
+    <h2 class="sd-heading" id="notifQuickTitle"><%= t("js.rem.enable") %></h2>
+    <p class="sd-meta" id="notifQuickText"></p>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--block" id="notifQuickBtn" data-testid="reminders-quick"><%= t("js.rem.enable") %></button>
+    <p class="sd-reminders__error" id="notifQuickError" role="alert" hidden></p>
   </section>
 
   <section class="sd-card sd-card--pad sd-reminders__form" id="notifEnableSection" aria-labelledby="notifEnableTitle" hidden>
@@ -42,6 +59,25 @@
       <p class="sd-reminders__error" id="settingsPinError" role="alert" hidden></p>
     </div>
     <button type="button" class="sd-btn sd-btn--primary sd-btn--block" id="notifEnableBtn" disabled><%= t("js.rem.enable") %></button>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-reminders__form" id="notifListenerSection" aria-labelledby="notifListenerTitle" hidden>
+    <h2 class="sd-heading" id="notifListenerTitle"><%= t("rem.listener") %></h2>
+    <p class="sd-meta"><%= t("rem.listenerMeta") %></p>
+    <button type="button" class="sd-btn sd-btn--block" id="notifListenerBtn" data-testid="reminders-listener"><%= t("rem.listenerBtn") %></button>
+    <p class="sd-reminders__error" id="notifListenerError" role="alert" hidden></p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-reminders__kinds" id="notifKindsSection" aria-labelledby="notifKindsTitle" data-testid="reminders-kinds" hidden>
+    <h2 class="sd-heading" id="notifKindsTitle"><%= t("rem.kinds") %></h2>
+    <p class="sd-meta"><%= t("rem.kindsMeta") %></p>
+    <% KIND_WORDS.forEach(([kind, title, meta]) => { %>
+    <label class="sd-toggle sd-reminders__switch" data-kind-row="<%= kind %>">
+      <span class="sd-reminders__switch-text"><span class="sd-subheading"><%= title %></span><span class="sd-meta"><%= meta %></span></span>
+      <input type="checkbox" role="switch" data-kind="<%= kind %>">
+    </label>
+    <% }) %>
+    <p class="sd-reminders__msg" id="notifKindsMsg" role="status" hidden></p>
   </section>
 
   <section class="sd-card sd-card--pad sd-reminders__form" id="notifManageSection" aria-labelledby="notifManageTitle" hidden>
@@ -81,4 +117,4 @@
     </div>
   </section>
 </div>
-<script src="/js/reminders.js?v=2"></script>
+<script src="/js/reminders.js?v=3"></script>

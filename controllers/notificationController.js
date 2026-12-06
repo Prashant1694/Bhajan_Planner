@@ -2,6 +2,7 @@ const Singer = require("../models/Singer");
 const i18n = require("../services/i18n");
 const PushSubscription = require("../models/PushSubscription");
 const notificationService = require("../services/notificationService");
+const pushKinds = require("../services/pushKinds");
 const { recordAudit, isSuperAdmin } = require("../services/auditLog");
 const { serverFailed } = require("../services/errorResponse");
 
@@ -134,10 +135,13 @@ exports.getSingerPinStatus = async (req, res) => {
 
 // ── API: Subscribe to push notifications ─────────────────────
 // Requires an active singer session for initial registration, or an existing
-// device subscription when upgrading/refreshing Web Push keys.
+// device subscription when upgrading/refreshing Web Push keys. With `listener: true` and nobody signed in, the
+// phone gets the announcements with no name (release plan S7a): it needs the browser's push keys, as the bell in
+// the app works without any subscription.
 exports.subscribe = async (req, res) => {
   try {
     const { device_id, subscription, previous_endpoint } = req.body;
+    const asListener = req.body && req.body.listener === true && !req.session?.singer?.id;
 
     if (!device_id || !DEVICE_ID.test(String(device_id))) {
       return res.status(400).json({ error: i18n.say(req, "srv.notif.noDevice") });
@@ -179,6 +183,21 @@ exports.subscribe = async (req, res) => {
     const shown = [incomingEndpoint, typeof previous_endpoint === "string" ? previous_endpoint : ""];
     const proven = !existing || mayActForDevice(req, existing, shown);
     let singer_id = req.session?.singer?.id || null;
+    if (asListener) {
+      if (!hasValidPushKeys) return res.status(400).json({ error: i18n.say(req, "srv.notif.listenerNeedsPush") });
+      if (!proven) return res.status(403).json({ error: i18n.say(req, "srv.notif.otherDevice") });
+      bindDevice(req, device_id); // this session may set its kinds, test it or turn it off
+      const locale = i18n.LOCALES.includes(req.locale) ? req.locale : null;
+      const fields = { singer_id: pushKinds.LISTENER_ID, device_id, endpoint: incomingEndpoint, p256dh: incomingP256dh, auth: incomingAuth, enabled: true };
+      // A phone that was a listener's keeps its choices; any other starts with the news and the live sessions.
+      const muted =
+        existing && pushKinds.isListener(existing)
+          ? pushKinds.storeMuted(pushKinds.parseMuted(existing.muted), { listener: true })
+          : pushKinds.storeMuted(pushKinds.LISTENER_START, { listener: true });
+      if (existing) await existing.update({ ...fields, muted, ...(locale ? { locale } : {}) });
+      else await PushSubscription.create({ ...fields, muted, locale });
+      return res.json({ success: true, listener: true, created: !existing, updated: Boolean(existing), hasNativePush: true });
+    }
     if (!singer_id) {
       // Nobody signed in: only the same browser may refresh its own subscription.
       if (existing && existing.device_id === device_id && hasValidPushKeys && proven) {
@@ -195,10 +214,14 @@ exports.subscribe = async (req, res) => {
       });
     }
 
-    const singer = await Singer.findByPk(singer_id);
-    if (!singer) {
+    // A listener's phone refreshing its push keys has no singer (release plan S7a).
+    const listenerRefresh = Number(singer_id) === pushKinds.LISTENER_ID;
+    const singer = listenerRefresh ? null : await Singer.findByPk(singer_id);
+    if (!singer && !listenerRefresh) {
       return res.status(404).json({ error: i18n.say(req, "srv.singer.notFound") });
     }
+    // A listener's phone that a singer signs in on becomes theirs, with every kind of push on.
+    const startOver = existing && pushKinds.isListener(existing) && !listenerRefresh ? { muted: null } : {};
 
     const preserveExistingNativePush =
       !hasValidPushKeys && existing && notificationService.isNativePushSubscription(existing);
@@ -231,12 +254,14 @@ exports.subscribe = async (req, res) => {
         p256dh,
         auth,
         enabled: true,
+        ...startOver,
         ...(locale ? { locale } : {})
       });
       return res.json({
         success: true,
         updated: true,
-        singer_name: singer.name,
+        singer_name: singer ? singer.name : null,
+        listener: listenerRefresh,
         hasNativePush: notificationService.isNativePushSubscription({ endpoint, p256dh, auth })
       });
     }
@@ -288,12 +313,15 @@ exports.subscriptionStatus = async (req, res) => {
     const deviceId = req.query.device_id;
     const vapidConfigured = notificationService.isVapidConfigured();
     const hasSessionSinger = Boolean(req.session?.singer?.id);
+    // The signed-in singer's name: Reminders turns them on in one tap, with no name to pick or PIN (S7c).
+    const sessionSingerName = hasSessionSinger ? String(req.session.singer.name || "") : null;
     if (!deviceId) {
       return res.json({
         subscribed: false,
         hasNativePush: false,
         vapidConfigured,
-        hasSessionSinger
+        hasSessionSinger,
+        session_singer_name: sessionSingerName
       });
     }
 
@@ -303,23 +331,54 @@ exports.subscriptionStatus = async (req, res) => {
         subscribed: false,
         hasNativePush: false,
         vapidConfigured,
-        hasSessionSinger
+        hasSessionSinger,
+        session_singer_name: sessionSingerName
       });
     }
 
-    const singer = await Singer.findByPk(sub.singer_id);
+    const listener = pushKinds.isListener(sub);
+    const singer = listener ? null : await Singer.findByPk(sub.singer_id);
     res.json({
       subscribed: true,
       enabled: sub.enabled,
       hasNativePush: notificationService.isNativePushSubscription(sub),
       vapidConfigured,
       hasSessionSinger,
+      session_singer_name: sessionSingerName,
       singer_id: sub.singer_id,
-      singer_name: singer ? singer.name : "Unknown"
+      singer_name: listener ? null : singer ? singer.name : "Unknown",
+      // Which pushes it gets (release plan S7a): the kinds it may choose from and those it turned off.
+      listener,
+      kinds: pushKinds.kindsFor(sub),
+      muted: pushKinds.parseMuted(sub.muted)
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Subscription status error:`, error);
     res.status(500).json({ error: i18n.say(req, "srv.notif.stateFailed") });
+  }
+};
+
+// ── API: Which pushes this phone gets (release plan S7a) ─────
+// { device_id, endpoint, muted: ["lineup", ...] }: the kinds it turns off. Only for the phone itself (it shows its
+// push address, registered in this session, or belongs to the singer signed in).
+exports.setKinds = async (req, res) => {
+  try {
+    const deviceId = req.body && typeof req.body.device_id === "string" ? req.body.device_id : "";
+    const muted = req.body && Array.isArray(req.body.muted) ? req.body.muted.slice(0, 20) : null;
+    if (!deviceId || !DEVICE_ID.test(deviceId)) return res.status(400).json({ error: i18n.say(req, "srv.notif.noDevice") });
+    if (!muted || muted.some((k) => typeof k !== "string" || !pushKinds.KINDS.includes(k))) {
+      return res.status(400).json({ error: i18n.say(req, "srv.notif.updateFailed") });
+    }
+    const sub = await PushSubscription.findOne({ where: { device_id: deviceId } });
+    if (!sub || !mayActForDevice(req, sub, [req.body.endpoint])) {
+      return res.status(403).json({ error: i18n.say(req, "srv.notif.enableFirst") });
+    }
+    const stored = pushKinds.storeMuted(muted, { listener: pushKinds.isListener(sub) });
+    await sub.update({ muted: stored });
+    res.json({ success: true, muted: pushKinds.parseMuted(stored) });
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] setKinds error:`, error);
+    res.status(500).json({ error: i18n.say(req, "srv.notif.updateFailed") });
   }
 };
 
