@@ -375,12 +375,12 @@ test("P6.4: Analytics counts each deity a combined value names, under its usual 
     { ...base, deity: "Ganesha, Mata, Shiva", title: "P64 Combined Two" }
   ]);
   const { agent } = await loginAdmin("10.61.8.1");
-  const page = await agent.get("/admin/analytics?refresh=1");
+  const page = await agent.get("/admin/analytics?range=all&refresh=1");
   assert.equal(page.status, 200);
   // The deity card only (redesign R4.4: a bar per deity, its name beside it).
   const html = String(page.text);
   const start = html.indexOf('id="byDeityTitle"');
-  const card = html.slice(start, html.indexOf('id="byTempoTitle"', start));
+  const card = html.slice(start, html.indexOf('id="byRaagTitle"', start));
   const names = Array.from(card.matchAll(/<span class="sd-bars__name">([^<]+)<\/span>/g)).map((m) => m[1]);
   assert.ok(names.includes("Hanuman") && names.includes("Rama") && names.includes("Mata"), names.join(" | "));
   assert.ok(!names.some((n) => n.includes(",")), "no combined value shows as a deity of its own");

@@ -203,12 +203,13 @@ test("QW-04, QW-06, POL-01..03: Activity Presence, Missing Catcher Parity, Sessi
   assert.strictEqual(Number(pageCountMatch[1]), badgeCount);
 
   // POL-03b: Analytics tempo counts & percentages sum cleanly to totalSung and 100%
-  const analyticsRes = await agent.get("/admin/analytics");
+  // All time (release plan S6: the page shows a period, 12 months by default, and these sessions are older).
+  const analyticsRes = await agent.get("/admin/analytics?range=all&refresh=1");
   assert.strictEqual(analyticsRes.status, 200);
   assert.ok(analyticsRes.text.includes('data-testid="admin-analytics"'), "the analytics page (redesign R4.4)");
-  assert.ok(analyticsRes.text.includes("Med Slow"), "Medium Slow speed tracked explicitly");
-  assert.ok(analyticsRes.text.includes("Med Fast"), "Medium Fast speed tracked explicitly");
-  assert.ok(analyticsRes.text.includes("Unspecified"), "Unspecified speed tracked explicitly");
+  assert.ok(analyticsRes.text.includes(">Medium slow<"), "Medium Slow speed tracked explicitly");
+  assert.ok(analyticsRes.text.includes(">Medium fast<"), "Medium Fast speed tracked explicitly");
+  assert.ok(analyticsRes.text.includes(">Not given<"), "a bhajan with no tempo given is counted as such");
 
   // Extract tempo counts and pcts from rendered stat boxes and verify totals = 5 and 100%
   const boxMatches = [

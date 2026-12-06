@@ -94,5 +94,8 @@ module.exports = {
   // The Live Plan (redesign R2.4).
   "plan-live": "views/plan-view.ejs",
   // Offline (release plan S5): the line on a page opened from the phone.
-  "offline-line": "public/js/app-shell-router.js"
+  "offline-line": "public/js/app-shell-router.js",
+  // Analytics (release plan S6).
+  "admin-analytics": "views/analytics.ejs",
+  "analytics-pdf": "views/analytics.ejs"
 };

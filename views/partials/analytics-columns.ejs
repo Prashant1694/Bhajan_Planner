@@ -1,0 +1,27 @@
+<%
+  // A column chart on the analytics page (release plan S6), laid out by public/js/analytics-charts.js on the server at
+  // a default width; public/js/admin-analytics.js redraws it at the screen's own width from the same layout and the
+  // columns' figures kept on the hit areas (data-label, data-value, data-tip). Locals: chart (a columnLayout with
+  // each column's path in d), chartId, label (what the chart shows, for screen readers), tickText.
+  const band = chart.columns.length ? chart.plot.w / chart.columns.length : 0;
+  const base = chart.plot.y + chart.plot.h;
+%>
+<figure class="sd-chart" data-chart data-height="<%= chart.height %>" id="<%= chartId %>">
+  <svg class="sd-chart__svg" viewBox="0 0 <%= chart.width %> <%= chart.height %>" width="<%= chart.width %>" height="<%= chart.height %>" role="img" aria-label="<%= label %>" tabindex="0">
+    <g class="sd-chart__grid" aria-hidden="true">
+      <% chart.ticks.forEach((t) => { %><line x1="<%= chart.plot.x %>" x2="<%= chart.plot.x + chart.plot.w %>" y1="<%= t.y %>" y2="<%= t.y %>"></line><text class="sd-chart__tick" x="<%= chart.plot.x - 6 %>" y="<%= t.y %>" dy="0.32em" text-anchor="end"><%= tickText(t.value) %></text><% }) %>
+    </g>
+    <g class="sd-chart__cols" aria-hidden="true">
+      <% chart.columns.forEach((c) => { if (c.d) { %><path class="sd-chart__col" d="<%= c.d %>"></path><% } }) %>
+    </g>
+    <g class="sd-chart__labels" aria-hidden="true">
+      <% chart.columns.forEach((c, i) => { if (chart.showLabel[i]) { %><text class="sd-chart__label" x="<%= c.cx %>" y="<%= base + 16 %>" text-anchor="middle"><%= c.label %></text><% } }) %>
+      <% if (chart.peak >= 0) { const p = chart.columns[chart.peak]; %><text class="sd-chart__peak" x="<%= p.cx %>" y="<%= p.y - 6 %>" text-anchor="middle"><%= tickText(p.value) %></text><% } %>
+    </g>
+    <g class="sd-chart__hits">
+      <% chart.columns.forEach((c, i) => { %><rect class="sd-chart__hit" x="<%= Math.round((chart.plot.x + band * i) * 10) / 10 %>" y="<%= chart.plot.y %>" width="<%= Math.round(band * 10) / 10 %>" height="<%= chart.plot.h %>" data-label="<%= c.label %>" data-value="<%= c.value %>" data-tip="<%= c.tip %>"></rect><% }) %>
+    </g>
+  </svg>
+  <p class="sd-chart__tip" role="presentation" hidden></p>
+  <p class="sd-visually-hidden" aria-live="polite" data-chart-say></p>
+</figure>

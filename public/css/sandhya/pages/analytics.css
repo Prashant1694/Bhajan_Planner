@@ -1,0 +1,428 @@
+/* Analytics (release plan S6): views/analytics.ejs and views/partials/analytics-columns.ejs, drawn again by
+   public/js/admin-analytics.js. Loaded by that page only (like pages/design.css), so the other admin pages do not
+   carry it. Chart colours are tokens (tokens.css: --sd-chart-ord-*, the tempo ramp, slow to fast, with the ink that
+   reads on each step); a single series is --sd-primary. */
+
+/* The period, in one row above everything: the chips, then two dates. */
+.sd-analytics__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sd-space-3);
+}
+
+.sd-analytics__dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sd-space-2);
+}
+
+.sd-analytics__dates .sd-field {
+  gap: 2px;
+}
+
+.sd-analytics__dates .sd-field__label {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+}
+
+.sd-analytics__dates .sd-input {
+  width: auto;
+  min-height: 40px;
+  padding: 0 var(--sd-space-3);
+}
+
+.sd-analytics__stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sd-analytics__change {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-xs);
+  font-weight: 600;
+}
+
+.sd-analytics__change svg {
+  flex: none;
+}
+
+.sd-analytics__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--sd-space-5);
+}
+
+.sd-analytics__pair--wide-first {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+}
+
+.sd-analytics__card {
+  display: grid;
+  gap: var(--sd-space-4);
+  min-width: 0;
+}
+
+.sd-analytics__card-head {
+  display: grid;
+  gap: var(--sd-space-1);
+}
+
+.sd-analytics__num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sd-analytics__table-view summary {
+  color: var(--sd-ink-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sd-analytics__table-view[open] summary {
+  margin-bottom: var(--sd-space-2);
+}
+
+/* Small figures in a card: a figure over its words. */
+.sd-analytics__minis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--sd-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-analytics__mini {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: var(--sd-space-3);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface-2);
+}
+
+.sd-analytics__mini-value {
+  font-size: var(--sd-text-xl);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.sd-analytics__resting {
+  max-height: 560px;
+  overflow: auto;
+  box-shadow: none;
+}
+
+/* Column charts: one hue, the grid a hairline, the words in the page's inks; the tooltip over the column pointed at
+   (the others fade back), kept inside the chart. */
+.sd-chart {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+}
+
+.sd-chart__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  border-radius: var(--sd-radius-md);
+}
+
+.sd-chart__svg:focus-visible {
+  outline: 2px solid var(--sd-primary);
+  outline-offset: 4px;
+}
+
+.sd-chart__grid line {
+  stroke: var(--sd-line-strong);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.sd-chart__tick,
+.sd-chart__label {
+  fill: var(--sd-ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-chart__peak {
+  fill: var(--sd-ink);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-chart__col {
+  fill: var(--sd-primary);
+  transition: opacity 0.15s ease;
+}
+
+.sd-chart__svg.is-pointing .sd-chart__col:not(.is-active) {
+  opacity: 0.45;
+}
+
+.sd-chart__hit {
+  fill: transparent;
+}
+
+.sd-chart__tip {
+  position: absolute;
+  z-index: var(--sd-z-raised);
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-surface);
+  color: var(--sd-ink);
+  box-shadow: var(--sd-shadow-2);
+  font-size: var(--sd-text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+}
+
+/* The tempo bar: one tall bar in parts, 2px of card between them, with a legend that carries every figure. */
+.sd-segbar {
+  display: block;
+  width: 100%;
+  height: 44px;
+}
+
+.sd-segbar__seg {
+  stroke: var(--sd-surface);
+  stroke-width: 2px;
+}
+
+.sd-segbar__label {
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-ord-1 {
+  fill: var(--sd-chart-ord-1);
+  background: var(--sd-chart-ord-1);
+}
+
+.sd-ord-2 {
+  fill: var(--sd-chart-ord-2);
+  background: var(--sd-chart-ord-2);
+}
+
+.sd-ord-3 {
+  fill: var(--sd-chart-ord-3);
+  background: var(--sd-chart-ord-3);
+}
+
+.sd-ord-4 {
+  fill: var(--sd-chart-ord-4);
+  background: var(--sd-chart-ord-4);
+}
+
+.sd-ord-5 {
+  fill: var(--sd-chart-ord-5);
+  background: var(--sd-chart-ord-5);
+}
+
+.sd-ord-none {
+  fill: var(--sd-chart-ord-none);
+  background: var(--sd-chart-ord-none);
+}
+
+.sd-ord-ink-1 {
+  fill: var(--sd-chart-ord-ink-1);
+}
+
+.sd-ord-ink-2 {
+  fill: var(--sd-chart-ord-ink-2);
+}
+
+.sd-ord-ink-3 {
+  fill: var(--sd-chart-ord-ink-3);
+}
+
+.sd-ord-ink-4 {
+  fill: var(--sd-chart-ord-ink-4);
+}
+
+.sd-ord-ink-5 {
+  fill: var(--sd-chart-ord-ink-5);
+}
+
+.sd-ord-ink-none {
+  fill: var(--sd-chart-ord-ink-none);
+}
+
+.sd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2) var(--sd-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sd-legend__key {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.sd-legend__name {
+  font-weight: 600;
+}
+
+/* Bars: one hue, thin (10px), the data end rounded and the baseline square; the name and figures in text. */
+.sd-bars {
+  display: grid;
+  gap: var(--sd-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-bars__row {
+  display: grid;
+  grid-template-columns: minmax(80px, 9rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sd-space-3);
+}
+
+.sd-bars__name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-bars__track {
+  display: block;
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+  background: var(--sd-primary-soft);
+}
+
+.sd-bars__fill {
+  display: block;
+  width: var(--sd-share, 0%);
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--sd-primary);
+}
+
+.sd-bars__figure {
+  min-width: 7.5rem;
+  color: var(--sd-ink);
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (min-width: 1500px) {
+  .sd-analytics__stats {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1180px) {
+  .sd-analytics__pair,
+  .sd-analytics__pair--wide-first {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Below 720 px the analytics tables are compact rows, not a card per row: the number and the name lead the row,
+   the other figures follow on a line, each with its column's name. */
+@media (max-width: 719px) {
+  .sd-table.sd-analytics__table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px var(--sd-space-3);
+    margin-bottom: var(--sd-space-2);
+    padding: var(--sd-space-2) var(--sd-space-3);
+  }
+
+  .sd-table.sd-analytics__table td {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 0;
+    border-bottom: 0;
+    font-weight: 700;
+    text-align: left;
+  }
+
+  .sd-table.sd-analytics__table td[data-label="No."] {
+    color: var(--sd-ink-2);
+  }
+
+  .sd-table.sd-analytics__table td.sd-analytics__name {
+    flex: 1 1 calc(100% - 3rem);
+    font-weight: 800;
+  }
+
+  .sd-table.sd-analytics__table td[data-label="No."]::before,
+  .sd-table.sd-analytics__table td.sd-analytics__name::before {
+    content: none;
+  }
+
+  .sd-table.sd-analytics__table td::before {
+    font-weight: 700;
+  }
+}
+
+/* A narrow screen: two figures a row, each icon over its figure; a narrow part of the tempo bar without its figure
+   (the legend has it); the bar goes under its name. */
+@media (max-width: 600px) {
+  .sd-analytics__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sd-analytics__stats .sd-console__stat {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .sd-segbar__label--small {
+    display: none;
+  }
+
+  .sd-bars__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name figure"
+      "bar bar";
+    row-gap: var(--sd-space-1);
+  }
+
+  .sd-bars__name {
+    grid-area: name;
+  }
+
+  .sd-bars__track {
+    grid-area: bar;
+  }
+
+  .sd-bars__figure {
+    grid-area: figure;
+    min-width: 0;
+  }
+}

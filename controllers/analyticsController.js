@@ -3,62 +3,19 @@ const { Sequelize } = require("sequelize");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
-const { getLocalDateStr, deityOrderKey, SPEED_ORDER, deityNamesOf } = require("../services/helpers");
-const { getMasterCatalog, normalizeTitleKey } = require("../services/catalogCache");
+const { getLocalDateStr, deityOrderKey, SPEED_ORDER } = require("../services/helpers");
+const { getMasterCatalog } = require("../services/catalogCache");
 const i18n = require("../services/i18n");
 
 // The Archives' title in the reader's language, as the menu names it (multilingual module L10).
 const archivesTitle = (res) => (res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE)).t("common.nav.archives");
 
-/** Allocate integer percentages summing strictly to 100 using largest remainder. */
-function allocatePercentages(counts) {
-  const total = counts.reduce((sum, n) => sum + n, 0);
-  if (total <= 0) return counts.map(() => 0);
-
-  const exact = counts.map((n) => (n / total) * 100);
-  const floored = exact.map((v) => Math.floor(v));
-  let remainder = 100 - floored.reduce((sum, v) => sum + v, 0);
-
-  const ranked = exact
-    .map((v, idx) => ({ idx, frac: v - floored[idx], count: counts[idx] }))
-    .filter((item) => item.count > 0)
-    .sort((a, b) => b.frac - a.frac || a.idx - b.idx);
-
-  for (let i = 0; i < ranked.length && remainder > 0; i++) {
-    floored[ranked[i].idx] += 1;
-    remainder -= 1;
-  }
-  return floored;
-}
-
-const TEMPO_BUCKET_DEFS = [
-  { key: "slow", label: "Slow", color: "#10b981", bg: "#f0fdf4", border: "#bbf7d0", text: "#166534", subText: "#15803d" },
-  { key: "mediumSlow", label: "Med Slow", color: "#0ea5e9", bg: "#f0f9ff", border: "#bae6fd", text: "#075985", subText: "#0369a1" },
-  { key: "medium", label: "Medium", color: "#4f46e5", bg: "#eef2ff", border: "#c7d2fe", text: "#3730a3", subText: "#4338ca" },
-  { key: "mediumFast", label: "Med Fast", color: "#8b5cf6", bg: "#f5f3ff", border: "#ddd6fe", text: "#5b21b6", subText: "#6d28d9" },
-  { key: "fast", label: "Fast", color: "#f59e0b", bg: "#fffbeb", border: "#fde68a", text: "#92400e", subText: "#b45309" },
-  { key: "unspecified", label: "Unspecified", color: "#94a3b8", bg: "#f8fafc", border: "#cbd5e1", text: "#334155", subText: "#475569" }
-];
-
-function classifyTempoBucket(rawSpeed) {
-  const sp = String(rawSpeed || "")
-    .toLowerCase()
-    .trim()
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ");
-  if (sp === "slow") return "slow";
-  if (sp === "medium slow" || sp === "vilambit") return "mediumSlow";
-  if (sp === "medium" || sp === "madhya") return "medium";
-  if (sp === "medium fast" || sp === "drut") return "mediumFast";
-  if (sp === "fast") return "fast";
-  return "unspecified";
-}
 const { cleanAndStemBhajanTitle } = require("../services/fuzzyMatcher");
+const { analyticsFor, RANGES } = require("../services/analyticsService");
+const { buildAnalyticsPdf } = require("../services/analyticsPdfService");
+const { columnLayout, columnPath, chartValues, dayLabel, periodLong, tickText } = require("../public/js/analytics-charts");
 const { serverFailed } = require("../services/errorResponse");
 
-let analyticsCache = null;
-let analyticsCacheAt = 0;
-const ANALYTICS_TTL_MS = 2 * 60 * 1000;
 
 // The history page's model, reused until something it shows changes (audit P6.0: every visit loaded all history
 // and published audio, and the midnight "Schedule Published" push sends everyone there at once). Writes to the
@@ -240,153 +197,77 @@ exports.showDatabase = async (req, res) => {
   }
 };
 
+// Analytics (release plan S6): figures for a period, worked out from what was really sung (services/analyticsService.js).
+// A period's figures are reused for two minutes, or until the history they come from changes (archiveVersion); the
+// page and its PDF share them.
+const ANALYTICS_TTL_MS = 2 * 60 * 1000;
+const ANALYTICS_CACHE_MAX = 12;
+const analyticsCache = new Map();
+const oneParam = (v) => (typeof v === "string" ? v.slice(0, 20) : "");
+
+function periodQuery(query = {}) {
+  const range = oneParam(query.range);
+  const from = oneParam(query.from);
+  const to = oneParam(query.to);
+  const day = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "");
+  return {
+    range: RANGES.some((r) => r.key === range) ? range : "",
+    from: day(from),
+    to: day(to)
+  };
+}
+
+async function periodFigures(query, { fresh = false } = {}) {
+  const wanted = periodQuery(query);
+  const today = getLocalDateStr();
+  const key = `${archiveVersion}|${today}|${wanted.range}|${wanted.from}|${wanted.to}`;
+  const hit = analyticsCache.get(key);
+  if (!fresh && hit && Date.now() - hit.at < ANALYTICS_TTL_MS) return hit.data;
+  const data = await analyticsFor(wanted, today);
+  analyticsCache.delete(key);
+  analyticsCache.set(key, { at: Date.now(), data });
+  while (analyticsCache.size > ANALYTICS_CACHE_MAX) analyticsCache.delete(analyticsCache.keys().next().value);
+  return data;
+}
+
+// The link to a period (the range chips, the PDF), keeping what was chosen.
+function periodLink(base, range) {
+  const params = new URLSearchParams();
+  if (range.key === "custom") {
+    params.set("from", range.from);
+    params.set("to", range.to);
+  } else if (range.key !== "12m") params.set("range", range.key);
+  const q = params.toString();
+  return q ? `${base}?${q}` : base;
+}
+
+// The page's charts, laid out on the server (the page shows them before its script redraws them to the screen's width).
+function chartLayouts(data) {
+  const values = chartValues(data);
+  const lay = (list, opts) => {
+    const layout = columnLayout(list, opts);
+    for (const c of layout.columns) c.d = columnPath(c);
+    return layout;
+  };
+  return {
+    timeline: lay(values.timeline, { width: 720, height: 240 }),
+    marking: lay(values.marking, { width: 520, height: 220 }),
+    listeners: lay(values.listeners, { width: 720, height: 220 })
+  };
+}
+
 exports.showAnalytics = async (req, res) => {
   try {
-    const now = Date.now();
-    if (!analyticsCache || now - analyticsCacheAt > ANALYTICS_TTL_MS || req.query.refresh === "1") {
-      const DEITY_ICONS = {
-        ganesha: "🐘",
-        guru: "🙏",
-        mata: "🌸",
-        devi: "🌸",
-        sarvadharma: "🕉️",
-        sai: "🪔",
-        shiva: "🔱",
-        krishna: "🦚",
-        rama: "🏹",
-        narayana: "☀️",
-        vitthala: "🪘",
-        vithala: "🪘",
-        hanuman: "🐵",
-        anjaneya: "🐵"
-      };
-
-      const [
-        topBhajans,
-        totalSung,
-        distinctTitleRows,
-        totalSessions,
-        uniqueSingers,
-        rawDeities,
-        rawSpeeds,
-        topSingers
-      ] = await Promise.all([
-        BhajanSubmission.findAll({
-          attributes: [
-            "title",
-            "deity",
-            [Sequelize.fn("COUNT", Sequelize.col("title")), "count"],
-            [Sequelize.fn("MAX", Sequelize.col("session_date")), "last_sung"]
-          ],
-          group: ["title", "deity"],
-          order: [[Sequelize.fn("COUNT", Sequelize.col("title")), "DESC"]],
-          limit: 15,
-          raw: true
-        }),
-        BhajanSubmission.count(),
-        BhajanSubmission.findAll({
-          attributes: [[Sequelize.fn("DISTINCT", Sequelize.col("title")), "title"]],
-          raw: true
-        }),
-        BhajanSubmission.count({ distinct: true, col: "session_date" }),
-        BhajanSubmission.count({ distinct: true, col: "singer_name" }),
-        BhajanSubmission.findAll({
-          attributes: ["deity", [Sequelize.fn("COUNT", Sequelize.col("id")), "count"]],
-          group: ["deity"],
-          order: [[Sequelize.fn("COUNT", Sequelize.col("id")), "DESC"]],
-          raw: true
-        }),
-        BhajanSubmission.findAll({
-          attributes: ["speed", [Sequelize.fn("COUNT", Sequelize.col("id")), "count"]],
-          group: ["speed"],
-          raw: true
-        }),
-        BhajanSubmission.findAll({
-          attributes: [
-            "singer_name",
-            [Sequelize.fn("COUNT", Sequelize.col("id")), "count"],
-            [Sequelize.fn("MAX", Sequelize.col("session_date")), "last_sung"]
-          ],
-          group: ["singer_name"],
-          order: [[Sequelize.fn("COUNT", Sequelize.col("id")), "DESC"]],
-          limit: 10,
-          raw: true
-        })
-      ]);
-
-      const uniqueSongsCount = new Set(
-        distinctTitleRows.map((r) => normalizeTitleKey(r.title)).filter(Boolean)
-      ).size;
-
-      // A combined value ("Hanuman, Rama") counts for each deity it names, under the deity's usual name.
-      const byDeity = new Map();
-      for (const d of rawDeities) {
-        const count = parseInt(d.count, 10) || 0;
-        const names = deityNamesOf(d.deity);
-        for (const name of names.length ? names : ["Unknown"]) byDeity.set(name, (byDeity.get(name) || 0) + count);
-      }
-      const deityEntries = Array.from(byDeity.entries()).sort((a, b) => b[1] - a[1]);
-      const deityCounts = deityEntries.map(([, count]) => count);
-      const deityPcts = allocatePercentages(deityCounts);
-      const deityStats = deityEntries.map(([name, count], idx) => {
-        const icon = DEITY_ICONS[name.toLowerCase().trim()] || "🕉️";
-        return { name, count, pct: deityPcts[idx], icon };
-      });
-
-      const tempoCountsMap = {
-        slow: 0,
-        mediumSlow: 0,
-        medium: 0,
-        mediumFast: 0,
-        fast: 0,
-        unspecified: 0
-      };
-      rawSpeeds.forEach((s) => {
-        const count = parseInt(s.count, 10) || 0;
-        const bucket = classifyTempoBucket(s.speed);
-        tempoCountsMap[bucket] += count;
-      });
-
-      const bucketCounts = TEMPO_BUCKET_DEFS.map((def) => tempoCountsMap[def.key]);
-      const bucketPcts = allocatePercentages(bucketCounts);
-      const tempoBuckets = TEMPO_BUCKET_DEFS.map((def, idx) => ({
-        ...def,
-        count: bucketCounts[idx],
-        pct: bucketPcts[idx]
-      }));
-
-      const pctByKey = Object.fromEntries(tempoBuckets.map((b) => [b.key, b.pct]));
-      const slowPct = pctByKey.slow || 0;
-      const medPct = pctByKey.medium || 0;
-      const fastPct = pctByKey.fast || 0;
-
-      analyticsCache = {
-        topBhajans,
-        kpis: {
-          totalSung,
-          uniqueSongsCount,
-          totalSessions,
-          uniqueSingers,
-          avgPerSession: totalSessions > 0 ? (totalSung / totalSessions).toFixed(1) : "0"
-        },
-        deityStats,
-        tempoStats: {
-          ...tempoCountsMap,
-          slowPct,
-          medPct,
-          fastPct,
-          mediumSlowPct: pctByKey.mediumSlow || 0,
-          mediumFastPct: pctByKey.mediumFast || 0,
-          unspecifiedPct: pctByKey.unspecified || 0,
-          buckets: tempoBuckets
-        },
-        topSingers
-      };
-      analyticsCacheAt = now;
-    }
-
+    const data = await periodFigures(req.query, { fresh: req.query.refresh === "1" });
     res.render("analytics", {
-      ...analyticsCache,
+      a: data,
+      charts: chartLayouts(data),
+      ranges: RANGES.filter((r) => r.key !== "custom"),
+      periodHref: (key) => periodLink("/admin/analytics", { key }),
+      pdfHref: periodLink("/admin/analytics.pdf", data.range),
+      dayLabel,
+      periodLong,
+      tickText,
       pageTitle: "Analytics",
       isAdminPage: true,
       page: "analytics"
@@ -396,3 +277,20 @@ exports.showAnalytics = async (req, res) => {
     serverFailed(req, res, error, "load the analytics");
   }
 };
+
+// The same figures and charts as a PDF (services/analyticsPdfService.js).
+exports.analyticsPdf = async (req, res) => {
+  try {
+    const data = await periodFigures(req.query);
+    const pdf = await buildAnalyticsPdf(data, { madeAt: new Date() });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="analytics-${data.range.from}-to-${data.range.to}.pdf"`);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(pdf);
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] analyticsPdf error:`, error);
+    serverFailed(req, res, error, "make the analytics PDF");
+  }
+};
+
+exports._analyticsForTests = { periodQuery, periodLink, clearCache: () => analyticsCache.clear() };

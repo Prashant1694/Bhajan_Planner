@@ -963,6 +963,46 @@ async function adminJourney(adminPage, singerPage, sessionDate) {
 // The user (2026-12-01): on a phone the admin pages lost the app's tab bar, and going anywhere meant opening the menu.
 // The app's tabs stay at the foot of the admin pages on phones (not on a desktop, where the sidebar is), the page has
 // room below its end, and a tap on a tab goes to its page.
+// Release plan S6: the analytics page draws its charts at the screen's width, shows a column's figures on the arrow
+// keys, changes period from its chips, sends its PDF, and fits a phone without scrolling sideways.
+async function analyticsChecks(browser, adminPage) {
+  const page = adminPage;
+  await page.goto(E.BASE + "/admin/analytics", { waitUntil: "load", timeout: 60000 });
+  const drawn = await page
+    .waitForSelector(tid("admin-analytics", " #chartTimeline svg.is-drawn"), { timeout: 15000 })
+    .then(() => page.evaluate(() => {
+      const svg = document.querySelector("#chartTimeline svg");
+      const fill = document.querySelector(".sd-bars__fill");
+      return { width: Math.round(svg.getBoundingClientRect().width), box: Math.round(svg.parentNode.clientWidth), columns: svg.querySelectorAll(".sd-chart__col").length, bar: fill ? Math.round(fill.getBoundingClientRect().width) : 0 };
+    }), () => null);
+  record("analytics", "the page draws its charts at the card's width, and its bars", Boolean(drawn && drawn.columns > 0 && Math.abs(drawn.width - drawn.box) <= 1 && drawn.bar > 0), drawn);
+
+  await page.$eval("#chartTimeline svg", (svg) => svg.focus());
+  await page.keyboard.press("ArrowLeft");
+  const tip = await page.$eval("#chartTimeline .sd-chart__tip", (t) => (t.hidden ? "" : t.textContent));
+  record("analytics", "a column's figures show on the arrow keys", /\d+ bhajans? in \d+ sessions?/.test(tip), { tip });
+
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60000 }), page.click('a.sd-chip[href="/admin/analytics?range=3m"]')]);
+  const chip = await page.$eval('a.sd-chip[aria-current="page"]', (a) => a.textContent).catch(() => "");
+  const pdf = await page.evaluate(async (sel) => {
+    const a = document.querySelector(sel);
+    const r = await fetch(a.getAttribute("href"));
+    const b = new Uint8Array(await r.arrayBuffer());
+    return { href: a.getAttribute("href"), status: r.status, type: r.headers.get("content-type"), head: String.fromCharCode(...b.slice(0, 5)), bytes: b.length };
+  }, tid("analytics-pdf"));
+  record("analytics", "a chip changes the period, and the PDF of that period downloads", chip === "Last 3 months" && pdf.href === "/admin/analytics.pdf?range=3m" && pdf.status === 200 && /application\/pdf/.test(pdf.type) && pdf.head === "%PDF-", { chip, pdf });
+
+  const phone = await newPage(browser, MOBILE);
+  try {
+    await phone.goto(E.BASE + "/admin/analytics", { waitUntil: "load", timeout: 60000 });
+    await phone.waitForSelector("#chartTimeline svg.is-drawn", { timeout: 15000 }).catch(() => {});
+    const fit = await phone.evaluate(() => ({ scroll: document.documentElement.scrollWidth, view: window.innerWidth, chart: Math.round(document.querySelector("#chartTimeline svg").getBoundingClientRect().width) }));
+    record("analytics", "on a phone the page and its charts fit the screen", fit.scroll <= fit.view && fit.chart < fit.view, fit);
+  } finally {
+    await phone.close().catch(() => {});
+  }
+}
+
 async function adminDock(browser, adminPage) {
   const page = await newPage(browser, MOBILE);
   try {
@@ -2214,6 +2254,7 @@ async function designGuide(browser) {
     else adminRoutes.push(pages.studio);
     await crawl(adminPage, "admin", adminRoutes);
     await adminDock(browser, adminPage);
+    await analyticsChecks(browser, adminPage);
     await veilChecks(browser);
     await recordingChecks(browser);
     await bhajanPageChecks(browser);

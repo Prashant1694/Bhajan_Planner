@@ -138,6 +138,19 @@
   --sd-danger: #b42318;
   --sd-danger-bg: rgba(180, 35, 24, 0.1);
   --sd-on-danger: #ffffff;
+  /* Charts: a ramp, slow to fast (S6), "not given", the ink on each */
+  --sd-chart-ord-1: #b9a3e6;
+  --sd-chart-ord-2: #9a7bd9;
+  --sd-chart-ord-3: #7a54c8;
+  --sd-chart-ord-4: #5b2ea6;
+  --sd-chart-ord-5: #3f1d7a;
+  --sd-chart-ord-none: #a8a29a;
+  --sd-chart-ord-ink-1: #24163f;
+  --sd-chart-ord-ink-2: #24163f;
+  --sd-chart-ord-ink-3: #ffffff;
+  --sd-chart-ord-ink-4: #ffffff;
+  --sd-chart-ord-ink-5: #ffffff;
+  --sd-chart-ord-ink-none: #24163f;
   --sd-focus: #6a3fd0;
   --sd-sky: linear-gradient(180deg, #1d113e 0%, #3a1d70 28%, #7440a6 55%, #c46fa6 78%, #f4b3a4 92%, #f7f3fe 100%);
   --sd-on-sky: #ffffff;
@@ -219,6 +232,18 @@
   --sd-danger: #ff6b6b;
   --sd-danger-bg: rgba(255, 107, 107, 0.12);
   --sd-on-danger: #2a0707;
+  --sd-chart-ord-1: #8a5a1c;
+  --sd-chart-ord-2: #b57524;
+  --sd-chart-ord-3: #d9902e;
+  --sd-chart-ord-4: #f2a93b;
+  --sd-chart-ord-5: #ffd27a;
+  --sd-chart-ord-none: #6b6f80;
+  --sd-chart-ord-ink-1: #ffffff;
+  --sd-chart-ord-ink-2: #14162f;
+  --sd-chart-ord-ink-3: #14162f;
+  --sd-chart-ord-ink-4: #14162f;
+  --sd-chart-ord-ink-5: #14162f;
+  --sd-chart-ord-ink-none: #ffffff;
   --sd-focus: #f5b942;
   --sd-sky: linear-gradient(180deg, #05061a 0%, #121848 36%, #272466 62%, #3b285c 80%, #0b0c1d 100%);
   --sd-on-sky: #f5efe0;

@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.114";
+const CACHE_VERSION = "v6.115";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 // Kept across app updates (release plan S5): the pages kept for offline use, and the tanpura's and the keyboard's
 // sounds (an update used to empty them with everything else, and the tanpura went silent offline until played again).
@@ -42,7 +42,7 @@ const PRECACHE_URLS = [
   "/fonts/plus-jakarta-sans-v12-latin.woff2",
   "/fonts/cormorant-garamond-v21-latin.woff2",
   "/css/sandhya/fonts.css?v=2",
-  "/css/sandhya/tokens.css?v=8",
+  "/css/sandhya/tokens.css?v=9",
   "/css/sandhya/base.css?v=6",
   "/css/sandhya/components.css?v=8",
   "/css/sandhya/shell.css?v=9",

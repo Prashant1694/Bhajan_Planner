@@ -502,23 +502,33 @@ test("R4.4: the reports for the admins: by state, kind and category; a ticket's 
 
 test("R4.4: analytics, activity and the audit log: stat tiles, one-hue bars with their figures in text, plain lists", async () => {
   const agent = await superAdmin();
-  const analytics = await agent.get("/admin/analytics");
+  // Two bhajans sung a week ago (release plan S6: the page counts sessions already held, in a period).
+  const BhajanSubmission = require("../models/BhajanSubmission");
+  const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const sung = await BhajanSubmission.bulkCreate([
+    { session_date: weekAgo, singer_name: "R44 Asha", gender: "Female", title: "R44 Jaya Ganesha", deity: "Ganesha", scale: "5", speed: "Slow" },
+    { session_date: weekAgo, singer_name: "R44 Mohan", gender: "Male", title: "R44 Hari Om", deity: "Shiva", scale: "4", speed: "Fast" }
+  ]);
+  const analytics = await agent.get("/admin/analytics?range=all&refresh=1");
+  await BhajanSubmission.destroy({ where: { id: sung.map((r) => r.id) } });
   assert.equal(analytics.status, 200);
   const a = partOf(analytics.text, '<div class="sd-chrome sd-page sd-admin-list sd-analytics" data-analytics-root data-testid="admin-analytics">');
   noInline(a.replace(/<script[\s\S]*?<\/script>/g, ""), "/admin/analytics");
   assert.match(a, /<script src="\/js\/admin-analytics\.js\?v=\d+"><\/script>/);
   assert.match(a, /<span class="sd-console__stat-label">bhajans sung<\/span>/);
-  assert.match(a, /<h2 class="sd-console__heading" id="byDeityTitle">By deity<\/h2>/);
-  assert.match(a, /<h2 class="sd-console__heading" id="byTempoTitle">By tempo<\/h2>/);
+  assert.match(a, /<h2 class="sd-console__heading" id="byDeityTitle">Deities<\/h2>/);
+  assert.match(a, /<h2 class="sd-console__heading" id="byTempoTitle">Tempo<\/h2>/);
   // Every bar has its share for the script, and its figures as text beside it.
   const bars = [...a.matchAll(/<li class="sd-bars__row" data-share="([\d.]+)">[\s\S]*?<span class="sd-bars__figure">([\s\S]*?)<\/span>\s*<\/li>/g)];
-  assert.ok(bars.length >= 3, "the tempo bars at least");
+  assert.ok(bars.length >= 1, "the deities' bars at least");
   for (const [, share, figure] of bars) {
     assert.ok(Number(share) >= 0 && Number(share) <= 100, share);
     assert.match(figure, /\d/, "a figure in text");
   }
+  // Tempo: one bar in parts and a legend with every figure, in tempo's own order (release plan S6).
   const tempo = a.slice(a.indexOf('id="byTempoTitle"'));
   assert.ok(tempo.indexOf(">Slow<") < tempo.indexOf(">Medium<") && tempo.indexOf(">Medium<") < tempo.indexOf(">Fast<"), "tempo keeps its own order");
+  assert.match(tempo, /<svg class="sd-segbar" width="100%" height="44" role="img" aria-label="Tempo: [^"]+">/);
 
   const activity = await agent.get("/admin/activity-logs");
   assert.equal(activity.status, 200);

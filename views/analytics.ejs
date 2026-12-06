@@ -1,42 +1,108 @@
 <%
-  // Analytics (redesign R4.4; /admin/analytics): the totals as stat tiles; how the bhajans sung split by deity (ranked
-  // bars, largest first) and by tempo (bars in tempo's own order, slow to fast); the most sung bhajans and the singers
-  // who sang most, as tables. One hue for every bar (the reader compares sizes, not kinds), each row with its name and
-  // figures in text, so the page needs no legend and reads the same without its colours. The bars' lengths are set
-  // from each row's data-share by public/js/admin-analytics.js (no inline style); the figures are text either way.
-  const k = locals.kpis || {};
-  const deities = locals.deityStats || [];
-  const t = locals.tempoStats || {};
-  const buckets = (t.buckets || []).filter((b) => b.count > 0 || ["slow", "medium", "fast"].includes(b.key));
-  const maxDeity = Math.max(1, ...deities.map((d) => d.count));
-  const maxTempo = Math.max(1, ...buckets.map((b) => b.count));
-  const songs = locals.topBhajans || [];
-  const singers = locals.topSingers || [];
+  // Analytics (release plan S6; /admin/analytics, and the same as a PDF at /admin/analytics.pdf): what was really sung
+  // in a period (services/analyticsService.js): only sessions already held; a bhajan is one bhajan however its title
+  // was typed, a singer one singer, as lead or as partner. The period is chosen in one row above everything (chips,
+  // or two dates). Charts follow the app's chart rules: one hue for a single series, tempo on an ordered ramp (slow
+  // light to fast dark), figures always in text beside the marks or in a table view, a tooltip on hover and focus.
+  // Bars take their length from data-share, set by public/js/admin-analytics.js (the page has no inline style); the
+  // column charts are SVG laid out by public/js/analytics-charts.js, redrawn by the script at the screen's width.
   const fmt = (n) => Number(n || 0).toLocaleString("en-IN");
+  const k = a.kpis;
+  const ch = k.change;
+  const changeText = (n) => {
+    if (n > 0) return `${fmt(n)} more than before`;
+    if (n < 0) return `${fmt(-n)} fewer than before`;
+    return "the same as before";
+  };
+  const changeIcon = (n) => (n > 0 ? "chevron-up" : n < 0 ? "chevron-down" : "minus");
+  const tiles = [
+    ["calendar", "krishna", fmt(k.sessions), "sessions held", ch && ch.sessions],
+    ["mic", "sai", fmt(k.sung), "bhajans sung", ch && ch.sung],
+    ["book", "shiva", fmt(k.different), "different bhajans", ch && ch.different],
+    ["users", "devi", fmt(k.singers), "singers taking part", ch && ch.singers],
+    ["chart", "other", String(k.perSession), "bhajans a session, on average", ch && ch.perSession],
+    ["sparkle", "ganesha", fmt(k.firstTime), "sung here for the first time", null]
+  ];
+  const byYear = a.timeline.length && a.timeline[0].kind === "year";
+  const maxDeity = Math.max(1, ...a.deities.map((d) => d.count));
+  const maxRaag = Math.max(1, ...a.raags.map((r) => r.count));
+  const TEMPO_STEP = { slow: 1, mediumSlow: 2, medium: 3, mediumFast: 4, fast: 5, unspecified: "none" };
+  const tempoParts = a.tempo.filter((t) => t.count > 0);
+  const tempoTotal = tempoParts.reduce((sum, t) => sum + t.count, 0);
+  const peakOf = (chart) => (chart.peak >= 0 ? chart.columns[chart.peak] : null);
+  const SINGERS_SHOWN = 20;
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const bhajanCell = (b) => (b.masterId ? `<a href="/bhajan/${Number(b.masterId)}">${esc(b.title)}</a>` : esc(b.title));
+  const singerRow = (s, i) => `<tr><td data-label="No." class="sd-num">${i + 1}</td><td data-label="Singer" class="sd-analytics__name">${esc(s.name)}</td><td data-label="As lead" class="sd-num sd-analytics__num">${fmt(s.lead)}</td><td data-label="As partner" class="sd-num sd-analytics__num">${fmt(s.partner)}</td><td data-label="Evenings" class="sd-num sd-analytics__num">${fmt(s.sessions)}</td><td data-label="Last sang" class="sd-num sd-analytics__num">${esc(dayLabel(s.lastSang))}</td></tr>`;
+  const singerHead = '<thead><tr><th scope="col">No.</th><th scope="col">Singer</th><th scope="col" class="sd-analytics__num">As lead</th><th scope="col" class="sd-analytics__num">As partner</th><th scope="col" class="sd-analytics__num">Evenings</th><th scope="col" class="sd-analytics__num">Last sang</th></tr></thead>';
 %>
+<link rel="stylesheet" href="/css/sandhya/pages/analytics.css?v=1">
 <div class="sd-chrome sd-page sd-admin-list sd-analytics" data-analytics-root data-testid="admin-analytics">
   <header class="sd-admin-list__head">
     <div class="sd-admin-list__title">
       <h1 class="sd-title-2">Analytics</h1>
-      <p class="sd-meta">Every bhajan sung in the archived sessions: how they split, and who sang most.</p>
+      <p class="sd-meta" data-testid="analytics-period"><%= a.range.label %>: <%= dayLabel(a.range.from) %> to <%= dayLabel(a.range.to) %>. Only sessions already held are counted.<% if (a.range.prev) { %> Changes are against <%= dayLabel(a.range.prev.from) %> to <%= dayLabel(a.range.prev.to) %>.<% } %></p>
     </div>
+    <a class="sd-btn sd-btn--primary" href="<%= pdfHref %>" download data-testid="analytics-pdf"><%- icon("download", { size: 18 }) %>Download PDF</a>
   </header>
 
-  <ul class="sd-console__stats sd-analytics__stats" role="list">
-    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("mic") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= fmt(k.totalSung) %></span><span class="sd-console__stat-label">bhajans sung</span></span></li>
-    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-shiva" aria-hidden="true"><%- icon("book") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= fmt(k.uniqueSongsCount) %></span><span class="sd-console__stat-label">different bhajans</span></span></li>
-    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("calendar") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= fmt(k.totalSessions) %></span><span class="sd-console__stat-label">sessions</span></span></li>
-    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-devi" aria-hidden="true"><%- icon("users") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= fmt(k.uniqueSingers) %></span><span class="sd-console__stat-label">singers</span></span></li>
-    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-other" aria-hidden="true"><%- icon("chart") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= k.avgPerSession || 0 %></span><span class="sd-console__stat-label">bhajans a session, on average</span></span></li>
+  <div class="sd-analytics__filters">
+    <nav class="sd-singers__filters" aria-label="Period">
+      <% ranges.forEach((r) => { const on = a.range.key === r.key; %><a class="sd-chip<%= on ? ' sd-chip--on' : '' %>" href="<%= periodHref(r.key) %>"<%- on ? ' aria-current="page"' : "" %>><%= r.label %></a><% }) %>
+    </nav>
+    <form class="sd-analytics__dates" method="get" action="/admin/analytics" aria-label="Chosen dates">
+      <div class="sd-field">
+        <label class="sd-field__label" for="analyticsFrom">From</label>
+        <input class="sd-input" type="date" id="analyticsFrom" name="from" value="<%= a.range.from %>" max="<%= a.today %>" required>
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="analyticsTo">To</label>
+        <input class="sd-input" type="date" id="analyticsTo" name="to" value="<%= a.range.to %>" max="<%= a.today %>" required>
+      </div>
+      <button type="submit" class="sd-btn sd-btn--sm<%= a.range.key === 'custom' ? ' sd-btn--primary' : '' %>">Show</button>
+    </form>
+  </div>
+
+  <ul class="sd-console__stats sd-analytics__stats" role="list" data-testid="analytics-kpis">
+    <% tiles.forEach(([ic, tone, value, label, change]) => { %>
+    <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-<%= tone %>" aria-hidden="true"><%- icon(ic) %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= value %></span><span class="sd-console__stat-label"><%= label %></span><% if (change !== null && change !== undefined) { %><span class="sd-analytics__change"><%- icon(changeIcon(change), { size: 14 }) %><%= changeText(change) %></span><% } %></span></li>
+    <% }) %>
   </ul>
+
+  <% if (a.empty) { %>
+  <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="nothingTitle">
+    <h2 class="sd-console__heading" id="nothingTitle">Nothing was sung in this period</h2>
+    <p class="sd-meta">Choose a longer period above, or check that its sessions have been held.</p>
+  </section>
+  <% } else { %>
+
+  <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="overTimeTitle">
+    <div class="sd-analytics__card-head">
+      <h2 class="sd-console__heading" id="overTimeTitle">Bhajans sung, by <%= byYear ? "year" : "month" %></h2>
+      <p class="sd-meta">Each column: the bhajans sung in that <%= byYear ? "year" : "month" %>'s sessions. Point at a column, or focus the chart and use the arrow keys, for its figures.</p>
+    </div>
+    <% const tp = peakOf(charts.timeline); %>
+    <%- include("partials/analytics-columns", { chart: charts.timeline, chartId: "chartTimeline", tickText, label: `Bhajans sung by ${byYear ? "year" : "month"}, ${periodLong(a.timeline[0].key)} to ${periodLong(a.timeline[a.timeline.length - 1].key)}${tp ? `; the most, ${tp.value}, in ${periodLong(a.timeline[charts.timeline.peak].key)}` : ""}. The table view below has every figure.` }) %>
+    <details class="sd-analytics__table-view">
+      <summary>As a table</summary>
+      <table class="sd-table sd-analytics__table">
+        <caption class="sd-visually-hidden">Bhajans sung and sessions held, by <%= byYear ? "year" : "month" %></caption>
+        <thead><tr><th scope="col"><%= byYear ? "Year" : "Month" %></th><th scope="col" class="sd-analytics__num">Sessions</th><th scope="col" class="sd-analytics__num">Bhajans sung</th></tr></thead>
+        <tbody>
+          <% a.timeline.forEach((b) => { %><tr><td data-label="<%= byYear ? 'Year' : 'Month' %>" class="sd-analytics__name"><%= periodLong(b.key) %></td><td data-label="Sessions" class="sd-num sd-analytics__num"><%= fmt(b.sessions) %></td><td data-label="Bhajans sung" class="sd-num sd-analytics__num"><%= fmt(b.sung) %></td></tr><% }) %>
+        </tbody>
+      </table>
+    </details>
+  </section>
 
   <div class="sd-analytics__pair">
     <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="byDeityTitle">
-      <h2 class="sd-console__heading" id="byDeityTitle">By deity</h2>
-      <p class="sd-meta"><%= deities.length %> <%= deities.length === 1 ? "deity" : "deities" %>, largest first. A bhajan for two deities counts for both.</p>
-      <% if (deities.length) { %>
+      <div class="sd-analytics__card-head">
+        <h2 class="sd-console__heading" id="byDeityTitle">Deities</h2>
+        <p class="sd-meta"><%= a.deities.length %> <%= a.deities.length === 1 ? "deity" : "deities" %>, largest first. A bhajan for two deities counts for both.</p>
+      </div>
       <ul class="sd-bars" role="list">
-        <% deities.forEach((d) => { %>
+        <% a.deities.forEach((d) => { %>
         <li class="sd-bars__row" data-share="<%= Math.round((d.count / maxDeity) * 1000) / 10 %>">
           <span class="sd-bars__name"><%= d.name %></span>
           <span class="sd-bars__track" aria-hidden="true"><span class="sd-bars__fill"></span></span>
@@ -44,54 +110,167 @@
         </li>
         <% }) %>
       </ul>
-      <% } else { %><p class="sd-meta">Nothing sung yet.</p><% } %>
     </section>
 
-    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="byTempoTitle">
-      <h2 class="sd-console__heading" id="byTempoTitle">By tempo</h2>
-      <p class="sd-meta">Slow to fast. A balanced session is mostly medium, with a slow opening and a few fast ones.</p>
+    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="byRaagTitle">
+      <div class="sd-analytics__card-head">
+        <h2 class="sd-console__heading" id="byRaagTitle">Raags</h2>
+        <p class="sd-meta"><% if (a.raags.length) { %>The <%= a.raags.length === 10 ? "ten" : a.raags.length %> most sung<%= a.raagOther ? `; ${fmt(a.raagOther)} more in other raags` : "" %><%= a.raagNotGiven ? `; ${fmt(a.raagNotGiven)} with no raag given` : "" %>.<% } else { %>No raag was given for the bhajans of this period.<% } %></p>
+      </div>
+      <% if (a.raags.length) { %>
       <ul class="sd-bars" role="list">
-        <% buckets.forEach((b) => { %>
-        <li class="sd-bars__row" data-share="<%= Math.round((b.count / maxTempo) * 1000) / 10 %>">
-          <span class="sd-bars__name"><%= b.label %></span>
+        <% a.raags.forEach((r) => { %>
+        <li class="sd-bars__row" data-share="<%= Math.round((r.count / maxRaag) * 1000) / 10 %>">
+          <span class="sd-bars__name"><%= r.name %></span>
           <span class="sd-bars__track" aria-hidden="true"><span class="sd-bars__fill"></span></span>
-          <span class="sd-bars__figure"><strong class="sd-num"><%= b.count %></strong> <span class="sd-caption">(<%= b.pct %>%)</span></span>
+          <span class="sd-bars__figure"><span class="sd-num"><%= fmt(r.count) %></span></span>
         </li>
         <% }) %>
       </ul>
+      <% } %>
+    </section>
+  </div>
+
+  <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="byTempoTitle">
+    <div class="sd-analytics__card-head">
+      <h2 class="sd-console__heading" id="byTempoTitle">Tempo</h2>
+      <p class="sd-meta">Slow to fast (the Songbook's tempo when the singer gave none). A balanced session is mostly medium, with a slow opening and a few fast ones.</p>
+    </div>
+    <svg class="sd-segbar" width="100%" height="44" role="img" aria-label="Tempo: <%= tempoParts.map((t) => `${t.label} ${t.pct}%`).join(', ') %>">
+      <% let tx = 0; tempoParts.forEach((t) => { const w = (t.count / tempoTotal) * 100; const step = TEMPO_STEP[t.key]; %><rect class="sd-segbar__seg sd-ord-<%= step %>" x="<%= Math.round(tx * 100) / 100 %>%" y="0" width="<%= Math.round(w * 100) / 100 %>%" height="44" rx="6"></rect><% if (w >= 7) { %><text class="sd-segbar__label<%= w < 14 ? ' sd-segbar__label--small' : '' %> sd-ord-ink-<%= step %>" x="<%= Math.round((tx + w / 2) * 100) / 100 %>%" y="22" dy="0.35em" text-anchor="middle"><%= t.pct %>%</text><% } %><% tx += w; }) %>
+    </svg>
+    <ul class="sd-legend" role="list">
+      <% a.tempo.forEach((t) => { %>
+      <li class="sd-legend__item"><span class="sd-legend__key sd-ord-<%= TEMPO_STEP[t.key] %>" aria-hidden="true"></span><span class="sd-legend__name"><%= t.label %></span> <strong class="sd-num"><%= t.count %></strong> <span class="sd-caption">(<%= t.pct %>%)</span></li>
+      <% }) %>
+    </ul>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="topSongsTitle">
+    <div class="sd-analytics__card-head">
+      <h2 class="sd-console__heading" id="topSongsTitle">The most sung bhajans</h2>
+      <p class="sd-meta"><%= fmt(a.sungOnce) %> of the <%= fmt(k.different) %> different bhajans were sung only once in this period.</p>
+    </div>
+    <table class="sd-table sd-analytics__table">
+      <caption class="sd-visually-hidden">The most sung bhajans of the period: how many times, by how many singers, and when last</caption>
+      <thead><tr><th scope="col">No.</th><th scope="col">Bhajan</th><th scope="col">Deity</th><th scope="col" class="sd-analytics__num">Times</th><th scope="col" class="sd-analytics__num">Singers</th><th scope="col" class="sd-analytics__num">Last sung</th></tr></thead>
+      <tbody>
+        <% a.mostSung.forEach((b, i) => { %>
+        <tr><td data-label="No." class="sd-num"><%= i + 1 %></td><td data-label="Bhajan" class="sd-analytics__name"><%- bhajanCell(b) %></td><td data-label="Deity"><%= b.deity || "–" %></td><td data-label="Times" class="sd-num sd-analytics__num"><%= fmt(b.count) %></td><td data-label="Singers" class="sd-num sd-analytics__num"><%= fmt(b.singers) %></td><td data-label="Last sung" class="sd-num sd-analytics__num"><%= dayLabel(b.lastSung) %></td></tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="restingSongsTitle">
+    <div class="sd-analytics__card-head">
+      <h2 class="sd-console__heading" id="restingSongsTitle">Not sung for over a year</h2>
+      <p class="sd-meta">Sung here before, but not in the year to <%= dayLabel(a.range.to) %>: worth bringing back. The ones sung most often first.</p>
+    </div>
+    <% if (a.notForAYear.length) { %>
+    <table class="sd-table sd-analytics__table">
+      <caption class="sd-visually-hidden">Bhajans not sung for over a year: how often they were sung before, and when last</caption>
+      <thead><tr><th scope="col">No.</th><th scope="col">Bhajan</th><th scope="col">Deity</th><th scope="col" class="sd-analytics__num">Times before</th><th scope="col" class="sd-analytics__num">Last sung</th></tr></thead>
+      <tbody>
+        <% a.notForAYear.forEach((b, i) => { %>
+        <tr><td data-label="No." class="sd-num"><%= i + 1 %></td><td data-label="Bhajan" class="sd-analytics__name"><%- bhajanCell(b) %></td><td data-label="Deity"><%= b.deity || "–" %></td><td data-label="Times before" class="sd-num sd-analytics__num"><%= fmt(b.times) %></td><td data-label="Last sung" class="sd-num sd-analytics__num"><%= dayLabel(b.lastSung) %></td></tr>
+        <% }) %>
+      </tbody>
+    </table>
+    <% } else { %><p class="sd-meta">None: every bhajan sung here has been sung in the last year.</p><% } %>
+  </section>
+
+  <div class="sd-analytics__pair sd-analytics__pair--wide-first">
+    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="singersTitle">
+      <div class="sd-analytics__card-head">
+        <h2 class="sd-console__heading" id="singersTitle">Singers</h2>
+        <p class="sd-meta"><%= fmt(a.singers.length) %> took part, as lead or as partner, most first.</p>
+      </div>
+      <ul class="sd-analytics__minis" role="list">
+        <li class="sd-analytics__mini"><span class="sd-analytics__mini-value sd-num"><%= a.voices.femalePct %>%</span><span class="sd-caption">female voices (<%= fmt(a.voices.female) %>)</span></li>
+        <li class="sd-analytics__mini"><span class="sd-analytics__mini-value sd-num"><%= a.voices.malePct %>%</span><span class="sd-caption">male voices (<%= fmt(a.voices.male) %>)</span></li>
+        <li class="sd-analytics__mini"><span class="sd-analytics__mini-value sd-num"><%= fmt(a.rosterSize) %></span><span class="sd-caption">on the singers' list</span></li>
+      </ul>
+      <table class="sd-table sd-analytics__table">
+        <caption class="sd-visually-hidden">The singers of the period: bhajans as lead and as partner, evenings, and when they last sang</caption>
+        <%- singerHead %>
+        <tbody><%- a.singers.slice(0, SINGERS_SHOWN).map(singerRow).join("") %></tbody>
+      </table>
+      <% if (a.singers.length > SINGERS_SHOWN) { %>
+      <details class="sd-analytics__table-view">
+        <summary>The other <%= a.singers.length - SINGERS_SHOWN %> singers</summary>
+        <table class="sd-table sd-analytics__table">
+          <caption class="sd-visually-hidden">The other singers of the period</caption>
+          <%- singerHead %>
+          <tbody><%- a.singers.slice(SINGERS_SHOWN).map((s, i) => singerRow(s, i + SINGERS_SHOWN)).join("") %></tbody>
+        </table>
+      </details>
+      <% } %>
+    </section>
+
+    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="restingTitle">
+      <div class="sd-analytics__card-head">
+        <h2 class="sd-console__heading" id="restingTitle">Resting singers</h2>
+        <p class="sd-meta">On the singers' list, sang before, but not in the 8 weeks to <%= dayLabel(a.range.to) %>: perhaps ask them.<%= a.neverSang ? ` ${fmt(a.neverSang)} on the list have never sung.` : "" %></p>
+      </div>
+      <% if (a.resting.length) { %>
+      <ul class="sd-card sd-list sd-analytics__resting" role="list">
+        <% a.resting.forEach((s) => { %>
+        <li class="sd-row"><div class="sd-row__main"><div class="sd-row__body"><span class="sd-row__title"><%= s.name %></span><span class="sd-row__meta">Last sang <%= dayLabel(s.lastSang) %> · <%= s.weeksSince %> weeks ago</span></div></div></li>
+        <% }) %>
+      </ul>
+      <% } else { %><p class="sd-meta">None: everyone who has sung here sang in the last 8 weeks.</p><% } %>
     </section>
   </div>
 
   <div class="sd-analytics__pair">
-    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="topSongsTitle">
-      <h2 class="sd-console__heading" id="topSongsTitle">The most sung bhajans</h2>
-      <% if (songs.length) { %>
-      <table class="sd-table sd-analytics__table">
-        <caption class="sd-visually-hidden">The most sung bhajans, with how many times</caption>
-        <thead><tr><th scope="col">No.</th><th scope="col">Bhajan</th><th scope="col">Deity</th><th scope="col" class="sd-analytics__num">Times</th></tr></thead>
-        <tbody>
-          <% songs.forEach((b, i) => { %>
-          <tr><td data-label="No." class="sd-num"><%= i + 1 %></td><td data-label="Bhajan"><%= b.title %></td><td data-label="Deity"><%= b.deity || "–" %></td><td data-label="Times" class="sd-num sd-analytics__num"><%= b.count %></td></tr>
-          <% }) %>
-        </tbody>
-      </table>
-      <% } else { %><p class="sd-meta">Nothing sung yet.</p><% } %>
+    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="markingTitle">
+      <div class="sd-analytics__card-head">
+        <h2 class="sd-console__heading" id="markingTitle">How early bhajans are marked</h2>
+        <p class="sd-meta"><% if (a.marking.counted) { %>Days between marking a bhajan and its session. Half are marked <strong><%= a.marking.medianDays %> day<%= a.marking.medianDays === 1 ? "" : "s" %></strong> or more ahead.<% } else { %>No marking times in this period (bhajans typed in after their session are not counted).<% } %></p>
+      </div>
+      <% if (a.marking.counted) { %>
+      <%- include("partials/analytics-columns", { chart: charts.marking, chartId: "chartMarking", tickText, label: `How early bhajans were marked: ${a.marking.buckets.map((b) => `${b.long}, ${b.count}`).join("; ")}.` }) %>
+      <details class="sd-analytics__table-view">
+        <summary>As a table</summary>
+        <table class="sd-table sd-analytics__table">
+          <caption class="sd-visually-hidden">How early the period's bhajans were marked</caption>
+          <thead><tr><th scope="col">Marked</th><th scope="col" class="sd-analytics__num">Bhajans</th><th scope="col" class="sd-analytics__num">Share</th></tr></thead>
+          <tbody>
+            <% a.marking.buckets.forEach((b) => { %><tr><td data-label="Marked" class="sd-analytics__name"><%= b.long %></td><td data-label="Bhajans" class="sd-num sd-analytics__num"><%= fmt(b.count) %></td><td data-label="Share" class="sd-num sd-analytics__num"><%= b.pct %>%</td></tr><% }) %>
+          </tbody>
+        </table>
+      </details>
+      <% } %>
     </section>
 
-    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="topSingersTitle">
-      <h2 class="sd-console__heading" id="topSingersTitle">The singers who sang most</h2>
-      <% if (singers.length) { %>
-      <table class="sd-table sd-analytics__table">
-        <caption class="sd-visually-hidden">The singers who sang most, with how many bhajans and when they last sang</caption>
-        <thead><tr><th scope="col">No.</th><th scope="col">Singer</th><th scope="col" class="sd-analytics__num">Bhajans</th><th scope="col">Last sang</th></tr></thead>
-        <tbody>
-          <% singers.forEach((s, i) => { %>
-          <tr><td data-label="No." class="sd-num"><%= i + 1 %></td><td data-label="Singer"><%= s.singer_name %></td><td data-label="Bhajans" class="sd-num sd-analytics__num"><%= s.count %></td><td data-label="Last sang" class="sd-num"><%= s.last_sung || "–" %></td></tr>
-          <% }) %>
-        </tbody>
-      </table>
-      <% } else { %><p class="sd-meta">Nobody has sung yet.</p><% } %>
+    <section class="sd-card sd-card--pad sd-analytics__card" aria-labelledby="listenTitle">
+      <div class="sd-analytics__card-head">
+        <h2 class="sd-console__heading" id="listenTitle">Listeners and recordings</h2>
+        <p class="sd-meta">The live stream of each evening, and the recordings published for the period's sessions.</p>
+      </div>
+      <ul class="sd-analytics__minis" role="list">
+        <li class="sd-analytics__mini"><span class="sd-analytics__mini-value sd-num"><%= fmt(a.listeners.evenings) %></span><span class="sd-caption">evenings streamed (<%= a.listeners.hours %> hours)</span></li>
+        <li class="sd-analytics__mini"><span class="sd-analytics__mini-value sd-num"><%= a.listeners.averagePeak %></span><span class="sd-caption">listeners at the most, on an average evening</span></li>
+        <li class="sd-analytics__mini"><span class="sd-analytics__mini-value sd-num"><%= a.listeners.best ? fmt(a.listeners.best.peak) : "–" %></span><span class="sd-caption"><%= a.listeners.best ? `the most, on ${dayLabel(a.listeners.best.day)}` : "no listeners yet" %></span></li>
+        <li class="sd-analytics__mini"><span class="sd-analytics__mini-value sd-num"><%= fmt(a.recordings.sessionsRecorded) %> of <%= fmt(a.recordings.sessionsHeld) %></span><span class="sd-caption">sessions recorded (<%= fmt(a.recordings.count) %> recording<%= a.recordings.count === 1 ? "" : "s" %>, <%= a.recordings.hours %> hours)</span></li>
+      </ul>
+      <% if (a.listeners.days.length) { %>
+      <%- include("partials/analytics-columns", { chart: charts.listeners, chartId: "chartListeners", tickText, label: `The most listeners at once on each of the last ${a.listeners.days.length} evenings streamed${a.listeners.best ? `; the most, ${a.listeners.best.peak}, on ${dayLabel(a.listeners.best.day)}` : ""}.` }) %>
+      <details class="sd-analytics__table-view">
+        <summary>As a table</summary>
+        <table class="sd-table sd-analytics__table">
+          <caption class="sd-visually-hidden">The most listeners at once on each evening streamed, and how long it was on air</caption>
+          <thead><tr><th scope="col">Evening</th><th scope="col" class="sd-analytics__num">Most listeners</th><th scope="col" class="sd-analytics__num">On air</th></tr></thead>
+          <tbody>
+            <% a.listeners.days.forEach((d) => { %><tr><td data-label="Evening" class="sd-analytics__name"><%= dayLabel(d.day) %></td><td data-label="Most listeners" class="sd-num sd-analytics__num"><%= fmt(d.peak) %></td><td data-label="On air" class="sd-num sd-analytics__num"><%= Math.round(d.minutes) %> min</td></tr><% }) %>
+          </tbody>
+        </table>
+      </details>
+      <% } %>
     </section>
   </div>
+  <% } %>
 </div>
-<script src="/js/admin-analytics.js?v=1"></script>
+<script src="/js/analytics-charts.js?v=1"></script>
+<script src="/js/admin-analytics.js?v=2"></script>
