@@ -16,6 +16,7 @@ const notificationService = require("./notificationService");
 const notificationTexts = require("./notificationTexts");
 const { sessionTimes, addDays } = require("./sessionTimes");
 const { sortLineup } = require("./lineup");
+const { isInactive } = require("./notMarked");
 
 const CHECK_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 const REMINDER_HOURS_BEFORE = 6; // Send deadline reminder 6 hours before midnight lock
@@ -84,7 +85,8 @@ async function runSchedulerCheck() {
 }
 
 // The ids of singers who need no "marking closes" push for a date: they marked a bhajan (or sing one as a
-// partner), or told the coordinators they are away that day (My Hub's "Away on a Thursday?").
+// partner), or told the coordinators they are away that day (My Hub's "Away on a Thursday?"), or the coordinators
+// marked them as not singing these days (release plan S8a).
 async function singersWithNothingToMark(sessionDate) {
   const entries = await BhajanSubmission.findAll({
     where: { session_date: sessionDate },
@@ -96,10 +98,10 @@ async function singersWithNothingToMark(sessionDate) {
     if (entry.singer_name) marked.add(normalizeName(entry.singer_name));
     if (entry.partner_name) marked.add(normalizeName(entry.partner_name));
   }
-  const singers = await Singer.findAll({ attributes: ["id", "name", "unavailable_dates"], raw: true });
+  const singers = await Singer.findAll({ attributes: ["id", "name", "unavailable_dates", "is_active"], raw: true });
   return singers
     .filter((singer) => {
-      if (marked.has(normalizeName(singer.name))) return true;
+      if (marked.has(normalizeName(singer.name)) || isInactive(singer)) return true;
       try {
         const away = JSON.parse(singer.unavailable_dates || "[]");
         return Array.isArray(away) && away.includes(sessionDate);

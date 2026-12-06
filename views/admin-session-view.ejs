@@ -224,6 +224,50 @@
         <% } %>
       </section>
 
+      <% if (locals.notMarked) {
+        // Not marked yet (release plan S8a): while marking is open, the singers who could mark and have not; the
+        // regulars ticked. "Remind them" sends each ticked one a reminder of their own.
+        const nm = notMarked;
+        const waiting = nm.regulars.length + nm.others.length;
+        const months = Math.round((nm.regularDays || 120) / 30);
+        const shortDay = (ymd) => {
+          const [y, mo, d] = String(ymd).split("-").map(Number);
+          return new Date(Date.UTC(y, mo - 1, d, 12)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+        };
+        const lines = (p) => [p.lastSang ? `sang ${shortDay(p.lastSang)}` : "", p.phone ? "" : "no reminders on a phone"].filter(Boolean).join(" · ");
+      %>
+      <section class="sd-card sd-card--pad sd-console__unmarked" aria-labelledby="unmarkedTitle" data-testid="console-not-marked">
+        <h2 class="sd-console__heading" id="unmarkedTitle">Not marked yet</h2>
+        <% if (!waiting) { %>
+        <p class="sd-meta">Everyone has marked, or is away that day.</p>
+        <% } else { %>
+        <p class="sd-meta"><%= waiting %> <%= waiting === 1 ? "singer has" : "singers have" %> not marked<%= nm.away ? ` · ${nm.away} away that day` : "" %>. Those who sang in the last <%= months %> months are ticked.</p>
+        <form method="POST" action="/admin/date/<%= encodeURIComponent(date) %>/remind" class="sd-console__unmarked-form">
+          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <% if (nm.regulars.length) { %>
+          <ul class="sd-console__unmarked-list" role="list">
+            <% nm.regulars.forEach((p) => { %>
+            <li><label class="sd-console__unmarked-item"><input type="checkbox" name="singer_ids" value="<%= p.id %>" checked><span><span class="sd-console__unmarked-name"><%= p.name %></span><span class="sd-caption"><%= lines(p) %></span></span></label></li>
+            <% }) %>
+          </ul>
+          <% } %>
+          <% if (nm.others.length) { %>
+          <details class="sd-console__unmarked-more"<%= nm.regulars.length ? "" : " open" %>>
+            <summary><%= nm.others.length %> who <%= nm.others.length === 1 ? "has" : "have" %> not sung in <%= months %> months</summary>
+            <ul class="sd-console__unmarked-list" role="list">
+              <% nm.others.forEach((p) => { %>
+              <li><label class="sd-console__unmarked-item"><input type="checkbox" name="singer_ids" value="<%= p.id %>"><span><span class="sd-console__unmarked-name"><%= p.name %></span><% if (lines(p)) { %><span class="sd-caption"><%= lines(p) %></span><% } %></span></label></li>
+              <% }) %>
+            </ul>
+          </details>
+          <% } %>
+          <button type="submit" class="sd-btn sd-btn--sm sd-btn--block" data-testid="console-remind"><%- icon("bell", { size: 16 }) %>Remind the ticked singers</button>
+          <p class="sd-caption">Each gets a reminder of their own, on their phone and in the app's bell; at most one a day.</p>
+        </form>
+        <% } %>
+      </section>
+      <% } %>
+
       <section class="sd-card sd-console__more" aria-labelledby="consoleMoreTitle">
         <h2 class="sd-visually-hidden" id="consoleMoreTitle">More for this session</h2>
         <ul class="sd-list" role="list">

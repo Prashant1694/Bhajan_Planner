@@ -84,8 +84,10 @@ function setTrustCookie(req, res, token) {
  */
 exports.showLoginPage = async (req, res) => {
   try {
-    // Which names have a PIN is not shown (audit P2.6): the page always asks for the PIN.
+    // Which names have a PIN is not shown (audit P2.6): the page always asks for the PIN. A singer the coordinators
+    // marked as not singing these days is not listed (release plan S8a).
     const singers = await Singer.findAll({
+      where: { is_active: true },
       order: [["name", "ASC"]],
       attributes: ["id", "name", "gender"],
       raw: true

@@ -479,6 +479,7 @@
   const NOTIF_ICONS = {
     deadline_reminder: "clock",
     marking_open: "calendar",
+    marking_nudge: "clock",
     sing_tonight: "mic",
     entry_changed: "edit",
     entry_removed: "edit",

@@ -10,6 +10,7 @@ const { invalidateSingerCache } = require("../services/catalogCache");
 const PinRules = require("../services/singerPinService");
 const { recordAudit } = require("../services/auditLog");
 const { serverFailed } = require("../services/errorResponse");
+const { isInactive } = require("../services/notMarked");
 
 // Rows whose column holds this name, ignoring case and surrounding spaces (how the Singers page
 // already matches history to people).
@@ -85,6 +86,7 @@ exports.showSingers = async (req, res) => {
         const st = statsMap.get(lower) || { total_sung: 0, last_sung: null };
         return {
           ...s,
+          is_inactive: isInactive(s),
           has_pin: Boolean(s.pin),
           pin: undefined,
           setup_code_hash: undefined,
@@ -114,6 +116,8 @@ exports.showSingers = async (req, res) => {
     const pinProtectedCount = singers.filter((s) => Boolean(s.pin)).length;
     const noPinCount = singers.length - pinProtectedCount;
     const activeSingersCount = allSingers.filter((s) => s.total_sung > 0).length;
+    // Not singing these days (release plan S8a).
+    const inactiveCount = singers.filter(isInactive).length;
 
     res.render("singers", {
       singers: allSingers,
@@ -124,7 +128,8 @@ exports.showSingers = async (req, res) => {
         missingGender: missingGenderCount,
         pinProtected: pinProtectedCount,
         noPin: noPinCount,
-        active: activeSingersCount
+        active: activeSingersCount,
+        inactive: inactiveCount
       },
       pageTitle: "Singers Directory",
       initialSearch: String(req.query.search || "").trim().slice(0, 80),
@@ -134,6 +139,7 @@ exports.showSingers = async (req, res) => {
       pinSetSuccess: req.query.pin_set === "success",
       setupCodeNotice: takeSetupCodeNotice(req, res),
       csvImportedMessage: req.query.csv_imported || null,
+      mergedMessage: req.query.merged ? String(req.query.merged).slice(0, 240) : null,
       errorMessage: req.query.error || null
     });
   } catch (error) {
@@ -178,12 +184,15 @@ exports.editSinger = async (req, res) => {
     const { name, gender } = req.body;
     const newName = String(name || "").trim();
     if (!newName) return res.redirect("/admin/singers");
+    // The sheet's "Not singing these days" (release plan S8a); a form without the switch leaves it as it is.
+    const setActive = req.body.has_active ? !(req.body.inactive === "1" || req.body.inactive === "on") : null;
 
     const id = Number(req.params.id);
     const outcome = await sequelize.transaction(async (transaction) => {
       const singer = await Singer.findByPk(id, { transaction });
       if (!singer) return { error: "Singer not found." };
       const oldName = singer.name;
+      const before = { name: oldName, voice: singer.gender || "", active: !isInactive(singer) };
 
       if (normalizeName(oldName) !== normalizeName(newName)) {
         const clash = await Singer.findOne({
@@ -197,7 +206,7 @@ exports.editSinger = async (req, res) => {
         }
       }
 
-      await singer.update({ name: newName, gender: cleanGender(gender) }, { transaction });
+      await singer.update({ name: newName, gender: cleanGender(gender), ...(setActive === null ? {} : { is_active: setActive }) }, { transaction });
       if (oldName !== newName) {
         await BhajanSubmission.update(
           { singer_name: newName },
@@ -212,17 +221,48 @@ exports.editSinger = async (req, res) => {
           { where: sameNameIn("singer_name", oldName), transaction }
         );
       }
-      return {};
+      const after = { name: newName, voice: singer.gender || "", active: setActive === null ? before.active : setActive };
+      return { before, after };
     });
 
     if (outcome.error) {
       return res.redirect(`/admin/singers?error=${encodeURIComponent(outcome.error)}`);
     }
     invalidateSingerCache();
+    // What changed, for the audit log (release plan S8).
+    const { before, after } = outcome;
+    const changes = [];
+    if (before.name !== after.name) changes.push(`name: ${before.name} → ${after.name}`);
+    if (before.voice !== after.voice) changes.push(`voice: ${before.voice || "not set"} → ${after.voice || "not set"}`);
+    if (before.active !== after.active) changes.push(after.active ? "singing again" : "not singing these days");
+    if (changes.length) await recordAudit(req, "SINGER_EDIT", `singer ${id} (${after.name})`, changes.join("; "));
     res.redirect("/admin/singers");
   } catch (error) {
     console.error(`[Req ${req.id || ""}] editSinger error:`, error);
     serverFailed(req, res, error, "save the singer");
+  }
+};
+
+// Merging two singers (release plan S8c; services/singerMerge.js): the one kept gets the other's history, songbook,
+// phones and tickets, and the other name leaves the list. Super admins only, as deleting a singer is.
+exports.mergeSinger = async (req, res) => {
+  try {
+    const { mergeSingers } = require("../services/singerMerge");
+    const body = req.body || {};
+    const result = await mergeSingers({ fromId: body.from_id, fromName: body.from_name, intoId: body.into_id });
+    if (result.error) return res.redirect(`/admin/singers?error=${encodeURIComponent(result.error)}`);
+    invalidateSingerCache();
+    const m = result.moved;
+    await recordAudit(
+      req,
+      "SINGER_MERGE",
+      `${result.fromId ? `singer ${result.fromId}` : "a name sung"} (${result.from}) into singer ${result.intoId} (${result.into})`,
+      `${m.entries} bhajans sung, ${m.partnered} as the partner, ${m.markers} recording markers, ${m.songbook} songbook bhajans, ${m.phones} phones`
+    );
+    res.redirect(`/admin/singers?merged=${encodeURIComponent(`“${result.from}” is now part of “${result.into}”.`)}`);
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] mergeSinger error:`, error);
+    serverFailed(req, res, error, "merge the singers");
   }
 };
 

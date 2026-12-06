@@ -44,6 +44,7 @@ const { isValidCalendarDate } = require("../services/validators");
 const { generateSessionPlanPdf } = require("../services/sessionPdfService");
 const { serverFailed } = require("../services/errorResponse");
 const { mayChange, tellPartnerWithdrawn } = require("../services/myEntries");
+const { isInactive } = require("../services/notMarked");
 
 function parseValidSessionDate(raw) {
   const s = typeof raw === "string" ? raw.trim() : "";
@@ -590,6 +591,11 @@ exports.submitForm = async (req, res) => {
           { where: { id: cachedSinger.id }, transaction: t }
         );
         resolvedGender = submittedGender;
+        singerMutated = true;
+      }
+      // A bhajan marked for a singer marked as not singing these days: they sing again (release plan S8a).
+      if (cachedSinger && isInactive(cachedSinger)) {
+        await Singer.update({ is_active: true }, { where: { id: cachedSinger.id }, transaction: t });
         singerMutated = true;
       }
 

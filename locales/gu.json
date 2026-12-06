@@ -1176,6 +1176,8 @@
   "srv.push.live.title": "ભજનોનું લાઇવ પ્રસારણ શરૂ",
   "srv.push.markingOpen.body": "{weekday} ({date})ના સત્ર માટે ભજન પસંદગી શરૂ થઈ ગઈ છે. તે {closes}ના રોજ રાત્રે 11:59 વાગ્યે બંધ થશે.",
   "srv.push.markingOpen.title": "📝 ભજન પસંદગી શરૂ",
+  "srv.push.nudge.body": "{name}, {weekday} ({date})ના સત્ર માટે ભજન પસંદગી {closes}ના રોજ રાત્રે 11:59 વાગ્યા સુધી ખુલ્લી છે. આપનું ભજન પસંદ કરવા ટૅપ કરો.",
+  "srv.push.nudge.title": "🙏 {weekday} માટે આપનું ભજન?",
   "srv.push.partner.body": "{name}એ {day} માટે \"{title}\"માં આપને સાથી તરીકે ઉમેર્યા છે. જોવા માટે દબાવો.",
   "srv.push.partner.title": "🔔 આપની સાથે એક ભજન ઉમેરાયું",
   "srv.push.partnerWithdrew.body": "{name}એ {day} માટે \"{title}\" પાછું ખેંચ્યું, જે આપ તેમની સાથે ગાવાના હતા.",

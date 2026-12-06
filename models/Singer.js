@@ -21,7 +21,10 @@ const Singer = sequelize.define(
     setup_code_hash: { type: DataTypes.STRING, allowNull: true }, // one-time code for the first PIN
     setup_code_expires_at: { type: DataTypes.DATE, allowNull: true },
     trusted_device_hash: { type: DataTypes.STRING, allowNull: true }, // the device of the last sign-in
-    preferred_language: { type: DataTypes.STRING(5), allowNull: true } // "en" | "hi" | "gu" (services/i18n.js)
+    preferred_language: { type: DataTypes.STRING(5), allowNull: true }, // "en" | "hi" | "gu" (services/i18n.js)
+    // Not singing these days (release plan S8a): left off the sign-in list and the marking reminders, and out of the
+    // console's "Not marked yet". Marking a bhajan for them makes them active again.
+    is_active: { type: DataTypes.BOOLEAN, defaultValue: true, allowNull: false }
   },
   {
     tableName: "singer_dictionary",

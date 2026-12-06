@@ -22,6 +22,8 @@ router.get("/api/admin/activity-feed", requireLogin, activityController.getActiv
 router.post("/admin/activity-logs/purge", requireSuperAdmin, activityController.purgeOldLogs);
 router.get("/admin/audit-log", requireSuperAdmin, activityController.showAuditLog);
 router.get("/admin/date/:date", requireLogin, adminController.sessionView);
+// "Remind them": the console's "Not marked yet" (release plan S8a).
+router.post("/admin/date/:date/remind", requireLogin, adminController.remindNotMarked);
 router.get("/admin/edit/:id", requireLogin, adminController.editSubmissionForm);
 router.post("/admin/edit/:id", requireLogin, adminController.updateSubmission);
 router.post("/admin/delete/:id", requireLogin, adminController.deleteSubmission);

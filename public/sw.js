@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.121";
+const CACHE_VERSION = "v6.123";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 // Kept across app updates (release plan S5): the pages kept for offline use, and the tanpura's and the keyboard's
 // sounds (an update used to empty them with everything else, and the tanpura went silent offline until played again).
@@ -87,7 +87,7 @@ const PRECACHE_URLS = [
   "/js/singer-login.js?v=3",
   "/js/ui/shell-boot.js?v=1",
   "/js/pwa.js?v=6.12",
-  "/js/notifications.js?v=6.25",
+  "/js/notifications.js?v=6.26",
   "/js/diwali.js?v=8",
   "/js/tanpura.js?v=6.12",
   "/js/ui/tanpura-player.js?v=3",

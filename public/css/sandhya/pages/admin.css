@@ -930,6 +930,61 @@ a.sd-console__title:hover {
   padding: var(--sd-space-1) 0;
 }
 
+/* Not marked yet (release plan S8a): the singers to remind, the regulars ticked. */
+.sd-console__unmarked,
+.sd-console__unmarked-form {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
+.sd-console__unmarked-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-console__unmarked-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-3);
+  min-height: 48px;
+  padding: var(--sd-space-1) 0;
+  border-top: 1px solid var(--sd-line);
+  cursor: pointer;
+}
+
+.sd-console__unmarked-list li:first-child .sd-console__unmarked-item {
+  border-top: 0;
+}
+
+.sd-console__unmarked-item input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--sd-primary);
+}
+
+.sd-console__unmarked-item > span {
+  display: grid;
+  min-width: 0;
+}
+
+.sd-console__unmarked-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sd-console__unmarked-more summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  color: var(--sd-link);
+  cursor: pointer;
+}
+
 .sd-console__row-button {
   width: 100%;
   border: 0;
@@ -1773,6 +1828,11 @@ a.sd-console__title:hover {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sd-space-1);
+}
+
+/* The edit sheet's "Merge into another singer" sits apart from Cancel and Save (release plan S8c). */
+.sd-singers__merge-link {
+  margin-right: auto;
 }
 
 .sd-singers__voice {

@@ -1176,6 +1176,8 @@
   "srv.push.live.title": "Live Bhajan Stream Started",
   "srv.push.markingOpen.body": "Marking for {weekday}'s session ({date}) is open. It closes at 11:59 PM on {closes}.",
   "srv.push.markingOpen.title": "📝 Marking is open",
+  "srv.push.nudge.body": "{name}, marking for {weekday}'s session ({date}) is open until 11:59 PM on {closes}. Tap to mark your bhajan.",
+  "srv.push.nudge.title": "🙏 Your bhajan for {weekday}?",
   "srv.push.partner.body": "{name} added \"{title}\" with you as partner for {day}. Tap to view.",
   "srv.push.partner.title": "🔔 Bhajan Added With You",
   "srv.push.partnerWithdrew.body": "{name} withdrew \"{title}\" for {day}, which you were to sing with them.",

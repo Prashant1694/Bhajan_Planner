@@ -23,6 +23,8 @@ router.post("/api/admin/add-singer", requireApiLogin, singerController.addSinger
 router.post("/api/admin/edit-singer/:id", requireApiLogin, singerController.editSinger);
 // Deleting a singer reaches every page that shows them: super admins only (audit P2.8).
 router.post("/api/admin/delete-singer/:id", requireSuperAdmin, singerController.deleteSinger);
+// Merging two singers deletes one of them: super admins only too (release plan S8c).
+router.post("/api/admin/singers/merge", requireSuperAdmin, singerController.mergeSinger);
 // A first PIN needs a one-time setup code. Whoever holds the code can claim the name, the same power as setting a
 // PIN, so like resetting or setting a PIN it comes from super admins only (audit P2.6 / P2.8; decided 2026-11-30).
 router.post("/api/admin/singer-setup-code/:id", requireSuperAdmin, singerController.issueSingerSetupCode);

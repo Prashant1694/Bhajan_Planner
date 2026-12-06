@@ -598,7 +598,9 @@ async function ensureSingerPinColumn() {
       ["setup_code_expires_at", "DATETIME"],
       ["trusted_device_hash", "VARCHAR(255)"],
       // The singer's language (multilingual module L0): "en" | "hi" | "gu", null until they choose.
-      ["preferred_language", "VARCHAR(5)"]
+      ["preferred_language", "VARCHAR(5)"],
+      // Not singing these days (release plan S8a): everyone starts active.
+      ["is_active", "BOOLEAN NOT NULL DEFAULT 1"]
     ];
     for (const [name, type] of pinSafety) {
       if (!columns.some((column) => column.name === name)) {

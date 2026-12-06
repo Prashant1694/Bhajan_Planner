@@ -1176,6 +1176,8 @@
   "srv.push.live.title": "भजनों का लाइव प्रसारण शुरू",
   "srv.push.markingOpen.body": "{weekday} ({date}) के सत्र के लिए भजन चुनना शुरू हो गया है। यह {closes} को रात 11:59 बजे बंद होगा।",
   "srv.push.markingOpen.title": "📝 भजन चुनना शुरू",
+  "srv.push.nudge.body": "{name}, {weekday} ({date}) के सत्र के लिए भजन चुनना {closes} को रात 11:59 बजे तक खुला है। अपना भजन चुनने के लिए टैप करें।",
+  "srv.push.nudge.title": "🙏 {weekday} के लिए आपका भजन?",
   "srv.push.partner.body": "{name} ने {day} के लिए \"{title}\" में आपको साथी के रूप में जोड़ा है। देखने के लिए दबाएँ।",
   "srv.push.partner.title": "🔔 आपके साथ एक भजन जोड़ा गया",
   "srv.push.partnerWithdrew.body": "{name} ने {day} के लिए \"{title}\" वापस ले लिया, जो आप उनके साथ गाने वाले थे।",

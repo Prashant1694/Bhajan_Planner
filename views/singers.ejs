@@ -17,12 +17,17 @@
     ["ladies", `Ladies ${m.female || 0}`],
     ["unset", `No voice ${m.missingGender || 0}`],
     ["pin", `PIN set ${m.pinProtected || 0}`],
-    ["nopin", "No PIN"]
+    ["nopin", "No PIN"],
+    // Not singing these days (release plan S8a).
+    ["inactive", `Inactive ${m.inactive || 0}`]
   ];
+  // The singers in the list, for the merge sheet's choice (release plan S8c).
+  const listed = list.filter((s) => s.id);
 %>
 <div class="sd-chrome sd-page sd-admin-list sd-singers" data-singers-root data-testid="admin-singers">
   <% if (locals.pinResetSuccess) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %>The singer's PIN was reset.</p><% } %>
   <% if (locals.pinSetSuccess) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %>The singer's PIN was saved.</p><% } %>
+  <% if (locals.mergedMessage) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status" data-testid="singers-merged"><%- icon("check", { size: 18 }) %><%= mergedMessage %></p><% } %>
   <% if (locals.csvImportedMessage) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %>The list was imported: <%= csvImportedMessage %></p><% } %>
   <% if (locals.errorMessage) { %><p class="sd-card sd-card--pad sd-notice sd-notice--error" role="alert"><%- icon("alert", { size: 18 }) %><%= errorMessage %></p><% } %>
   <% if (locals.setupCodeNotice) { %>
@@ -70,7 +75,7 @@
   <% if (list.length) { %>
   <ul class="sd-card sd-list" id="singersTableBody" role="list">
     <% list.forEach((s) => { const voice = voiceOf(s.gender); %>
-    <li class="sd-row sd-singers__row" data-name="<%= String(s.name || '').toLowerCase() %>" data-gender="<%= String(s.gender || 'unset').toLowerCase() %>" data-voice="<%= voice || 'unset' %>" data-pin="<%= s.has_pin ? 'yes' : 'no' %>">
+    <li class="sd-row sd-singers__row" data-name="<%= String(s.name || '').toLowerCase() %>" data-gender="<%= String(s.gender || 'unset').toLowerCase() %>" data-voice="<%= voice || 'unset' %>" data-pin="<%= s.has_pin ? 'yes' : 'no' %>" data-active="<%= s.is_inactive ? 'no' : 'yes' %>">
       <div class="sd-row__main sd-admin-list__row">
         <span class="sd-avatar sd-tone-<%= voice === 'ladies' ? 'devi' : voice === 'gents' ? 'krishna' : 'other' %>" aria-hidden="true"><%= initials(s.name) %></span>
         <div class="sd-row__body">
@@ -80,6 +85,7 @@
         </div>
         <div class="sd-singers__state">
           <% if (paused(s)) { %><span class="sd-status sd-status--locked" title="Wrong PINs or setup codes paused sign-ins for this name">Sign-in paused</span><% } %>
+          <% if (s.is_inactive) { %><span class="sd-status" title="Not on the sign-in list; no marking reminders" data-testid="singer-inactive">Inactive</span><% } %>
           <% if (s.id) { %><span class="sd-status <%= s.has_pin ? 'sd-status--published' : '' %>"><%- icon(s.has_pin ? "lock" : "unlock", { size: 14 }) %><%= s.has_pin ? "PIN set" : "No PIN" %></span><% } %>
         </div>
         <div class="sd-admin-list__actions sd-singers__actions">
@@ -89,6 +95,9 @@
             <input type="hidden" name="name" value="<%= s.name %>">
             <button type="submit" class="sd-btn sd-btn--sm"><%- icon("plus", { size: 16 }) %>Add to the list</button>
           </form>
+          <% if (isSuper && listed.length) { %>
+          <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="singer-merge" data-name="<%= s.name %>" title="The same person as a singer in the list">Merge into…</button>
+          <% } %>
           <% } else { %>
             <% if (!s.gender) { %>
             <span class="sd-singers__voice" data-slot="voice-pick">
@@ -117,7 +126,7 @@
               <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="singer-pin" data-id="<%= s.id %>" data-name="<%= s.name %>">Set a PIN</button>
               <% } %>
             <% } %>
-            <button type="button" class="sd-icon-btn sd-console__icon" data-action="singer-edit" data-id="<%= s.id %>" data-name="<%= s.name %>" data-gender="<%= s.gender || '' %>"><%- icon("edit", { size: 18, label: `Edit ${s.name}` }) %></button>
+            <button type="button" class="sd-icon-btn sd-console__icon" data-action="singer-edit" data-id="<%= s.id %>" data-name="<%= s.name %>" data-gender="<%= s.gender || '' %>" data-active="<%= s.is_inactive ? 'no' : 'yes' %>"><%- icon("edit", { size: 18, label: `Edit ${s.name}` }) %></button>
             <% if (isSuper) { %>
             <form method="POST" action="/api/admin/delete-singer/<%= s.id %>" data-confirm="Delete <%= s.name %> from the list? Their saved bhajans go too; the bhajans they sang stay in the history.">
               <input type="hidden" name="_csrf" value="<%= token %>">
@@ -197,12 +206,47 @@
         <label class="sd-field__label" for="editModalGender">Voice</label>
         <div class="sd-select-wrap"><select class="sd-select" name="gender" id="editModalGender" required><option value="">Choose</option><option value="Male">Gents</option><option value="Female">Ladies</option><option value="Other">Other</option></select><%- icon("chevron-down", { size: 16 }) %></div>
       </div>
+      <%# Not singing these days (release plan S8a). %>
+      <div class="sd-field">
+        <input type="hidden" name="has_active" value="1">
+        <label class="sd-toggle"><input type="checkbox" name="inactive" value="1" id="editModalInactive" aria-describedby="inactiveHint"><span>Not singing these days</span></label>
+        <p class="sd-field__hint" id="inactiveHint">Left off the sign-in list, the marking reminders and the session's "Not marked yet". Marking a bhajan for them makes them active again.</p>
+      </div>
       <div class="sd-console__sheet-actions">
+        <% if (isSuper && listed.length > 1) { %><button type="button" class="sd-btn sd-btn--ghost sd-singers__merge-link" data-action="singer-merge" data-from-edit="1">Merge into another singer…</button><% } %>
         <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
         <button type="submit" class="sd-btn sd-btn--primary">Save</button>
       </div>
     </form>
   </dialog>
+
+  <% if (isSuper && listed.length) { %>
+  <!-- Merge two singers (release plan S8c; super admins): the one chosen keeps everything. -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="mergeSingerSheet" aria-labelledby="mergeSheetTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <h2 class="sd-title-3" id="mergeSheetTitle" tabindex="-1">Merge a singer</h2>
+        <p class="sd-meta" id="mergeFromName"></p>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form class="sd-console__copy-form" id="mergeSingerForm" method="POST" action="/api/admin/singers/merge" data-confirm="Merge them? The first name's bhajans, songbook, phones and tickets go to the singer you chose, and the first name leaves the list. This cannot be undone.">
+      <input type="hidden" name="_csrf" value="<%= token %>">
+      <input type="hidden" name="from_id" id="mergeFromId" value="">
+      <input type="hidden" name="from_name" id="mergeFromNameInput" value="">
+      <div class="sd-field">
+        <label class="sd-field__label" for="mergeInto">The same person as</label>
+        <div class="sd-select-wrap"><select class="sd-select" name="into_id" id="mergeInto" required><option value="">Choose a singer</option><% listed.forEach((s) => { %><option value="<%= s.id %>"><%= s.name %></option><% }) %></select><%- icon("chevron-down", { size: 16 }) %></div>
+        <p class="sd-field__hint">The singer you choose keeps their name, PIN and settings, and gets the history, songbook, phones and tickets of the first name, its away days, and what they have not set themselves.</p>
+      </div>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--primary" data-testid="singers-merge-submit">Merge</button>
+      </div>
+    </form>
+  </dialog>
+  <% } %>
 
   <% if (isSuper) { %>
   <!-- Set or change a PIN (super admins; admin-singers.js sets the form's address). -->
@@ -233,4 +277,4 @@
   </dialog>
   <% } %>
 </div>
-<script src="/js/admin-singers.js?v=1"></script>
+<script src="/js/admin-singers.js?v=2"></script>

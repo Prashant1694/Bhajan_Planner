@@ -14,6 +14,8 @@ const KINDS = ["marking", "lineup", "mine", "live", "news"];
 const TYPE_KIND = {
   marking_open: "marking",
   deadline_reminder: "marking",
+  // A coordinator's reminder to one singer who has not marked yet (release plan S8a).
+  marking_nudge: "marking",
   schedule_published: "lineup",
   sing_tonight: "mine",
   partner_bhajan: "mine",

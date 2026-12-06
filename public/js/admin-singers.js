@@ -6,6 +6,9 @@
      /api/admin/edit-singer/:id. Set or change a PIN (super admins): a sheet whose form goes to
      /api/admin/set-singer-pin/:id.
    - A singer with no voice gets one with a tap (/api/admin/singers/quick-gender); the row changes in place.
+   - "Not singing these days" in the edit sheet, and the Inactive chip (release plan S8a).
+   - Merge a singer, or a name sung that is not in the list, into a singer in the list (super admins; release plan
+     S8c): a sheet whose form goes to /api/admin/singers/merge.
    Messages are the app's toasts (public/js/ui/ui.js). */
 (function () {
   "use strict";
@@ -45,6 +48,7 @@
       const gender = r.getAttribute("data-gender") || "";
       const voice = r.getAttribute("data-voice") || "unset";
       const pin = r.getAttribute("data-pin") === "yes";
+      const inactive = r.getAttribute("data-active") === "no";
       const bySearch =
         !q ||
         name.includes(q) ||
@@ -57,7 +61,8 @@
         (filter === "ladies" && voice === "ladies") ||
         (filter === "unset" && voice === "unset") ||
         (filter === "pin" && pin) ||
-        (filter === "nopin" && !pin);
+        (filter === "nopin" && !pin) ||
+        (filter === "inactive" && inactive);
       const hit = bySearch && byFilter;
       r.hidden = !hit;
       if (hit) shown++;
@@ -123,9 +128,36 @@
     const id = Number(button.getAttribute("data-id")) || 0;
     if (!id) return;
     $("editSingerForm").setAttribute("action", `/api/admin/edit-singer/${id}`);
+    $("editSingerForm").setAttribute("data-id", String(id));
     $("editModalName").value = button.getAttribute("data-name") || "";
     $("editModalGender").value = button.getAttribute("data-gender") || "";
+    const inactive = $("editModalInactive");
+    if (inactive) inactive.checked = button.getAttribute("data-active") === "no";
     openSheet("editSingerSheet", button);
+  }
+
+  // The singer being edited (from the edit sheet), or a name sung that is not in the list (its row's button).
+  function openMerge(button) {
+    const form = $("mergeSingerForm");
+    if (!form) return;
+    let id = "";
+    let name = button.getAttribute("data-name") || "";
+    if (button.getAttribute("data-from-edit") === "1") {
+      id = $("editSingerForm").getAttribute("data-id") || "";
+      name = $("editModalName").value || "";
+      const edit = $("editSingerSheet");
+      if (edit && edit.open && typeof edit.close === "function") edit.close();
+    }
+    if (!id && !name) return;
+    $("mergeFromId").value = id;
+    $("mergeFromNameInput").value = id ? "" : name;
+    $("mergeFromName").textContent = `“${name}” is the same person as the singer you choose below.`;
+    const into = $("mergeInto");
+    into.value = "";
+    Array.from(into.options).forEach((option) => {
+      option.disabled = Boolean(id) && option.value === id;
+    });
+    openSheet("mergeSingerSheet", button);
   }
 
   function openPin(button) {
@@ -173,6 +205,9 @@
         break;
       case "singer-pin":
         openPin(el);
+        break;
+      case "singer-merge":
+        openMerge(el);
         break;
       case "singer-pin-show": {
         const input = $("pinInput");

@@ -560,6 +560,8 @@ exports.sessionView = async (req, res) => {
     const markingState = isUpcoming ? stateOf(date, times, new Date(), getLocalDateStr(), Boolean(isLocked)) : null;
     // (The console keeps its "Marking locked": the sidebar's card has room for "Locked" only.)
     const markingWords = markingState === "locked" ? "Marking locked" : markingState ? STATE_WORDS[markingState] : "";
+    // While marking is open: who has not marked yet, to remind (release plan S8a).
+    const notMarked = markingState === "open" ? await require("../services/notMarked").notMarkedFor(date).catch(() => null) : null;
     // A notice from the last action on this session (a copy, a removal with its Undo), shown once.
     let consoleNotice = null;
     if (req.session && req.session.consoleNotice && req.session.consoleNotice.date === date) {
@@ -588,6 +590,7 @@ exports.sessionView = async (req, res) => {
       isUpcoming,
       markingState,
       markingWords,
+      notMarked,
       consoleNotice,
       sessionAudio,
       totalBhajans: enrichedSubmissions.length,
@@ -715,6 +718,39 @@ exports.updateSubmission = async (req, res) => {
     res.redirect(`/admin/date/${validation.data.session_date}`);
   } catch (error) {
     serverFailed(req, res, error, "save the submission");
+  }
+};
+
+// "Remind them" under the console's "Not marked yet" (release plan S8a): a push of their own to each singer ticked,
+// while marking is open; at most one a day to each. The console says who got it and who has no phone to get it on.
+exports.remindNotMarked = async (req, res) => {
+  const date = String(req.params.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.redirect("/admin");
+  const back = `/admin/date/${date}`;
+  const notice = (text) => {
+    if (req.session) req.session.consoleNotice = { date, text };
+    res.redirect(back);
+  };
+  try {
+    const { markingIsOpen, remindNotMarked } = require("../services/notMarked");
+    if (!(await markingIsOpen(date))) return notice("Marking is not open for this session: no reminder was sent.");
+    const raw = req.body ? req.body.singer_ids : null;
+    const ids = (Array.isArray(raw) ? raw : raw == null ? [] : [raw]).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    if (!ids.length) return notice("Tick the singers to remind first.");
+    const result = await remindNotMarked(date, ids);
+    const people = (list) => `${list.length} ${list.length === 1 ? "singer" : "singers"}`;
+    const parts = [];
+    if (result.sent.length) parts.push(`Reminder sent to ${people(result.sent)}.`);
+    if (result.noPhone.length) parts.push(`No phone with reminders on for ${result.noPhone.join(", ")}: they see it in the app's bell only.`);
+    if (result.already.length) parts.push(`Already reminded today: ${result.already.join(", ")}.`);
+    if (result.skipped) parts.push(`${people({ length: result.skipped })} marked or became away meanwhile.`);
+    if (result.sent.length) {
+      await recordAudit(req, "MARKING_NUDGE", `session ${date}`, `Reminded: ${result.sent.join(", ")}`.slice(0, 1000));
+    }
+    notice(parts.join(" ") || "No reminder was sent.");
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] remindNotMarked error:`, error);
+    notice("The reminders could not be sent. Try again.");
   }
 };
 
