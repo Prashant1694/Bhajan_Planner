@@ -426,6 +426,62 @@ async function singerJourney(browser, data) {
   const planText = await page.evaluate(() => document.body.innerText);
   record("singer", "the plan view lists the singer", planText.includes(singerName));
 
+  // S7b: the singer marks a second bhajan, then withdraws it from My Hub (the dialog asks first); the first stays.
+  const second = await page.evaluate(async (d) => {
+    const html = await (await fetch("/submit-form?session_date=" + d)).text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const csrf = (doc.querySelector('input[name="_csrf"]') || {}).value || "";
+    const taken = new Set([...doc.querySelectorAll("li[data-title]")].map((li) => li.getAttribute("data-title")));
+    for (const card of doc.querySelectorAll('[data-testid="deity-card"][data-state="available"]')) {
+      const deity = card.dataset.deity;
+      const list = await (await fetch("/api/master-bhajans/" + encodeURIComponent(deity))).json().catch(() => []);
+      const pick = (Array.isArray(list) ? list : []).find((b) => !taken.has(String(b.title).trim().replace(/\s+/g, " ").toLowerCase()));
+      if (!pick) continue;
+      const body = new URLSearchParams({ _csrf: csrf, session_date: d, deity, title: pick.title, master_bhajan_id: String(pick.id), speed: "Medium", scale: "C#" });
+      const r = await fetch("/submit-form", { method: "POST", body, redirect: "follow" });
+      return { status: r.status, url: r.url, title: pick.title };
+    }
+    return null;
+  }, sessionDate);
+  const secondMarked = Boolean(second && /success=true/.test(second.url));
+  record("singer", "S7b: a second bhajan is marked, to withdraw", secondMarked, second);
+  if (secondMarked) {
+    await page.goto(E.BASE + "/singer/hub", { waitUntil: "load" });
+    const handle = await page
+      .waitForFunction(
+        (title, sel) => [...document.querySelectorAll(sel + ' [data-action="withdraw-entry"]')].find((b) => b.getAttribute("data-title") === title && b.offsetParent !== null) || null,
+        { timeout: 15000 },
+        second.title,
+        tid("hub-entry-actions")
+      )
+      .catch(() => null);
+    const button = handle ? handle.asElement() : null;
+    let gone = false;
+    let asked = false;
+    if (button) {
+      await button.evaluate((b) => b.scrollIntoView({ block: "center" }));
+      await button.tap();
+      const yes = await page.waitForSelector(".sd-dialog[open] .sd-btn--danger", { visible: true, timeout: 5000 }).catch(() => null);
+      asked = Boolean(yes);
+      if (yes) await yes.click();
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline && !gone) {
+        await sleep(500);
+        const plan = await api(page, "/plan/" + sessionDate).catch(() => null);
+        const rows = plan && Array.isArray(plan.json) ? plan.json : [];
+        gone = !rows.some((r) => r.title === second.title);
+      }
+    }
+    const after = await api(page, "/plan/" + sessionDate).catch(() => null);
+    const firstStays = !marked || (Array.isArray(after && after.json) && after.json.some((r) => r.title === marked.title));
+    record("singer", "S7b: My Hub's Withdraw asks first, then takes the bhajan off the plan; the other stays", Boolean(button) && asked && gone && firstStays, {
+      button: Boolean(button),
+      asked,
+      gone,
+      firstStays
+    });
+  }
+
   const ics = await api(page, "/plan-view/session.ics?date=" + sessionDate);
   record("singer", "ICS export", ics.status === 200 && /BEGIN:VCALENDAR/.test(ics.text || ""), { status: ics.status });
   const pdf = await page.evaluate(async (d) => {

@@ -22,6 +22,7 @@ const {
   DEITY_ALIASES,
   DEITY_TITLE_MATCHERS
 } = require("../config/constants");
+const { restedAmong } = require("../services/restedBhajans");
 
 exports.getMasterBhajans = async (req, res) => {
   try {
@@ -47,7 +48,15 @@ exports.getMasterBhajans = async (req, res) => {
       return hasDeity || Boolean(titleMatcher && titleMatcher.test(bhajan.title));
     });
 
-    res.json(relevantBhajans);
+    // The ones not sung here for a while carry the last day they were (release plan S7b: Mark offers them after the
+    // singer's own). Copies: the catalogue's rows are shared.
+    let rested = {};
+    try {
+      rested = await restedAmong(relevantBhajans);
+    } catch (err) {
+      console.error(`[Req ${req.id || ""}] Could not work out the rested bhajans:`, err && err.message);
+    }
+    res.json(relevantBhajans.map((row) => (rested[row.id] ? { ...row, rested: rested[row.id] } : row)));
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to get master bhajans:`, error);
     res.status(500).json({ error: i18n.say(req, "srv.api.bhajansFailed") });

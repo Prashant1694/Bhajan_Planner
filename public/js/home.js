@@ -66,6 +66,8 @@
     home.setAttribute("data-initialized", "true");
 
     initCountdown(home);
+    // Withdrawing the singer's own bhajan (public/js/my-entry.js, release plan S7b).
+    if (window.BPMyEntry) window.BPMyEntry.bind(home);
 
     const installRow = home.querySelector('[data-role="install-row"]');
     const installed = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;

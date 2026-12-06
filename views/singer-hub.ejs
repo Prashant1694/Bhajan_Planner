@@ -14,6 +14,8 @@
   const female = /^f/i.test(String(singer.gender || ""));
   const me = String(singer.name || "").trim().toLowerCase();
   const isLead = (s) => String(s.singer_name || "").trim().toLowerCase() === me;
+  // Theirs to withdraw or change while marking is open (release plan S7b).
+  const changeable = new Set((locals.changeable || []).map(Number));
   const keyOf = (pitch) => {
     const p = String(pitch == null ? "" : pitch).trim();
     if (!p || p === "-") return "";
@@ -98,6 +100,12 @@
           </a>
           <% if (keyOf(s.scale)) { %><span class="sd-row__trail"><span class="sd-key sd-key--soft"><%= keyOf(s.scale) %></span></span><% } %>
         </div>
+        <% if (changeable.has(Number(s.id))) { %>
+        <div class="sd-home__actions" data-testid="hub-entry-actions">
+          <a class="sd-btn sd-btn--sm" href="/submit-form?session_date=<%= s.session_date %>&amp;replace=<%= s.id %>"><%- icon("edit", { size: 16 }) %><%= t("mine.change") %></a>
+          <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="withdraw-entry" data-id="<%= s.id %>" data-title="<%= s.title %>"><%- icon("x", { size: 16 }) %><%= t("mine.withdraw") %></button>
+        </div>
+        <% } %>
       </li>
       <% }) %>
     </ul>
@@ -354,7 +362,8 @@
   </dialog>
   <% } %>
 </div>
-<script src="/js/hub.js?v=3"></script>
+<script src="/js/my-entry.js?v=1"></script>
+<script src="/js/hub.js?v=4"></script>
 
 <% if (!locals.isShellFragment) { %>
 <link rel="stylesheet" href="/css/session-audio.css?v=6.6">

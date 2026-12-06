@@ -91,6 +91,11 @@ module.exports = {
   "home-mark": "views/dashboard.ejs",
   "home-pill": "views/dashboard.ejs",
   "home-tanpura": "views/dashboard.ejs",
+  // The singer's own bhajan: withdraw or change it while marking is open (release plan S7b).
+  "home-offer-actions": "views/dashboard.ejs",
+  "home-countdown-closes": "views/dashboard.ejs",
+  "hub-entry-actions": "views/singer-hub.ejs",
+  "mark-replacing": "views/submit-form.ejs",
   // The Live Plan (redesign R2.4).
   "plan-live": "views/plan-view.ejs",
   // Offline (release plan S5): the line on a page opened from the phone.

@@ -15,7 +15,8 @@ const {
   normalizeName,
   asciiDigits,
   getWesternScale,
-  getDeityIcon
+  getDeityIcon,
+  invalidateMissingCount
 } = require("../services/helpers");
 const { DEITY_ALIASES, DEITY_TITLE_MATCHERS } = require("../config/constants");
 const { escapeHtml } = require("../services/securityHelpers");
@@ -42,6 +43,7 @@ const {
 const { isValidCalendarDate } = require("../services/validators");
 const { generateSessionPlanPdf } = require("../services/sessionPdfService");
 const { serverFailed } = require("../services/errorResponse");
+const { mayChange, tellPartnerWithdrawn } = require("../services/myEntries");
 
 function parseValidSessionDate(raw) {
   const s = typeof raw === "string" ? raw.trim() : "";
@@ -260,12 +262,22 @@ exports.showSubmitForm = async (req, res) => {
 
     const rules = sessionRules.length > 0 ? sessionRules : defaultRules;
 
+    // Changing one of the singer's own bhajans for another (release plan S7b): ?replace=<id>, theirs, in this session,
+    // marking open and the session not locked. The page shows the session as if it were gone already, so its place
+    // (and its deity's) is open; the bhajan marked takes its place in one step (submitForm, replace_entry_id).
+    let replacing = null;
+    if (!isAdmin && /^\d{1,10}$/.test(String(req.query.replace || ""))) {
+      const old = results.find((r) => Number(r.id) === Number(req.query.replace));
+      if (old && (await mayChange(old, req.session.singer, { locked: isManuallyLocked })).ok) replacing = { id: old.id, title: old.title };
+    }
+    const entries = replacing ? results.filter((r) => Number(r.id) !== Number(replacing.id)) : results;
+
     const { deityStatus, mandatoryFilled, totalMandatory, optionalFilled, totalOptional } =
-      buildDeityStatus(rules, results);
+      buildDeityStatus(rules, entries);
 
     const deityCards = buildDeityCardsData(deityStatus);
 
-    const sortedSubmissions = results.sort(
+    const sortedSubmissions = [...entries].sort(
       (a, b) => new Date(a.created_at) - new Date(b.created_at)
     );
 
@@ -291,8 +303,9 @@ exports.showSubmitForm = async (req, res) => {
       page: "submit-form",
       pageCSS: null,
       sessionInfo,
-      lineup: [...results].sort(compareLineup),
+      lineup: [...entries].sort(compareLineup),
       sessionDate,
+      replacing,
       mandatoryFilled,
       totalMandatory,
       optionalFilled,
@@ -327,7 +340,8 @@ exports.submitForm = async (req, res) => {
       raga,
       level,
       language,
-      master_bhajan_id
+      master_bhajan_id,
+      replace_entry_id
     } = req.body;
     // A pitch typed with Hindi or Gujarati digits is the same pitch (release plan S2.9).
     const scale = typeof typedScale === "string" ? asciiDigits(typedScale) : typedScale;
@@ -491,6 +505,10 @@ exports.submitForm = async (req, res) => {
       : null;
     const savedPartnerName = rosterPartner ? rosterPartner.name : typedPartner || null;
 
+    // The singer's own bhajan this one replaces (release plan S7b): from Mark's ?replace=<id>.
+    const replaceId = !isAdmin && /^\d{1,10}$/.test(String(replace_entry_id || "")) ? Number(replace_entry_id) : 0;
+    let replaced = null;
+
     let newSubmission = null;
     await sequelize.transaction(async (t) => {
       const txMeta = await SessionMeta.findByPk(session_date, { transaction: t });
@@ -500,10 +518,25 @@ exports.submitForm = async (req, res) => {
         throw err;
       }
 
-      const allSubmissions = await BhajanSubmission.findAll({
+      let allSubmissions = await BhajanSubmission.findAll({
         where: { session_date },
         transaction: t
       });
+
+      // Still theirs, in this session, and still theirs to change: else nothing is marked (the page said it would
+      // take the old one's place). Taken off first, so its place and its deity's count are open for the new one.
+      if (replaceId) {
+        const old = allSubmissions.find((s) => Number(s.id) === replaceId);
+        const may = old ? await mayChange(old, req.session.singer, { locked: Boolean(txMeta && txMeta.is_locked) }) : { ok: false, reason: "gone" };
+        if (!may.ok) {
+          const err = new Error("REPLACE_REFUSED");
+          err.reason = may.reason;
+          throw err;
+        }
+        replaced = old.get({ plain: true });
+        await old.destroy({ transaction: t });
+        allSubmissions = allSubmissions.filter((s) => Number(s.id) !== replaceId);
+      }
 
       const duplicateBhajan = allSubmissions.find(
         (submission) => normalizeBhajanTitle(submission.title) === normalizeBhajanTitle(title)
@@ -583,6 +616,12 @@ exports.submitForm = async (req, res) => {
       invalidateSingerCache();
     }
 
+    // The partner of the bhajan it replaced is told, unless they sing this one too (release plan S7b).
+    if (replaced) {
+      invalidateMissingCount();
+      await tellPartnerWithdrawn(replaced, effectiveSingerName, { stillPartner: savedPartnerName });
+    }
+
     // Partner notification using cached singers catalog (zero extra DB table scan)
     if (partner_name && partner_name.trim() && newSubmission) {
       try {
@@ -647,6 +686,15 @@ exports.submitForm = async (req, res) => {
           time: tr.date(new Date(error.lastEntry.created_at), "time")
         },
         backHref: backUrl,
+        variant: "danger"
+      });
+    }
+    if (error.message === "REPLACE_REFUSED") {
+      return renderStatusPage(res, 409, {
+        key: "replace",
+        textKey: { notYours: "srv.mine.notYours", closed: "srv.mine.closed", locked: "srv.mine.locked" }[error.reason],
+        backHref: backUrl,
+        backKey: "srv.mark.backToForm",
         variant: "danger"
       });
     }

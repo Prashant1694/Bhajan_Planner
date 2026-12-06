@@ -486,6 +486,7 @@
     schedule_published: "plan",
     session_audio_published: "headphones",
     partner_bhajan: "users",
+    partner_withdrew: "users",
     bulletin_published: "megaphone",
     custom: "megaphone"
   };

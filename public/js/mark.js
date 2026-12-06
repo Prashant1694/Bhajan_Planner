@@ -496,6 +496,11 @@
       titleInput?.setAttribute("aria-expanded", "false");
     };
 
+    // The list's order: the singer's own bhajans, then (with nothing typed) the ones not sung here for a while, the
+    // longest-rested first (release plan S7b: the server marks them `rested`, the last day sung), then the rest.
+    const rank = (bhajan, search) => (yours.has(Number(bhajan.id)) ? 0 : !search && bhajan.rested ? 1 : 2);
+    const lastSung = (day) => t("js.mark.lastSung", { date: window.BPI18n ? window.BPI18n.date(String(day), "full") : String(day) });
+
     const renderBhajanSuggestions = () => {
       if (!suggestions || !titleInput || !selectedDeity) return;
       const search = normalizeForSearch(titleInput.value.trim());
@@ -508,13 +513,14 @@
           const normRaag = normalizeForSearch(bhajan.raga);
           return normTitle.includes(search) || normRaag.includes(search) || (tokens.length > 1 && tokens.every((tok) => normTitle.includes(tok)));
         })
-        .sort((a, b) => Number(yours.has(Number(b.id))) - Number(yours.has(Number(a.id))))
+        .sort((a, b) => rank(a, search) - rank(b, search) || (rank(a, search) === 1 ? String(a.rested).localeCompare(String(b.rested)) : 0))
         .slice(0, LIST_SHOWN);
       suggestions.textContent = "";
       activeSuggestionIndex = -1;
       let lastGroup = null;
       matches.forEach((bhajan, index) => {
-        const group = yours.has(Number(bhajan.id)) ? t("js.mark.yours") : t("js.mark.allOf", { deity: deityName(selectedDeity) });
+        const place = rank(bhajan, search);
+        const group = place === 0 ? t("js.mark.yours") : place === 1 ? t("js.mark.rested") : t("js.mark.allOf", { deity: deityName(selectedDeity) });
         if (group !== lastGroup) {
           const head = document.createElement("p");
           head.className = "sd-mark__options-head";
@@ -539,7 +545,8 @@
         const metaText = [
           bhajan.raga && bhajan.raga !== "#N/A" ? t("common.raagOf", { raag: term("raag", bhajan.raga) }) : "",
           bhajan.tempo ? term("speed", bhajan.tempo) : "",
-          own ? t("js.mark.yourPitch", { scale: own }) : shruti && shruti !== "#N/A" ? shruti : ""
+          own ? t("js.mark.yourPitch", { scale: own }) : shruti && shruti !== "#N/A" ? shruti : "",
+          bhajan.rested ? lastSung(bhajan.rested) : ""
         ]
           .filter(Boolean)
           .join(" · ");

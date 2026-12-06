@@ -238,6 +238,8 @@
           : null;
     if (!root || root.getAttribute("data-ready") === "1") return;
     root.setAttribute("data-ready", "1");
+    // Withdrawing the singer's own bhajan (public/js/my-entry.js, release plan S7b).
+    if (window.BPMyEntry) window.BPMyEntry.bind(root);
 
     root.addEventListener("click", (e) => {
       const el = e.target.closest("[data-action]");

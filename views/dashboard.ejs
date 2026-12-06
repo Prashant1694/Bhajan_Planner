@@ -64,8 +64,12 @@
           <span class="sd-status <%= STATE[s.state].chip %>"><% if (STATE[s.state].dot) { %><span class="sd-live-dot"></span><% } %><% if (STATE[s.state].icon) { %><%- icon(STATE[s.state].icon, { size: 14 }) %><% } %><%= STATE[s.state].text %></span>
         </div>
 
-        <% if (s.times.startsAt && s.state !== "live") { %>
-        <div class="sd-countdown" role="timer" aria-live="off" aria-label="<%= s.startTime ? t('home.countdown.startsAt', { date: s.longDate, time: s.startTime }) : t('home.countdown.starts', { date: s.longDate }) %>" data-countdown="<%= s.times.startsAt.toISOString() %>">
+        <%# For a singer signed in who has marked nothing while marking is open, the count is to when marking closes
+            (release plan S7b); for everyone else, to when the session starts. %>
+        <% const toClose = s.state === "open" && !offer && Boolean(locals.currentSinger); const countTo = toClose ? s.times.closesAt : s.times.startsAt; %>
+        <% if (countTo && s.state !== "live") { %>
+        <% if (toClose) { %><p class="sd-label" data-testid="home-countdown-closes"><%= t('home.countdown.closes') %></p><% } %>
+        <div class="sd-countdown" role="timer" aria-live="off" aria-label="<%= toClose ? t('home.countdown.closesAt', { day: s.closesDay }) : s.startTime ? t('home.countdown.startsAt', { date: s.longDate, time: s.startTime }) : t('home.countdown.starts', { date: s.longDate }) %>" data-countdown="<%= countTo.toISOString() %>">
           <% UNITS.forEach(function (u) { %>
           <span class="sd-countdown__part" aria-hidden="true"><span class="sd-countdown__value" data-unit="<%= u[0] %>">00</span><span class="sd-countdown__unit"><%= u[1] %></span></span>
           <% }); %>
@@ -88,6 +92,16 @@
           </div>
           <span class="sd-done"><%- icon("check", { size: 18, label: t("home.offer.marked") }) %></span>
         </div>
+        <%# Its page (the words, the Sing view, the tanpura); changing or withdrawing it while marking is open (S7b). %>
+        <% if (offer.masterId || offer.canChange) { %>
+        <div class="sd-home__actions" data-testid="home-offer-actions">
+          <% if (offer.masterId) { %><a class="sd-btn sd-btn--sm" href="/bhajan/<%= offer.masterId %>"><%- icon("tanpura", { size: 16 }) %><%= t('mine.practise') %></a><% } %>
+          <% if (offer.canChange) { %>
+          <a class="sd-btn sd-btn--sm" href="/submit-form?session_date=<%= s.date %>&amp;replace=<%= offer.id %>" data-testid="home-offer-change"><%- icon("edit", { size: 16 }) %><%= t('mine.change') %></a>
+          <button type="button" class="sd-btn sd-btn--sm sd-btn--ghost" data-action="withdraw-entry" data-id="<%= offer.id %>" data-title="<%= offer.title %>" data-testid="home-offer-withdraw"><%- icon("x", { size: 16 }) %><%= t('mine.withdraw') %></button>
+          <% } %>
+        </div>
+        <% } %>
         <% } %>
 
         <div class="sd-home__actions">
@@ -242,4 +256,5 @@
 </div>
 
 <%# Its countdown and install row: public/js/home.js (no inline script, redesign R6.1). %>
-<script src="/js/home.js?v=1"></script>
+<script src="/js/my-entry.js?v=1"></script>
+<script src="/js/home.js?v=2"></script>

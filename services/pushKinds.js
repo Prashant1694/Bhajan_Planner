@@ -17,6 +17,7 @@ const TYPE_KIND = {
   schedule_published: "lineup",
   sing_tonight: "mine",
   partner_bhajan: "mine",
+  partner_withdrew: "mine",
   entry_changed: "mine",
   entry_removed: "mine",
   live_stream: "live",

@@ -55,6 +55,9 @@
     <% } else { %>
     <p class="sd-meta"><%= info.startTime ? t("home.line.todayAt", { time: info.startTime }) + " " : "" %><%= t('home.line.open', { day: info.closesOn || t('mark.nightBefore') }) %></p>
     <% } %>
+    <% if (locals.replacing) { %>
+    <p class="sd-mark__hint is-info" data-testid="mark-replacing"><%= t('mark.replacing', { title: replacing.title }) %></p>
+    <% } %>
     <ol class="sd-mark__stepbar" aria-hidden="true">
       <li class="is-on" data-stepbar="1"></li><li data-stepbar="2"></li><li data-stepbar="3"></li><li data-stepbar="4"></li>
     </ol>
@@ -95,6 +98,7 @@
   <form method="post" action="/submit-form" id="bhajanForm" class="sd-mark__form" novalidate>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
     <input type="hidden" name="admin" value="<%= isAdminBool %>" />
+    <% if (locals.replacing) { %><input type="hidden" name="replace_entry_id" value="<%= replacing.id %>" /><% } %>
 
     <!-- 1 · The deity -->
     <section class="sd-mark__step" data-mark-step="1" aria-labelledby="markStep1">
@@ -327,4 +331,4 @@
   <%- include('partials/tanpura-widget') %>
   <script src="/js/tanpura.js?v=6.12"></script>
 <% } %>
-<script src="/js/mark.js?v=7"></script>
+<script src="/js/mark.js?v=8"></script>

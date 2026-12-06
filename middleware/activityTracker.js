@@ -62,6 +62,13 @@ function getActionDetails(req, section, username) {
         details: `${username} submitted "${bhajan}"${deity}`
       };
     }
+    if (path.startsWith("/api/my-bhajans/") && path.endsWith("/withdraw")) {
+      const bhajan = String(body.title || "Bhajan").slice(0, 200);
+      return {
+        action: "WITHDRAW_BHAJAN",
+        details: `${username} withdrew "${bhajan}"`
+      };
+    }
     if (path.includes("/api/singer/login") || path.includes("/login")) {
       return {
         action: "USER_LOGIN",

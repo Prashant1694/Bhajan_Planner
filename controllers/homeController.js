@@ -11,6 +11,7 @@ const {
 } = require("../services/helpers");
 const { sessionTimes, addDays } = require("../services/sessionTimes");
 const { sortLineup } = require("../services/lineup");
+const { mayChange } = require("../services/myEntries");
 const i18n = require("../services/i18n");
 const { Sequelize } = require("sequelize");
 
@@ -163,7 +164,12 @@ exports.home = async (req, res) => {
       if (at >= 0) {
         const r = rows[at];
         const lead = sameName(r.singer_name, singer.name);
+        // The singer who marked it may withdraw it or change it while marking is open (release plan S7b).
+        const may = lead ? await mayChange(r, singer, { now, locked: primary.isLocked }) : { ok: false };
         yourOffering = {
+          id: r.id,
+          masterId: Number(r.master_id) > 0 ? Number(r.master_id) : null,
+          canChange: may.ok,
           slot: at + 1,
           ordinal: tr.ordinal(at + 1),
           of: rows.length,

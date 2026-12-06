@@ -57,6 +57,13 @@ function stepOf(log, tr = english()) {
       if (title && title !== "Bhajan") text = deity ? tr.t("activity.markedFor", { title, deity: tr.deity(deity) }) : tr.t("activity.marked", { title });
       return { icon: "mic", tone: "sai", text };
     }
+    case "WITHDRAW_BHAJAN": {
+      // `<name> withdrew "<title>"` (release plan S7b)
+      const open = details.indexOf('withdrew "');
+      const close = details.lastIndexOf('"');
+      const title = open !== -1 && close > open + 10 ? details.slice(open + 10, close) : "";
+      return { icon: "x", tone: "other", text: title && title !== "Bhajan" ? tr.t("activity.withdrew", { title }) : tr.t("activity.withdrewOne") };
+    }
     case "USER_LOGIN":
       return { icon: "user", tone: "shiva", text: tr.t("activity.signedIn") };
     case "USER_LOGOUT":

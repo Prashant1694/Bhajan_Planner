@@ -10,6 +10,7 @@ const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const { NINETY_DAYS_MS, resolveSingerForAdmin } = require("../middleware/singerAuth");
 const { getLocalDateStr, cleanScale } = require("../services/helpers");
+const { changeableIds } = require("../services/myEntries");
 const { safeRedirect, DUMMY_BCRYPT_HASH } = require("../services/securityHelpers");
 const { isValidCalendarDate } = require("../services/validators");
 const { recordAudit } = require("../services/auditLog");
@@ -481,6 +482,8 @@ exports.showHubPage = async (req, res) => {
     } catch (_) {}
 
     const showWelcome = req.query.welcome === "true";
+    // The bhajans the singer may still withdraw or change (release plan S7b): theirs, marking open, not locked.
+    const changeable = [...(await changeableIds(upcomingSubmissions, singer))];
 
     res.render("singer-hub", {
       pageTitle: `${singer.name} | ${(res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE)).t("common.tab.hub")}`,
@@ -488,6 +491,7 @@ exports.showHubPage = async (req, res) => {
       isAdmin,
       allSingers,
       upcomingSubmissions,
+      changeable,
       pastSubmissions,
       pastHistory: pastSubmissions,
       songbook: myBookmarks,
