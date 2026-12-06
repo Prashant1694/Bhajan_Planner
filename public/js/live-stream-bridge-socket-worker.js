@@ -1,7 +1,7 @@
 /* Web Worker: the audio bridge's live-input socket, off the page's main thread.
  *
  * In bridge mode the interface audio used to arrive on the studio page's main thread, which copied every
- * packet into the input worklet. Any long task there (a DAW render or preview, loading a session, a
+ * packet into the input worklet. Any long task there (decoding a long file, loading a session, a
  * background tab) starved the worklet and put gaps into the live stream and the monitor. This worker owns
  * that WebSocket instead: audio packets ("bpas") go straight to the input worklet through a MessagePort,
  * and everything else (text messages, multichannel taps) is passed on to the page.

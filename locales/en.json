@@ -501,6 +501,7 @@
   "js.live.singing": "Singing: {name}",
   "js.live.tapPlay": "Tap play to listen live",
   "js.live.volume": "Volume",
+  "js.live.waitingHall": "Waiting for the sound from the hall…",
   "js.mark.allOf": "All {deity} bhajans, A to Z",
   "js.mark.alreadyInLineup": "Someone already has this bhajan in this session. Choose another.",
   "js.mark.badgeRaag": "raag {raag}",

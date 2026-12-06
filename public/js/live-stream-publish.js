@@ -1139,11 +1139,15 @@
     if (el.next) el.next.disabled = !hasFile || !S.markers.length;
     if (el.suggest) el.suggest.disabled = !hasFile || S.decoding || !S.wave || S.uploading;
     if (el.clear) el.clear.disabled = !S.markers.length || S.uploading;
-    const live = window.LiveStudioBridge && typeof window.LiveStudioBridge.getLiveMarkersFor === "function"
-      ? window.LiveStudioBridge.getLiveMarkersFor(S.date)
-      : [];
+    const bridge = window.LiveStudioBridge;
+    const liveInfo = bridge && typeof bridge.getLiveMarkerInfo === "function"
+      ? bridge.getLiveMarkerInfo(S.date)
+      : { markers: bridge && typeof bridge.getLiveMarkersFor === "function" ? bridge.getLiveMarkersFor(S.date) : [], fromEarlierTake: false };
+    const live = liveInfo.markers;
     show(el.useLive, live.length > 0 && !S.uploading);
-    if (el.useLive) el.useLive.textContent = `Use the ${live.length} marker${live.length === 1 ? "" : "s"} taken live`;
+    if (el.useLive) {
+      el.useLive.textContent = `Use the ${live.length} marker${live.length === 1 ? "" : "s"} taken live${liveInfo.fromEarlierTake ? " (an earlier take)" : ""}`;
+    }
     const pub = (S.existing && S.existing.timestamps) || [];
     show(el.usePublished, pub.length > 0 && !S.uploading);
     if (el.usePublished) el.usePublished.textContent = `Use the ${pub.length} published marker${pub.length === 1 ? "" : "s"}`;

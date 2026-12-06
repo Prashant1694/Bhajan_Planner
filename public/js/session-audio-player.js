@@ -44,6 +44,19 @@
   var speedIndex = 0;
   var isDraggingScrubber = false;
   var escBound = false;
+  // The recordings the player knows, by their address: a page's own (registerSession) and the ones fetched when a
+  // play button of another session is pressed (release plan S4.5: the Archive and My Hub play recordings of many
+  // sessions, and the markers shown were those of whichever session a page had registered).
+  var knownSessions = {};
+
+  // Release plan S4.5: the phone's lock screen and a car's display show the bhajan being sung (from the recording's
+  // markers), and their previous / next buttons go to the bhajan before or after.
+  var ARTWORK = [
+    { src: "/images/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+    { src: "/images/icons/icon-512x512.png", sizes: "512x512", type: "image/png" }
+  ];
+  var mediaKey = "";
+  var positionShownAt = 0;
 
   // The app shell's now-playing bar follows this player (public/js/ui/now-playing.js).
   function emit() {
@@ -100,14 +113,19 @@
       audioElement.addEventListener("play", function () {
         updatePlayPauseIcon(true);
         document.body.classList.add("has-active-session-audio");
+        bindMediaSessionActions();
+        updateMediaSession(true);
+        setPlaybackState("playing");
         emit();
       });
       audioElement.addEventListener("pause", function () {
         updatePlayPauseIcon(false);
+        setPlaybackState("paused");
         emit();
       });
       audioElement.addEventListener("ended", function () {
         updatePlayPauseIcon(false);
+        setPlaybackState("paused");
         emit();
       });
       audioElement.addEventListener("loadedmetadata", function () {
@@ -118,6 +136,129 @@
       });
     }
     return audioElement;
+  }
+
+  // The bhajan playing at a time: the last marker that starts at or before it (-1 before the first).
+  function markerIndexAt(sec) {
+    var idx = -1;
+    for (var i = 0; i < currentTimestamps.length; i++) {
+      if (sec >= currentTimestamps[i].start_seconds) idx = i;
+      else break;
+    }
+    return idx;
+  }
+
+  function setPlaybackState(state) {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = state;
+    } catch (_) {}
+  }
+
+  function updateMediaSession(force) {
+    if (!("mediaSession" in navigator) || typeof window.MediaMetadata !== "function" || !audioElement || !audioElement.src) return;
+    var marker = currentTimestamps[markerIndexAt(audioElement.currentTime)] || null;
+    var session = currentSessionData || {};
+    var titleEl = document.getElementById("stickyAudioTitle");
+    var metaEl = document.getElementById("stickyAudioMeta");
+    var title = marker ? marker.bhajan_title : (titleEl && titleEl.textContent) || session.title || tr("common.player.session");
+    var artist = marker ? marker.singer_name || "" : (metaEl && metaEl.textContent) || "";
+    var album = session.session_date ? tr("js.audio.sessionOn", { date: dayWords(session.session_date) }) : tr("js.audio.whole");
+    var key = title + "|" + artist + "|" + album;
+    if (!force && key === mediaKey) return;
+    mediaKey = key;
+    try {
+      navigator.mediaSession.metadata = new window.MediaMetadata({ title: title, artist: artist, album: album, artwork: ARTWORK });
+    } catch (_) {}
+  }
+
+  // Where the recording is, for the lock screen's progress bar (a few times a minute is enough).
+  function updatePositionState(force) {
+    if (!("mediaSession" in navigator) || typeof navigator.mediaSession.setPositionState !== "function" || !audioElement) return;
+    var dur = audioElement.duration;
+    if (!isFinite(dur) || dur <= 0) return;
+    var now = Date.now();
+    if (!force && now - positionShownAt < 5000) return;
+    positionShownAt = now;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        playbackRate: audioElement.playbackRate || 1,
+        position: Math.min(dur, Math.max(0, audioElement.currentTime || 0))
+      });
+    } catch (_) {}
+  }
+
+  function setMediaAction(action, handler) {
+    try {
+      navigator.mediaSession.setActionHandler(action, handler);
+    } catch (_) {}
+  }
+
+  // The lock screen's buttons act on this player (the live player sets its own when it plays).
+  function bindMediaSessionActions() {
+    if (!("mediaSession" in navigator)) return;
+    setMediaAction("play", function () {
+      if (audioElement && audioElement.paused) PlayerController.togglePlay();
+    });
+    setMediaAction("pause", function () {
+      if (audioElement && !audioElement.paused) audioElement.pause();
+    });
+    setMediaAction("stop", function () {
+      if (audioElement && !audioElement.paused) audioElement.pause();
+    });
+    setMediaAction("seekbackward", function (details) {
+      PlayerController.skip(-((details && details.seekOffset) || 10));
+    });
+    setMediaAction("seekforward", function (details) {
+      PlayerController.skip((details && details.seekOffset) || 10);
+    });
+    setMediaAction("seekto", function (details) {
+      if (audioElement && details && isFinite(details.seekTime)) {
+        audioElement.currentTime = Math.max(0, details.seekTime);
+        updatePositionState(true);
+      }
+    });
+    var hasMarkers = currentTimestamps.length > 0;
+    setMediaAction("previoustrack", hasMarkers ? function () { PlayerController.previousBhajan(); } : null);
+    setMediaAction("nexttrack", hasMarkers ? function () { PlayerController.nextBhajan(); } : null);
+  }
+
+  function releaseMediaSession() {
+    if (!("mediaSession" in navigator)) return;
+    ["play", "pause", "stop", "seekbackward", "seekforward", "seekto", "previoustrack", "nexttrack"].forEach(function (a) {
+      setMediaAction(a, null);
+    });
+    try {
+      navigator.mediaSession.metadata = null;
+    } catch (_) {}
+    setPlaybackState("none");
+    mediaKey = "";
+  }
+
+  // The markers of a recording a page did not register: its session's published recording, when it is this one.
+  function fetchSessionMarkers(date, resolvedUrl) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) || typeof fetch !== "function") return;
+    fetch("/api/sessions/" + encodeURIComponent(date) + "/audio", { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (res) {
+        return res.ok ? res.json() : null;
+      })
+      .then(function (json) {
+        var audio = json && json.audio;
+        if (!audio || resolveUrl(audio.audio_url) !== resolvedUrl) return;
+        knownSessions[resolvedUrl] = audio;
+        if (audioElement && audioElement.src === resolvedUrl) {
+          applySessionMetadata(audio);
+          onTimeUpdate();
+          bindMediaSessionActions();
+          updateMediaSession(true);
+        }
+      })
+      .catch(function () {});
+  }
+
+  function speedLabel(rate) {
+    return rate + "×";
   }
 
   function ensurePlayerBarDom() {
@@ -170,7 +311,7 @@
       '    <select class="audio-markers-select" id="stickyMarkersSelect" style="display:none;" aria-hidden="true">',
       `      <option value="0">${attr("js.audio.jumpMore")}</option>`,
       "    </select>",
-      `    <button type="button" class="audio-speed-btn" id="stickySpeedBtn" data-sap="speed" title="${attr("js.audio.speed")}">1x</button>`,
+      `    <button type="button" class="audio-speed-btn" id="stickySpeedBtn" data-sap="speed" title="${attr("js.audio.speed")}" aria-label="${attr("js.audio.speed")}: 1×">1×</button>`,
       `    <button type="button" class="audio-close-bar-btn" title="${attr("js.audio.close")}" aria-label="${attr("js.audio.close")}">&times;</button>`,
       "  </div>",
       "</div>"
@@ -232,6 +373,8 @@
     if (slider && dur > 0) {
       slider.value = Math.floor(cur);
     }
+    updateMediaSession(false);
+    updatePositionState(false);
 
     if (currentTimestamps && currentTimestamps.length > 0) {
       var activeMarker = null;
@@ -429,6 +572,7 @@
 
   function applySessionMetadata(data) {
     currentSessionData = data;
+    if (data && data.audio_url && data.timestamps && data.timestamps.length) knownSessions[resolveUrl(data.audio_url)] = data;
     currentTimestamps = (data.timestamps || []).slice().sort(function (a, b) {
       return a.start_seconds - b.start_seconds;
     });
@@ -457,6 +601,7 @@
       if (!data || !data.audio_url) return;
       ensurePlayerBarDom();
       stagedSessionData = data;
+      knownSessions[resolveUrl(data.audio_url)] = data;
 
       var isCurrentlyPlaying = !!(audioElement && !audioElement.paused && audioElement.src);
       if (isCurrentlyPlaying) {
@@ -470,7 +615,7 @@
       return this.registerSession(data);
     },
 
-    playAt: function (seconds, optTitle, optSinger, optAudioUrl) {
+    playAt: function (seconds, optTitle, optSinger, optAudioUrl, optDate) {
       if (window.LiveStreamPlayer && typeof window.LiveStreamPlayer.stop === "function") {
         try { window.LiveStreamPlayer.stop(); } catch (_) {}
       }
@@ -480,12 +625,14 @@
       var targetUrl = optAudioUrl || (stagedSessionData && stagedSessionData.audio_url) || (currentSessionData && currentSessionData.audio_url) || "";
       var resolvedTarget = resolveUrl(targetUrl);
 
-      if (
-        stagedSessionData &&
-        resolveUrl(stagedSessionData.audio_url) === resolvedTarget &&
-        currentSessionData !== stagedSessionData
-      ) {
-        applySessionMetadata(stagedSessionData);
+      // The markers shown are this recording's: a page's own or one fetched before; another session's recording
+      // starts with none and gets its own when they come (S4.5).
+      var known = resolvedTarget ? knownSessions[resolvedTarget] : null;
+      if (known && currentSessionData !== known) {
+        applySessionMetadata(known);
+      } else if (!known && resolvedTarget && (!currentSessionData || resolveUrl(currentSessionData.audio_url) !== resolvedTarget)) {
+        applySessionMetadata({ audio_url: targetUrl, session_date: optDate || "", title: optTitle || "", timestamps: [] });
+        if (optDate) fetchSessionMarkers(optDate, resolvedTarget);
       }
 
       if (resolvedTarget && audio.src !== resolvedTarget) {
@@ -606,7 +753,31 @@
       audio.playbackRate = newSpeed;
 
       var btn = document.getElementById("stickySpeedBtn");
-      if (btn) btn.textContent = newSpeed + "x";
+      if (btn) {
+        btn.textContent = speedLabel(newSpeed);
+        btn.setAttribute("aria-label", tr("js.audio.speed") + ": " + speedLabel(newSpeed));
+      }
+      updatePositionState(true);
+    },
+
+    // The bhajan before: its start, or the start of the one playing when it began more than 3 seconds ago.
+    previousBhajan: function () {
+      if (!audioElement || !currentTimestamps.length) return;
+      var cur = audioElement.currentTime || 0;
+      var idx = markerIndexAt(cur);
+      var target = idx >= 0 && cur - currentTimestamps[idx].start_seconds > 3 ? idx : Math.max(0, idx - 1);
+      audioElement.currentTime = currentTimestamps[target].start_seconds;
+      onTimeUpdate();
+      updatePositionState(true);
+    },
+
+    nextBhajan: function () {
+      if (!audioElement || !currentTimestamps.length) return;
+      var idx = markerIndexAt(audioElement.currentTime || 0);
+      if (idx + 1 >= currentTimestamps.length) return;
+      audioElement.currentTime = currentTimestamps[idx + 1].start_seconds;
+      onTimeUpdate();
+      updatePositionState(true);
     },
 
     onMarkerSelect: function (secStr) {
@@ -719,6 +890,7 @@
           audioElement.load();
         } catch (_) {}
       }
+      releaseMediaSession();
       if (window.haptics && typeof window.haptics.light === "function") {
         try { window.haptics.light(); } catch (_) {}
       }
@@ -751,6 +923,9 @@
     var title = btn.getAttribute("data-title") || "";
     var singer = btn.getAttribute("data-singer") || "";
     var url = btn.getAttribute("data-url") || "";
-    PlayerController.playAt(start, title, singer, url);
+    // The session's date: on the button, or on the archive's card around it.
+    var dated = btn.getAttribute("data-date") ? btn : btn.closest ? btn.closest("[data-date]") : null;
+    var date = dated ? dated.getAttribute("data-date") || "" : "";
+    PlayerController.playAt(start, title, singer, url, date);
   };
 })(window);

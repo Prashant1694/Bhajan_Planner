@@ -3,7 +3,16 @@ const { WebSocketServer } = require("ws");
 const LiveStream = require("../models/LiveStream");
 
 const ALLOWED_BITRATES = new Set([128, 192, 256, 320]);
-const MAX_BURST_BYTES = 160 * 1024; // ~4 seconds at 320 kbps
+// 128 kbps unless the studio asks for more (release plan S4.7): listeners are mostly on phones and mobile data, where
+// 320 kbps stalled; for a voice and harmonium 128 kbps stereo MP3 is clear.
+const DEFAULT_BITRATE = 128;
+const MAX_BURST_BYTES = 160 * 1024; // what is kept for a player continuing after its answer ended
+// A new listener starts with the last few seconds, by time and not by bytes (release plan S4.7: 160 KB was 4 s at
+// 320 kbps but 10 s at 128 kbps, ten seconds behind the hall).
+const BURST_SECONDS = 4;
+// The hall's audio stopped coming this long ago: a new listener gets no burst, which would be old audio played as
+// if it were live (release plan S4.1).
+const STALE_BURST_MS = 3000;
 const MAX_LISTENER_QUEUE_BYTES = 192 * 1024;
 // Listener limits (audit P3.4). A listener whose connection cannot take the stream is skipped while more
 // than MAX_LISTENER_QUEUE_BYTES wait for it, and dropped after SLOW_LISTENER_MS of that (it was skipped
@@ -228,7 +237,7 @@ const state = {
   streamId: null,
   title: "Live Bhajan Session",
   sessionDate: null,
-  bitrateKbps: 320,
+  bitrateKbps: 128,
   accessMode: "public",
   startedAt: null,
   startedByName: null,
@@ -371,7 +380,9 @@ function findMpegSyncOffset(buf) {
 function getSyncedBurstBuffer() {
   if (burstChunks.length === 0) return null;
   if (cachedSyncedBurst) return cachedSyncedBurst;
-  const combined = Buffer.concat(burstChunks);
+  const all = Buffer.concat(burstChunks);
+  const wanted = Math.round(((state.bitrateKbps || 128) * 1000 * BURST_SECONDS) / 8);
+  const combined = all.length > wanted ? all.subarray(all.length - wanted) : all;
   const syncOffset = findMpegSyncOffset(combined);
   if (syncOffset < 0) return null;
   cachedSyncedBurst = syncOffset === 0 ? combined : combined.subarray(syncOffset);
@@ -466,6 +477,28 @@ function broadcastSseEvent(eventName = "status") {
   }
 }
 
+// Something to do once the hall's audio is flowing in this stream (release plan S4.3: "Live now" went out when Go
+// Live was pressed, before any sound, and listeners who tapped it heard nothing).
+const AUDIO_FLOWING_SECONDS = 2;
+let onAudioFlowing = null; // { generation, fn }
+
+function whenAudioFlows(fn) {
+  onAudioFlowing = typeof fn === "function" ? { generation: state.generation, fn } : null;
+}
+
+function runWhenAudioFlows() {
+  if (!onAudioFlowing) return;
+  if (state.bytesReceived < ((state.bitrateKbps || DEFAULT_BITRATE) * 1000 * AUDIO_FLOWING_SECONDS) / 8) return;
+  const waiting = onAudioFlowing;
+  onAudioFlowing = null;
+  if (waiting.generation !== state.generation) return;
+  setImmediate(() => {
+    Promise.resolve()
+      .then(waiting.fn)
+      .catch((err) => console.warn("[LiveStream] After the audio began:", err && err.message));
+  });
+}
+
 function broadcastAudioChunk(chunk) {
   if (!state.isLive || !chunk || chunk.length === 0) return;
   const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -475,6 +508,7 @@ function broadcastAudioChunk(chunk) {
   state.bytesReceived += buf.length;
   const now = Date.now();
   state.lastChunkAt = now;
+  runWhenAudioFlows();
   if (state.sourceStalled) {
     state.sourceStalled = false;
     broadcastSseEvent("status");
@@ -545,7 +579,8 @@ function addAudioListener(req, res, options = {}) {
   const cursor = lid ? resumeCursors.get(lid) : null;
   if (cursor) resumeCursors.delete(lid);
   const continued = cursor ? burstFrom(cursor.offset) : null;
-  const initialBurst = continued || getSyncedBurstBuffer();
+  const stale = state.sourceStalled || !state.lastChunkAt || Date.now() - state.lastChunkAt > STALE_BURST_MS;
+  const initialBurst = continued || (stale ? null : getSyncedBurstBuffer());
   if (initialBurst && initialBurst.length > 0 && !res.writableEnded && !res.destroyed) {
     try {
       res.write(initialBurst);
@@ -620,7 +655,7 @@ function startStream(options = {}) {
 async function startStreamNow({
   title,
   sessionDate = null,
-  bitrateKbps = 320,
+  bitrateKbps = DEFAULT_BITRATE,
   accessMode = "public",
   adminId = null,
   adminName = "Admin"
@@ -631,7 +666,7 @@ async function startStreamNow({
 
   clearGraceTimer();
   const parsedBitrate = Number(bitrateKbps);
-  const cleanBitrate = ALLOWED_BITRATES.has(parsedBitrate) ? parsedBitrate : 320;
+  const cleanBitrate = ALLOWED_BITRATES.has(parsedBitrate) ? parsedBitrate : DEFAULT_BITRATE;
   const cleanMode = accessMode === "singers_only" ? "singers_only" : "public";
   const cleanTitle = String(title || "Live Bhajan Session").trim().slice(0, 140) || "Live Bhajan Session";
   const cleanToken = crypto.randomBytes(32).toString("hex");
@@ -713,7 +748,7 @@ async function resumeStreamNow(resumeToken) {
   state.streamId = row.id;
   state.title = row.title;
   state.sessionDate = row.session_date || null;
-  state.bitrateKbps = ALLOWED_BITRATES.has(Number(row.bitrate_kbps)) ? Number(row.bitrate_kbps) : 320;
+  state.bitrateKbps = ALLOWED_BITRATES.has(Number(row.bitrate_kbps)) ? Number(row.bitrate_kbps) : DEFAULT_BITRATE;
   state.accessMode = row.access_mode === "singers_only" ? "singers_only" : "public";
   state.startedAt = row.started_at ? new Date(row.started_at).toISOString() : new Date().toISOString();
   state.startedByName = row.started_by_name || "Admin";
@@ -1118,6 +1153,7 @@ module.exports = {
   addAudioListener,
   addSseClient,
   broadcastAudioChunk,
+  whenAudioFlows,
   checkSourceStall,
   shutdownLiveStream,
   __setRelayTimingForTest,

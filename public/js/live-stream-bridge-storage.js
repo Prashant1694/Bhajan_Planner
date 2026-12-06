@@ -186,8 +186,7 @@
     }
 
     // A request that carries bytes: "BPFW" | u32 id | u32 header length | JSON header | bytes.
-    // File writes use it ({ path, offset }); so does audio for a hosted VST3 ({ op: "vst3-process", ... }),
-    // whose reply is the processed audio.
+    // File writes use it ({ path, offset }).
     function sendBinary(fields, bytes, op, ms) {
       const id = nextId++;
       const header = textEncoder.encode(JSON.stringify(fields));
@@ -205,10 +204,6 @@
       return sendBinary({ path, offset }, bytes, "write");
     }
 
-    function binaryRequest(fields, bytes, ms) {
-      return sendBinary(fields, bytes, String((fields && fields.op) || "binary"), ms);
-    }
-
     function close() {
       try {
         if (ws) ws.close();
@@ -219,7 +214,6 @@
       connect,
       request,
       writeBytes,
-      binaryRequest,
       close,
       onClose: (fn) => {
         closeListeners.add(fn);
@@ -532,7 +526,6 @@
     const transport = {
       request: (op, fields, ms) => (client ? client.request(op, fields, ms) : notConnected()),
       writeBytes: (path, offset, bytes) => (client ? client.writeBytes(path, offset, bytes) : notConnected()),
-      binaryRequest: (fields, bytes, ms) => (client ? client.binaryRequest(fields, bytes, ms) : notConnected())
     };
     const root = new BridgeDirectoryHandle(transport, [], ROOT_NAME);
     return {
@@ -562,7 +555,6 @@
       },
       rootHandle: () => root,
       request: transport.request,
-      binaryRequest: transport.binaryRequest,
       recordStart: (sessionDate, sessionUid) => transport.request("record-start", { sessionDate, sessionUid }, 15000),
       recordStop: () => transport.request("record-stop", {}, 60000),
       recordStatus: () => transport.request("record-status"),

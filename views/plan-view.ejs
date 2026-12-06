@@ -97,7 +97,7 @@
       <p class="sd-subheading"><%= recordingTitle %></p>
       <p class="sd-meta"><%= t("plan.audio.lead") %></p>
     </div>
-    <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" data-action="plan-play" data-start="0" data-title="<%= recordingTitle %>" data-singer="<%= locals.longDate || sessionDateHuman %>" data-url="<%= sessionAudio.audio_url %>"><%- icon("play", { size: 16 }) %><%= t("plan.audio.play") %></button>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" data-action="plan-play" data-date="<%= sessionDate %>" data-start="0" data-title="<%= recordingTitle %>" data-singer="<%= locals.longDate || sessionDateHuman %>" data-url="<%= sessionAudio.audio_url %>"><%- icon("play", { size: 16 }) %><%= t("plan.audio.play") %></button>
   </section>
   <% } %>
 
@@ -123,7 +123,7 @@
           <span class="sd-plan__extras">
             <% if (e.raga) { %><span class="sd-caption"><%= t("common.raagOf", { raag: i18n.raag(e.raga) }) %></span><% } %>
             <% if (e.sheetFilename) { %><a class="sd-plan__extra" href="/sheets/<%= encodeURIComponent(e.sheetFilename) %>" target="_blank" rel="noopener noreferrer"><%- icon("file", { size: 14 }) %><%= t("plan.sheet") %></a><% } %>
-            <% if (e.audioTimestamp && hasAudio) { %><button type="button" class="sd-plan__extra" data-action="plan-play" data-start="<%= e.audioTimestamp.start_seconds %>" data-title="<%= e.title %>" data-singer="<%= e.singerName %>" data-url="<%= sessionAudio.audio_url %>"><%- icon("play", { size: 14 }) %><%= t("plan.playFrom", { time: e.audioTimeFormatted }) %></button><% } %>
+            <% if (e.audioTimestamp && hasAudio) { %><button type="button" class="sd-plan__extra" data-action="plan-play" data-date="<%= sessionDate %>" data-start="<%= e.audioTimestamp.start_seconds %>" data-title="<%= e.title %>" data-singer="<%= e.singerName %>" data-url="<%= sessionAudio.audio_url %>"><%- icon("play", { size: 14 }) %><%= t("plan.playFrom", { time: e.audioTimeFormatted }) %></button><% } %>
           </span>
           <% } %>
         </div>
@@ -181,7 +181,7 @@
 </div>
 
 <% if (!isFragment) { %>
-  <script src="/js/session-audio-player.js?v=6.9"></script>
+  <script src="/js/session-audio-player.js?v=7.0"></script>
 <% } %>
 
 <%# The page's behaviour: public/js/plan-view.js (no inline script, redesign R6.1). %>

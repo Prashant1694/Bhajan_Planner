@@ -554,7 +554,8 @@ async function publishSessionAudio(input, ctx) {
           body: tr.t("srv.push.audio.bodyTitled", { date: tr.lang === "en" ? cleanDate : notificationTexts.fullDateOf(tr, cleanDate), title: cleanTitle })
         })),
         link: `/plan-view?session_date=${cleanDate}`,
-        eventKey: `session_audio_${cleanDate}_${Date.now()}`,
+        // One announcement per session's recording, from here or the session console (release plan S4.4).
+        eventKey: `session_audio:${cleanDate}`,
         metadata: { session_date: cleanDate, audio_id: audio.id, title: audio.title }
       });
       pushSummary = pushRes.pushSummary || null;

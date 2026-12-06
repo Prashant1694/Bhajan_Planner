@@ -576,6 +576,11 @@
     try {
       if (window.BhajanTanpura && window.BhajanTanpura.getState().isPlaying) return true;
     } catch (_) {}
+    // A session's recording plays from an audio element outside the page, which the check below missed
+    // (release plan S4.9: an update reload stopped it mid-bhajan).
+    try {
+      if (window.SessionAudioPlayer && window.SessionAudioPlayer.getState().playing) return true;
+    } catch (_) {}
     return Array.from(document.querySelectorAll("audio, video")).some((m) => !m.paused && !m.ended);
   }
 

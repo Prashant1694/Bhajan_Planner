@@ -171,7 +171,7 @@
           <span class="sd-row__trail">
             <% if (keyOf(s.scale)) { %><span class="sd-key sd-key--soft"><%= keyOf(s.scale) %></span><% } %>
             <% if (audio) { const m = Math.floor(audio.start_seconds / 60); const sec = String(audio.start_seconds % 60).padStart(2, "0"); %>
-            <button type="button" class="sd-icon-btn" data-action="hub-play" data-start="<%= audio.start_seconds %>" data-title="<%= s.title %>" data-singer="<%= s.singer_name %>" data-url="<%= audio.sessionAudio.audio_url %>"><%- icon("play", { label: t("hub.history.play", { time: `${m}:${sec}` }) }) %></button>
+            <button type="button" class="sd-icon-btn" data-action="hub-play" data-date="<%= s.session_date %>" data-start="<%= audio.start_seconds %>" data-title="<%= s.title %>" data-singer="<%= s.singer_name %>" data-url="<%= audio.sessionAudio.audio_url %>"><%- icon("play", { label: t("hub.history.play", { time: `${m}:${sec}` }) }) %></button>
             <% } %>
           </span>
         </div>
@@ -358,5 +358,5 @@
 
 <% if (!locals.isShellFragment) { %>
 <link rel="stylesheet" href="/css/session-audio.css?v=6.6">
-<script src="/js/session-audio-player.js?v=6.9"></script>
+<script src="/js/session-audio-player.js?v=7.0"></script>
 <% } %>

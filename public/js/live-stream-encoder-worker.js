@@ -2,7 +2,6 @@
 importScripts("/js/vendor/lame.min.js");
 
 let mp3Encoder = null;
-let ackEncodes = false; // a streamed export asks for one "encoded" message per block, to pace itself
 
 self.onmessage = function (event) {
   const msg = event.data;
@@ -14,7 +13,6 @@ self.onmessage = function (event) {
     const kbps = Number(msg.kbps) || 320;
     const Mp3Encoder = (self.lamejs && self.lamejs.Mp3Encoder) || self.Mp3Encoder;
     mp3Encoder = new Mp3Encoder(channels, sampleRate, kbps);
-    ackEncodes = msg.ack === true;
     self.postMessage({ type: "ready", sampleRate, kbps });
     return;
   }
@@ -27,7 +25,6 @@ self.onmessage = function (event) {
       const copy = new Uint8Array(encoded);
       self.postMessage({ type: "chunk", buffer: copy.buffer }, [copy.buffer]);
     }
-    if (ackEncodes) self.postMessage({ type: "encoded" });
     return;
   }
 

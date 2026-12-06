@@ -103,6 +103,10 @@
   let activeConfig = normalizeStudioConfig(defaultConfig);
   let soloChannel = null; // null | "inst" | "vocal"
   let broadcastMuted = false;
+  // No sound on air for DEAD_AIR_MS (noteDeadAir; release plan S4.8).
+  const DEAD_AIR_MS = 10000;
+  let silentSince = 0;
+  let deadAir = false;
   let monitorEnabled = false;
   let monitorVolume = 0.8;
   let soundcheckSession = null;
@@ -1004,7 +1008,7 @@
     let worker = null;
     if (typeof Worker === "function" && typeof MessageChannel === "function" && window.localStorage.getItem("bpBridgeInputOnPage") !== "1") {
       try {
-        worker = new Worker("/js/live-stream-bridge-socket-worker.js?v=1.0");
+        worker = new Worker("/js/live-stream-bridge-socket-worker.js?v=1.1");
       } catch (_) {
         worker = null;
       }
@@ -2329,6 +2333,7 @@
       const rmsSt = Math.sqrt(0.5 * (masterTelem.rmsL * masterTelem.rmsL + masterTelem.rmsR * masterTelem.rmsR));
       const rmsDb = rmsSt > 0.00001 ? 20 * Math.log10(rmsSt) : -60;
       setText($("lsMasterRmsVal"), rmsDb <= -59.5 ? "-∞ dB" : `${rmsDb.toFixed(1)} dB`);
+      noteDeadAir(rmsDb);
       setText($("lsMasterLufsVal"), Number.isFinite(masterTelem.shortTermLufs) && masterTelem.shortTermLufs > -70
         ? `${masterTelem.shortTermLufs.toFixed(1)} LUFS`
         : "-∞ LUFS");
@@ -2374,9 +2379,6 @@
       updateGrBar(nodes.limiter, "lsLimiterGrBar", "lsLimiterGrVal");
     }
 
-    if ($("lsMasterGrVal") && $("lsLimiterGrVal")) {
-      setText($("lsMasterGrVal"), $("lsLimiterGrVal").textContent);
-    }
     drawEqAndSpectrum();
     if (activeProcTab === "vocal" && activeChSubTabs.vocal === "dyn") drawChannelProcCanvas();
     if (activeProcTab === "inst" && activeChSubTabs.inst === "dyn") drawChannelProcCanvas();
@@ -2974,6 +2976,7 @@
 
     if (orb) {
       orb.classList.toggle("is-live", isLive);
+      orb.classList.toggle("is-alarm", isLive && broadcastStatus !== "idle" && (broadcastMuted || deadAir));
       orb.classList.toggle("is-soundcheck", !isLive && Boolean(audioCtx));
     }
     const listenerChip = $("lsListenerChip");
@@ -2987,6 +2990,13 @@
         statusText.textContent = "Ending the broadcast…";
       } else if (isLive && broadcastStatus === "reconnecting") {
         statusText.textContent = "ON AIR · Reconnecting to the relay…";
+      } else if (isLive && broadcastStatus === "idle") {
+        // Live, but from another window or device (release plan S4.2): End Stream here ends it.
+        statusText.textContent = "ON AIR from another window or device";
+      } else if (isLive && broadcastMuted) {
+        statusText.textContent = "ON AIR · MUTED: listeners hear silence";
+      } else if (isLive && deadAir) {
+        statusText.textContent = "ON AIR · No sound for 10 seconds: check the mixer and the microphones";
       } else if (isLive) {
         statusText.textContent = "ON AIR · Streaming Live";
       } else if (audioCtx) {
@@ -3116,9 +3126,60 @@
     return h > 0 ? `${String(h).padStart(2, "0")}:${mm}:${ss}` : `${mm}:${ss}`;
   }
 
+  // The app's confirm sheet where the page has it (public/js/ui/ui.js), else the browser's.
+  async function studioAsk({ title, message, confirmText, destructive }) {
+    const ui = window.BPUI;
+    if (ui && typeof ui.confirm === "function") {
+      return ui.confirm({ title, message, confirmText, isDestructive: Boolean(destructive) });
+    }
+    return window.confirm(`${title}\n\n${message}`);
+  }
+
+  // Live from another window or device: Go Live here replaces that stream (the server ends it), so it asks first
+  // (release plan S4.2: it was replaced without a word).
+  async function okToReplaceElsewhere() {
+    if (!(streamState && streamState.isLive) || broadcastStatus !== "idle") return true;
+    return studioAsk({
+      title: "A stream is already live",
+      message: "It is live from another window or device. Go live here instead? That stream ends, and its listeners hear this one.",
+      confirmText: "Go live here"
+    });
+  }
+
+  // On air with no sound for 10 seconds (the mixer's fader down, a cable out): said in the status line, where the
+  // operator looks (release plan S4.8). Muting on purpose is not dead air.
+  function noteDeadAir(rmsDb) {
+    const now = Date.now();
+    // Only the window that is broadcasting: one showing another device's stream hears nothing of it.
+    const quiet = isLive && broadcastStatus !== "idle" && !broadcastMuted && rmsDb <= -50;
+    if (!quiet) silentSince = 0;
+    else if (!silentSince) silentSince = now;
+    const alarm = Boolean(silentSince) && now - silentSince >= DEAD_AIR_MS;
+    if (alarm !== deadAir) {
+      deadAir = alarm;
+      updateHeroStatusUi();
+    }
+  }
+
+  // The bhajan after the one singing now in the lineup (the first when none is): "Next bhajan" sets it live in one
+  // tap (release plan S4.8), instead of finding its row in the list mid-session.
+  function nextInLineup() {
+    if (!bhajansList || !bhajansList.length) return null;
+    const current = streamState && streamState.nowSinging ? Number(streamState.nowSinging.submissionId) : null;
+    const at = current ? bhajansList.findIndex((b) => Number(b.id) === current) : -1;
+    return at + 1 < bhajansList.length ? bhajansList[at + 1] : null;
+  }
+  function renderNextBhajanButton() {
+    const btn = $("lsNextBhajanBtn");
+    if (!btn) return;
+    const next = nextInLineup();
+    btn.disabled = !next;
+    setButtonLabel(btn, next ? `Next bhajan: ${next.title}` : "No bhajan after this one");
+  }
+
   async function goLive() {
     try {
-      showStudioMessage("Initializing 320 kbps audio capture & broadcast...", false);
+      showStudioMessage(`Starting the audio and the ${Number($("lsBitrateSelect")?.value || 128)} kbps broadcast…`, false);
       if (backupDownloadUrl) {
         URL.revokeObjectURL(backupDownloadUrl);
         backupDownloadUrl = null;
@@ -3130,7 +3191,7 @@
       await broadcast.start({
         title: ($("lsStreamTitle")?.value || "Live Bhajan Session").trim(),
         sessionDate: $("lsSessionDateInput")?.value || "",
-        bitrateKbps: Number($("lsBitrateSelect")?.value || 320),
+        bitrateKbps: Number($("lsBitrateSelect")?.value || 128),
         accessMode: $("lsAccessModeSelect")?.value || "public",
         notifyDevotees: Boolean($("lsNotifyDevoteesCheck")?.checked),
         sampleRate: (audioCtx && audioCtx.sampleRate) || 48000
@@ -3142,6 +3203,18 @@
   }
 
   async function stopBroadcast() {
+    // Asks first, and says what stops with it (release plan S4.2).
+    const recordingToo = Boolean(window.LiveStudioRecorder && window.LiveStudioRecorder.isRecording());
+    const elsewhere = broadcastStatus === "idle";
+    const ok = await studioAsk({
+      title: "End the live stream?",
+      message: elsewhere
+        ? "It is live from another window or device. Ending it here stops it for every listener."
+        : `Every listener's sound stops.${recordingToo ? " The recording running now is stopped and saved too." : ""}`,
+      confirmText: "End the stream",
+      destructive: true
+    });
+    if (!ok) return;
     const result = await broadcast.stop();
     if (result.alreadyStopped) {
       // A stream left running by a previous page load: the server still lists it as live.
@@ -3250,6 +3323,7 @@
       row.appendChild(btn);
       listEl.appendChild(row);
     });
+    renderNextBhajanButton();
   }
 
   function getTsStorageKey() {
@@ -3261,6 +3335,49 @@
     try {
       window.localStorage.setItem(getTsStorageKey(), JSON.stringify(capturedTimestamps));
     } catch (_) { }
+  }
+
+  // Release plan S4.6: each recording take keeps its own markers. A take's clock starts at 0 s, so the markers of a
+  // test take used to stay in the list among the real take's (and went into its marker file and to Publish). When a
+  // take starts, the markers so far are put aside as an earlier take of that date (the last five are kept on this
+  // laptop) and the new take starts with none.
+  const EARLIER_TAKES_KEPT = 5;
+  function readEarlierTakes(storageKey) {
+    try {
+      const list = JSON.parse(window.localStorage.getItem(`${storageKey}__takes`) || "[]");
+      return Array.isArray(list) ? list.filter((t) => t && Array.isArray(t.markers)) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function startMarkersForNewTake(takeUid) {
+    const key = getTsStorageKey();
+    if (capturedTimestamps.length) {
+      const earlier = readEarlierTakes(key);
+      earlier.push({ beforeTake: String(takeUid || ""), putAsideAt: new Date().toISOString(), markers: capturedTimestamps });
+      try {
+        window.localStorage.setItem(`${key}__takes`, JSON.stringify(earlier.slice(-EARLIER_TAKES_KEPT)));
+      } catch (_) { }
+    }
+    capturedTimestamps = [];
+    saveTimestampsToLocal();
+    renderTimestampsEditor();
+  }
+
+  // The markers Publish can start from on a date: the last take's; when the last take has none (a short test
+  // recorded after the session), the latest earlier take that has some.
+  function liveMarkerInfo(date) {
+    const key = `bp_studio_timestamps_${String(date || "").trim()}`;
+    let current = [];
+    try {
+      const list = JSON.parse(window.localStorage.getItem(key) || "[]");
+      if (Array.isArray(list)) current = list;
+    } catch (_) { }
+    if (current.length) return { markers: current, fromEarlierTake: false };
+    const earlier = readEarlierTakes(key).filter((t) => t.markers.length);
+    const last = earlier[earlier.length - 1];
+    return last ? { markers: last.markers, fromEarlierTake: true } : { markers: [], fromEarlierTake: false };
   }
 
   function loadTimestampsFromLocal() {
@@ -4313,6 +4430,7 @@
         this.classList.toggle("is-muted-active", broadcastMuted);
         this.textContent = broadcastMuted ? "Broadcast Muted (On-Air Silence)" : "Mute Broadcast";
         applyConfigToGraph();
+        updateHeroStatusUi();
       };
     }
 
@@ -4465,7 +4583,12 @@
       };
     }
 
-    if ($("lsGoLiveBtn")) $("lsGoLiveBtn").onclick = () => runStartAction("golive", "Starting the broadcast…", goLive);
+    if ($("lsGoLiveBtn")) {
+      $("lsGoLiveBtn").onclick = async () => {
+        if (!(await okToReplaceElsewhere())) return;
+        runStartAction("golive", "Starting the broadcast…", goLive);
+      };
+    }
     if ($("lsStopBtn")) $("lsStopBtn").onclick = stopBroadcast;
     if ($("lsClearNowSingingBtn")) $("lsClearNowSingingBtn").onclick = () => setNowSingingItem(null);
 
@@ -4602,7 +4725,7 @@
           sessionDate: d,
           bitDepth: Number($("lsDryBitDepthSelect")?.value || 24),
           // The live stream copy is the broadcast's MP3: its file name says its bitrate.
-          publishBitrateKbps: Number($("lsBitrateSelect")?.value || 320),
+          publishBitrateKbps: Number($("lsBitrateSelect")?.value || 128),
           sampleRate: (audioCtx && audioCtx.sampleRate) || 48000,
           hardwareCaptureFormat: activeHardwareCaptureFormat,
           recordDryCh1: Boolean($("lsRecDryCh1Check")?.checked),
@@ -4666,6 +4789,8 @@
         } else {
           await window.LiveStudioRecorder.startRecording(recOptions);
         }
+        const takeState = window.LiveStudioRecorder.getState ? window.LiveStudioRecorder.getState() : null;
+        startMarkersForNewTake((takeState && takeState.projectUid) || d);
         bridgeAutoStopSeen = false;
         unexportedRecordingGuard = true;
         if (typeof window.armStudioHistoryGuard === "function") {
@@ -4958,8 +5083,10 @@
       $("lsStartRecOnlyBtn").onclick = () => runStartAction("rec", "Starting the recording…", () => startRecordingWorkflow(false));
     }
     if ($("lsRecordAndLiveBtn")) {
-      $("lsRecordAndLiveBtn").onclick = () =>
+      $("lsRecordAndLiveBtn").onclick = async () => {
+        if (!(await okToReplaceElsewhere())) return;
         runStartAction("reclive", "Starting the recording and the broadcast…", () => startRecordingWorkflow(true));
+      };
     }
     if ($("lsStopRecBtn")) {
       $("lsStopRecBtn").onclick = stopRecordingWorkflow;
@@ -5049,14 +5176,9 @@
       getSessionBhajans: () => bhajansList.map((b) => Object.assign({}, b)),
       // The markers taken live on a date ("Set Live" while recording), in the recording's time: Publish can
       // start from them.
-      getLiveMarkersFor: (date) => {
-        try {
-          const list = JSON.parse(window.localStorage.getItem(`bp_studio_timestamps_${String(date || "").trim()}`) || "[]");
-          return Array.isArray(list) ? list : [];
-        } catch (_) {
-          return [];
-        }
-      },
+      getLiveMarkersFor: (date) => liveMarkerInfo(date).markers,
+      // The same, saying whether they are an earlier take's (S4.6).
+      getLiveMarkerInfo: (date) => liveMarkerInfo(date),
       getInputChannelCatalog: () => getActiveChannelCatalog(),
       getInputRouting: () => ({
         ch1: activeConfig.ch1InputSource,
@@ -6081,17 +6203,44 @@
     updateRecorderUi();
 
     // Subscribe to server SSE so listener count stays live even before WS ping
-    if (typeof EventSource === "function") {
-      eventSource = new EventSource("/api/live-stream/events");
-      eventSource.addEventListener("status", (ev) => {
+    // While this window is not the one broadcasting, its live state is the server's: a stream started or ended from
+    // another window or device shows here (release plan S4.2). A stream the server closed (a restart) is reopened.
+    let eventRetries = 0;
+    const openStudioEvents = () => {
+      if (typeof EventSource !== "function") return;
+      const source = new EventSource("/api/live-stream/events");
+      eventSource = source;
+      source.addEventListener("open", () => {
+        eventRetries = 0;
+      });
+      source.addEventListener("status", (ev) => {
         try {
           const data = JSON.parse(ev.data);
           streamState = data;
           const cnt = $("lsListenerCount");
           if (cnt) cnt.textContent = String(data.listenerCount || 0);
+          if (broadcastStatus === "idle" && Boolean(data.isLive) !== isLive) {
+            isLive = Boolean(data.isLive);
+            updateHeroStatusUi();
+          }
+          renderNextBhajanButton();
         } catch (_) { }
       });
+      source.addEventListener("error", () => {
+        if (eventSource !== source || source.readyState !== 2) return; // 2: closed for good
+        const wait = Math.min(30000, 2000 * Math.pow(2, Math.min(eventRetries, 4)));
+        eventRetries += 1;
+        setTimeout(openStudioEvents, wait);
+      });
+    };
+    openStudioEvents();
+    if ($("lsNextBhajanBtn")) {
+      $("lsNextBhajanBtn").onclick = () => {
+        const next = nextInLineup();
+        if (next) setNowSingingItem(next);
+      };
     }
+    renderNextBhajanButton();
   }
 
   if (document.readyState === "loading") {

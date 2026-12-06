@@ -28,7 +28,7 @@
   let currentState = {
     isLive: false,
     title: "",
-    bitrateKbps: 320,
+    bitrateKbps: 128,
     accessMode: "public",
     canListen: true,
     nowSinging: null,
@@ -47,6 +47,8 @@
   let ownPause = false;
   let checking = false;
   let sse = null;
+  let sseRetryTimer = null;
+  let sseRetries = 0;
   let statusPollTimer = null;
   const STATUS_POLL_MS = 60000;
   const STALL_MS = 15000;
@@ -90,7 +92,7 @@
     bar.innerHTML = [
       '<div class="live-bar-row">',
       '  <div class="live-bar-info">',
-      `    <span class="live-bar-badge"><span class="shell-live-dot"></span> ${attr("common.live.badge")} <span id="liveBarBitrate">320k</span></span>`,
+      `    <span class="live-bar-badge"><span class="shell-live-dot"></span> ${attr("common.live.badge")} <span id="liveBarBitrate">128k</span></span>`,
       '    <div class="live-bar-text">',
       `      <h4 class="live-bar-title" id="liveBarTitle">${attr("js.player.liveBhajans")}</h4>`,
       `      <p class="live-bar-sub" id="liveBarSub">${attr("js.live.tapPlay")}</p>`,
@@ -175,11 +177,23 @@
         title,
         artist,
         album: tr("js.live.album"),
-        artwork: [{ src: "/images/icons/icon-192x192.png", sizes: "192x192", type: "image/png" }]
+        artwork: [
+          { src: "/images/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+          // A phone's lock screen and a car's display want the large one (release plan S4.9).
+          { src: "/images/icons/icon-512x512.png", sizes: "512x512", type: "image/png" }
+        ]
       });
       navigator.mediaSession.setActionHandler("play", startPlayback);
       navigator.mediaSession.setActionHandler("pause", stopPlayback);
       navigator.mediaSession.setActionHandler("stop", stopPlayback);
+      // The recordings player's buttons (seek, previous / next bhajan) do not act on a live stream.
+      ["seekbackward", "seekforward", "seekto", "previoustrack", "nexttrack"].forEach((action) => {
+        try {
+          navigator.mediaSession.setActionHandler(action, null);
+        } catch {
+          // a browser without that action
+        }
+      });
     } catch {
       // ignore
     }
@@ -214,7 +228,7 @@
     }
 
     const bitrateEl = document.getElementById("liveBarBitrate");
-    if (bitrateEl) bitrateEl.textContent = `${currentState.bitrateKbps || 320}k`;
+    if (bitrateEl) bitrateEl.textContent = `${currentState.bitrateKbps || 128}k`;
 
     const titleEl = document.getElementById("liveBarTitle");
     const subEl = document.getElementById("liveBarSub");
@@ -227,6 +241,9 @@
     if (subEl) {
       if (currentState.canListen === false) {
         subEl.textContent = tr("js.player.signInToListen");
+      } else if (currentState.sourceState === "waiting" || currentState.sourceState === "stalled") {
+        // The hall's sound dropped (its connection, or the studio's audio): said, not silence (release plan S4.1).
+        subEl.textContent = tr("js.live.waitingHall");
       } else if (ns && ns.singerName) {
         subEl.textContent = listening(ns.singerName);
       } else {
@@ -467,18 +484,39 @@
   }
 
   function openEvents() {
-    if (sse || typeof EventSource !== "function") return;
-    sse = new EventSource("/api/live-stream/events");
-    sse.addEventListener("status", function (ev) {
+    if (sse || sseRetryTimer || typeof EventSource !== "function") return;
+    const source = new EventSource("/api/live-stream/events");
+    sse = source;
+    source.addEventListener("open", function () {
+      sseRetries = 0;
+    });
+    source.addEventListener("status", function (ev) {
       try {
         handleIncomingState(JSON.parse(ev.data), false);
       } catch {
       // ignore
     }
     });
+    // The browser reopens a dropped event stream by itself, but not one the server answered with an error: a restart
+    // of the app behind Railway's proxy answers 502, and the stream stayed closed for the rest of the session
+    // (release plan S4.1). Then the status is asked for again, later each time, and the stream reopened from there.
+    source.addEventListener("error", function () {
+      if (sse !== source || source.readyState !== 2) return; // 2: EventSource.CLOSED
+      sse = null;
+      const wait = Math.min(30000, 2000 * Math.pow(2, Math.min(sseRetries, 4)));
+      sseRetries += 1;
+      sseRetryTimer = setTimeout(function () {
+        sseRetryTimer = null;
+        refreshStatus(false);
+      }, wait);
+    });
   }
 
   function closeEvents() {
+    if (sseRetryTimer) {
+      clearTimeout(sseRetryTimer);
+      sseRetryTimer = null;
+    }
     if (!sse) return;
     try {
       sse.close();

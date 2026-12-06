@@ -2,6 +2,7 @@ const BhajanSubmission = require("../models/BhajanSubmission");
 const i18n = require("../services/i18n");
 const MasterBhajan = require("../models/MasterBhajan");
 const LiveStreamPreset = require("../models/LiveStreamPreset");
+const SessionPermission = require("../models/SessionPermission");
 const audioStorageService = require("../services/audioStorageService");
 const liveStreamService = require("../services/liveStreamService");
 const notificationService = require("../services/notificationService");
@@ -116,14 +117,25 @@ exports.showStudio = async (req, res) => {
     ]);
 
     const presetList = buildPresetList(customPresetRows);
+    // The stream's title from its session (release plan S4.9: it was "Thursday Evening Bhajan Satsang" for a
+    // festival on a Sunday too).
+    const permission = await SessionPermission.findByPk(sessionDate, { raw: true }).catch(() => null);
+    const weekday = /^\d{4}-\d{2}-\d{2}$/.test(String(sessionDate))
+      ? new Date(`${sessionDate}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })
+      : "";
+    const defaultTitle = (permission && permission.description
+      ? permission.description
+      : `${weekday ? `${weekday} ` : ""}Bhajan Satsang`
+    ).slice(0, 120);
 
     res.render("admin-live-stream", {
       pageTitle: "Live Stream Broadcast Studio | Bhajan Planner",
       page: "live-stream",
       pageCSS: "live-stream-studio.css",
       // the studio stylesheet changes with its markup: its own revision keeps a cached copy from pairing with new markup
-      pageCSSRev: "studio-ui-23",
+      pageCSSRev: "studio-ui-24",
       sessionDate,
+      defaultTitle,
       scheduledBhajans: bhajans,
       presets: presetList,
       streamState: liveStreamService.getPublicState(),
@@ -174,7 +186,7 @@ exports.startBroadcast = async (req, res) => {
     const result = await liveStreamService.startStream({
       title: title || `Live Bhajan Session (${cleanDate})`,
       sessionDate: cleanDate,
-      bitrateKbps: Number(bitrate_kbps) || 320,
+      bitrateKbps: Number(bitrate_kbps) || 128,
       accessMode: access_mode === "singers_only" ? "singers_only" : "public",
       adminId: req.session?.adminUserId || req.session?.admin?.id || null,
       adminName,
@@ -182,26 +194,33 @@ exports.startBroadcast = async (req, res) => {
     });
 
     let pushSummary = null;
-    // A resumed stream was announced when it started.
+    // A resumed stream was announced when it started. The push waits for the hall's audio to flow, and goes once
+    // per session date: a stream started again that evening (after a dropped connection, a mistaken End) does not
+    // announce itself a second time (release plan S4.3).
     if (!result.resumed && (notify_devotees === true || notify_devotees === "true")) {
-      try {
-        const pushRes = await notificationService.createAndBroadcast({
-          type: "live_stream",
-          // In each singer's language (multilingual module L8); the stream's title as it was typed.
-          texts: notificationTexts.inEveryLanguage((tr) => ({
-            title: tr.t("srv.push.live.title"),
-            body: tr.t("srv.push.live.body", { title: result.stream.title })
-          })),
-          link: "/?live=1",
-          eventKey: `live_stream:${result.stream.streamId}:${Date.now()}`,
-          metadata: { streamId: result.stream.streamId },
-          // A phone that comes online hours later would announce a stream that has ended.
-          ttlSeconds: 3 * 60 * 60
-        });
-        pushSummary = pushRes.pushSummary || null;
-      } catch (pushErr) {
-        console.warn("Live stream push broadcast failed (continuing stream):", pushErr.message);
-      }
+      const streamTitle = result.stream.title;
+      const streamId = result.stream.streamId;
+      const announceDate = result.stream.sessionDate || cleanDate;
+      liveStreamService.whenAudioFlows(async () => {
+        try {
+          await notificationService.createAndBroadcast({
+            type: "live_stream",
+            // In each singer's language (multilingual module L8); the stream's title as it was typed.
+            texts: notificationTexts.inEveryLanguage((tr) => ({
+              title: tr.t("srv.push.live.title"),
+              body: tr.t("srv.push.live.body", { title: streamTitle })
+            })),
+            link: "/?live=1",
+            eventKey: `live_stream:${announceDate}`,
+            metadata: { streamId },
+            // A phone that comes online hours later would announce a stream that has ended.
+            ttlSeconds: 3 * 60 * 60
+          });
+        } catch (pushErr) {
+          console.warn("Live stream push broadcast failed (continuing stream):", pushErr.message);
+        }
+      });
+      pushSummary = { waitingForAudio: true };
     }
 
     res.json({
@@ -452,7 +471,7 @@ exports.streamAudio = (req, res) => {
   res.setHeader("Expires", "0");
   res.setHeader("X-Accel-Buffering", "no");
   res.setHeader("icy-name", icyName(status.title));
-  res.setHeader("icy-br", String(status.bitrateKbps || 320));
+  res.setHeader("icy-br", String(status.bitrateKbps || 128));
   if (typeof res.flushHeaders === "function") {
     res.flushHeaders();
   }

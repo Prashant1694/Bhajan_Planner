@@ -140,7 +140,7 @@ exports.saveSessionAudio = async (req, res) => {
     is_published = typeof is_published === "boolean" ? is_published : true;
 
     // Replacing a session's published recording is for super admins (audit P2.8).
-    const before = await SessionAudio.findOne({ where: { session_date: date }, attributes: ["id", "audio_url"] });
+    const before = await SessionAudio.findOne({ where: { session_date: date }, attributes: ["id", "audio_url", "is_published"] });
     const replacing = Boolean(before && before.audio_url && before.audio_url !== audio_url);
     if (replacing && !isSuperAdmin(req)) {
       return res.status(403).json({ error: "This session already has a published recording. Only a super admin can replace it." });
@@ -187,8 +187,9 @@ exports.saveSessionAudio = async (req, res) => {
       await recordAudit(req, replacing ? "RECORDING_REPLACE" : "RECORDING_PUBLISH", `session ${date}`, `"${title}" ${audio_url}`);
     }
 
-    // Broadcast notification to everyone that session audio is now available
-    if (audio.is_published) {
+    // Everyone is told once a session's recording is out: when it is first published, not each time it is saved
+    // again or its title changed (release plan S4.4). The key is the studio's Publish key too.
+    if (audio.is_published && (created || !before || !before.is_published)) {
       try {
         const dParts = String(date).split("-");
         let formattedDate = date;
@@ -213,7 +214,7 @@ exports.saveSessionAudio = async (req, res) => {
           type: "session_audio_published",
           texts,
           link: `/plan-view?session_date=${date}`,
-          eventKey: `session_audio_${date}_${Date.now()}`,
+          eventKey: `session_audio:${date}`,
           metadata: {
             session_date: date,
             audio_id: audio.id,

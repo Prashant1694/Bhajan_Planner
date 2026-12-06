@@ -73,7 +73,7 @@
     const ingestUrl = typeof deps.ingestUrl === "function"
       ? deps.ingestUrl
       : (token) => `/ws/live-stream/ingest?token=${encodeURIComponent(token)}`;
-    const encoderUrl = deps.encoderUrl || "/js/live-stream-encoder-worker.js?v=1.0";
+    const encoderUrl = deps.encoderUrl || "/js/live-stream-encoder-worker.js?v=1.1";
     const flushTimeoutMs = deps.flushTimeoutMs ?? 1500;
     const onState = deps.onState || noop;
     const onMessage = deps.onMessage || noop;
@@ -386,7 +386,7 @@
     async function start(opts = {}) {
       if (st.status !== STATUS.IDLE) throw new Error("A broadcast is already running.");
       if (!fetchImpl) throw new Error("Network requests are unavailable in this browser.");
-      const kbps = Number(opts.bitrateKbps) || 320;
+      const kbps = Number(opts.bitrateKbps) || 128;
       const gen = ++generation;
       everConnected = false;
       lostAt = null;

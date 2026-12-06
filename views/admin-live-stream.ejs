@@ -450,6 +450,9 @@
             </strong>
           </div>
 
+          <%# One tap for the next bhajan in the lineup (release plan S4.8); its title is on the button. %>
+          <button type="button" class="ls-btn ls-btn-go-live ls-next-bhajan" id="lsNextBhajanBtn" disabled><span>Next bhajan</span></button>
+
           <div class="ls-bhajan-list" id="lsBhajanPickerList"></div>
         </section>
       </div>
@@ -1224,17 +1227,17 @@
 
           <div class="ls-field" style="margin-bottom:8px;">
             <label for="lsStreamTitle">Session Title</label>
-            <input type="text" class="ls-input" id="lsStreamTitle" value="Thursday Evening Bhajan Satsang" maxlength="120">
+            <input type="text" class="ls-input" id="lsStreamTitle" value="<%= locals.defaultTitle || 'Bhajan Satsang' %>" maxlength="120">
           </div>
 
           <div class="ls-form-row">
             <div class="ls-field">
               <label for="lsBitrateSelect">Stream Quality</label>
               <select class="ls-select" id="lsBitrateSelect">
-                <option value="320" selected>320 kbps Stereo (HQ)</option>
-                <option value="256">256 kbps Stereo (High)</option>
+                <option value="128" selected>128 kbps Stereo (best for phones on mobile data)</option>
                 <option value="192">192 kbps Stereo (Balanced)</option>
-                <option value="128">128 kbps Stereo (Low Wi-Fi)</option>
+                <option value="256">256 kbps Stereo (High)</option>
+                <option value="320">320 kbps Stereo (HQ, good Wi-Fi only)</option>
               </select>
             </div>
             <div class="ls-field">
@@ -1627,24 +1630,24 @@
   canReplaceRecording: typeof canReplaceRecording !== "undefined" && canReplaceRecording === true,
   r2Status: typeof r2Status !== "undefined" ? r2Status : { configured: false }
 }) %></script>
-<script src="/js/live-stream-wav-utils.js?v=6.4"></script>
+<script src="/js/live-stream-wav-utils.js?v=6.5"></script>
 <script src="/js/live-stream-soundcheck.js?v=6.0"></script>
 <script src="/js/live-stream-dsp.js?v=7.7"></script>
 <script src="/js/live-stream-schema.js?v=1.2"></script>
 <script src="/js/live-stream-graph.js?v=1.2"></script>
-<script src="/js/live-stream-broadcast.js?v=1.2"></script>
+<script src="/js/live-stream-broadcast.js?v=1.3"></script>
 <script src="/js/live-stream-bridge-protocol.js?v=1.2"></script>
 <script src="/js/live-stream-store.js?v=1.0"></script>
 <script src="/js/live-stream-meters.js?v=1.0"></script>
 <script src="/js/live-stream-ui-kit.js?v=1.4"></script>
 <script src="/js/live-stream-containers.js?v=1.1"></script>
 <script src="/js/live-stream-r2-upload.js?v=1.4"></script>
-<script src="/js/live-stream-bridge-storage.js?v=1.6"></script>
+<script src="/js/live-stream-bridge-storage.js?v=1.7"></script>
 <script src="/js/live-stream-session-journal.js?v=1.1"></script>
-<script src="/js/live-stream-recorder.js?v=6.7"></script>
+<script src="/js/live-stream-recorder.js?v=6.8"></script>
 <script src="/js/live-stream-fx-core.js?v=1.3"></script>
 <script src="/js/live-stream-markers.js?v=1.2"></script>
 <script src="/js/live-stream-stem-check.js?v=1.0"></script>
 <script src="/js/live-stream-publish-model.js?v=1.0"></script>
-<script src="/js/live-stream-studio.js?v=12.0"></script>
-<script src="/js/live-stream-publish.js?v=1.0"></script>
+<script src="/js/live-stream-studio.js?v=12.1"></script>
+<script src="/js/live-stream-publish.js?v=1.1"></script>

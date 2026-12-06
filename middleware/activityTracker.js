@@ -253,6 +253,9 @@ const trackActivity = async (req, res, next) => {
       path.startsWith("/js/") ||
       path.startsWith("/api/activity/") ||
       path.startsWith("/api/notifications/") ||
+      // A listener's player: its audio, its event stream and its status checks are not steps a person took, and a
+      // reconnecting player wrote dozens a minute (release plan S4.9).
+      path.startsWith("/api/live-stream/") ||
       path.startsWith("/socket.io/") ||
       path.includes("/pin-status")
     ) {

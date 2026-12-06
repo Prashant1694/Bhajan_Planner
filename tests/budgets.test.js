@@ -43,8 +43,12 @@ const BUDGETS = {
   // (53 -> 54 compressed).
   // Raised in release plan S3 (2026-12-06): the session console's notice with Undo, the Rules page's "sung recently"
   // card and the printable setup codes (admin.css +1.2 KB): the pages' CSS 218 -> 220 KB.
-  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 344 * KB, jsGz: 96 * KB },
-  "views/layouts/main.ejs": { css: 220 * KB, cssGz: 45 * KB, js: 180 * KB, jsGz: 54 * KB }
+  // Raised in release plan S4 (2026-12-06): the session player shows the markers of the recording it plays (fetched
+  // by its date) and has its own lock-screen controls (the bhajan's title, previous / next bhajan, seeking), and the
+  // live player reopens its event stream after a restart (session-audio-player.js +8 KB, live-stream-player.js
+  // +0.6 KB): the app's JS 344 -> 354 KB (96 -> 99 compressed), the pages' JS 180 -> 181 KB.
+  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 354 * KB, jsGz: 99 * KB },
+  "views/layouts/main.ejs": { css: 220 * KB, cssGz: 45 * KB, js: 181 * KB, jsGz: 54 * KB }
 };
 
 // The view's text with the partials it includes (one level: the head's phrases code is in partials/i18n-head.ejs).

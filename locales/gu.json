@@ -501,6 +501,7 @@
   "js.live.singing": "ગાઈ રહ્યા છે: {name}",
   "js.live.tapPlay": "લાઇવ સાંભળવા વગાડો દબાવો",
   "js.live.volume": "અવાજ",
+  "js.live.waitingHall": "સભાગૃહમાંથી અવાજની રાહ જોવાય છે…",
   "js.mark.allOf": "{deity}નાં બધાં ભજન, વર્ણક્રમમાં",
   "js.mark.alreadyInLineup": "આ સત્રમાં આ ભજન પહેલેથી કોઈએ પસંદ કર્યું છે. બીજું ભજન પસંદ કરો.",
   "js.mark.badgeRaag": "રાગ {raag}",

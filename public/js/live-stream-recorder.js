@@ -1478,7 +1478,6 @@
     // ---- Session journal (Phase 8): one store per session ---------------------------------------------------
     // Keyed by date and id (not by "the folder that is open"): each session has its own journal.
     const journalCache = new Map(); // "date/uid" -> { store, problems, existed }
-    let lastJournalKey = null;
     function journalIo(dir) {
       const J = window.LiveStreamSessionJournal;
       return {
@@ -1519,7 +1518,6 @@
       }
       if (!dir || typeof dir.getFileHandle !== "function") return null;
       const key = `${sessionDate || ""}/${sessionUid || ""}`;
-      lastJournalKey = key;
       const hit = journalCache.get(key);
       if (hit) return hit.store;
       const store = J.createStore(journalIo(dir), {
@@ -1535,11 +1533,6 @@
       journalCache.set(key, { store, problems: loaded.problems, existed: loaded.existed });
       while (journalCache.size > 8) journalCache.delete(journalCache.keys().next().value);
       return store;
-    }
-
-    function sessionJournalProblems() {
-      const hit = lastJournalKey ? journalCache.get(lastJournalKey) : null;
-      return hit ? hit.problems.slice() : [];
     }
 
     async function readVaultJsonSafe(dirHandle, filename) {
@@ -1872,8 +1865,6 @@
     }
 
     return {
-      isFileSystemApiSupported,
-      isOpfsVaultSupported,
       setTestOpfsRoot,
       setBridgeStorageRoot,
       getBridgeStorageInfo,
@@ -1889,7 +1880,6 @@
       planTake,
       noteFreeSpace,
       sessionJournal,
-      sessionJournalProblems,
       getPendingUploads: Uploads.getPendingUploads,
       computeSha256Hex: Uploads.computeSha256Hex,
       startRecording,
@@ -1904,11 +1894,9 @@
       stopStreamCopy,
       recoverSessionFiles,
       assertFinalAudioUpload: Uploads.assertFinalAudioUpload,
-      repairWavFileIfNeeded,
       listVaultSessions,
       loadVaultSession,
       deleteVaultSession,
-      isSessionBeingWritten,
       uploadFileToR2AndPublish: Uploads.uploadFileToR2AndPublish,
       retryPendingUploads: Uploads.retryPendingUploads
     };
