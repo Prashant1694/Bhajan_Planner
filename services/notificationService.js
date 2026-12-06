@@ -134,7 +134,9 @@ function buildPushPayload(notification, lang = "en") {
     badge: pwaIcon,
     tag: notification.event_key || `bp-notif-${notification.id || Date.now()}`,
     timestamp: Date.now(),
-    type: notification.type || "general"
+    type: notification.type || "general",
+    // Which notification it is: opening the push marks it read in the bell (release plan S2.11).
+    nid: Number.isInteger(notification.id) ? notification.id : null
   });
 }
 
@@ -374,7 +376,17 @@ async function sendPushToDevice(deviceId, notification) {
 }
 
 // In the reader's language `lang` where the notification was written in it (L8), else its English.
-async function getNotificationsForDevice(deviceId, singerId = null, limit = 30, lang = "en") {
+// A device's start (the since its page sends, release plan S2.11): notifications from before it are shown as read
+// and not counted, so a new phone's bell does not hold 60 days of unread. Unknown, unreadable or future: no start.
+function deviceStart(since) {
+  if (typeof since !== "string" || since.length > 40) return null;
+  const at = new Date(since);
+  if (Number.isNaN(at.getTime()) || at.getTime() > Date.now()) return null;
+  return at;
+}
+
+async function getNotificationsForDevice(deviceId, singerId = null, limit = 30, lang = "en", since = null) {
+  const start = deviceStart(since);
   const whereClause = singerId
     ? {
         [Sequelize.Op.or]: [{ target_singer_id: null }, { target_singer_id: singerId }]
@@ -415,15 +427,17 @@ async function getNotificationsForDevice(deviceId, singerId = null, limit = 30, 
       title: words.title,
       body: words.body,
       link: n.link ? safeLink(n.link) : null, // also for rows saved before the check
-      isRead: readSet.has(n.id),
+      isRead: readSet.has(n.id) || Boolean(start && new Date(n.created_at) < start),
       createdAt: n.created_at,
       metadata: notificationTexts.withoutTexts(parsedMeta)
     };
   });
 }
 
-async function getUnreadCount(deviceId, singerId = null) {
-  const cutoff = new Date(Date.now() - UNREAD_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+async function getUnreadCount(deviceId, singerId = null, since = null) {
+  const windowStart = new Date(Date.now() - UNREAD_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+  const start = deviceStart(since);
+  const cutoff = start && start > windowStart ? start : windowStart;
   const targetCond = singerId
     ? { [Sequelize.Op.or]: [{ target_singer_id: null }, { target_singer_id: singerId }] }
     : { target_singer_id: null };
@@ -493,7 +507,9 @@ async function markAllRead(deviceId, singerId = null) {
   return true;
 }
 
-async function createAndBroadcast({ type, title, body, link, eventKey, metadata = null, ttlSeconds, texts = null }) {
+// pushWhere: which devices get the push (default every enabled one); the bell shows the notification to everyone
+// either way. The "marking closes" reminder pushes only to singers with nothing marked (release plan S2.4).
+async function createAndBroadcast({ type, title, body, link, eventKey, metadata = null, ttlSeconds, texts = null, pushWhere = null }) {
   const { notification, created, suppressed = false } = await createNotification({
     type,
     title,
@@ -506,7 +522,7 @@ async function createAndBroadcast({ type, title, body, link, eventKey, metadata 
   });
   let pushSummary = null;
   if (created && notification) {
-    pushSummary = await queueDelivery(notification, { enabled: true }, ttlSeconds);
+    pushSummary = await queueDelivery(notification, { ...(pushWhere || {}), enabled: true }, ttlSeconds);
   }
   return { notification, created, pushSummary, suppressed };
 }

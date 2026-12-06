@@ -13,8 +13,15 @@
     : sessionPerm && sessionPerm.type === "special"
       ? `Special session · ${sessionPerm.description || weekday}`
       : `Sessions · ${weekday} bhajans`;
-  const stateWords = isUpcoming ? (isLocked ? "Marking locked" : "Marking open") : isLocked ? "Past session · locked" : "Past session";
-  const stateClass = isUpcoming ? (isLocked ? "sd-status--locked" : "sd-status--open") : "sd-status--published";
+  // An upcoming session says where marking stands for singers (open, opens at 8 PM, closed, locked, today, live now):
+  // release plan S2.5.
+  const upcomingClass = { open: "sd-status--open", live: "sd-status--live", locked: "sd-status--locked" };
+  const stateWords = isUpcoming
+    ? (locals.markingWords || (isLocked ? "Marking locked" : "Marking open"))
+    : isLocked ? "Past session · locked" : "Past session";
+  const stateClass = isUpcoming
+    ? (upcomingClass[locals.markingState] || (locals.markingState ? "sd-status--published" : isLocked ? "sd-status--locked" : "sd-status--open"))
+    : "sd-status--published";
   const voiceOf = (g) => (/^f|^lad/i.test(String(g || "").trim()) ? "ladies" : /^m|^gent/i.test(String(g || "").trim()) ? "gents" : "");
   const gents = list.filter((s) => voiceOf(s.gender) === "gents").length;
   const ladies = list.filter((s) => voiceOf(s.gender) === "ladies").length;

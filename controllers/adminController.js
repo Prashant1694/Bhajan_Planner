@@ -542,6 +542,12 @@ exports.sessionView = async (req, res) => {
       special: Boolean(sessionPerm),
       description: sessionPerm ? sessionPerm.description : ""
     });
+    // Where marking stands for singers, by the same rule as the sidebar's card (release plan S2.5): the banner said
+    // "Marking open" on the session day and before next Thursday's marking opened at 8 PM.
+    const { stateOf, STATE_WORDS } = require("../services/nextSession");
+    const markingState = isUpcoming ? stateOf(date, times, new Date(), getLocalDateStr(), Boolean(isLocked)) : null;
+    // (The console keeps its "Marking locked": the sidebar's card has room for "Locked" only.)
+    const markingWords = markingState === "locked" ? "Marking locked" : markingState ? STATE_WORDS[markingState] : "";
     const startTime = times.startsAt
       ? times.startsAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })
       : "";
@@ -562,6 +568,8 @@ exports.sessionView = async (req, res) => {
       submissions: enrichedSubmissions,
       isLocked,
       isUpcoming,
+      markingState,
+      markingWords,
       sessionAudio,
       totalBhajans: enrichedSubmissions.length,
       uniqueSingers,

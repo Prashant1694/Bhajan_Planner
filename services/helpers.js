@@ -135,6 +135,26 @@ function normalizeName(str) {
     .toLowerCase();
 }
 
+// Digits typed on a Hindi or Gujarati keyboard, as 0-9 (release plan S2.9: a pitch typed as "५P" was refused with
+// "check your entry"). The code points of each script's zero; its ten digits follow it.
+const INDIC_DIGIT_ZEROS = [0x0966, 0x0ae6];
+function asciiDigits(text) {
+  return String(text == null ? "" : text).replace(/./gu, (ch) => {
+    const code = ch.codePointAt(0);
+    for (const zero of INDIC_DIGIT_ZEROS) if (code >= zero && code <= zero + 9) return String(code - zero);
+    return ch;
+  });
+}
+
+// A pitch as Mark and My Hub accept it: 5P, 1.5, C#, G# (Kali 4), up to 30 characters; "" when none was given,
+// null when it cannot be one.
+const SCALE_PATTERN = /^[0-9A-Za-z#.+/ ()-]*$/;
+function cleanScale(text) {
+  const value = asciiDigits(typeof text === "string" ? text : "").trim();
+  if (value.length > 30 || !SCALE_PATTERN.test(value)) return null;
+  return value;
+}
+
 function formatDateHuman(dateStr) {
   if (!dateStr) return "";
   const d = new Date(dateStr);
@@ -376,6 +396,8 @@ module.exports = {
   getThursdaySubmissionStatus,
   getLocalDateStr,
   normalizeName,
+  asciiDigits,
+  cleanScale,
   formatDateHuman,
   timeSince,
   getMissingBhajanTitles,

@@ -36,17 +36,30 @@
   }
 
   // ── Device ID management ─────────────────────────────────
+  // A new device counts the past week's notifications as unread, not the 60 days the bell keeps (release plan
+  // S2.11: a new phone showed every one as unread). bp_device_since is set with the id; a device that had its id
+  // before it has none and counts as it did.
+  const NEW_DEVICE_UNREAD_DAYS = 7;
   function getDeviceId() {
     let id = localStorage.getItem("bp_device_id");
     if (!id) {
       id = "dev_" + generateUUID();
       localStorage.setItem("bp_device_id", id);
+      localStorage.setItem("bp_device_since", new Date(Date.now() - NEW_DEVICE_UNREAD_DAYS * 86400000).toISOString());
     }
     return id;
   }
 
   const deviceId = getDeviceId();
   window.BP_DEVICE_ID = deviceId;
+  function sinceParam() {
+    try {
+      const since = localStorage.getItem("bp_device_since");
+      return since ? `&since=${encodeURIComponent(since)}` : "";
+    } catch (_) {
+      return "";
+    }
+  }
 
   // "Disable notifications" on this device is a choice that stays: while the browser's permission stayed
   // granted, the next page load subscribed again (audit P6.7). Only an explicit "Enable" clears it.
@@ -373,6 +386,9 @@
         }
       } else if (event.data.type === "BP_PUSH_SUBSCRIPTION_CHANGED" && event.data.subscription) {
         syncPushSubscriptionToServer(event.data.subscription).catch(() => {});
+      } else if (event.data.type === "BP_NOTIF_OPENED" && Number.isInteger(event.data.id) && event.data.id > 0) {
+        // The push was opened (public/sw.js): it is read (release plan S2.11).
+        if (typeof window._notifMarkRead === "function") window._notifMarkRead(event.data.id);
       }
     });
   }
@@ -427,7 +443,7 @@
   // ── Unread count polling ─────────────────────────────────
   function updateUnreadCount() {
     if (document.hidden) return;
-    fetch(`/api/notifications/unread-count?device_id=${encodeURIComponent(deviceId)}`)
+    fetch(`/api/notifications/unread-count?device_id=${encodeURIComponent(deviceId)}${sinceParam()}`)
       .then((r) => r.json())
       .then((data) => {
         setBadgeCount(data.count || 0);
@@ -566,7 +582,7 @@
       panelBody.innerHTML = '<div class="notif-loading">' + escapeAttr(tr("js.notif.loading")) + "</div>";
     }
 
-    fetch(`/api/notifications?device_id=${encodeURIComponent(deviceId)}`)
+    fetch(`/api/notifications?device_id=${encodeURIComponent(deviceId)}${sinceParam()}`)
       .then((r) => r.json())
       .then((data) => {
         const notifications = data.notifications || [];
@@ -669,6 +685,19 @@
       })
       .catch(() => {});
   };
+
+  // A page opened from a push carries the notification's id as bp_read (public/sw.js): it is read, and the
+  // address loses the id.
+  (function markOpenedPushRead() {
+    try {
+      const url = new URL(window.location.href);
+      const id = Number(url.searchParams.get("bp_read"));
+      if (!url.searchParams.has("bp_read")) return;
+      url.searchParams.delete("bp_read");
+      history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+      if (Number.isInteger(id) && id > 0) window._notifMarkRead(id);
+    } catch (_) {}
+  })();
 
   const pushBanner = document.getElementById("notifPushBanner");
   const pushBannerText = document.getElementById("notifPushBannerText");

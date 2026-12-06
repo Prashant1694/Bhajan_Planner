@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.111";
+const CACHE_VERSION = "v6.112";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -495,7 +495,7 @@ self.addEventListener("push", (event) => {
     body: data.body || "",
     icon: data.icon || APP_ICON,
     badge: data.badge || APP_ICON,
-    data: { url: data.url || "/" },
+    data: { url: data.url || "/", nid: Number.isInteger(data.nid) && data.nid > 0 ? data.nid : null },
     vibrate: [200, 100, 200],
     tag: data.tag || `bhajan-planner-${Date.now()}`,
     renotify: true,
@@ -551,7 +551,12 @@ function hasShellRouter(clientUrl) {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const rawUrl = event.notification.data?.url || "/";
-  const targetUrl = new URL(rawUrl, self.location.origin).href;
+  // The notification opened is read: an open page marks it in the bell; a page opened for it gets its id as
+  // bp_read and marks it as it loads (public/js/notifications.js; release plan S2.11).
+  const nid = event.notification.data?.nid || null;
+  const target = new URL(rawUrl, self.location.origin);
+  if (nid) target.searchParams.set("bp_read", String(nid));
+  const targetUrl = target.href;
 
   event.waitUntil(
     (async () => {
@@ -562,6 +567,7 @@ self.addEventListener("notificationclick", (event) => {
         ours.find((client) => hasShellRouter(client.url));
       if (shell) {
         const focused = await shell.focus();
+        if (nid) (focused || shell).postMessage({ type: "BP_NOTIF_OPENED", id: nid });
         (focused || shell).postMessage({ type: "BP_NAVIGATE", url: rawUrl });
         return;
       }

@@ -13,6 +13,7 @@ const {
   getThursdaySubmissionStatus,
   getLocalDateStr,
   normalizeName,
+  asciiDigits,
   getWesternScale,
   getDeityIcon
 } = require("../services/helpers");
@@ -35,7 +36,8 @@ const {
   ruleLimits,
   buildDeityStatus,
   buildDeityCardsData,
-  buildSessionOptions
+  buildSessionOptions,
+  carriedQuery
 } = require("../services/plannerService");
 const { isValidCalendarDate } = require("../services/validators");
 const { generateSessionPlanPdf } = require("../services/sessionPdfService");
@@ -124,7 +126,7 @@ exports.showSubmitForm = async (req, res) => {
     const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
     const t = tr.t;
     const day = (date) => tr.date(date, "weekdayDayMonth");
-    const options = () => buildSessionOptions(availableDates, isAdmin, tr);
+    const options = () => buildSessionOptions(availableDates, isAdmin, tr, carriedQuery(req.query));
 
     const { dates: availableDates, status: thuStatus } = await getAvailableDates();
     // A locked session is not offered to singers: picking one led to the history page (audit P6.5).
@@ -135,6 +137,15 @@ exports.showSubmitForm = async (req, res) => {
         raw: true
       });
       for (const row of locked) availableDates.delete(row.session_date);
+    }
+    // Nor is today's session, Thursday's or a special one: its marking closed at midnight, and picking it led to
+    // the Archives with no word, worst between 8 and 8:30 PM on Thursday, when it was listed above next week's
+    // session that had just opened (release plan S2.2). The Live Plan still shows today's lineup.
+    if (!isAdmin) {
+      const today = getLocalDateStr();
+      for (const date of Array.from(availableDates.keys())) {
+        if (date <= today) availableDates.delete(date);
+      }
     }
 
     if (!sessionDate) {
@@ -170,7 +181,9 @@ exports.showSubmitForm = async (req, res) => {
           isAdmin
         });
       }
-      sessionDate = thuStatus.openThursday || thuStatus.nextThursdayDate;
+      // The one session open (a special one included), else the Thursday.
+      sessionDate =
+        availableDates.size === 1 ? Array.from(availableDates.keys())[0] : thuStatus.openThursday || thuStatus.nextThursdayDate;
     }
 
     const todayStr = getLocalDateStr();
@@ -209,7 +222,18 @@ exports.showSubmitForm = async (req, res) => {
       });
     }
     if (!isAdmin && isPastOrToday) {
-      return res.redirect("/database");
+      // Said plainly, with its plan and the sessions still open (it went to the Archives without a word: S2.2).
+      return res.render("session-select", {
+        pageTitle: t("mark.select.lockedTitle"),
+        page: "submit-form",
+        heading: t("mark.select.closedHeading"),
+        messageHtml:
+          tr.rich("mark.select.closedOn", { date: day(sessionDate) }) +
+          (availableDates.size > 0 ? `<br><br>${escapeHtml(t("mark.select.stillOpen"))}` : ""),
+        options: options(),
+        planHref: `/plan-view?session_date=${encodeURIComponent(sessionDate)}`,
+        isAdmin
+      });
     }
 
     if (!isAdmin && isNextThuUnopened) {
@@ -299,12 +323,14 @@ exports.submitForm = async (req, res) => {
       deity,
       title,
       speed,
-      scale,
+      scale: typedScale,
       raga,
       level,
       language,
       master_bhajan_id
     } = req.body;
+    // A pitch typed with Hindi or Gujarati digits is the same pitch (release plan S2.9).
+    const scale = typeof typedScale === "string" ? asciiDigits(typedScale) : typedScale;
 
     if (!isAdmin && (!req.session || !req.session.singer)) {
       const embedParam = req.query._embed === "1" ? "&_embed=1" : "";
@@ -457,6 +483,13 @@ exports.submitForm = async (req, res) => {
     let cachedSinger =
       singersCatalog.rows.find((s) => normalizeName(s.name) === normalizedInputName) || null;
     let singerMutated = false;
+    // A partner on the roster is saved under their roster name, so the partner's Home, My Hub and notification all
+    // find the bhajan (release plan S2.6); a name not on the roster (a guest) is kept as typed.
+    const typedPartner = partner_name ? String(partner_name).trim() : "";
+    const rosterPartner = typedPartner
+      ? singersCatalog.rows.find((s) => normalizeName(s.name) === normalizeName(typedPartner))
+      : null;
+    const savedPartnerName = rosterPartner ? rosterPartner.name : typedPartner || null;
 
     let newSubmission = null;
     await sequelize.transaction(async (t) => {
@@ -532,7 +565,7 @@ exports.submitForm = async (req, res) => {
           session_date,
           singer_name: effectiveSingerName,
           gender: resolvedGender,
-          partner_name: partner_name ? partner_name.trim() : null,
+          partner_name: savedPartnerName,
           title,
           master_id: masterBhajan.id,
           deity,
@@ -569,7 +602,8 @@ exports.submitForm = async (req, res) => {
               title: tr.t("srv.push.partner.title"),
               body: tr.t("srv.push.partner.body", { name: effectiveSingerName, title, day: notificationTexts.weekdayDayMonthOf(tr, session_date) })
             })),
-            link: `/session-link?session_date=${session_date}`,
+            // The plan, where the partner sees the bhajan; Mark made them think they had to mark too (release plan S2.6).
+            link: `/plan-view?session_date=${encodeURIComponent(session_date)}`,
             eventKey: `partner_bhajan:${newSubmission.id}`,
             singerId: partnerSinger.id
           });
@@ -968,14 +1002,29 @@ exports.exportSessionIcs = async (req, res) => {
     // The plan's order (services/lineup.js): the calendar file lists the bhajans as the plan page does.
     const sorted = submissions.sort(compareLineup);
 
+    // The session's own times (release plan S2.10): a special session's come from its description, as on Home and
+    // the plan page; the file said 7:30 to 8:30 PM for every session.
+    const permission = await SessionPermission.findByPk(sessionDate, { raw: true });
+    const isThursday = new Date(`${sessionDate}T12:00:00Z`).getUTCDay() === 4;
+    const special = Boolean(permission) && !isThursday;
+    const times = sessionTimes(sessionDate, { special, description: (permission && permission.description) || "" });
+    const HOUR = 60 * 60 * 1000;
+    let endsAt = times.endsAt;
+    const startsAt = times.startsAt || new Date(endsAt.getTime() - HOUR);
+    if (!(endsAt > startsAt)) endsAt = new Date(startsAt.getTime() + HOUR);
+    const indiaClock = (date) => new Date(date.getTime() + 330 * 60 * 1000).toISOString().slice(11, 19);
+    const indiaWords = (date) =>
+      date.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).toUpperCase();
+
     const compactDate = sessionDate.replace(/-/g, "");
     const dtStamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+    const sessionName = special && permission.description ? `Bhajan session: ${permission.description}` : "Sai Bhajan Session";
     const linesText =
       sorted.length > 0
         ? sorted
             .map((item, idx) => `${idx + 1}. [${item.deity}] ${item.title} - ${item.singer_name} (${item.scale || "N/A"})`)
             .join("\n")
-        : "Thursday Evening Satsang Bhajan Offerings (7:30 PM - 8:30 PM IST)";
+        : `${sessionName} (${indiaWords(startsAt)} - ${indiaWords(endsAt)} IST)`;
 
     const icsContent = [
       "BEGIN:VCALENDAR",
@@ -996,9 +1045,9 @@ exports.exportSessionIcs = async (req, res) => {
       "BEGIN:VEVENT",
       `UID:bhajan-session-${compactDate}@bhajanplanner.ssssogandhinagar`,
       `DTSTAMP:${dtStamp}`,
-      `DTSTART;TZID=Asia/Kolkata:${compactDate}T193000`,
-      `DTEND;TZID=Asia/Kolkata:${compactDate}T203000`,
-      `SUMMARY:${escapeIcsText(`Sai Bhajan Session (${sessionDate})`)}`,
+      `DTSTART;TZID=Asia/Kolkata:${compactDate}T${indiaClock(startsAt).replace(/:/g, "")}`,
+      `DTEND;TZID=Asia/Kolkata:${compactDate}T${indiaClock(endsAt).replace(/:/g, "")}`,
+      `SUMMARY:${escapeIcsText(`${sessionName} (${sessionDate})`)}`,
       `DESCRIPTION:${escapeIcsText(linesText)}`,
       `LOCATION:${escapeIcsText("Sri Sathya Sai Seva Organisation, Gandhinagar")}`,
       "BEGIN:VALARM",
@@ -1092,18 +1141,19 @@ exports.getPlan = async (req, res) => {
   }
 };
 
+// Where a notification about a session takes the singer: Mark while it is open; once it is closed (past, today,
+// or locked by the coordinators), its Live Plan, where its lineup is (it went to the Archives, which lists only
+// sessions up to today: release plan S2.3); not open yet, Mark, which says when it opens.
 exports.sessionLink = async (req, res) => {
   try {
-    let sessionDate = req.query.session_date || req.query.date;
     const { status: thuStatus } = await getAvailableDates();
-
-    if (!sessionDate) {
-      sessionDate = thuStatus.openThursday;
-    }
+    const asked = req.query.session_date || req.query.date;
+    const sessionDate = asked ? parseValidSessionDate(asked) : thuStatus.openThursday;
 
     if (!sessionDate) {
       return res.redirect("/database");
     }
+    const planLink = `/plan-view?session_date=${encodeURIComponent(sessionDate)}`;
 
     const todayStr = getLocalDateStr();
     const isPastOrToday = todayStr >= sessionDate;
@@ -1118,14 +1168,15 @@ exports.sessionLink = async (req, res) => {
     ]);
 
     const isManuallyLocked = Boolean(meta && meta.is_locked);
-    const isNextThuUnopened =
-      sessionDate === thuStatus.nextThursdayDate && thuStatus.opensAt8pmToday;
 
-    if (isPastOrToday || isManuallyLocked || isNextThuUnopened || (!isThursday && !permission)) {
+    if (isPastOrToday || isManuallyLocked) {
+      return res.redirect(planLink);
+    }
+    if (!isThursday && !permission) {
       return res.redirect("/database");
     }
-
-    return res.redirect(`/submit-form?session_date=${sessionDate}`);
+    // Next Thursday before 8 PM included: Mark says when its marking opens.
+    return res.redirect(`/submit-form?session_date=${encodeURIComponent(sessionDate)}`);
   } catch (error) {
     console.error("sessionLink error:", error);
     res.redirect("/database");

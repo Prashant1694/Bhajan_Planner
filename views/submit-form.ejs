@@ -74,7 +74,7 @@
       <% if (lineup.length > 0) { %>
       <ol class="sd-list sd-mark__lineup-list" role="list">
         <% lineup.forEach(function (row, i) { %>
-        <li class="sd-row" data-title="<%= String(row.title || '').toLowerCase() %>">
+        <li class="sd-row" data-title="<%= String(row.title || '').trim().replace(/\s+/g, ' ').toLowerCase() %>">
           <div class="sd-row__main">
             <span class="sd-tile-icon sd-deity sd-deity--<%= deityTone(row.deity) %>" aria-hidden="true"><%- deityEmblem(row.deity) %></span>
             <div class="sd-row__body">
@@ -108,7 +108,9 @@
       <input type="hidden" name="session_date" value="<%= sessionDate %>" />
       <% } %>
 
-      <div class="sd-mark__who<%= verified ? ' is-verified' : '' %>"<%= verified ? " hidden" : "" %>>
+      <%# A singer signed in has their name; the voice is asked once when their record has none (release plan S2.1:
+          a hidden, required, empty voice made "Mark it" fail with no message). %>
+      <div class="sd-mark__who<%= verified ? ' is-verified' : '' %>"<%= verified && currentSinger && currentSinger.gender ? " hidden" : "" %>>
         <div class="sd-field sd-mark__name">
           <label class="sd-field__label" for="singerName"><%= verified ? t("mark.singingAs") : t("mark.singerName") %></label>
           <div class="sd-mark__combo">
@@ -155,7 +157,9 @@
       <% } %>
 
       <fieldset class="sd-mark__deities">
-        <legend class="sd-heading"><%= picks.length ? t("mark.orChooseDeity") : t("mark.chooseDeity") %></legend>
+        <%# With no picks above, the step's title ("The deity") heads the tiles: the legend stays for screen readers
+            only, not as a second heading under it (release plan S2.12). %>
+        <legend class="<%= picks.length ? 'sd-heading' : 'sd-visually-hidden' %>"><%= picks.length ? t("mark.orChooseDeity") : t("mark.chooseDeity") %></legend>
         <p class="sd-field__hint"><%= t('mark.deityHint') %></p>
         <div class="sd-mark__deity-grid">
           <% if (cards.ganeshaCard) { %><%- include('partials/deity-cards-grid', { card: cards.ganeshaCard }) %><% } %>

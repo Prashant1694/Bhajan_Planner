@@ -49,7 +49,8 @@ exports.getNotifications = async (req, res) => {
       deviceId,
       singerId,
       30,
-      i18n.LOCALES.includes(req.locale) ? req.locale : i18n.DEFAULT_LOCALE
+      i18n.LOCALES.includes(req.locale) ? req.locale : i18n.DEFAULT_LOCALE,
+      req.query.since
     );
     res.json({ notifications });
   } catch (error) {
@@ -67,7 +68,7 @@ exports.getUnreadCount = async (req, res) => {
     const sub = await PushSubscription.findOne({ where: { device_id: deviceId } });
     const singerId = req.session?.singer?.id || (sub ? sub.singer_id : null);
 
-    const count = await notificationService.getUnreadCount(deviceId, singerId);
+    const count = await notificationService.getUnreadCount(deviceId, singerId, req.query.since);
     res.json({ count });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] Failed to get unread count:`, error);

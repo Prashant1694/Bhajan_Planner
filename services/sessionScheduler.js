@@ -9,7 +9,9 @@
 const { Sequelize } = require("sequelize");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionPermission = require("../models/SessionPermission");
-const { getThursdaySubmissionStatus, getLocalDateStr } = require("./helpers");
+const SessionMeta = require("../models/SessionMeta");
+const Singer = require("../models/Singer");
+const { getThursdaySubmissionStatus, getLocalDateStr, normalizeName } = require("./helpers");
 const notificationService = require("./notificationService");
 const notificationTexts = require("./notificationTexts");
 
@@ -63,6 +65,33 @@ async function runSchedulerCheck() {
   }
 }
 
+// The ids of singers who need no "marking closes" push for a date: they marked a bhajan (or sing one as a
+// partner), or told the coordinators they are away that day (My Hub's "Away on a Thursday?").
+async function singersWithNothingToMark(sessionDate) {
+  const entries = await BhajanSubmission.findAll({
+    where: { session_date: sessionDate },
+    attributes: ["singer_name", "partner_name"],
+    raw: true
+  });
+  const marked = new Set();
+  for (const entry of entries) {
+    if (entry.singer_name) marked.add(normalizeName(entry.singer_name));
+    if (entry.partner_name) marked.add(normalizeName(entry.partner_name));
+  }
+  const singers = await Singer.findAll({ attributes: ["id", "name", "unavailable_dates"], raw: true });
+  return singers
+    .filter((singer) => {
+      if (marked.has(normalizeName(singer.name))) return true;
+      try {
+        const away = JSON.parse(singer.unavailable_dates || "[]");
+        return Array.isArray(away) && away.includes(sessionDate);
+      } catch {
+        return false;
+      }
+    })
+    .map((singer) => singer.id);
+}
+
 // ── Check if deadline reminders need to be sent ──────────────
 async function checkDeadlineReminders() {
   const now = new Date();
@@ -99,7 +128,13 @@ async function checkDeadlineReminders() {
 
     // Send reminder when within REMINDER_HOURS_BEFORE window (but not after the lock)
     if (hoursUntil > 0 && hoursUntil <= REMINDER_HOURS_BEFORE) {
+      // Locked by the coordinators: nothing is left to mark, so no reminder (release plan S2.4).
+      const meta = await SessionMeta.findByPk(session.date, { raw: true });
+      if (meta && meta.is_locked) continue;
       const eventKey = `submission_deadline_reminder:${session.date}`;
+      // Only singers with something to do get the push: not those who marked (or sing as a partner), nor those
+      // away that day. The bell shows the reminder to everyone.
+      const nothingToMark = await singersWithNothingToMark(session.date);
 
       const result = await notificationService.createAndBroadcast({
         type: "deadline_reminder",
@@ -107,6 +142,10 @@ async function checkDeadlineReminders() {
         texts: sessionWords(session.date, "srv.push.deadline.title", "srv.push.deadline.body"),
         link: `/session-link?session_date=${session.date}`,
         eventKey,
+        // (A phone linked to no singer still gets it: NOT IN leaves out a null singer_id.)
+        pushWhere: nothingToMark.length
+          ? { [Sequelize.Op.or]: [{ singer_id: null }, { singer_id: { [Sequelize.Op.notIn]: nothingToMark } }] }
+          : null,
         // Worthless once the window has closed: a phone that comes online later does not get it.
         ttlSeconds: Math.max(60, Math.floor((sessionMidnight - now) / 1000))
       });
@@ -151,7 +190,7 @@ async function checkSchedulePublished() {
     const result = await notificationService.createAndBroadcast({
       type: "schedule_published",
       texts: sessionWords(sessionDate, "srv.push.lineup.title", "srv.push.lineup.body"),
-      link: `/database`,
+      link: `/plan-view?session_date=${sessionDate}`,
       eventKey
     });
 
@@ -168,7 +207,7 @@ async function triggerSchedulePublished(sessionDate) {
   const result = await notificationService.createAndBroadcast({
     type: "schedule_published",
     texts: sessionWords(sessionDate, "srv.push.lineup.title", "srv.push.lineup.body"),
-    link: `/database`,
+    link: `/plan-view?session_date=${sessionDate}`,
     eventKey
   });
 
@@ -188,5 +227,6 @@ module.exports = {
   stopSessionScheduler,
   isSessionSchedulerRunning,
   runSchedulerCheck,
-  triggerSchedulePublished
+  triggerSchedulePublished,
+  singersWithNothingToMark
 };

@@ -21,6 +21,9 @@
       <% }); %>
     </ul>
     <% } %>
+    <% if (locals.planHref) { %>
+    <a class="sd-btn sd-btn--primary sd-btn--sm" href="<%= planHref %>"><%- icon("plan", { size: 16 }) %><%= t("home.seePlan") %></a>
+    <% } %>
     <a class="sd-btn sd-btn--sm" href="<%= isAdmin ? '/admin' : '/' %>" <%- isAdmin ? 'data-no-shell="1"' : '' %>><% if (isAdmin) { %><span lang="en">Back to the admin portal</span><% } else { %><%= t("common.backHome") %><% } %></a>
   </div>
 </div>

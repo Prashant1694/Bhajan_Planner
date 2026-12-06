@@ -1,5 +1,5 @@
 const bcrypt = require("bcrypt");
-const { Op } = require("sequelize");
+const { Op, fn, col, where: sequelizeWhere } = require("sequelize");
 const Singer = require("../models/Singer");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const BhajanReport = require("../models/BhajanReport");
@@ -9,7 +9,7 @@ const AdminUser = require("../models/AdminUser");
 const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const { NINETY_DAYS_MS, resolveSingerForAdmin } = require("../middleware/singerAuth");
-const { getLocalDateStr } = require("../services/helpers");
+const { getLocalDateStr, cleanScale } = require("../services/helpers");
 const { safeRedirect, DUMMY_BCRYPT_HASH } = require("../services/securityHelpers");
 const { isValidCalendarDate } = require("../services/validators");
 const { recordAudit } = require("../services/auditLog");
@@ -329,6 +329,11 @@ exports.showHubPage = async (req, res) => {
     }
 
     const todayStr = getLocalDateStr(new Date());
+    // The singer's bhajans, theirs or as a partner, whatever the capitals or spaces typed (release plan S2.6:
+    // "ramesh patel" as a partner showed on Home, which compares that way, but not here).
+    const plainName = String(singer.name || "").trim().toLowerCase();
+    const sameName = (column) => sequelizeWhere(fn("lower", fn("trim", col(column))), plainName);
+    const mine = [sameName("singer_name"), sameName("partner_name")];
 
     // Execute all 5 Hub queries in parallel instead of sequentially
     const [upcomingSubmissions, pastSubmissions, myBookmarks, myReports, singersCatalog] =
@@ -336,7 +341,7 @@ exports.showHubPage = async (req, res) => {
         BhajanSubmission.findAll({
           where: {
             session_date: { [Op.gte]: todayStr },
-            [Op.or]: [{ singer_name: singer.name }, { partner_name: singer.name }]
+            [Op.or]: mine
           },
           order: [
             ["session_date", "ASC"],
@@ -347,7 +352,7 @@ exports.showHubPage = async (req, res) => {
         BhajanSubmission.findAll({
           where: {
             session_date: { [Op.lt]: todayStr },
-            [Op.or]: [{ singer_name: singer.name }, { partner_name: singer.name }]
+            [Op.or]: mine
           },
           order: [["session_date", "DESC"]],
           limit: 30
@@ -823,17 +828,20 @@ exports.updatePreferredScale = async (req, res) => {
     const singer = await Singer.findByPk(singerId);
     if (!singer) return res.status(404).json({ error: i18n.say(req, "srv.singer.notFound") });
 
-    const cleanScale = preferred_scale ? preferred_scale.trim() : null;
-    await singer.update({ preferred_scale: cleanScale });
+    // The same pitch rule as Mark (release plan S2.9): a pitch saved here that Mark refused made marking fail later.
+    const checked = cleanScale(preferred_scale);
+    if (checked === null) return res.status(400).json({ error: i18n.say(req, "srv.hub.scaleBad") });
+    const savedScale = checked || null;
+    await singer.update({ preferred_scale: savedScale });
     invalidateSingerCache();
 
     if (req.session?.singer) {
-      req.session.singer.preferred_scale = cleanScale;
+      req.session.singer.preferred_scale = savedScale;
     }
 
     res.json({
       success: true,
-      preferred_scale: cleanScale,
+      preferred_scale: savedScale,
       message: i18n.say(req, "srv.hub.scaleSaved")
     });
   } catch (error) {

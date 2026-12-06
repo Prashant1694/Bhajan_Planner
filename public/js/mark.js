@@ -153,6 +153,9 @@
 
     // Titles already in this session's lineup, and the bhajans this singer keeps (the list puts these first).
     const inLineup = new Set(Array.from(page.querySelectorAll(".sd-mark__lineup-list [data-title]")).map((li) => li.getAttribute("data-title")));
+    // The bhajan chosen is one of them (titles as the server compares them: spaces collapsed, any case).
+    const plainTitle = (text) => String(text || "").trim().replace(/\s+/g, " ").toLowerCase();
+    const alreadyInLineup = () => Boolean(titleInput && inLineup.has(plainTitle(titleInput.value)));
     const yours = new Map(Array.from(page.querySelectorAll('[data-action="mark-pick"]')).map((b) => [Number(b.dataset.masterId), b.dataset.scale || ""]));
 
     // ---- The steps: one on screen; Next checks the step, Back and Change go back ----
@@ -216,6 +219,14 @@
           if (titleInput && titleInput.value.trim()) window.openSelectBhajanModal();
           else {
             toast(t("js.mark.fromList"));
+            titleInput?.focus();
+          }
+          return false;
+        }
+        // Someone already has it this session: said here, not after step 4 (release plan S2.8).
+        if (alreadyInLineup()) {
+          if (!quiet) {
+            toast(t("js.mark.alreadyInLineup"));
             titleInput?.focus();
           }
           return false;
@@ -538,7 +549,7 @@
           meta.textContent = metaText;
           option.appendChild(meta);
         }
-        if (inLineup.has(String(bhajan.title || "").toLowerCase())) {
+        if (inLineup.has(plainTitle(bhajan.title))) {
           const note = document.createElement("span");
           note.className = "sd-mark__option-note";
           note.textContent = t("js.mark.inLineup");
@@ -784,7 +795,11 @@
       if (badge) badge.hidden = false;
       if (jumpToCheck) {
         jumpToCheck = false;
-        goTo(4);
+        // A one-tap pick someone already has this session stays on step 2 with the reason.
+        if (alreadyInLineup()) {
+          goTo(2);
+          toast(t("js.mark.alreadyInLineup"));
+        } else goTo(4);
       }
     }
 
@@ -948,6 +963,10 @@
       }
       if (!form.checkValidity()) {
         goTo(1);
+        // A field the browser cannot show cannot say what it needs (release plan S2.1): show its block first.
+        const invalid = form.querySelector("input:invalid, select:invalid, textarea:invalid");
+        const hiddenBlock = invalid && invalid.closest("[hidden]");
+        if (hiddenBlock && form.contains(hiddenBlock)) hiddenBlock.hidden = false;
         form.reportValidity();
         return;
       }
@@ -961,9 +980,22 @@
       }
       ensureCsrf();
       confirmedReadyToSubmit = true;
+      setBusy(true);
       if (typeof form.requestSubmit === "function") form.requestSubmit();
       else form.submit();
     }
+
+    // "Marking…" while the form is on its way (release plan S2.12); a second tap does nothing. The page
+    // that answers replaces this one; coming back to it (back button, cached page) makes the button usable again.
+    const confirmLabel = confirmBtn ? confirmBtn.innerHTML : "";
+    function setBusy(busy) {
+      if (!confirmBtn) return;
+      confirmBtn.disabled = busy;
+      confirmBtn.setAttribute("aria-busy", busy ? "true" : "false");
+      if (busy) confirmBtn.textContent = t("js.mark.marking");
+      else confirmBtn.innerHTML = confirmLabel;
+    }
+    window.addEventListener("pageshow", () => setBusy(false));
     confirmBtn?.addEventListener("click", markIt);
 
     // Enter in a field goes to the next step; only Mark it sends the form.
@@ -977,6 +1009,7 @@
       if (!masterIdInput || !masterIdInput.value) {
         e.preventDefault();
         confirmedReadyToSubmit = false;
+        setBusy(false);
         goTo(2);
         window.openSelectBhajanModal();
         return;

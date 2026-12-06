@@ -251,9 +251,18 @@ function generateDeityCardsHtml(deityStatus) {
  * Builds structured session option objects for views/session-select.ejs. With the page's translator (tr), the kind
  * of session and its date are in the page's language (multilingual module L2); without one, as they always were.
  */
-function buildSessionOptions(availableDates, isAdmin, tr) {
+// The bhajan chosen on the Songbook or a bhajan's page ("Mark this bhajan") rides along to the session picked
+// (release plan S2.7: with two sessions open it was dropped here).
+const CARRIED_PARAMS = ["prefill_title", "prefill_deity", "prefill_scale", "prefill_speed", "master_id"];
+function carriedQuery(query) {
+  return CARRIED_PARAMS.filter((key) => query && typeof query[key] === "string" && query[key].trim())
+    .map((key) => `&${key}=${encodeURIComponent(query[key].trim().slice(0, 200))}`)
+    .join("");
+}
+
+function buildSessionOptions(availableDates, isAdmin, tr, carry = "") {
   const sortedDates = Array.from(availableDates.keys()).sort();
-  const adminParam = isAdmin ? "&admin=true" : "";
+  const adminParam = (isAdmin ? "&admin=true" : "") + carry;
   return sortedDates.map((date) => {
     const info = availableDates.get(date);
     const type = tr && info.kind ? tr.t(`mark.session.${info.kind}`) : info.label;
@@ -276,6 +285,7 @@ module.exports = {
   buildDeityCardsData,
   generateDeityCardsHtml,
   buildSessionOptions,
+  carriedQuery,
   ruleLimits,
   DEFAULT_MIN_REQUIRED,
   DEFAULT_MAX_ALLOWED

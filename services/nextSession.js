@@ -84,4 +84,5 @@ function forgetNextSession() {
   kept = { value: null, at: 0 };
 }
 
-module.exports = { nextSessionCard, forgetNextSession };
+// stateOf and STATE_WORDS are also the session console's banner (release plan S2.5): one rule for both.
+module.exports = { nextSessionCard, forgetNextSession, stateOf, STATE_WORDS };

@@ -22,6 +22,8 @@
       if (!id) {
         id = "dev_" + Date.now().toString(36) + "_" + Math.random().toString(36).substring(2, 9);
         localStorage.setItem("bp_device_id", id);
+        // As public/js/notifications.js: a new device counts the past week's notifications as unread.
+        localStorage.setItem("bp_device_since", new Date(Date.now() - 7 * 86400000).toISOString());
       }
       return id;
     } catch (_) {
