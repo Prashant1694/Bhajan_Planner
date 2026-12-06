@@ -387,6 +387,12 @@
   color: #fef08a;
 }
 
+/* "Repeat this bhajan" while it is on (release plan S7d): a ring as well as the tint. */
+.audio-ctrl-btn[aria-pressed="true"] {
+  background: rgba(217, 119, 6, 0.18);
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
 .audio-play-pause-btn {
   width: 44px;
   height: 44px;

@@ -32,6 +32,7 @@ function devaAnswer(row) {
   return { ...deva, ts: deva.current && deva.title_deva ? searchKey(deva.title_deva) : "" };
 }
 const { parseRaagNotes } = require("../services/raagNotes");
+const { recordingsOf } = require("../services/bhajanRecordings");
 
 // The signed-in singer's saved bhajans (their repertoire), newest first: the Songbook marks them in its rows and
 // shows the latest under "Keep practising" (redesign R2.5), with the pitch they keep for it when they set one.
@@ -667,6 +668,13 @@ exports.showBhajanDetails = async (req, res) => {
     const isAdmin = !!(req.session && (req.session.adminUserId || req.session.admin));
     const singer = (req.session && req.session.singer) || null;
     const mine = await singerWithBhajan(singer, bhajan);
+    // The group's own recordings of it (release plan S7d): the page shows without them if they cannot load.
+    let ours = [];
+    try {
+      ours = await recordingsOf(bhajan);
+    } catch (err) {
+      console.error(`[Req ${req.id || ""}] Could not find the bhajan's recordings:`, err && err.message);
+    }
     // In Hindi or Gujarati: the title and words in that script, where the Songbook has them (multilingual module L9).
     const script = scriptFor(bhajan, (res.locals.i18n && res.locals.i18n.lang) || "en");
 
@@ -679,6 +687,7 @@ exports.showBhajanDetails = async (req, res) => {
       isSinger: Boolean(mine),
       mine,
       recording: parseRecording(bhajan.recording_url),
+      ours,
       // The words as sung (a mala) and the raag's notes for the keyboard (R8, 2026-12-02).
       words: layoutLyrics(bhajan.lyrics),
       script,

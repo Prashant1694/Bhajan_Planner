@@ -168,6 +168,26 @@
     <p class="sd-caption"><%= swaras ? t("bhajan.tapKey") : t("bhajan.noRaagNotes") %></p>
   </section>
 
+  <%# The group's own recordings of it, newest first (release plan S7d): each plays just this bhajan in the session
+      player, which can repeat it. %>
+  <% const ours = locals.ours || []; %>
+  <% if (ours.length) { %>
+  <section class="sd-card sd-card--pad sd-bhajan__ours no-print" aria-labelledby="bhajanOursTitle" data-testid="bhajan-ours">
+    <h2 class="sd-heading" id="bhajanOursTitle"><%= t("bhajan.ours.title") %></h2>
+    <p class="sd-caption"><%= t("bhajan.ours.hint") %></p>
+    <ul class="sd-list" role="list">
+      <% ours.forEach(function (r) { const at = Math.floor(r.start / 60) + ":" + String(r.start % 60).padStart(2, "0"); %>
+      <li class="sd-row">
+        <div class="sd-row__main">
+          <span class="sd-row__body"><span class="sd-row__title"><%= dayLabel(r.date) %></span><span class="sd-row__meta"><%= r.singer ? r.singer + " · " : "" %><%= at %></span></span>
+          <span class="sd-row__trail"><button type="button" class="sd-icon-btn" data-action="bhajan-ours-play" data-testid="bhajan-ours-play" data-date="<%= r.date %>" data-start="<%= r.start %>"<% if (r.end) { %> data-end="<%= r.end %>"<% } %> data-title="<%= r.title %>" data-singer="<%= r.singer %>" data-url="<%= r.url %>"><%- icon("play", { label: t("bhajan.ours.play", { date: dayLabel(r.date) }) }) %></button></span>
+        </div>
+      </li>
+      <% }) %>
+    </ul>
+  </section>
+  <% } %>
+
   <div class="sd-bhajan__end">
     <p class="sd-bhajan__about"><span class="sd-num"><%= t("bhajan.number", { id: bhajan.id }) %></span><% if (sheetHref) { %> · <a href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%= t("bhajan.sheet") %></a><% } %></p>
     <p class="sd-bhajan__report no-print"><button type="button" class="sd-bhajan__link" data-action="bhajan-report" data-testid="report-open" aria-haspopup="dialog"><%= t("bhajan.report") %></button> · <a class="sd-bhajan__reports-link" href="/my-reports"><%= t("bhajan.reports") %><span class="sd-badge sd-badge--dot" id="unreadReplyDot" hidden><span class="sd-visually-hidden"><%= t("bhajan.reply") %></span></span></a></p>
@@ -331,7 +351,11 @@
     </div>
   </dialog>
 </article>
-<script src="/js/bhajan-page.js?v=6"></script>
+<script src="/js/bhajan-page.js?v=7"></script>
+<% if (!locals.isShellFragment && (locals.ours || []).length) { %>
+<link rel="stylesheet" href="/css/session-audio.css?v=6.7">
+<script src="/js/session-audio-player.js?v=7.1"></script>
+<% } %>
 
 <% if (!locals.isShellFragment) { %>
 <link rel="stylesheet" href="/css/tanpura.css?v=6.7">

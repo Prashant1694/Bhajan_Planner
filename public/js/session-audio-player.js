@@ -43,6 +43,11 @@
   var speeds = [1.0, 1.25, 1.5, 0.75];
   var speedIndex = 0;
   var isDraggingScrubber = false;
+  // Release plan S7d: a bhajan played on its own (its page's "Our recordings") stops at its end; "Repeat this bhajan"
+  // plays it again from its start (the bhajan the recording is at, by its markers, when none was chosen; the whole
+  // recording when it has no markers).
+  var segment = null; // { start, end } in seconds
+  var repeatOn = false;
   var escBound = false;
   // The recordings the player knows, by their address: a page's own (registerSession) and the ones fetched when a
   // play button of another session is pressed (release plan S4.5: the Archive and My Hub play recordings of many
@@ -76,6 +81,7 @@
       else if (action === "toggle") PlayerController.togglePlay();
       else if (action === "markers") PlayerController.openMarkersMenu();
       else if (action === "speed") PlayerController.cycleSpeed();
+      else if (action === "repeat") PlayerController.toggleRepeat();
       else if (action === "markers-close") PlayerController.closeMarkersMenu();
     });
   }
@@ -124,6 +130,13 @@
         emit();
       });
       audioElement.addEventListener("ended", function () {
+        // Repeating a recording with no markers: the whole of it again.
+        if (repeatOn && !segment) {
+          audioElement.currentTime = 0;
+          var again = audioElement.play();
+          if (again && again.catch) again.catch(function () {});
+          return;
+        }
         updatePlayPauseIcon(false);
         setPlaybackState("paused");
         emit();
@@ -146,6 +159,45 @@
       else break;
     }
     return idx;
+  }
+
+  // Where the bhajan at `sec` starts and ends, by the markers: its own end, else the next one's start, else the
+  // recording's end (null without markers).
+  function bhajanAround(sec) {
+    var idx = markerIndexAt(sec);
+    if (idx < 0) return null;
+    var m = currentTimestamps[idx];
+    var next = currentTimestamps[idx + 1];
+    var end = Number(m.end_seconds) > m.start_seconds ? Number(m.end_seconds) : next ? next.start_seconds : (audioElement && audioElement.duration) || 0;
+    return end > m.start_seconds ? { start: m.start_seconds, end: end } : null;
+  }
+
+  // The bhajan played on its own: at its end, again from its start (repeating) or a stop. Moved elsewhere (a marker,
+  // the slider, the next bhajan), it is the bhajan there while repeating, else the whole recording again.
+  function keepToSegment(cur) {
+    if (!audioElement) return;
+    if (!segment) {
+      if (!repeatOn) return;
+      segment = bhajanAround(cur);
+      if (!segment) return;
+    }
+    if (cur < segment.start - 2 || cur > segment.end + 2) {
+      segment = repeatOn ? bhajanAround(cur) : null;
+      return;
+    }
+    if (cur >= segment.end - 0.3) {
+      if (repeatOn) {
+        audioElement.currentTime = segment.start;
+      } else {
+        audioElement.pause();
+        segment = null;
+      }
+    }
+  }
+
+  function paintRepeat() {
+    var btn = document.getElementById("stickyRepeatBtn");
+    if (btn) btn.setAttribute("aria-pressed", repeatOn ? "true" : "false");
   }
 
   function setPlaybackState(state) {
@@ -311,6 +363,9 @@
       '    <select class="audio-markers-select" id="stickyMarkersSelect" style="display:none;" aria-hidden="true">',
       `      <option value="0">${attr("js.audio.jumpMore")}</option>`,
       "    </select>",
+      `    <button type="button" class="audio-ctrl-btn" id="stickyRepeatBtn" data-sap="repeat" aria-pressed="false" title="${attr("js.audio.repeat")}" aria-label="${attr("js.audio.repeat")}">`,
+      '      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l4 4-4 4"/><path d="M3 11V10a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+      "    </button>",
       `    <button type="button" class="audio-speed-btn" id="stickySpeedBtn" data-sap="speed" title="${attr("js.audio.speed")}" aria-label="${attr("js.audio.speed")}: 1×">1×</button>`,
       `    <button type="button" class="audio-close-bar-btn" title="${attr("js.audio.close")}" aria-label="${attr("js.audio.close")}">&times;</button>`,
       "  </div>",
@@ -364,6 +419,7 @@
   function onTimeUpdate() {
     if (!audioElement || isDraggingScrubber) return;
     var cur = audioElement.currentTime;
+    keepToSegment(cur);
     var dur = audioElement.duration || 0;
 
     var curEl = document.getElementById("stickyAudioCurrent");
@@ -615,7 +671,8 @@
       return this.registerSession(data);
     },
 
-    playAt: function (seconds, optTitle, optSinger, optAudioUrl, optDate) {
+    // optEnd: where the bhajan ends, to play just this bhajan (release plan S7d).
+    playAt: function (seconds, optTitle, optSinger, optAudioUrl, optDate, optEnd) {
       if (window.LiveStreamPlayer && typeof window.LiveStreamPlayer.stop === "function") {
         try { window.LiveStreamPlayer.stop(); } catch (_) {}
       }
@@ -659,6 +716,7 @@
       emit();
 
       var targetSec = Math.max(0, parseInt(seconds, 10) || 0);
+      segment = Number(optEnd) > targetSec ? { start: targetSec, end: Number(optEnd) } : null;
 
       if (optTitle) {
         var titleEl = document.getElementById("stickyAudioTitle");
@@ -697,6 +755,14 @@
           audio.load();
         } catch (_) {}
       }
+    },
+
+    // "Repeat this bhajan" on the bar (release plan S7d).
+    toggleRepeat: function () {
+      repeatOn = !repeatOn;
+      if (repeatOn && !segment && audioElement) segment = bhajanAround(audioElement.currentTime || 0);
+      paintRepeat();
+      return repeatOn;
     },
 
     togglePlay: function () {
@@ -882,6 +948,9 @@
       document.documentElement.style.removeProperty("--sticky-audio-bar-h");
       document.body.classList.remove("has-active-session-audio");
       this.closeMarkersMenu();
+      segment = null;
+      repeatOn = false;
+      paintRepeat();
       if (audioElement) {
         try {
           audioElement.pause();
@@ -926,6 +995,8 @@
     // The session's date: on the button, or on the archive's card around it.
     var dated = btn.getAttribute("data-date") ? btn : btn.closest ? btn.closest("[data-date]") : null;
     var date = dated ? dated.getAttribute("data-date") || "" : "";
-    PlayerController.playAt(start, title, singer, url, date);
+    // data-end: just this bhajan (a bhajan page's "Our recordings", release plan S7d).
+    var end = parseFloat(btn.getAttribute("data-end") || "0");
+    PlayerController.playAt(start, title, singer, url, date, end > start ? end : 0);
   };
 })(window);

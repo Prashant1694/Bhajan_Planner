@@ -839,6 +839,10 @@
         case "bhajan-listen-close":
           closeDock(root, false);
           break;
+        case "bhajan-ours-play":
+          // Just this bhajan, in the session player (release plan S7d).
+          if (typeof window.playSessionAudioBtn === "function") window.playSessionAudioBtn(el);
+          break;
         case "bhajan-more":
           openSheet(root.querySelector("#bhajanMoreSheet"), el);
           break;

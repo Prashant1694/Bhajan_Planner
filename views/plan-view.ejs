@@ -16,7 +16,7 @@
   const hasAudio = Boolean(sessionAudio && sessionAudio.audio_url);
 %>
 <% if (!isFragment) { %>
-  <link rel="stylesheet" href="/css/session-audio.css?v=6.6">
+  <link rel="stylesheet" href="/css/session-audio.css?v=6.7">
 <% } %>
 
 <div class="sd-chrome sd-page sd-plan" data-plan-root data-session="<%= sessionDate %>" data-today="<%= locals.isToday ? '1' : '' %>">
@@ -181,7 +181,7 @@
 </div>
 
 <% if (!isFragment) { %>
-  <script src="/js/session-audio-player.js?v=7.0"></script>
+  <script src="/js/session-audio-player.js?v=7.1"></script>
 <% } %>
 
 <%# The page's behaviour: public/js/plan-view.js (no inline script, redesign R6.1). %>
