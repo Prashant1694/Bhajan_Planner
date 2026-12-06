@@ -918,7 +918,7 @@
   "privacy.keep.you": "**You:** your name as the coordinators entered it, your voice, your pitch, the language you read the app in, the Thursdays you said you are away, and your PIN, kept only in a scrambled form that no one can read back.",
   "privacy.lead": "What Bhajan Planner keeps about you, why, who sees it, for how long, and how to have it removed.",
   "privacy.link": "Your data and privacy",
-  "privacy.long.text": "Your entry, your bhajans and My Hub stay while you sing with the group. Visits are deleted after 30 days. Your phone's address stays until you turn reminders off or the phone drops it. The app's backup copies are replaced within two weeks; a few taken before an upgrade or a big change are kept a little longer.",
+  "privacy.long.text": "Your entry, your bhajans and My Hub stay while you sing with the group. Visits are deleted after 30 days. Your phone's address stays until you turn reminders off or the phone drops it. The app's daily backup copies are replaced within two weeks. A few others, taken before an upgrade or a big change or when a coordinator downloads one, stay until newer ones take their place, however long that takes.",
   "privacy.long.title": "For how long",
   "privacy.phone.text": "The pages you open are kept on your phone, so that the app works without the internet: this week's lineup, the Songbook, your bhajans and the tanpura. Your text size and language are kept there too. Signing out removes your pages, and so does someone else signing in on the same phone.",
   "privacy.phone.title": "On your phone",

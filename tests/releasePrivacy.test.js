@@ -53,6 +53,18 @@ test("S9: the privacy notice in the three languages, with what is kept on the ph
   }
 });
 
+test("S9: the notice's backup words match what the backups keep", () => {
+  const backups = require("../services/backupService");
+  const retention = require("../services/retentionService");
+  const words = i18n.t("en", "privacy.long.text");
+  // Daily copies: 14 days ("two weeks"). Safety, upgrade and download copies go only when newer ones replace them.
+  assert.equal(backups.DAILY_COPIES_KEPT, 14);
+  assert.match(words, /daily backup copies are replaced within two weeks/);
+  assert.match(words, /until newer ones take their place, however long that takes/);
+  assert.equal(retention.ACTIVITY_DAYS, 30);
+  assert.match(words, /Visits are deleted after 30 days/);
+});
+
 test("S9: the notice is linked from sign-in, About, My Hub and the Reminders page, and kept for offline use", async () => {
   for (const [url, id] of [
     ["/singer/login", "signin-privacy"],
