@@ -30,6 +30,18 @@ database.
   revert commit (`git revert <commit>`, push), so the branch matches what runs.
 - **Data:** only if a deploy damaged data; see *Restore*. A migration that added columns or tables does not need
   undoing for older code to run.
+- **Before every new version starts**, the app copies the database to `/data/backups/before_upgrade_<time>.sqlite`
+  (once per deployed commit, before any start-up change; the 5 newest are kept). That copy is the point to go
+  back to when a deploy damaged data: point `DB_PATH` at a copy of it (*Restore*, step 3).
+- **Rolling production back to code from before 2026-12** (the release that brought the Sandhya look and the
+  languages): that older code re-syncs the Master Bank from its own `master_bhajans.json` at start-up and
+  overwrites every catalogue bhajan, admin corrections included, and makes archived catalogue bhajans active
+  again. Corrections made since the release are then lost from the live table (they stay in the
+  `before_upgrade` and daily copies). Prefer fixing forward; roll back that far only for a site that does not
+  work.
+- **A start-up that stops with "The database is missing columns the app needs"**: a start-up change failed on a
+  core table. The data is as it was (the change did not happen); redeploy the last good deployment, then look at
+  the log line just before it for the cause.
 
 ## Restore
 

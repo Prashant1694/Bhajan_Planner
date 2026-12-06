@@ -58,7 +58,10 @@ least one super admin.
 The current database is never overwritten: the service is pointed at a restored copy, so you can go
 back at any moment.
 
-1. If the site still works, choose **Download backup** first and keep the file: it is today's state.
+1. If the site still works, choose **Download backup** first and keep the file: it is today's state, but
+   without the sign-in sessions, singers' PINs and setup codes, visitors' addresses and push devices (they are
+   removed from every download). To go back to a complete copy, use one in `/data/backups` (step 2): a
+   `before_upgrade_*` copy is the database just before a new version first started.
 2. Open a shell in the service (`railway ssh`) and list the copies: `ls -l /data/backups`.
 3. Copy the chosen backup to a new name on the volume and check it (step 2):
    `cp /data/backups/daily_2026-11-29T03-15-00-000Z.sqlite /data/bhajans-restored-2026-11-29.db`

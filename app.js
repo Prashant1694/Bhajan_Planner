@@ -21,6 +21,15 @@ if (
   );
   process.exit(1);
 }
+// On Railway, whatever NODE_ENV says (release plan S1.5): never the fallback secret below, which is in the public
+// repository, so anyone could sign a session cookie with it.
+if (
+  (process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_ENVIRONMENT_NAME || process.env.RAILWAY_PROJECT_ID) &&
+  !process.env.SESSION_SECRET
+) {
+  console.error("FATAL: SESSION_SECRET is not set on this Railway service.");
+  process.exit(1);
+}
 
 // Missing on the server (audit P2.14): said loudly at start-up rather than discovered later.
 if (process.env.NODE_ENV === "production") {
@@ -169,6 +178,8 @@ app.locals.icon = require("./services/icons").icon;
 
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
+// Behind Cloudflare (production), the visitor's own address, before any limit or log reads req.ip (release plan S1.4).
+app.use(require("./middleware/clientAddress").useClientAddress);
 
 // Request ID tracking
 app.use((req, res, next) => {

@@ -204,3 +204,44 @@ test("existing databases get the provenance columns once, with earlier correctio
   await ensureMasterBhajanSchema();
   assert.equal(Boolean((await row(corrected.id)).admin_modified), false);
 });
+
+// Release review 2026-12-06 (release plan S1.1): production's database was last synced from an older
+// master_bhajans.json (develop's adds a recording link), so the stored hash differs when the provenance
+// columns arrive. The corrections must still be found, or the first start-up's sync rewrites them.
+test("upgrading a database last synced from an older catalogue file keeps its corrections", async () => {
+  await setupTestDb();
+  const MasterBhajan = require("../models/MasterBhajan");
+  const { ensureMasterBhajanSchema, syncMasterBhajans } = require("../services/databaseInitializer");
+
+  const corrected = seed[20];
+  const untouched = seed[21];
+  const linked = seed.find((item) => item.recording_url);
+  await sequelize.query("UPDATE master_bhajans SET lyrics = 'Corrected on the live site', raga = 'Yaman' WHERE id = :id", {
+    replacements: { id: corrected.id }
+  });
+  // Production has no recording links yet: the column arrives with the upgrade, empty.
+  await sequelize.query("UPDATE master_bhajans SET recording_url = NULL");
+  await sequelize.query("ALTER TABLE master_bhajans DROP COLUMN origin");
+  await sequelize.query("ALTER TABLE master_bhajans DROP COLUMN admin_modified");
+  await sequelize.query("CREATE TABLE IF NOT EXISTS _app_meta (key VARCHAR(100) PRIMARY KEY, value TEXT)");
+  await sequelize.query(
+    "INSERT INTO _app_meta (key, value) VALUES ('master_bhajans_sha256', 'hash-of-the-older-catalogue') ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+  );
+
+  await ensureMasterBhajanSchema();
+  await syncMasterBhajans();
+
+  const row = (id) => MasterBhajan.findByPk(id, { raw: true });
+  const after = await row(corrected.id);
+  assert.equal(after.lyrics, "Corrected on the live site", "the correction survives the first sync");
+  assert.equal(after.raga, "Yaman");
+  assert.equal(Boolean(after.admin_modified), true);
+  assert.equal(Boolean((await row(untouched.id)).admin_modified), false, "an untouched bhajan stays a plain seed row");
+  assert.equal((await row(untouched.id)).lyrics, untouched.lyrics || null);
+  if (linked) {
+    // A missing recording link is not a correction: the bhajan stays a plain seed row and gets the file's link.
+    const linkedRow = await row(linked.id);
+    assert.equal(Boolean(linkedRow.admin_modified), false, "a link the file adds is not taken for a correction");
+    assert.equal(linkedRow.recording_url, linked.recording_url);
+  }
+});

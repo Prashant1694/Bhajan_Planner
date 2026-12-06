@@ -363,9 +363,14 @@ async function readStoredSeedHash(transaction) {
 
 // Runs once, when the provenance columns are added to an existing database. Ids listed in
 // master_bhajans.json become seed rows; everything else (super-admin additions, entries from
-// older catalogues) stays an admin row. If the database was last synced from this same file, a
-// seed row whose content differs from it can only be an admin correction: it is marked as edited
-// so later catalogue updates do not overwrite it.
+// older catalogues) stays an admin row. A seed row whose content differs from the file is marked as
+// edited, so the sync that follows (and later catalogue updates) never overwrites it.
+// If the database was last synced from this same file, such a row can only be an admin correction.
+// If it was synced from an older file (production at its first start-up on this code: release plan
+// S1.1, 2026-12-06), a difference may also be a catalogue change; it is still kept, because undoing
+// an admin's correction loses work and keeping an old catalogue text loses none (an admin can take
+// the new text from the file later). The recording link is not compared: the sync only fills an
+// empty link and never overwrites one, so a link needs no protection.
 async function classifyExistingMasterRows({ markOrigin, markEdits }) {
   const seed = readMasterSeed();
   if (!seed) return;
@@ -373,10 +378,11 @@ async function classifyExistingMasterRows({ markOrigin, markEdits }) {
   if (markOrigin && seedIds.length) {
     await MasterBhajan.update({ origin: "seed" }, { where: { id: { [Op.in]: seedIds } } });
   }
-  if (!markEdits || (await readStoredSeedHash()) !== seed.contentHash) return;
+  if (!markEdits) return;
+  const sameFile = (await readStoredSeedHash()) === seed.contentHash;
 
   const rows = await MasterBhajan.findAll({
-    attributes: ["id", ...SEED_CONTENT_FIELDS],
+    attributes: ["id", ...SEED_REFRESHED_FIELDS],
     where: { id: { [Op.in]: seedIds }, origin: "seed" },
     raw: true
   });
@@ -387,14 +393,16 @@ async function classifyExistingMasterRows({ markOrigin, markEdits }) {
     const row = byId.get(Number(item.id));
     if (!row) continue;
     const expected = prepareSeedRow(item);
-    if (SEED_CONTENT_FIELDS.some((field) => !same(row[field], expected[field]))) {
+    if (SEED_REFRESHED_FIELDS.some((field) => !same(row[field], expected[field]))) {
       editedIds.push(row.id);
     }
   }
   if (editedIds.length) {
     await MasterBhajan.update({ admin_modified: true }, { where: { id: { [Op.in]: editedIds } } });
     console.log(
-      `📝 Master Bhajan Bank: ${editedIds.length} admin-corrected bhajans keep their corrections.`
+      sameFile
+        ? `📝 Master Bhajan Bank: ${editedIds.length} admin-corrected bhajans keep their corrections.`
+        : `📝 Master Bhajan Bank: ${editedIds.length} bhajans differ from the catalogue file (last synced from an older one); kept as they are, as corrections.`
     );
   }
 }
@@ -547,8 +555,9 @@ async function ensureSingerGenderColumn() {
     if (!columns.some((column) => column.name === "gender")) {
       await sequelize.query("ALTER TABLE singer_dictionary ADD COLUMN gender VARCHAR(20)");
     }
-  } catch {
-    // Ignore if table info query fails
+  } catch (err) {
+    // Logged, not fatal here: verifySchema (after every step) stops the start-up if a column is still missing.
+    console.error("[Database] Could not add the singers' gender column:", err && err.message);
   }
 }
 
@@ -596,9 +605,47 @@ async function ensureSingerPinColumn() {
         await sequelize.query(`ALTER TABLE singer_dictionary ADD COLUMN ${name} ${type}`);
       }
     }
-  } catch {
-    // Ignore if table info query fails
+  } catch (err) {
+    // Logged, not fatal here: verifySchema (after every step) stops the start-up if a column is still missing.
+    console.error("[Database] Could not add the singers' PIN columns:", err && err.message);
   }
+}
+
+// Release plan S1.3: after the start-up changes, every column the code reads must exist. Without
+// this check a half-finished upgrade passed /healthz and singers met "no such column" errors.
+// A gap in a table the app cannot work without stops the start-up (the copy taken before the
+// upgrade, S1.2, is there to go back to); a gap elsewhere is logged loudly and the app goes on.
+const CORE_TABLES = new Set([
+  "singer_dictionary",
+  "bhajans_submitted_v2",
+  "master_bhajans",
+  "admin_users",
+  "session_permissions",
+  "session_meta",
+  "deity_rules_v4"
+]);
+
+async function verifySchema() {
+  const gaps = [];
+  for (const model of Object.values(sequelize.models)) {
+    const table = model.getTableName();
+    const tableName = typeof table === "string" ? table : table.tableName;
+    const [columns] = await sequelize.query(`PRAGMA table_info("${String(tableName).replace(/"/g, '""')}")`);
+    const present = new Set(columns.map((column) => column.name));
+    const missing = Object.values(model.rawAttributes)
+      .filter((attr) => !(attr.type && attr.type.key === "VIRTUAL"))
+      .map((attr) => attr.field || attr.fieldName)
+      .filter((field) => !present.has(field));
+    if (columns.length === 0) gaps.push({ table: tableName, missing: ["(the whole table)"] });
+    else if (missing.length) gaps.push({ table: tableName, missing });
+  }
+  if (!gaps.length) return gaps;
+  const words = gaps.map((gap) => `${gap.table}: ${gap.missing.join(", ")}`).join("; ");
+  if (gaps.some((gap) => CORE_TABLES.has(gap.table))) {
+    throw new Error(`The database is missing columns the app needs (${words}). Start-up stopped.`);
+  }
+  console.error(`[Database] Columns missing after start-up (the pages that use them will fail): ${words}`);
+  return gaps;
 }
 
 async function initDeityRules() {
@@ -943,8 +990,12 @@ async function reviewAdminSingerLinks() {
 // Start-up only. It also marks live streams as ended and starts the timers, so it must never
 // run from a request.
 async function initializeDatabase() {
+  const backupService = require("./backupService");
+  // Only a deployed version (Railway's commit) takes the copy before the upgrade (release plan S1.2).
+  const version = process.env.NODE_ENV === "test" ? "" : backupService.deployedVersion();
   try {
     await ensureWalMode();
+    await backupService.backUpBeforeUpgrade(version);
     await sequelize.sync();
     // Before anything reads submissions: the model selects this column.
     await ensureSubmissionMasterLink();
@@ -963,6 +1014,7 @@ async function initializeDatabase() {
     const { runDiwaliMigration } = require("./diwaliMigration");
     await runDiwaliMigration();
     await ensureDatabaseIndexes();
+    await verifySchema();
 
     await initializeSuperAdmin();
     await migrateLegacySubmissions();
@@ -985,6 +1037,7 @@ async function initializeDatabase() {
       startRetentionSchedule();
     }
 
+    await backupService.recordStartedVersion(version);
     console.log("✅ Database initialization complete.");
   } catch (error) {
     console.error("Database initialization failed:", error);
@@ -1002,5 +1055,6 @@ module.exports = {
   ensureMasterBhajanSchema,
   ensureSubmissionMasterLink,
   backfillSubmissionMasterIds,
-  syncMasterBhajans
+  syncMasterBhajans,
+  verifySchema
 };

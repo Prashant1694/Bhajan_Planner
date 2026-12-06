@@ -11,10 +11,13 @@ const CHECK_EVERY_MS = 60 * 60 * 1000;
 
 // What is kept. Daily copies: the newest of each of the 14 most recent days that have one.
 // Downloads: the 2 newest. Safety copies taken before a destructive action (reset, import): the
-// 20 newest, whatever their age.
+// 20 newest, whatever their age. Upgrade copies, taken at the start of a new version's first
+// start-up before any schema change (release plan S1.2): the 5 newest.
 const DAILY_COPIES_KEPT = 14;
 const DOWNLOAD_COPIES_KEPT = 2;
 const SAFETY_COPIES_KEPT = 20;
+const UPGRADE_COPIES_KEPT = 5;
+const UPGRADE_PREFIX = "before_upgrade";
 const DAILY_PREFIXES = new Set(["daily", "nightly"]); // "nightly" is the old name
 const BACKUP_NAME = /^(.+)_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.sqlite$/;
 
@@ -80,7 +83,13 @@ function listBackups() {
     const time = match
       ? Date.parse(`${match[2]}T${match[3]}:${match[4]}:${match[5]}.${match[6]}Z`)
       : stats.mtimeMs;
-    const kind = DAILY_PREFIXES.has(prefix) ? "daily" : prefix === "download" ? "download" : "safety";
+    const kind = DAILY_PREFIXES.has(prefix)
+      ? "daily"
+      : prefix === "download"
+        ? "download"
+        : prefix === UPGRADE_PREFIX
+          ? "upgrade"
+          : "safety";
     backups.push({ name, path: fullPath, prefix, kind, time, size: stats.size });
   }
   return backups.sort((a, b) => b.time - a.time);
@@ -116,6 +125,10 @@ function pruneOldBackups() {
     backups
       .filter((b) => b.kind === "safety")
       .slice(SAFETY_COPIES_KEPT)
+      .forEach(remove);
+    backups
+      .filter((b) => b.kind === "upgrade")
+      .slice(UPGRADE_COPIES_KEPT)
       .forEach(remove);
 
     // Left behind by a backup that was interrupted (for example by a deploy).
@@ -244,6 +257,57 @@ async function getOrGenerateBackup() {
   return file;
 }
 
+// The deployed version: Railway's commit, or APP_VERSION when set by hand. Empty on a local run
+// (services/appVersion.js makes up "dev-<time>" there, which would change on every restart).
+function deployedVersion(env = process.env) {
+  return String(env.RAILWAY_GIT_COMMIT_SHA || env.APP_VERSION || "").trim().slice(0, 64);
+}
+
+async function tableExists(name) {
+  const [rows] = await sequelize.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = :name", {
+    replacements: { name }
+  });
+  return rows.length > 0;
+}
+
+async function readStartedVersion() {
+  if (!(await tableExists("_app_meta"))) return null;
+  const [rows] = await sequelize.query("SELECT value FROM _app_meta WHERE key = 'last_started_version' LIMIT 1");
+  return rows[0] ? rows[0].value : null;
+}
+
+/**
+ * Release plan S1.2: the first start-up of a new version copies the database before any start-up
+ * change runs (new columns, catalogue sync, clean-ups), so a deploy that goes wrong can be undone
+ * from that copy. Runs only for a deployed version, on a database that has data, once per version.
+ * Returns the copy's path, or null when none was needed. A failed copy is logged, not fatal: the
+ * site must still come up on a Thursday evening (the daily copy follows at start-up anyway).
+ */
+async function backUpBeforeUpgrade(version = deployedVersion()) {
+  if (!version) return null;
+  try {
+    if (!(await tableExists("master_bhajans"))) return null; // a new, empty database
+    if ((await readStartedVersion()) === version) return null;
+    const file = await createBackup(UPGRADE_PREFIX);
+    console.log(`💾 Copy of the database before version ${version.slice(0, 12)} starts: ${path.basename(file)}`);
+    pruneOldBackups();
+    return file;
+  } catch (err) {
+    console.error("Backup before the upgrade failed (start-up continues):", err.message);
+    return null;
+  }
+}
+
+/** Notes the version once its start-up has finished, so the next start of it takes no copy. */
+async function recordStartedVersion(version = deployedVersion()) {
+  if (!version) return;
+  await sequelize.query("CREATE TABLE IF NOT EXISTS _app_meta (key VARCHAR(100) PRIMARY KEY, value TEXT)");
+  await sequelize.query(
+    "INSERT INTO _app_meta (key, value) VALUES ('last_started_version', :version) ON CONFLICT(key) DO UPDATE SET value = :version",
+    { replacements: { version } }
+  );
+}
+
 let backupTimer = null;
 
 /**
@@ -282,6 +346,9 @@ module.exports = {
   backUpIfDue,
   getOrGenerateBackup,
   getBackupDir,
+  backUpBeforeUpgrade,
+  recordStartedVersion,
+  deployedVersion,
   startNightlyBackupScheduler,
   startBackupScheduler: startNightlyBackupScheduler,
   stopBackupScheduler,
@@ -289,5 +356,6 @@ module.exports = {
   DAILY_BACKUP_AFTER_MS,
   DAILY_COPIES_KEPT,
   DOWNLOAD_COPIES_KEPT,
-  SAFETY_COPIES_KEPT
+  SAFETY_COPIES_KEPT,
+  UPGRADE_COPIES_KEPT
 };
