@@ -47,7 +47,10 @@ const BUDGETS = {
   // by its date) and has its own lock-screen controls (the bhajan's title, previous / next bhajan, seeking), and the
   // live player reopens its event stream after a restart (session-audio-player.js +8 KB, live-stream-player.js
   // +0.6 KB): the app's JS 344 -> 354 KB (96 -> 99 compressed), the pages' JS 180 -> 181 KB.
-  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 354 * KB, jsGz: 99 * KB },
+  // Raised in release plan S5 (2026-12-06): offline that works (the app shell's line for a page shown from the phone,
+  // Home opening the page asked for from its kept copy, the pages loaded ahead, Mark's polite refusal: +2 KB): the
+  // app's JS 354 -> 358 KB (99 -> 100 compressed).
+  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 358 * KB, jsGz: 100 * KB },
   "views/layouts/main.ejs": { css: 220 * KB, cssGz: 45 * KB, js: 181 * KB, jsGz: 54 * KB }
 };
 

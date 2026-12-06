@@ -4180,3 +4180,22 @@ a.sd-archive__title::before,
 .sd-mark__done-again {
   color: var(--sd-on-sky);
 }
+
+/* The offline page's list of what is kept on the phone (public/offline.html, release plan S5). */
+.sd-offline-kept {
+  margin-top: var(--sd-space-4);
+}
+
+.sd-offline-kept__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+  justify-content: center;
+  margin: var(--sd-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-offline-kept__list .sd-caption {
+  flex-basis: 100%;
+}

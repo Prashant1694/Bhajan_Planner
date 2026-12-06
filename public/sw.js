@@ -20,11 +20,18 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.113";
+const CACHE_VERSION = "v6.114";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
+// Kept across app updates (release plan S5): the pages kept for offline use, and the tanpura's and the keyboard's
+// sounds (an update used to empty them with everything else, and the tanpura went silent offline until played again).
+// A changed sound gets a new folder name, so a sound in here never goes out of date.
+const OFFLINE_CACHE = `bp-offline-pages-${IS_DEVELOPMENT_PWA ? "dev-" : ""}v1`;
+const SOUNDS_CACHE = "bp-sounds-v1";
 
 const PRECACHE_URLS = [
   "/offline.html",
+  // Its list of what is kept on the phone for offline use (release plan S5).
+  "/js/offline.js",
   // The installed app's first screen (redesign R7.4): shown from here at once while the app's page loads.
   "/launch.html",
   "/css/sandhya/veil.css?v=2",
@@ -38,8 +45,8 @@ const PRECACHE_URLS = [
   "/css/sandhya/tokens.css?v=8",
   "/css/sandhya/base.css?v=6",
   "/css/sandhya/components.css?v=8",
-  "/css/sandhya/shell.css?v=8",
-  "/css/sandhya/pages/singer.css?v=23",
+  "/css/sandhya/shell.css?v=9",
+  "/css/sandhya/pages/singer.css?v=24",
   "/css/print.css?v=3",
   "/images/icons.svg?v=9",
   "/images/deities/ganesha.webp?v=1",
@@ -65,12 +72,12 @@ const PRECACHE_URLS = [
   "/css/session-audio.css?v=6.6",
   "/js/native-ui.js?v=6.11",
   "/js/haptics.js?v=6.6",
-  "/js/app-shell-router.js?v=6.29",
+  "/js/app-shell-router.js?v=6.30",
   "/js/script.js?v=6.26",
-  "/js/mark.js?v=6",
+  "/js/mark.js?v=7",
   "/js/songbook.js?v=11",
   "/js/bhajan-page.js?v=6",
-  "/js/hub.js?v=2",
+  "/js/hub.js?v=3",
   "/js/reminders.js?v=2",
   "/js/archives.js?v=2",
   "/js/my-reports.js?v=2",
@@ -109,7 +116,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME && key !== OFFLINE_CACHE && key !== SOUNDS_CACHE)
             .map((key) => caches.delete(key))
         )
       )
@@ -154,6 +161,180 @@ function offlineAsset(request) {
   });
 }
 
+// ── Pages kept for offline use (release plan S5) ──────────────────────────────────────────────────────────────
+// A singer opening the app with no signal sees Home, the Live Plan, the Songbook, the bhajan pages and My Hub as they
+// were when last loaded, with a line saying so. Network first: a kept copy is used only when the network fails.
+// Whose pages: the server says (X-BP-Who: "guest", "singer:<code>", "admin"). An admin's page is never kept, and the
+// store is emptied as soon as a page comes for anyone other than the person it holds (signing out, another singer
+// signing in on the phone), so nobody is shown another's pages.
+const OFFLINE_PATHS = [/^\/$/, /^\/plan-view$/, /^\/master-bank$/, /^\/bhajan\/\d+$/, /^\/my-hub$/, /^\/bulletins$/, /^\/about$/];
+const OFFLINE_OWNER_KEY = "/__bp_offline/owner";
+const MAX_OFFLINE_PAGES = 120;
+// Pages loaded ahead (keepAhead) at most this often each.
+const KEEP_AHEAD_EVERY_MS = 12 * 60 * 60 * 1000;
+const KEEP_AHEAD_BHAJANS = 25;
+
+function isOfflinePath(url) {
+  return OFFLINE_PATHS.some((re) => re.test(url.pathname));
+}
+
+// "page": a whole page (opened from outside the app); "fragment": a page the app loads into itself.
+function offlineKey(url, kind) {
+  return `/__bp_offline/${kind}${url.pathname}${url.search}`;
+}
+
+async function readOwner(cache) {
+  const hit = await cache.match(OFFLINE_OWNER_KEY);
+  return hit ? hit.text() : "";
+}
+
+async function emptyOfflineStore(cache) {
+  const keys = await cache.keys();
+  await Promise.all(keys.map((key) => cache.delete(key)));
+}
+
+// A page came from the network: keep it when it may be kept, and empty the store when it is for someone else.
+async function noteForOffline(url, kind, who, copy) {
+  if (!who) return; // an answer that does not say whose it is (an older server): nothing changes
+  const cache = await caches.open(OFFLINE_CACHE);
+  const owner = await readOwner(cache);
+  if (owner !== who) {
+    await emptyOfflineStore(cache);
+    await cache.put(OFFLINE_OWNER_KEY, new Response(who));
+  }
+  if (!copy || who === "admin") return;
+  const headers = new Headers(copy.headers);
+  headers.set("X-BP-Stored-At", new Date().toISOString());
+  // A kept copy is never taken for a new build of the app (the shell reloads for one).
+  headers.delete("X-App-Version");
+  headers.delete("Set-Cookie");
+  const body = await copy.blob();
+  await cache.put(offlineKey(url, kind), new Response(body, { status: 200, headers }));
+  const keys = await cache.keys();
+  const pages = keys.filter((key) => !new URL(key.url).pathname.endsWith(OFFLINE_OWNER_KEY));
+  for (const key of pages.slice(0, Math.max(0, pages.length - MAX_OFFLINE_PAGES))) await cache.delete(key);
+}
+
+// Whether a network answer is a page that may be kept under the address asked for.
+function keepableAnswer(url, response) {
+  if (!response || response.status !== 200 || response.redirected) return false;
+  if (!/text\/html/i.test(response.headers.get("Content-Type") || "")) return false;
+  const shellUrl = response.headers.get("X-Shell-Url");
+  if (shellUrl) {
+    try {
+      if (new URL(shellUrl, self.location.origin).pathname !== url.pathname) return false;
+    } catch (_) {
+      return false;
+    }
+  }
+  return isOfflinePath(url);
+}
+
+function watchForOffline(event, url, kind, response) {
+  const who = response && response.headers.get("X-BP-Who");
+  if (!who) return;
+  const copy = keepableAnswer(url, response) ? response.clone() : null;
+  event.waitUntil(noteForOffline(url, kind, who, copy).catch(() => {}));
+}
+
+// The kept copy of a page, marked with when it was kept: X-BP-Offline-Copy for the app's own loads, and a <meta> in
+// a whole page. A page not kept: the same page at its plain address (a Live Plan of another date: the coming one).
+async function offlineCopy(url, kind) {
+  const cache = await caches.open(OFFLINE_CACHE);
+  const hit =
+    (await cache.match(offlineKey(url, kind))) ||
+    (url.search ? await cache.match(`/__bp_offline/${kind}${url.pathname}`) : undefined);
+  if (!hit) return null;
+  const stamp = hit.headers.get("X-BP-Stored-At") || "";
+  const headers = new Headers(hit.headers);
+  headers.set("X-BP-Offline-Copy", stamp);
+  if (kind !== "page") return new Response(hit.body, { status: 200, headers });
+  const html = (await hit.text()).replace(/<head([^>]*)>/i, (m) => `${m}<meta name="bp-offline-copy" content="${stamp.replace(/[^0-9TZ:.+-]/g, "")}">`);
+  return new Response(html, { status: 200, headers });
+}
+
+// A whole page asked for with no signal and none kept at that address: Home's kept page, which then shows the page
+// asked for from its kept copy (bp-offline-goto), when that one is kept.
+async function offlineHomeFor(url) {
+  const home = await offlineCopy(new URL("/", self.location.origin), "page");
+  if (!home) return null;
+  if (url.pathname === "/") return home;
+  const cache = await caches.open(OFFLINE_CACHE);
+  const kept =
+    (await cache.match(offlineKey(url, "fragment"))) || (url.search ? await cache.match(`/__bp_offline/fragment${url.pathname}`) : undefined);
+  if (!kept) return null;
+  const goto = (url.pathname + url.search).replace(/[^A-Za-z0-9/_.?=&%-]/g, "");
+  const html = (await home.text()).replace(/<head([^>]*)>/i, (m) => `${m}<meta name="bp-offline-goto" content="${goto}">`);
+  return new Response(html, { status: 200, headers: home.headers });
+}
+
+async function offlinePageOr(url, fallback) {
+  try {
+    const copy = (await offlineCopy(url, "page")) || (await offlineHomeFor(url));
+    if (copy) return copy;
+  } catch (_) {}
+  return fallback();
+}
+
+// With the app open and online, the pages a singer reaches for offline are loaded ahead: the Live Plan, the Songbook,
+// My Hub, and the pages of the bhajans My Hub lists (their own). Each at most twice a day; it stops at the first
+// failure (no signal). Only for the person the store holds: a guest gets the plan and the Songbook.
+let keepingAhead = null;
+async function keepAhead() {
+  const cache = await caches.open(OFFLINE_CACHE);
+  const due = async (url) => {
+    const hit = await cache.match(offlineKey(url, "fragment"));
+    const at = hit ? Date.parse(hit.headers.get("X-BP-Stored-At") || "") : 0;
+    return !at || Date.now() - at > KEEP_AHEAD_EVERY_MS;
+  };
+  const load = async (url) => {
+    const response = await fetch(url.pathname + url.search, {
+      credentials: "same-origin",
+      headers: { "X-App-Shell": "1", Accept: "text/html", "X-Purpose": "prefetch" }
+    });
+    const who = response.headers.get("X-BP-Who");
+    const keep = keepableAnswer(url, response);
+    const text = keep ? await response.clone().text() : "";
+    await noteForOffline(url, "fragment", who, keep ? response : null);
+    return text;
+  };
+  const origin = self.location.origin;
+  let hub = "";
+  for (const path of ["/plan-view", "/master-bank", "/my-hub"]) {
+    const url = new URL(path, origin);
+    if (!(await due(url))) {
+      if (path === "/my-hub") {
+        const kept = await cache.match(offlineKey(url, "fragment"));
+        hub = kept ? await kept.text() : "";
+      }
+      continue;
+    }
+    const text = await load(url);
+    if (path === "/my-hub") hub = text;
+  }
+  const ids = [...new Set([...hub.matchAll(/href="\/bhajan\/(\d+)"/g)].map((m) => m[1]))].slice(0, KEEP_AHEAD_BHAJANS);
+  for (const id of ids) {
+    const url = new URL(`/bhajan/${id}`, origin);
+    if (await due(url)) await load(url);
+  }
+}
+
+// The offline page (it lists what is kept on the phone: public/js/offline.js); its words inline when it was not kept.
+async function offlineFallbackPage() {
+  try {
+    const cachedFallback = await caches.match("/offline.html");
+    if (cachedFallback) return cachedFallback;
+  } catch (_) {}
+  return new Response(
+    // (The same words, in English, Hindi and Gujarati, one under the other; no handler; the link reloads.)
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Bhajan Planner</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:56px 20px;background:#f7f3fe;color:#24163f;}h1{font-size:1.4em;}a{display:inline-block;padding:12px 24px;border-radius:999px;background:#5b2ea6;color:#fff;font-weight:700;text-decoration:none;margin-top:20px;}</style></head><body><h1>You are offline</h1><p>This page needs the internet. Check the connection, then try again.</p><h1 lang="hi">आप ऑफ़लाइन हैं</h1><p lang="hi">इस पेज के लिए इंटरनेट चाहिए। कनेक्शन देखें, फिर से कोशिश करें।</p><h1 lang="gu">આપ ઑફલાઇન છો</h1><p lang="gu">આ પેજ માટે ઇન્ટરનેટ જોઈએ. કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.</p><a href="">Try again · फिर से कोशिश करें · ફરી પ્રયાસ કરો</a></body></html>',
+    {
+      status: 200,
+      headers: { "Content-Type": "text/html; charset=utf-8" }
+    }
+  );
+}
+
 // The navigation's network response: the preloaded one when the browser started it.
 async function navigationResponse(event) {
   const preloaded = await event.preloadResponse;
@@ -171,16 +352,24 @@ self.addEventListener("fetch", (event) => {
   // Never intercept infinite live audio stream or SSE endpoints
   if (url.pathname.startsWith("/api/live-stream/")) return;
 
-  // 2. App Shell Fragment Requests (X-App-Shell: 1): network-first, clean 503 on offline
+  // 2. App Shell Fragment Requests (X-App-Shell: 1): network-first; offline, the kept copy (S5), else a clean 503
   if (request.headers.get("X-App-Shell") === "1") {
     event.respondWith(
-      fetch(request).catch(
-        () =>
-          new Response(JSON.stringify({ offline: true, error: "Network offline" }), {
+      fetch(request)
+        .then((response) => {
+          watchForOffline(event, url, "fragment", response);
+          return response;
+        })
+        .catch(async () => {
+          try {
+            const copy = await offlineCopy(url, "fragment");
+            if (copy) return copy;
+          } catch (_) {}
+          return new Response(JSON.stringify({ offline: true, error: "Network offline" }), {
             status: 503,
             headers: { "Content-Type": "application/json; charset=utf-8" }
-          })
-      )
+          });
+        })
     );
     return;
   }
@@ -189,7 +378,7 @@ self.addEventListener("fetch", (event) => {
   // (A new folder for the tanpura, 2026-12-02: the old files under /audio/tanpura/ are not served from a cache again.)
   if (url.pathname.startsWith("/audio/tanpura2/") || url.pathname.startsWith("/audio/piano/")) {
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) =>
+      caches.open(SOUNDS_CACHE).then((cache) =>
         cache.match(request, { ignoreSearch: true }).then(
           (cached) =>
             cached ||
@@ -249,51 +438,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 3C. Offline-Ready Devotional Pages (/plan-view, /master-bank): network-first with safe unauthenticated fallback
-  const isOfflineDevotionalPage =
-    url.pathname === "/plan-view" || url.pathname === "/master-bank";
-
-  if (isOfflineDevotionalPage && request.headers.get("X-App-Shell") !== "1") {
+  // 3C. Whole pages that may be kept for offline use (S5): network first; the kept copy when the network fails.
+  if (request.mode === "navigate" && isOfflinePath(url) && url.pathname !== "/") {
     event.respondWith(
-      caches.open(CACHE_NAME).then(async (cache) => {
-        try {
-          const response = await navigationResponse(event);
-          // A signed-in singer's or an admin's page is marked X-BP-Personal by the server and is never kept for
-          // offline use (redesign R0.8). The markers in the HTML are checked as well: the shell's start-up data
-          // ("hasSinger":true, R6.1) and the older markers.
-          if (response && response.ok && response.status === 200 && response.headers.get("X-BP-Personal") !== "1") {
-            const inspectClone = response.clone();
-            const cacheClone = response.clone();
-            event.waitUntil(
-              inspectClone
-                .text()
-                .then((html) => {
-                  if (
-                    !html.includes('"hasAdmin":true') &&
-                    !html.includes('"hasSinger":true') &&
-                    !html.includes("hasAdmin: true") &&
-                    !html.includes("hasSinger: true") &&
-                    !html.includes("IS_ADMIN_MASTER_BANK = true") &&
-                    !html.includes('data-bank-root data-admin="1"')
-                  ) {
-                    return cache.put(request, cacheClone);
-                  }
-                  return null;
-                })
-                .catch(() => {})
-            );
-          }
+      navigationResponse(event)
+        .then((response) => {
+          watchForOffline(event, url, "page", response);
           return response;
-        } catch (_) {
-          const cached = await cache.match(request);
-          if (cached) return cached;
-          if (request.mode === "navigate") {
-            const fallback = await cache.match("/offline.html");
-            if (fallback) return fallback;
-          }
-          return new Response("", { status: 503, statusText: "Offline" });
-        }
-      })
+        })
+        .catch(() => offlinePageOr(url, offlineFallbackPage))
     );
     return;
   }
@@ -329,34 +482,25 @@ self.addEventListener("fetch", (event) => {
             return screen;
           }
         }
-        return navigationResponse(event);
-      })().catch(async () => {
-        const fallback = await caches.match("/offline.html");
-        return fallback || new Response("", { status: 503, statusText: "Offline" });
-      })
+        const response = await navigationResponse(event);
+        watchForOffline(event, url, "page", response);
+        return response;
+      })().catch(() => offlinePageOr(url, offlineFallbackPage))
     );
     return;
   }
 
-  // 4. Document Navigation: network-first (navigation preload) with an offline fallback. Pages are
-  // never served from the cache: they carry the CSRF token and the signed-in state.
+  // 4. Document Navigation: network-first (navigation preload) with an offline fallback. Pages are not served from
+  // the cache, except the ones kept for offline use above (S5). A page for someone else than the offline store holds
+  // (the sign-in page after signing out) empties it.
   if (request.mode === "navigate") {
     event.respondWith(
-      navigationResponse(event).catch(async () => {
-        try {
-          const cachedFallback = await caches.match("/offline.html");
-          if (cachedFallback) return cachedFallback;
-        } catch (_) {}
-        return new Response(
-          // (Only when the offline page itself was not kept: the same words, in English, Hindi and Gujarati, one under
-          // the other; no handler; the link reloads.)
-          '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Bhajan Planner</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:56px 20px;background:#f7f3fe;color:#24163f;}h1{font-size:1.4em;}a{display:inline-block;padding:12px 24px;border-radius:999px;background:#5b2ea6;color:#fff;font-weight:700;text-decoration:none;margin-top:20px;}</style></head><body><h1>You are offline</h1><p>This page needs the internet. Check the connection, then try again.</p><h1 lang="hi">आप ऑफ़लाइन हैं</h1><p lang="hi">इस पेज के लिए इंटरनेट चाहिए। कनेक्शन देखें, फिर से कोशिश करें।</p><h1 lang="gu">આપ ઑફલાઇન છો</h1><p lang="gu">આ પેજ માટે ઇન્ટરનેટ જોઈએ. કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.</p><a href="">Try again · फिर से कोशिश करें · ફરી પ્રયાસ કરો</a></body></html>',
-          {
-            status: 200,
-            headers: { "Content-Type": "text/html; charset=utf-8" }
-          }
-        );
-      })
+      navigationResponse(event)
+        .then((response) => {
+          watchForOffline(event, url, "page", response);
+          return response;
+        })
+        .catch(() => (url.pathname === "/" ? offlinePageOr(url, offlineFallbackPage) : offlineFallbackPage()))
     );
     return;
   }
@@ -461,6 +605,21 @@ self.addEventListener("message", (event) => {
   }
   if (event.data && event.data.action === "clearCache") {
     caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))));
+  }
+  // S5: load ahead the pages kept for offline use (the app asks once it is open and online), and forget them (a
+  // singer signing out).
+  if (event.data && event.data.type === "BP_KEEP_OFFLINE") {
+    if (!keepingAhead) {
+      keepingAhead = keepAhead()
+        .catch(() => {})
+        .finally(() => {
+          keepingAhead = null;
+        });
+    }
+    event.waitUntil(keepingAhead);
+  }
+  if (event.data && event.data.type === "BP_FORGET_OFFLINE") {
+    event.waitUntil(caches.delete(OFFLINE_CACHE));
   }
 });
 

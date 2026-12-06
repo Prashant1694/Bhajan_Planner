@@ -597,6 +597,18 @@ body.detail-sheet-open .sd-detail-scrim {
   place-items: center;
 }
 
+/* A page shown from the copy kept on the phone (release plan S5): offline, and from when. */
+.sd-offline-line {
+  margin: var(--sd-space-3) var(--sd-space-4) 0;
+  padding: var(--sd-space-2) var(--sd-space-3);
+  border-radius: var(--sd-radius-md);
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+  font-size: var(--sd-text-sm);
+  font-weight: 600;
+  text-align: center;
+}
+
 .sd-shell-ptr {
   position: fixed;
   top: calc(var(--sd-bar-h) + env(safe-area-inset-top, 0px) + var(--sd-space-3));

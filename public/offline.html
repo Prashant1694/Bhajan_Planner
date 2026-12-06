@@ -12,6 +12,7 @@
        answers. No inline script, handler or style: "Try again" is a link to this same address. Its words are here in
        English, Hindi and Gujarati (data-l); the theme script shows the device's language (multilingual module). -->
   <script src="/js/ui/theme-init.js"></script>
+  <script src="/js/offline.js" defer></script>
   <link rel="stylesheet" href="/css/sandhya/fonts.css">
   <link rel="stylesheet" href="/css/sandhya/tokens.css">
   <link rel="stylesheet" href="/css/sandhya/base.css">
@@ -28,6 +29,11 @@
       <p class="sd-state__message"><span data-l="en">This page needs the internet. Check the connection, then try again.</span><span data-l="hi" lang="hi">इस पेज के लिए इंटरनेट चाहिए। कनेक्शन देखें, फिर से कोशिश करें।</span><span data-l="gu" lang="gu">આ પેજ માટે ઇન્ટરનેટ જોઈએ. કનેક્શન તપાસો, પછી ફરી પ્રયાસ કરો.</span></p>
       <div class="sd-state__actions">
         <a class="sd-btn sd-btn--primary" href=""><span data-l="en">Try again</span><span data-l="hi" lang="hi">फिर से कोशिश करें</span><span data-l="gu" lang="gu">ફરી પ્રયાસ કરો</span></a>
+      </div>
+      <!-- What is kept on this phone for offline use (release plan S5): filled by /js/offline.js. -->
+      <div class="sd-offline-kept" id="offlineKept" hidden>
+        <p class="sd-meta"><span data-l="en">Kept on this phone, as they were when last opened:</span><span data-l="hi" lang="hi">इस फ़ोन पर रखे हुए, जैसे पिछली बार खुले थे:</span><span data-l="gu" lang="gu">આ ફોન પર રાખેલા, જેવા છેલ્લે ખૂલ્યા હતા:</span></p>
+        <ul class="sd-offline-kept__list" id="offlineKeptList"></ul>
       </div>
       <p class="sd-caption"><span data-l="en">Sai Ram</span><span data-l="hi" lang="hi">साई राम</span><span data-l="gu" lang="gu">સાઈ રામ</span></p>
     </div>

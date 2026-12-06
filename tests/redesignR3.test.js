@@ -221,7 +221,8 @@ test("R3.4: the offline page: the app's own sheets (kept by the service worker),
   const sw = fs.readFileSync(path.join(__dirname, "..", "public", "sw.js"), "utf8");
   const kept = new Set([...sw.matchAll(/"(\/[^"?]+)(?:\?v=[^"]*)?"/g)].map((m) => m[1]));
   const used = [...html.matchAll(/(?:href|src)="(\/(?:css|js)\/[^"]+)"/g)].map((m) => m[1]);
-  assert.equal(used.length, 6, "the theme script and five sheets");
+  // (Release plan S5: and the script that lists what is kept on the phone.)
+  assert.equal(used.length, 7, "the theme script, the list of kept pages and five sheets");
   for (const u of used) assert.ok(kept.has(u), `${u} is kept for use offline`);
   assert.ok(kept.has("/offline.html"));
   assert.doesNotMatch(sw, /onclick=/, "the worker's own last-resort page has no handler either");

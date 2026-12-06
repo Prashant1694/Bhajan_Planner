@@ -17,6 +17,7 @@
 //           a pair's sheet, an Excel import, making sequences, the sequence editor, deleting one;
 //   dock    on every singer tab nothing but the dock is fixed to the bottom; the now-playing bar plays,
 //           pauses and opens the tanpura and the live stream from any tab;
+//   offline a signed-in singer with no signal: Home, the Live Plan from the phone, Mark's offline page (S5);
 //   design  the Sandhya style guide on a phone: it fits the screen, a sheet works by keyboard, the
 //           pitch dial by arrow keys, the PIN pad by taps and keys, a swipe row by its More button and
 //           by a swipe, and the testing-only theme switch (this is a development server).
@@ -1418,6 +1419,103 @@ async function launchScreen(browser) {
   }
 }
 
+// ---------------------------------------------------------------- offline
+// Release plan S5: a signed-in singer with no signal. Online, the app keeps Home and loads ahead the Live Plan, the
+// Songbook and My Hub; offline (the page and the service worker both cut off: the page's offline mode does not reach
+// the worker's own requests), Home opens from the phone with its "offline" line, the Live Plan opens from Home's
+// kept page, and Mark (never kept) gives the offline page with what is kept on the phone. A browser profile of its
+// own, so the other checks keep their caches.
+async function offlineChecks(browser, data) {
+  const context = await browser.createBrowserContext();
+  let worker = null;
+  const cut = async (page, off) => {
+    await page.setOfflineMode(off).catch(() => {});
+    if (worker) {
+      await worker
+        .send("Network.emulateNetworkConditions", { offline: off, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+        .catch(() => {});
+    }
+  };
+  let page = null;
+  try {
+    page = await context.newPage();
+    await E.skipLaunchScreen(page);
+    await page.setViewport(MOBILE);
+    await page.setUserAgent(MOBILE_UA);
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("bp_whats_new_2026_12_new_look", "true");
+        localStorage.setItem("pwa-install-dismissed", String(Date.now()));
+        localStorage.setItem("bp_notif_prompt_shown", "dismissed");
+        localStorage.setItem("bp_language_asked", "1");
+      } catch (_) {}
+    });
+    await page.goto(E.BASE + "/singer/login", { waitUntil: "load", timeout: 60000 });
+    const login = await postJson(page, "/api/singer/login", { singer_id: data.singerIds["Bhavesh Patel"], pin: E.SINGER_PIN, confirm_pin: E.SINGER_PIN });
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    const controlled = await page
+      .waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, { timeout: 30000 })
+      .then(() => true, () => false);
+    // Home again, now through the worker: its page is kept.
+    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
+    await page.evaluate(() => navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ type: "BP_KEEP_OFFLINE" }));
+    const keptKeys = () =>
+      page.evaluate(async () => {
+        const name = (await caches.keys()).find((n) => n.startsWith("bp-offline-pages-"));
+        if (!name) return [];
+        return (await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname);
+      });
+    let kept = [];
+    const until = Date.now() + 30000;
+    while (Date.now() < until) {
+      kept = await keptKeys();
+      if (["/__bp_offline/page/", "/__bp_offline/fragment/plan-view", "/__bp_offline/fragment/my-hub"].every((k) => kept.includes(k))) break;
+      await sleep(500);
+    }
+    record("offline", "online, a signed-in singer's Home is kept and the Live Plan, Songbook and My Hub are loaded ahead",
+      login.status === 200 && controlled && ["/__bp_offline/page/", "/__bp_offline/fragment/plan-view", "/__bp_offline/fragment/master-bank", "/__bp_offline/fragment/my-hub"].every((k) => kept.includes(k)),
+      { login: login.status, controlled, kept });
+
+    const target = await browser
+      .waitForTarget((t) => t.type() === "service_worker" && t.browserContext() === context, { timeout: 10000 })
+      .catch(() => null);
+    worker = target ? await target.createCDPSession() : null;
+    if (worker) await worker.send("Network.enable").catch(() => {});
+    await cut(page, true);
+
+    await page.reload({ waitUntil: "load", timeout: 60000 });
+    const home = await page
+      .waitForSelector(tid("offline-line"), { visible: true, timeout: 15000 })
+      .then((el) => el.evaluate((n) => n.textContent), () => "");
+    // (In the singer's language: an earlier check chose Gujarati for this singer.)
+    record("offline", "offline, Home opens from the phone with a line saying it is offline and from when",
+      home.length > 12 && /\d{1,2}:\d{2}/.test(home), { home, worker: Boolean(worker) });
+
+    await page.goto(E.BASE + "/plan-view", { waitUntil: "load", timeout: 60000 });
+    const plan = await page
+      .waitForFunction(() => {
+        const root = document.querySelector("[data-plan-root]");
+        const pane = root && root.closest('.shell-pane, [data-testid="detail-body"]');
+        const line = pane && pane.querySelector('[data-testid="offline-line"]');
+        return location.pathname === "/plan-view" && line ? line.textContent : null;
+      }, { timeout: 15000 })
+      .then((h) => h.jsonValue(), () => null);
+    record("offline", "offline, the Live Plan opens from Home's kept page, with the offline line", Boolean(plan), { plan, url: page.url() });
+
+    await page.goto(E.BASE + "/submit-form", { waitUntil: "load", timeout: 60000 });
+    const list = await page
+      .waitForSelector("#offlineKept:not([hidden])", { timeout: 10000 })
+      .then(() => page.$$eval("#offlineKeptList a", (as) => as.map((a) => a.getAttribute("href"))), () => []);
+    record("offline", "offline, Mark (never kept) shows the offline page, which lists what is kept on the phone",
+      list.includes("/") && list.includes("/plan-view"), { list });
+  } catch (e) {
+    record("offline", "the offline checks ran", false, e.message);
+  } finally {
+    if (page) await cut(page, false);
+    await context.close().catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- languages
 // Multilingual module L1: on a device that never chose, Home asks once, in all three languages; a tap on हिन्दी opens
 // the app again in Hindi and it does not ask again; the sign-in page's switch puts it back at a tap (its own button
@@ -2130,6 +2228,7 @@ async function designGuide(browser) {
     await welcomeScreen(browser, data);
     await homeChecks(browser);
     await launchScreen(browser);
+    await offlineChecks(browser, data);
     await liveStream(browser, adminPage);
     // (Before the journey, which ends by signing out.)
     await diwaliJourney(adminPage);

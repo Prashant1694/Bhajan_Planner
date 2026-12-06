@@ -295,12 +295,17 @@
       if (form) form.addEventListener("submit", (e) => fn(root, e));
     });
 
-    // Signing out forgets the names this phone keeps for the app (the form itself goes to the server).
+    // Signing out forgets the names this phone keeps for the app (the form itself goes to the server), and the pages
+    // kept on it for offline use (release plan S5).
     const signOut = root.querySelector("#hubSignOut");
     if (signOut) {
       signOut.addEventListener("submit", () => {
         try {
           ["bp_singer_id", "bp_singer_name", "bp_is_admin", "bp_admin_name", "bp_admin_role"].forEach((k) => localStorage.removeItem(k));
+        } catch (_) {}
+        try {
+          const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+          if (sw) sw.postMessage({ type: "BP_FORGET_OFFLINE" });
         } catch (_) {}
       });
     }

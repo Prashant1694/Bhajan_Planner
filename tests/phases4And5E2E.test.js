@@ -287,7 +287,8 @@ test("FEAT-05, DEBT-03 & DEBT-04: Offline SW caching, CSS @layer & !important ra
   assert.ok(sw.includes('"/plan-view"'));
   assert.ok(sw.includes('"/api/master-bhajans/catalog.json"'));
   assert.ok(sw.includes("isOfflineDevotionalEndpoint"));
-  assert.ok(sw.includes("isOfflineDevotionalPage"));
+  // The pages kept for offline use: since release plan S5, a singer's too (tests/releaseOffline.test.js).
+  assert.ok(sw.includes("function isOfflinePath"));
   assert.ok(!sw.includes('"/api/singer/songbook"'), "Private per-singer songbook must not be cached in SW");
 
   // The old global sheets are gone (redesign R6.2): every page is on Sandhya's sheets.

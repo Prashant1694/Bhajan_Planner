@@ -634,6 +634,28 @@
       `<button type="button" class="sd-btn sd-btn--primary sd-btn--sm" data-action="shell-refresh">${esc(i18n.t("common.retry"))}</button></div></div>`;
   }
 
+  // A page shown from the copy kept on the phone (release plan S5): a line at its top says it is offline and from
+  // when. The connection coming back loads the page again (lastLoadFailed).
+  function showOfflineLine(container, stamp) {
+    if (!container) return;
+    const old = container.querySelector(":scope > .sd-offline-line");
+    if (old) old.remove();
+    const when = stamp && typeof i18n.date === "function" ? i18n.date(stamp, "weekdayShortDayMonth") : "";
+    const time = when ? i18n.date(stamp, "time") : "";
+    const line = document.createElement("p");
+    line.className = "sd-offline-line";
+    line.setAttribute("role", "status");
+    line.dataset.testid = "offline-line";
+    line.textContent = when ? i18n.t("js.shell.offlineAsOf", { time: time ? `${when}, ${time}` : when }) : i18n.t("js.shell.offline");
+    container.prepend(line);
+  }
+
+  // Marking needs the server (the session's rules, what the others marked): offline it says so, instead of "could not
+  // be loaded".
+  function offlineMessageFor(url) {
+    return /^\/submit-form(\?|$)/.test(String(url || "")) ? i18n.t("js.shell.offlineMark") : i18n.t("js.shell.offlineLong");
+  }
+
   // The page cache only speeds up going back to a page: anything that may have changed what pages show
   // empties it (signing in or out, any form or change sent to the server; audit P4.2).
   function invalidateFragmentCache() {
@@ -728,6 +750,8 @@
     let pageTitle = "Bhajan Planner";
     let pageCss = "";
     let csrfToken = "";
+    // The copy kept on the phone, when the network failed (S5): when it was kept.
+    let offlineCopyAt = "";
 
     if (cached && (Date.now() - (cached.timestamp || 0) < 300000)) {
       html = cached.html;
@@ -768,10 +792,16 @@
       }
       fresh = true;
       okAnswer = res.ok && opts.method === "GET";
+      offlineCopyAt = res.headers.get("X-BP-Offline-Copy") || "";
+      if (offlineCopyAt) {
+        // Not a fresh answer: not kept in the page cache, and the page loads again when the connection is back.
+        okAnswer = false;
+        lastLoadFailed = true;
+      }
       if (okAnswer) lastLoadFailed = false;
 
       if (res.status === 503) {
-        let offlineMsg = i18n.t("js.shell.offlineLong");
+        let offlineMsg = offlineMessageFor(reqUrl);
         try {
           const data = await res.json();
           if (data && data.message) offlineMsg = data.message;
@@ -887,6 +917,7 @@
     }
 
     applyReportDots();
+    if (offlineCopyAt) showOfflineLine(container, offlineCopyAt);
 
     const cleanResolvedUrl = normalizeInternalUrl(resolvedUrl);
     // (A page shown from the cache keeps its age: rewriting it here kept a page visited often for ever.)
@@ -2259,6 +2290,22 @@
     return true;
   }
 
+  // Once the app is open and online, the service worker loads ahead what a singer reaches for offline (the Live Plan,
+  // the Songbook, My Hub and their own bhajans' pages; release plan S5). Not for an admin (their pages are never
+  // kept), and not when the phone asks to save data.
+  function keepPagesForOffline(bootCfg) {
+    if (bootCfg.hasAdmin || navigator.onLine === false) return;
+    if (navigator.connection && navigator.connection.saveData) return;
+    const ask = () => {
+      const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (sw) sw.postMessage({ type: "BP_KEEP_OFFLINE" });
+    };
+    setTimeout(() => {
+      if ("requestIdleCallback" in window) window.requestIdleCallback(ask, { timeout: 5000 });
+      else ask();
+    }, 8000);
+  }
+
   function boot() {
     const bootCfg = window.__SHELL_BOOT__ || {};
     const initialRoute = normalizeInternalUrl(
@@ -2358,7 +2405,19 @@
     // Bind touchstart / hover intent preloading for instant responsiveness
     bindNavIntent();
 
-    if (window.__pendingNavRoute) {
+    // Opened with no signal from the copy kept on the phone (S5): said at the top; the page asked for (when the
+    // worker gave Home in its place) is shown from its own kept copy.
+    const offlineMeta = document.querySelector('meta[name="bp-offline-copy"]');
+    const offlineGoto = document.querySelector('meta[name="bp-offline-goto"]');
+    if (offlineMeta) {
+      lastLoadFailed = true;
+      if (hasSsrContent && !bootDetailMounted) showOfflineLine(activePane, offlineMeta.getAttribute("content") || "");
+    }
+    keepPagesForOffline(bootCfg);
+
+    if (offlineGoto && /^\/[A-Za-z0-9/_.?=&%-]*$/.test(offlineGoto.getAttribute("content") || "")) {
+      navigate(offlineGoto.getAttribute("content"), { replace: true });
+    } else if (window.__pendingNavRoute) {
       const p = window.__pendingNavRoute;
       window.__pendingNavRoute = null;
       window.handleDeepLink(p.route, p.tab);

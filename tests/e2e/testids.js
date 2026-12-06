@@ -92,5 +92,7 @@ module.exports = {
   "home-pill": "views/dashboard.ejs",
   "home-tanpura": "views/dashboard.ejs",
   // The Live Plan (redesign R2.4).
-  "plan-live": "views/plan-view.ejs"
+  "plan-live": "views/plan-view.ejs",
+  // Offline (release plan S5): the line on a page opened from the phone.
+  "offline-line": "public/js/app-shell-router.js"
 };

@@ -978,6 +978,12 @@
           if (gender) localStorage.setItem("bj_gender", gender);
         } catch (_) {}
       }
+      // Marking needs the server (the session's rules, what the others marked; release plan S5): offline, it says so
+      // and nothing is sent.
+      if (navigator.onLine === false) {
+        if (window.BPUI && typeof window.BPUI.toast === "function") window.BPUI.toast(t("js.mark.offline"), { timeout: 6000 });
+        return;
+      }
       ensureCsrf();
       confirmedReadyToSubmit = true;
       setBusy(true);
