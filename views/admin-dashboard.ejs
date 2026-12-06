@@ -17,6 +17,8 @@
   };
   // What a day is, in words and in a style.
   const kindOf = (cell) => {
+    // Cancelled or moved (release plan S8d).
+    if (cell.cancelled) return { cls: "missed", text: "Cancelled" };
     if (cell.perm === "special") return { cls: "special", text: "Special" };
     if (cell.perm === "festival") return { cls: "festival", text: "Festival" };
     const count = counts[cell.dateStr] || 0;

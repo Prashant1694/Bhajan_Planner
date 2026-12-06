@@ -976,6 +976,19 @@ a.sd-console__title:hover {
   overflow-wrap: anywhere;
 }
 
+/* Cancel or move a session (release plan S8d): its two choices; who plays (S8e). */
+.sd-console__cancel-mode {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sd-console__players-form {
+  display: grid;
+  gap: var(--sd-space-3);
+}
+
 .sd-console__unmarked-more summary {
   min-height: 44px;
   display: flex;

@@ -45,7 +45,9 @@ async function compute(now) {
   const thursday = thu.isThursdayLiveActive ? thu.todayStr : thu.openThursday || thu.nextThursdayDate;
   if (thursday && !candidates.some((c) => c.date === thursday)) candidates.push({ date: thursday, special: false, description: "" });
   candidates.sort((a, b) => a.date.localeCompare(b.date));
-  const first = candidates[0];
+  // A cancelled session is not the next one (release plan S8d).
+  const cancelled = await require("./sessionCancel").cancelledAmong(candidates.map((c) => c.date));
+  const first = candidates.find((c) => !cancelled.has(c.date));
   if (!first) return null;
 
   const [count, meta] = await Promise.all([

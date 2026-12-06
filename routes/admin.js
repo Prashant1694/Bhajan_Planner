@@ -24,6 +24,10 @@ router.get("/admin/audit-log", requireSuperAdmin, activityController.showAuditLo
 router.get("/admin/date/:date", requireLogin, adminController.sessionView);
 // Every session's bhajans as a spreadsheet (release plan S8f).
 router.get("/admin/sessions/history.xlsx", requireLogin, adminController.exportHistory);
+// Cancel or move a session, put it back, and who plays (release plan S8d, S8e).
+router.post("/admin/date/:date/cancel", requireLogin, adminController.cancelSession);
+router.post("/admin/date/:date/restore", requireLogin, adminController.restoreSession);
+router.post("/admin/date/:date/accompanists", requireLogin, adminController.saveAccompanists);
 // "Remind them": the console's "Not marked yet" (release plan S8a).
 router.post("/admin/date/:date/remind", requireLogin, adminController.remindNotMarked);
 router.get("/admin/edit/:id", requireLogin, adminController.editSubmissionForm);

@@ -15,11 +15,22 @@
       : `Sessions · ${weekday} bhajans`;
   // An upcoming session says where marking stands for singers (open, opens at 8 PM, closed, locked, today, live now):
   // release plan S2.5.
-  const upcomingClass = { open: "sd-status--open", live: "sd-status--live", locked: "sd-status--locked" };
-  const stateWords = isUpcoming
+  const upcomingClass = { open: "sd-status--open", live: "sd-status--live", locked: "sd-status--locked", cancelled: "sd-status--locked" };
+  // Cancelled or moved (release plan S8d), and who plays (S8e).
+  const cancelled = locals.cancellation || null;
+  const acc = locals.accompanists || {};
+  const dayWords = (ymd) => {
+    const [cy, cm, cd] = String(ymd).split("-").map(Number);
+    return new Date(Date.UTC(cy, cm - 1, cd, 12)).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  };
+  const stateWords = cancelled
+    ? "Cancelled"
+    : isUpcoming
     ? (locals.markingWords || (isLocked ? "Marking locked" : "Marking open"))
     : isLocked ? "Past session · locked" : "Past session";
-  const stateClass = isUpcoming
+  const stateClass = cancelled
+    ? "sd-status--locked"
+    : isUpcoming
     ? (upcomingClass[locals.markingState] || (locals.markingState ? "sd-status--published" : isLocked ? "sd-status--locked" : "sd-status--open"))
     : "sd-status--published";
   const voiceOf = (g) => (/^f|^lad/i.test(String(g || "").trim()) ? "ladies" : /^m|^gent/i.test(String(g || "").trim()) ? "gents" : "");
@@ -104,6 +115,19 @@
     </form>
     <% } %>
   </div>
+  <% } %>
+
+  <% if (cancelled) { %>
+  <%# Cancelled or moved (release plan S8d): why, where its bhajans are, and the way back. %>
+  <section class="sd-card sd-card--pad sd-notice sd-console__notice" role="status" data-testid="console-cancelled">
+    <%- icon("calendar", { size: 18 }) %>
+    <span><strong><%= cancelled.movedTo ? `Moved to ${dayWords(cancelled.movedTo)}.` : "Cancelled." %></strong><%= cancelled.note ? ` ${cancelled.note}` : "" %><%= cancelled.kept ? ` ${cancelled.kept} ${cancelled.kept === 1 ? "bhajan is" : "bhajans are"} put aside; they come back if you restore the session.` : "" %></span>
+    <% if (cancelled.movedTo) { %><a class="sd-btn sd-btn--sm" href="/admin/date/<%= cancelled.movedTo %>">Open the new day</a><% } %>
+    <form action="/admin/date/<%= encodeURIComponent(date) %>/restore" method="POST" class="sd-console__undo" data-confirm="Put this session back on? Every phone is told.">
+      <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+      <button type="submit" class="sd-btn sd-btn--sm" data-testid="console-restore">Restore the session</button>
+    </form>
+  </section>
   <% } %>
 
   <ul class="sd-console__stats" role="list">
@@ -268,17 +292,66 @@
       </section>
       <% } %>
 
+      <%# Who plays (release plan S8e): on the Live Plan and its PDF. %>
+      <section class="sd-card sd-card--pad sd-console__players" aria-labelledby="playersTitle" data-testid="console-accompanists">
+        <h2 class="sd-console__heading" id="playersTitle">Who plays</h2>
+        <form method="POST" action="/admin/date/<%= encodeURIComponent(date) %>/accompanists" class="sd-console__players-form">
+          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <% [["harmonium", "Harmonium"], ["tabla", "Tabla"], ["other", "Also playing"]].forEach(([key, label]) => { %>
+          <div class="sd-field">
+            <label class="sd-field__label" for="acc-<%= key %>"><%= label %></label>
+            <input class="sd-input" id="acc-<%= key %>" name="<%= key %>" value="<%= acc[key] || '' %>" maxlength="80" autocomplete="off">
+          </div>
+          <% }) %>
+          <button type="submit" class="sd-btn sd-btn--sm">Save</button>
+          <p class="sd-caption">Shown on the Live Plan and its PDF.</p>
+        </form>
+      </section>
+
       <section class="sd-card sd-console__more" aria-labelledby="consoleMoreTitle">
         <h2 class="sd-visually-hidden" id="consoleMoreTitle">More for this session</h2>
         <ul class="sd-list" role="list">
           <li class="sd-row"><a class="sd-row__main sd-row__link" href="/plan-view?session_date=<%= encodeURIComponent(date) %>"><%- icon("plan", { size: 20 }) %><span class="sd-row__body"><span class="sd-row__title">The Live Plan</span></span><%- icon("chevron-right", { size: 18 }) %></a></li>
           <li class="sd-row"><a class="sd-row__main sd-row__link" href="/admin/rules?date=<%= encodeURIComponent(date) %>"><%- icon("sliders", { size: 20 }) %><span class="sd-row__body"><span class="sd-row__title">Deity rules for this date</span></span><%- icon("chevron-right", { size: 18 }) %></a></li>
           <li class="sd-row"><button type="button" class="sd-row__main sd-console__row-button" data-action="console-copy"><%- icon("file", { size: 20 }) %><span class="sd-row__body"><span class="sd-row__title">Copy a past session's lineup</span></span><%- icon("chevron-right", { size: 18 }) %></button></li>
+          <% if (isUpcoming && !cancelled) { %><li class="sd-row"><button type="button" class="sd-row__main sd-console__row-button" data-action="console-cancel"><%- icon("x", { size: 20 }) %><span class="sd-row__body"><span class="sd-row__title">Cancel or move this session</span></span><%- icon("chevron-right", { size: 18 }) %></button></li><% } %>
           <li class="sd-row"><a class="sd-row__main sd-row__link" href="/admin"><%- icon("calendar", { size: 20 }) %><span class="sd-row__body"><span class="sd-row__title">All sessions</span></span><%- icon("chevron-right", { size: 18 }) %></a></li>
         </ul>
       </section>
     </aside>
   </div>
+
+  <% if (isUpcoming && !cancelled) { %>
+  <!-- Cancel or move this session (release plan S8d). -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="cancelSheet" aria-labelledby="cancelTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <h2 class="sd-title-3" id="cancelTitle" tabindex="-1">Cancel or move this session</h2>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form class="sd-console__copy-form" method="POST" action="/admin/date/<%= encodeURIComponent(date) %>/cancel" data-confirm="Cancel or move this session? Every phone is told.">
+      <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+      <fieldset class="sd-field sd-console__cancel-mode">
+        <legend class="sd-field__label">What happens</legend>
+        <label class="sd-console__unmarked-item"><input type="radio" name="mode" value="cancel" checked><span><span class="sd-console__unmarked-name">Cancel it</span><span class="sd-caption"><%= list.length ? `Its ${list.length} ${list.length === 1 ? "bhajan is" : "bhajans are"} put aside, to come back if you restore it.` : "No bhajans are marked yet." %></span></span></label>
+        <label class="sd-console__unmarked-item"><input type="radio" name="mode" value="move"><span><span class="sd-console__unmarked-name">Move it to another day</span><span class="sd-caption">Its bhajans go with it; the day becomes a special session at the same time.</span></span></label>
+      </fieldset>
+      <div class="sd-field">
+        <label class="sd-field__label" for="cancelMoveTo">The new day (to move it)</label>
+        <input type="date" class="sd-input" id="cancelMoveTo" name="move_to">
+      </div>
+      <div class="sd-field">
+        <label class="sd-field__label" for="cancelNote">Why (optional)</label>
+        <input type="text" class="sd-input" id="cancelNote" name="note" maxlength="200" autocomplete="off" aria-describedby="cancelNoteHint">
+        <p class="sd-field__hint" id="cancelNoteHint">Every phone is told, with these words as you write them.</p>
+      </div>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Close</button>
+        <button type="submit" class="sd-btn sd-btn--primary" data-testid="console-cancel-submit">Tell everyone</button>
+      </div>
+    </form>
+  </dialog>
+  <% } %>
 
   <!-- Share the lineup (WhatsApp text). -->
   <dialog class="sd-sheet sd-chrome sd-console-sheet" id="shareModal" aria-labelledby="shareTitle">
@@ -461,4 +534,4 @@
   </template>
   <script id="consoleData" type="application/json"><%- safeJson(consoleData) %></script>
 </div>
-<script src="/js/admin-session.js?v=1"></script>
+<script src="/js/admin-session.js?v=2"></script>

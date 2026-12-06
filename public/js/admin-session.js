@@ -733,6 +733,9 @@
       case "console-copy":
         openSheet("copyModal", el);
         break;
+      case "console-cancel":
+        openSheet("cancelSheet", el);
+        break;
       case "console-audio":
         openAudio(el);
         break;

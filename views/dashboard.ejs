@@ -52,6 +52,10 @@
 
   <div class="sd-home__grid">
     <div class="sd-home__main">
+      <%# A session the coordinators cancelled or moved, and why, as they wrote it (release plan S8d). %>
+      <% (locals.cancelledSessions || []).forEach(function (c) { %>
+      <p class="sd-card sd-card--pad sd-notice" role="status" data-testid="home-cancelled"><%- icon("calendar", { size: 18 }) %><span><%= c.movedTo ? t("home.cancelled.moved", { date: c.longDate, to: c.movedTo }) : t("home.cancelled.none", { date: c.longDate }) %><%= c.note ? " " + c.note : "" %></span></p>
+      <% }); %>
       <% if (s) { %>
       <article class="sd-card sd-home__session" aria-labelledby="homeSessionTitle" data-testid="home-session" data-state="<%= s.state %>">
         <div class="sd-home__session-head">

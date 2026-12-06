@@ -109,7 +109,9 @@ function drawPill(doc, text, x, y, maxW, style, fontSize = 7.4) {
 async function generateSessionPlanPdf({
   sessionDate,
   sessionDateHuman,
-  planItems = []
+  planItems = [],
+  // Who plays (release plan S8e): { harmonium, tabla, other }, as the coordinators wrote them.
+  accompanists = {}
 }) {
   const PDFDocument = await loadPdfKit();
   return new Promise((resolve, reject) => {
@@ -253,7 +255,14 @@ async function generateSessionPlanPdf({
             .font("Helvetica-Bold")
             .fontSize(8.5)
             .text(
-              `Official Order of Offerings  •  Total Scheduled Bhajans: ${planItems.length}`,
+              [
+                `Official Order of Offerings  •  Total Scheduled Bhajans: ${planItems.length}`,
+                accompanists.harmonium ? `Harmonium: ${cleanText(accompanists.harmonium)}` : "",
+                accompanists.tabla ? `Tabla: ${cleanText(accompanists.tabla)}` : "",
+                accompanists.other ? `Also: ${cleanText(accompanists.other)}` : ""
+              ]
+                .filter(Boolean)
+                .join("  •  "),
               LEFT + 14,
               bannerY + 26,
               { width: CONTENT_W - 28, lineBreak: false, ellipsis: true }

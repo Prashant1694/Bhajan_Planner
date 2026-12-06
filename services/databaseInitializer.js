@@ -549,6 +549,28 @@ async function ensureLiveStreamColumns() {
   }
 }
 
+// A session cancelled or moved, and who plays (release plan S8d, S8e): additive columns of session_meta.
+async function ensureSessionMetaColumns() {
+  try {
+    const [columns] = await sequelize.query("PRAGMA table_info(session_meta)");
+    const wanted = [
+      ["cancelled_at", "DATETIME"],
+      ["cancel_note", "VARCHAR(250)"],
+      ["moved_to", "DATE"],
+      ["cancelled_entries", "TEXT"],
+      ["accompanists", "TEXT"]
+    ];
+    for (const [name, type] of wanted) {
+      if (!columns.some((column) => column.name === name)) {
+        await sequelize.query(`ALTER TABLE session_meta ADD COLUMN ${name} ${type}`);
+      }
+    }
+  } catch (err) {
+    // Logged, not fatal here: verifySchema (after every step) stops the start-up if a column is still missing.
+    console.error("[Database] Could not add the session columns:", err && err.message);
+  }
+}
+
 async function ensureSingerGenderColumn() {
   try {
     const [columns] = await sequelize.query("PRAGMA table_info(singer_dictionary)");
@@ -1006,6 +1028,7 @@ async function initializeDatabase() {
     // Before anything reads submissions: the model selects this column.
     await ensureSubmissionMasterLink();
     await ensureLiveStreamColumns();
+    await ensureSessionMetaColumns();
     // A stream still marked live was cut by this restart: its studio may resume it (audit P3.3).
     await LiveStream.update(
       { status: "offline", ended_at: new Date(), end_reason: "restart", updated_at: new Date() },

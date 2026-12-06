@@ -1,7 +1,7 @@
 // Which pushes a phone gets (release plan S7a). A notification's type falls in one of five kinds; each phone keeps
 // the kinds it turned off (push_subscriptions.muted, ",lineup,news,"), set on the Reminders page. The bell in the app
 // still lists every notification: only the push to the phone is left out. A type in no kind (a reply to the singer's
-// own report, a test, a coordinator's message to one singer) always goes.
+// own report, a test, a coordinator's message to one singer, a session cancelled, moved or on again) always goes.
 //
 // A listener's phone (singer_id 0: a family member or listener who is not a singer, release plan S7a) gets no
 // marking pushes and nothing personal; it starts with the news and the live sessions only.

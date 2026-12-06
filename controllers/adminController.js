@@ -102,6 +102,16 @@ exports.dashboard = async (req, res) => {
     ]);
 
     const totalBhajans = catalog.lightRows.length;
+    // The month's cancelled sessions (release plan S8d).
+    const cancelledDays = new Set(
+      (
+        await SessionMeta.findAll({
+          where: { session_date: { [Sequelize.Op.between]: [startDateStr, endDateStr] }, cancelled_at: { [Sequelize.Op.ne]: null } },
+          attributes: ["session_date"],
+          raw: true
+        })
+      ).map((row) => String(row.session_date))
+    );
     const permissionMap = {};
     const descriptionMap = {};
 
@@ -188,6 +198,7 @@ exports.dashboard = async (req, res) => {
         day,
         dateStr,
         perm: perm || "",
+        cancelled: cancelledDays.has(dateStr),
         desc,
         colorClass,
         isToday: isCurrentMonth && todayDate.getDate() === day,
@@ -548,6 +559,17 @@ exports.sessionView = async (req, res) => {
 
     const isUpcoming = date >= getLocalDateStr();
 
+    // Cancelled or moved, and who plays (release plan S8d, S8e).
+    const cancellation = await require("../services/sessionCancel")
+      .cancellationOf(date)
+      .catch(() => null);
+    let accompanists = {};
+    try {
+      accompanists = JSON.parse((meta && meta.accompanists) || "{}") || {};
+    } catch {
+      accompanists = {};
+    }
+
     // The console's banner and numbers (redesign R4.2): when the session starts, and the listeners at the last stream
     // on or before this date.
     const times = sessionTimes(date, {
@@ -557,9 +579,9 @@ exports.sessionView = async (req, res) => {
     // Where marking stands for singers, by the same rule as the sidebar's card (release plan S2.5): the banner said
     // "Marking open" on the session day and before next Thursday's marking opened at 8 PM.
     const { stateOf, STATE_WORDS } = require("../services/nextSession");
-    const markingState = isUpcoming ? stateOf(date, times, new Date(), getLocalDateStr(), Boolean(isLocked)) : null;
+    const markingState = cancellation ? "cancelled" : isUpcoming ? stateOf(date, times, new Date(), getLocalDateStr(), Boolean(isLocked)) : null;
     // (The console keeps its "Marking locked": the sidebar's card has room for "Locked" only.)
-    const markingWords = markingState === "locked" ? "Marking locked" : markingState ? STATE_WORDS[markingState] : "";
+    const markingWords = markingState === "cancelled" ? "Cancelled" : markingState === "locked" ? "Marking locked" : markingState ? STATE_WORDS[markingState] : "";
     // While marking is open: who has not marked yet, to remind (release plan S8a).
     const notMarked = markingState === "open" ? await require("../services/notMarked").notMarkedFor(date).catch(() => null) : null;
     // A notice from the last action on this session (a copy, a removal with its Undo), shown once.
@@ -591,6 +613,8 @@ exports.sessionView = async (req, res) => {
       markingState,
       markingWords,
       notMarked,
+      cancellation,
+      accompanists,
       consoleNotice,
       sessionAudio,
       totalBhajans: enrichedSubmissions.length,
@@ -718,6 +742,93 @@ exports.updateSubmission = async (req, res) => {
     res.redirect(`/admin/date/${validation.data.session_date}`);
   } catch (error) {
     serverFailed(req, res, error, "save the submission");
+  }
+};
+
+// Cancel or move a session, and put it back (release plan S8d; services/sessionCancel.js). Every admin, as making a
+// special session is; every phone is told, and the audit log keeps it.
+const longDay = (ymd) => {
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+};
+function consoleNoticeTo(req, res, date, text) {
+  if (req.session) req.session.consoleNotice = { date, text };
+  res.redirect(`/admin/date/${date}`);
+}
+
+exports.cancelSession = async (req, res) => {
+  const date = String(req.params.date || "");
+  if (!isValidCalendarDate(date)) return res.redirect("/admin");
+  try {
+    const { cancelSession, tellEveryone } = require("../services/sessionCancel");
+    const body = req.body || {};
+    const moveTo = String(body.move_to || "").trim();
+    const moving = body.mode ? body.mode === "move" : Boolean(moveTo);
+    if (moving && !moveTo) return consoleNoticeTo(req, res, date, "Choose the day to move it to.");
+    const result = await cancelSession(date, { note: body.note, moveTo: moving ? moveTo : "" });
+    if (result.error) return consoleNoticeTo(req, res, date, result.error);
+    await tellEveryone(result.movedTo ? "moved" : "cancelled", date, { note: result.note, movedTo: result.movedTo, at: result.at });
+    const count = `${result.entries} ${result.entries === 1 ? "bhajan" : "bhajans"}`;
+    await recordAudit(
+      req,
+      result.movedTo ? "SESSION_MOVE" : "SESSION_CANCEL",
+      `session ${date}`,
+      [result.movedTo ? `moved to ${result.movedTo}` : "cancelled", count, result.note].filter(Boolean).join("; ")
+    );
+    consoleNoticeTo(
+      req,
+      res,
+      date,
+      result.movedTo
+        ? `Moved to ${longDay(result.movedTo)}: its ${count} went with it${result.createdSession ? ", and that day is a special session now" : ""}. Every phone was told.`
+        : `Cancelled. Every phone was told.${result.entries ? ` Its ${count} are put aside; they come back if you restore the session.` : ""}`
+    );
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] cancelSession error:`, error);
+    consoleNoticeTo(req, res, date, "The session could not be cancelled. Try again.");
+  }
+};
+
+exports.restoreSession = async (req, res) => {
+  const date = String(req.params.date || "");
+  if (!isValidCalendarDate(date)) return res.redirect("/admin");
+  try {
+    const { restoreSession, tellEveryone } = require("../services/sessionCancel");
+    const result = await restoreSession(date);
+    if (result.error) return consoleNoticeTo(req, res, date, result.error);
+    const upcoming = date >= getLocalDateStr();
+    if (upcoming) await tellEveryone("restored", date, {});
+    await recordAudit(req, "SESSION_RESTORE", `session ${date}`, `${result.back} bhajans back`);
+    const back = result.back ? `: its ${result.back} ${result.back === 1 ? "bhajan is" : "bhajans are"} back` : "";
+    const moved = result.movedTo ? ` The bhajans moved to ${longDay(result.movedTo)} stay there.` : "";
+    consoleNoticeTo(req, res, date, `The session is on again${back}.${moved}${upcoming ? " Every phone was told." : ""}`);
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] restoreSession error:`, error);
+    consoleNoticeTo(req, res, date, "The session could not be restored. Try again.");
+  }
+};
+
+// Who plays the harmonium and the tabla (release plan S8e): on the Live Plan and its PDF. A name emptied is gone.
+const ACCOMPANIST_KEYS = ["harmonium", "tabla", "other"];
+exports.saveAccompanists = async (req, res) => {
+  const date = String(req.params.date || "");
+  if (!isValidCalendarDate(date)) return res.redirect("/admin");
+  try {
+    const body = req.body || {};
+    const value = {};
+    for (const key of ACCOMPANIST_KEYS) {
+      const name = String(body[key] || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 80);
+      if (name) value[key] = name;
+    }
+    const [meta] = await SessionMeta.findOrCreate({ where: { session_date: date }, defaults: { is_locked: false } });
+    await meta.update({ accompanists: Object.keys(value).length ? JSON.stringify(value) : null });
+    consoleNoticeTo(req, res, date, Object.keys(value).length ? "Saved who plays." : "Who plays is cleared.");
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] saveAccompanists error:`, error);
+    consoleNoticeTo(req, res, date, "Who plays could not be saved. Try again.");
   }
 };
 
@@ -1018,6 +1129,11 @@ exports.copySession = async (req, res) => {
       return res.status(400).json({ error: "Validation failed", details: validation.errors });
     }
     const { source_date, target_date } = validation.data;
+    // Not into a cancelled session (release plan S8d): restore it first.
+    if (await require("../services/sessionCancel").cancellationOf(target_date)) {
+      if (req.session) req.session.consoleNotice = { date: target_date, text: "This session is cancelled: restore it before copying bhajans into it." };
+      return res.redirect(`/admin/date/${target_date}`);
+    }
 
     const tally = { source: 0, copied: 0, skipped: 0 };
     await sequelize.transaction(async (t) => {

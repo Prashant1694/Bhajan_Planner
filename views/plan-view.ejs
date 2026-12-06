@@ -14,6 +14,13 @@
   const speedWord = (v) => i18n.term("speed", v);
   const recordingTitle = (sessionAudio && sessionAudio.title) || t("plan.audio.title");
   const hasAudio = Boolean(sessionAudio && sessionAudio.audio_url);
+  // Who plays (release plan S8e), the names as the coordinators wrote them.
+  const acc = locals.accompanists || {};
+  const players = [
+    acc.harmonium ? t("plan.acc.harmonium", { name: acc.harmonium }) : "",
+    acc.tabla ? t("plan.acc.tabla", { name: acc.tabla }) : "",
+    acc.other ? t("plan.acc.other", { name: acc.other }) : ""
+  ].filter(Boolean).join(" · ");
 %>
 <% if (!isFragment) { %>
   <link rel="stylesheet" href="/css/session-audio.css?v=6.7">
@@ -42,7 +49,7 @@
   <!-- On paper: the heading of the printed schedule -->
   <div class="print-session-banner">
     <div class="print-banner-title"><%= t("plan.print.title", { date: locals.printDate || sessionDateHuman }) %></div>
-    <div class="print-banner-meta"><%= t("plan.print.count", { count: submissionsCount }) %></div>
+    <div class="print-banner-meta"><%= t("plan.print.count", { count: submissionsCount }) %><%= players ? " · " + players : "" %></div>
   </div>
 
   <header class="sd-plan__head no-print">
@@ -50,6 +57,7 @@
       <p class="sd-om"><%= locals.longDate || sessionDateHuman %></p>
       <h1 class="sd-title-2"><%= locals.sessionTitle || t("plan.title.default") %></h1>
       <p class="sd-meta"><%= t("plan.count", { count: submissionsCount }) %><%= locals.startTime ? " · " + t("plan.from", { time: startTime }) : "" %></p>
+      <% if (players) { %><p class="sd-meta" data-testid="plan-accompanists"><%= players %></p><% } %>
     </div>
     <span class="sd-status <%= status[0] %>" data-role="plan-status"><%= status[1] %></span>
   </header>

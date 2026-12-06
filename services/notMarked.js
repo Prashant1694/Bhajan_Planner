@@ -40,6 +40,7 @@ async function markingIsOpen(date, now = new Date()) {
   const isThursday = new Date(`${date}T12:00:00+05:30`).getUTCDay() === 4;
   if (!special && !isThursday) return false;
   const meta = await SessionMeta.findByPk(date, { raw: true });
+  if (meta && meta.cancelled_at) return false;
   const times = sessionTimes(date, { special: Boolean(special), description: special ? special.description || "" : "" });
   const { stateOf } = require("./nextSession");
   return stateOf(date, times, now, getLocalDateStr(now), Boolean(meta && meta.is_locked)) === "open";

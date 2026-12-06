@@ -45,6 +45,7 @@ const { generateSessionPlanPdf } = require("../services/sessionPdfService");
 const { serverFailed } = require("../services/errorResponse");
 const { mayChange, tellPartnerWithdrawn } = require("../services/myEntries");
 const { isInactive } = require("../services/notMarked");
+const { cancellationOf } = require("../services/sessionCancel");
 
 function parseValidSessionDate(raw) {
   const s = typeof raw === "string" ? raw.trim() : "";
@@ -187,6 +188,11 @@ exports.showSubmitForm = async (req, res) => {
       // The one session open (a special one included), else the Thursday.
       sessionDate =
         availableDates.size === 1 ? Array.from(availableDates.keys())[0] : thuStatus.openThursday || thuStatus.nextThursdayDate;
+    }
+
+    // A session the coordinators cancelled has nothing to mark, for anyone (release plan S8d).
+    if (await cancellationOf(sessionDate)) {
+      return renderStatusPage(res, 409, { key: "cancelled", backHref: "/" });
     }
 
     const todayStr = getLocalDateStr();
@@ -376,6 +382,11 @@ exports.submitForm = async (req, res) => {
         key: "noSuchDate",
         backHref: "/submit-form"
       });
+    }
+
+    // Nor is anything marked for a cancelled session, by an admin either (release plan S8d).
+    if (await cancellationOf(session_date)) {
+      return renderStatusPage(res, 409, { key: "cancelled", backHref: "/" });
     }
 
     // A singer marks only a date that is open for marking (the dates the form offers); a closed or past date
@@ -1021,7 +1032,8 @@ exports.planView = async (req, res) => {
       isAdmin,
       whatsappText,
       whatsappEncoded,
-      sessionAudio
+      sessionAudio,
+      accompanists: await accompanistsOf(sessionDate)
     });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] planView error:`, error);
@@ -1122,20 +1134,31 @@ exports.exportSessionIcs = async (req, res) => {
   }
 };
 
+// Who plays the harmonium and the tabla for a session (release plan S8e): { harmonium, tabla, other }, as written.
+async function accompanistsOf(sessionDate) {
+  try {
+    const meta = await SessionMeta.findByPk(sessionDate, { attributes: ["accompanists"], raw: true });
+    const value = JSON.parse((meta && meta.accompanists) || "{}");
+    return value && typeof value === "object" ? value : {};
+  } catch {
+    return {};
+  }
+}
+
 // A plan's PDF is built once and reused while the plan stays the same (audit P2.13: each request used
 // to render it again). The key is the plan's content, so any change to it gives a new PDF.
 const PDF_CACHE_MAX = 20;
 const PDF_CACHE_MS = 10 * 60 * 1000;
 const pdfCache = new Map();
 
-async function cachedPlanPdf(sessionDate, sessionDateHuman, planItems) {
+async function cachedPlanPdf(sessionDate, sessionDateHuman, planItems, accompanists = {}) {
   const key = require("crypto")
     .createHash("sha256")
-    .update(JSON.stringify([sessionDate, sessionDateHuman, planItems]))
+    .update(JSON.stringify([sessionDate, sessionDateHuman, planItems, accompanists]))
     .digest("hex");
   const hit = pdfCache.get(key);
   if (hit && Date.now() - hit.at < PDF_CACHE_MS) return hit.pdf;
-  const pdf = await generateSessionPlanPdf({ sessionDate, sessionDateHuman, planItems });
+  const pdf = await generateSessionPlanPdf({ sessionDate, sessionDateHuman, planItems, accompanists });
   pdfBuilds += 1;
   pdfCache.delete(key);
   pdfCache.set(key, { pdf, at: Date.now() });
@@ -1150,7 +1173,7 @@ exports.exportSessionPdf = async (req, res) => {
     const { sessionDate, sessionDateHuman, planItems } = await buildPlanViewData(
       req.query.session_date
     );
-    const pdfBuffer = await cachedPlanPdf(sessionDate, sessionDateHuman, planItems);
+    const pdfBuffer = await cachedPlanPdf(sessionDate, sessionDateHuman, planItems, await accompanistsOf(sessionDate));
     const isDownload = req.query.download === "1";
     const disposition = isDownload ? "attachment" : "inline";
     res.setHeader("Content-Type", "application/pdf");

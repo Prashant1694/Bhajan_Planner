@@ -49,6 +49,11 @@ const getAvailableDates = async () => {
       dates.set(p.date, { kind, label, desc: p.description || "" });
     }
   });
+  // A session the coordinators cancelled is not one to mark for (release plan S8d).
+  if (dates.size) {
+    const cancelled = await require("./sessionCancel").cancelledAmong([...dates.keys()]);
+    for (const date of cancelled.keys()) dates.delete(date);
+  }
   return { dates, status };
 };
 

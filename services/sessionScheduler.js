@@ -150,7 +150,8 @@ async function checkDeadlineReminders() {
     if (hoursUntil > 0 && hoursUntil <= REMINDER_HOURS_BEFORE) {
       // Locked by the coordinators: nothing is left to mark, so no reminder (release plan S2.4).
       const meta = await SessionMeta.findByPk(session.date, { raw: true });
-      if (meta && meta.is_locked) continue;
+      // Cancelled (release plan S8d): no reminder either.
+      if (meta && (meta.is_locked || meta.cancelled_at)) continue;
       const eventKey = `submission_deadline_reminder:${session.date}`;
       // Only singers with something to do get the push: not those who marked (or sing as a partner), nor those
       // away that day. The bell shows the reminder to everyone.
@@ -247,7 +248,7 @@ async function checkMarkingOpen(now = new Date()) {
   const { opensAt } = sessionTimes(date);
   if (!opensAt || now < opensAt || now - opensAt > MARKING_OPEN_WINDOW_MS) return null;
   const meta = await SessionMeta.findByPk(date, { raw: true });
-  if (meta && meta.is_locked) return null;
+  if (meta && (meta.is_locked || meta.cancelled_at)) return null;
   const nothingToMark = await singersWithNothingToMark(date);
   const result = await notificationService.createAndBroadcast({
     type: "marking_open",

@@ -79,6 +79,8 @@ exports.home = async (req, res) => {
   }
 
   let upcomingSessions = [];
+  // Sessions the coordinators cancelled or moved (release plan S8d): a line each on Home, not a session card.
+  const cancelledSessions = [];
   let yourOffering = null;
   try {
     const specialSessions =
@@ -112,6 +114,7 @@ exports.home = async (req, res) => {
 
     const sortedEntries = Array.from(sessionDatesMap.values()).sort((a, b) => a.date.localeCompare(b.date));
     const dateKeys = sortedEntries.map((s) => s.date);
+    const cancelled = dateKeys.length ? await require("../services/sessionCancel").cancelledAmong(dateKeys) : new Map();
 
     // How many are marked for each (one GROUP BY), and which ones the coordinators locked.
     const countByDate = new Map();
@@ -131,6 +134,11 @@ exports.home = async (req, res) => {
     }
 
     for (const s of sortedEntries) {
+      if (cancelled.has(s.date)) {
+        const c = cancelled.get(s.date);
+        cancelledSessions.push({ date: s.date, longDate: tr.date(s.date, "weekdayDayMonth"), note: c.note, movedTo: c.movedTo ? tr.date(c.movedTo, "weekdayDayMonth") : "" });
+        continue;
+      }
       const d = Number(s.date.split("-")[2]);
       const times = sessionTimes(s.date, { special: Boolean(s.special), description: s.description });
       const entry = {
@@ -213,6 +221,7 @@ exports.home = async (req, res) => {
     CATEGORY_INFO,
     upcomingSession,
     upcomingSessions,
+    cancelledSessions,
     yourOffering,
     greetingName: singer ? firstName(singer.name) : admin ? firstName(admin.display_name || admin.username) : "",
     isAdminVisitor: Boolean(admin)
