@@ -721,6 +721,22 @@ exports.updateSubmission = async (req, res) => {
   }
 };
 
+// The session history as a spreadsheet (release plan S8f; services/historyExport.js), all of it or ?from=&to=.
+exports.exportHistory = async (req, res) => {
+  try {
+    const { historyWorkbook } = require("../services/historyExport");
+    const { workbook } = await historyWorkbook({ from: String(req.query.from || ""), to: String(req.query.to || "") });
+    const buffer = await workbook.xlsx.writeBuffer();
+    res.setHeader("Content-Disposition", `attachment; filename=bhajan-history-${getLocalDateStr()}.xlsx`);
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(Buffer.from(buffer));
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] exportHistory error:`, error);
+    serverFailed(req, res, error, "export the session history");
+  }
+};
+
 // "Remind them" under the console's "Not marked yet" (release plan S8a): a push of their own to each singer ticked,
 // while marking is open; at most one a day to each. The console says who got it and who has no phone to get it on.
 exports.remindNotMarked = async (req, res) => {

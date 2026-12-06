@@ -45,6 +45,8 @@
         <a class="sd-btn sd-btn--glass sd-btn--sm" href="https://wa.me/?text=<%= openSlotSummary.openSlotWhatsappEncoded %>" target="_blank" rel="noopener noreferrer" title="Share the open places for <%= openSlotSummary.targetDate %> with the WhatsApp group"><%- icon("megaphone", { size: 18 }) %>Open-Slot Reminder (<%= openSlotSummary.totalBooked %>)</a>
         <% } %>
         <button type="button" class="sd-btn sd-btn--glass sd-btn--sm" data-action="dash-copy"><%- icon("file", { size: 18 }) %>Copy a session</button>
+        <%# Every session's bhajans as a spreadsheet (release plan S8f). %>
+        <a class="sd-btn sd-btn--glass sd-btn--sm" href="/admin/sessions/history.xlsx" download data-testid="dash-history-export" title="Every session's bhajans, one row each, for Excel or Google Sheets"><%- icon("download", { size: 18 }) %>Session history</a>
       </div>
     </div>
     <%- include("partials/sd-hero-art", { heroClass: "sd-console__art", heroSizes: "(min-width: 1100px) 240px, 1px" }) %>

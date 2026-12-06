@@ -22,6 +22,8 @@ router.get("/api/admin/activity-feed", requireLogin, activityController.getActiv
 router.post("/admin/activity-logs/purge", requireSuperAdmin, activityController.purgeOldLogs);
 router.get("/admin/audit-log", requireSuperAdmin, activityController.showAuditLog);
 router.get("/admin/date/:date", requireLogin, adminController.sessionView);
+// Every session's bhajans as a spreadsheet (release plan S8f).
+router.get("/admin/sessions/history.xlsx", requireLogin, adminController.exportHistory);
 // "Remind them": the console's "Not marked yet" (release plan S8a).
 router.post("/admin/date/:date/remind", requireLogin, adminController.remindNotMarked);
 router.get("/admin/edit/:id", requireLogin, adminController.editSubmissionForm);

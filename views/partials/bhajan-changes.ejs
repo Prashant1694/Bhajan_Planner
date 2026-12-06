@@ -1,0 +1,21 @@
+<%# The bhajan's last changes in the Songbook (release plan S8g), for the admins only: from the audit log, in English
+    as the admin pages are. %>
+<%
+  const when = (at) => {
+    const d = new Date(at);
+    return isNaN(d) ? "" : d.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+  };
+%>
+<section class="sd-card sd-card--pad sd-bhajan__changes no-print" aria-labelledby="bhajanChangesTitle" data-testid="bhajan-changes">
+  <h2 class="sd-heading" id="bhajanChangesTitle">Changes in the Songbook</h2>
+  <p class="sd-caption">Seen by the admins only.</p>
+  <ul class="sd-list" role="list">
+    <% changes.forEach(function (c) { %>
+    <li class="sd-row">
+      <div class="sd-row__main">
+        <div class="sd-row__body"><div class="sd-row__title"><%= c.what %><%= c.by ? ` by ${c.by}` : "" %></div><% if (c.details) { %><div class="sd-meta"><%= c.details %></div><% } %><div class="sd-caption"><%= when(c.at) %></div></div>
+      </div>
+    </li>
+    <% }) %>
+  </ul>
+</section>

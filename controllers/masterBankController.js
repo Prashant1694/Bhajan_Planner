@@ -33,6 +33,8 @@ function devaAnswer(row) {
 }
 const { parseRaagNotes } = require("../services/raagNotes");
 const { recordingsOf } = require("../services/bhajanRecordings");
+// Each change to a bhajan goes in the audit log; its page shows the admins its last ones (release plan S8g).
+const { describeBhajanChanges, recordSongbook, historyOf } = require("../services/songbookHistory");
 
 // The signed-in singer's saved bhajans (their repertoire), newest first: the Songbook marks them in its rows and
 // shows the latest under "Keep practising" (redesign R2.5), with the pitch they keep for it when they set one.
@@ -185,6 +187,7 @@ exports.addMasterBhajan = async (req, res) => {
     });
     invalidateMasterCache();
     invalidateMissingCount();
+    await recordSongbook(req, "ADD", created, `${cleanDeity}${raga ? `, raag ${raga}` : ""}`);
     // tone and key: the deity's colour and emblem, for the Songbook's new row (services/deityTone.js).
     res.json({ success: true, bhajan: created, tone: deityTone(cleanDeity), key: deityKey(cleanDeity), deva: devaAnswer(created.get({ plain: true })) });
   } catch (error) {
@@ -251,9 +254,12 @@ exports.updateMasterBhajan = async (req, res) => {
       }
     }
 
+    const before = await MasterBhajan.findByPk(req.params.id, { raw: true });
     await MasterBhajan.update(updateFields, { where: { id: req.params.id } });
     invalidateMasterCache();
     invalidateMissingCount();
+    const changes = before ? describeBhajanChanges(before, updateFields) : [];
+    if (changes.length) await recordSongbook(req, "EDIT", { id: before.id, title: updateFields.title || before.title }, changes.join("; "));
 
     // The deity as saved, its colour and its emblem, for the Songbook's row (redesign R2.5, R7.2).
     const saved = updateFields.deity === undefined ? {} : { deity: updateFields.deity, tone: deityTone(updateFields.deity), key: deityKey(updateFields.deity) };
@@ -288,10 +294,13 @@ exports.setRecordingLink = async (req, res) => {
     }
     const link = checked.data.recording_url || null;
     const where = body.only_if_empty === true ? { id, [Op.or]: [{ recording_url: null }, { recording_url: "" }] } : { id };
+    const before = await MasterBhajan.findByPk(id, { attributes: ["id", "title", "recording_url"], raw: true });
     const [changed] = await MasterBhajan.update({ recording_url: link }, { where });
     const bhajan = await MasterBhajan.findByPk(id, { attributes: ["id", "recording_url"], raw: true });
     if (!bhajan) return res.status(404).json({ success: false, error: "No bhajan has this ID." });
     if (changed) invalidateMasterCache();
+    const linkChange = changed && before ? describeBhajanChanges(before, { recording_url: link }) : [];
+    if (linkChange.length) await recordSongbook(req, "RECORDING", before, linkChange.join("; "));
     res.json({ success: true, changed: changed > 0, recording_url: bhajan.recording_url || "" });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] setRecordingLink error:`, error);
@@ -318,6 +327,7 @@ exports.restoreMasterBhajan = async (req, res) => {
 
     invalidateMasterCache();
     invalidateMissingCount();
+    await recordSongbook(req, "RESTORE", await MasterBhajan.findByPk(id, { attributes: ["id", "title"], raw: true }), null);
     return res.json({ success: true, message: "Bhajan restored to active catalog." });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] restoreMasterBhajan error:`, error);
@@ -327,9 +337,10 @@ exports.restoreMasterBhajan = async (req, res) => {
 exports.deleteMasterBhajan = async (req, res) => {
   try {
     // Soft-delete / archive to preserve historical foreign references
-    await MasterBhajan.update({ is_active: false }, { where: { id: req.params.id } });
+    const [archived] = await MasterBhajan.update({ is_active: false }, { where: { id: req.params.id, is_active: true } });
     invalidateMasterCache();
     invalidateMissingCount();
+    if (archived) await recordSongbook(req, "ARCHIVE", await MasterBhajan.findByPk(req.params.id, { attributes: ["id", "title"], raw: true }), null);
     res.json({ success: true, message: "Bhajan archived successfully" });
   } catch (error) {
     console.error(`[Req ${req.id || ""}] deleteMasterBhajan error:`, error);
@@ -677,6 +688,8 @@ exports.showBhajanDetails = async (req, res) => {
     }
     // In Hindi or Gujarati: the title and words in that script, where the Songbook has them (multilingual module L9).
     const script = scriptFor(bhajan, (res.locals.i18n && res.locals.i18n.lang) || "en");
+    // Its last changes in the Songbook, for the admins (release plan S8g).
+    const changes = isAdmin ? await historyOf(bhajan.id).catch(() => []) : [];
 
     res.render("bhajan-details", {
       bhajan,
@@ -688,6 +701,7 @@ exports.showBhajanDetails = async (req, res) => {
       mine,
       recording: parseRecording(bhajan.recording_url),
       ours,
+      changes,
       // The words as sung (a mala) and the raag's notes for the keyboard (R8, 2026-12-02).
       words: layoutLyrics(bhajan.lyrics),
       script,

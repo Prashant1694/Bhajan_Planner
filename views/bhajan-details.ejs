@@ -188,6 +188,8 @@
   </section>
   <% } %>
 
+  <% if (locals.isAdmin && (locals.changes || []).length) { %><%- include("partials/bhajan-changes", { changes: locals.changes }) %><% } %>
+
   <div class="sd-bhajan__end">
     <p class="sd-bhajan__about"><span class="sd-num"><%= t("bhajan.number", { id: bhajan.id }) %></span><% if (sheetHref) { %> · <a href="<%= sheetHref %>" target="_blank" rel="noopener noreferrer"><%= t("bhajan.sheet") %></a><% } %></p>
     <p class="sd-bhajan__report no-print"><button type="button" class="sd-bhajan__link" data-action="bhajan-report" data-testid="report-open" aria-haspopup="dialog"><%= t("bhajan.report") %></button> · <a class="sd-bhajan__reports-link" href="/my-reports"><%= t("bhajan.reports") %><span class="sd-badge sd-badge--dot" id="unreadReplyDot" hidden><span class="sd-visually-hidden"><%= t("bhajan.reply") %></span></span></a></p>
