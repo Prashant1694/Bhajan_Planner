@@ -385,18 +385,20 @@ test("R4.4: the singers: voice, bhajans and PIN in plain words; what each kind o
   assert.match(one, /No PIN<\/span>/);
   assert.match(one, new RegExp(`action="/api/admin/singer-setup-code/${noVoice.id}"`), "a super admin can give a setup code");
   assert.match(one, new RegExp(`data-action="singer-pin" data-id="${noVoice.id}"`));
-  assert.match(one, new RegExp(`action="/api/admin/delete-singer/${noVoice.id}" data-confirm="[^"]+"`));
+  // Delete opens a sheet that says what goes (release plan S9), and asks once more.
+  assert.match(one, new RegExp(`data-action="singer-delete" data-id="${noVoice.id}"`));
+  assert.match(page, /id="deleteSingerForm" method="POST" action="\/admin\/singers" data-confirm="[^"]+"/);
   const unlisted = rowOf("r44 not listed");
   assert.match(unlisted, /Sang before, but is not in the list/);
   assert.match(unlisted, /<form method="POST" action="\/api\/admin\/add-singer">[\s\S]*<input type="hidden" name="name" value="R44 Not Listed">/);
   // The sheets.
-  for (const id of ["addSingerSheet", "importSheet", "editSingerSheet", "pinSingerSheet"]) assert.ok(page.includes(`id="${id}"`), id);
+  for (const id of ["addSingerSheet", "importSheet", "editSingerSheet", "pinSingerSheet", "deleteSingerSheet"]) assert.ok(page.includes(`id="${id}"`), id);
   assert.match(page, /<form class="sd-console__copy-form" method="POST" action="\/api\/admin\/singers\/import-csv">/);
 
   // A regular admin edits names and voices, but sees no PIN or delete actions.
   const regular = await regularAdmin();
   const theirs = partOf((await regular.get("/admin/singers")).text, "data-singers-root");
-  assert.doesNotMatch(theirs, /singer-setup-code|reset-singer-pin|delete-singer|data-action="singer-pin"|id="pinSingerSheet"/);
+  assert.doesNotMatch(theirs, /singer-setup-code|reset-singer-pin|delete-singer|singer-delete|data-action="singer-pin"|id="pinSingerSheet"/);
   assert.match(theirs, new RegExp(`data-action="singer-edit" data-id="${noVoice.id}"`));
 
   await sung.destroy();

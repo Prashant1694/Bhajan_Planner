@@ -27,6 +27,7 @@
 <div class="sd-chrome sd-page sd-admin-list sd-singers" data-singers-root data-testid="admin-singers">
   <% if (locals.pinResetSuccess) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %>The singer's PIN was reset.</p><% } %>
   <% if (locals.pinSetSuccess) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %>The singer's PIN was saved.</p><% } %>
+  <% if (locals.deletedMessage) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status" data-testid="singers-deleted"><%- icon("check", { size: 18 }) %><%= deletedMessage %></p><% } %>
   <% if (locals.mergedMessage) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status" data-testid="singers-merged"><%- icon("check", { size: 18 }) %><%= mergedMessage %></p><% } %>
   <% if (locals.csvImportedMessage) { %><p class="sd-card sd-card--pad sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %>The list was imported: <%= csvImportedMessage %></p><% } %>
   <% if (locals.errorMessage) { %><p class="sd-card sd-card--pad sd-notice sd-notice--error" role="alert"><%- icon("alert", { size: 18 }) %><%= errorMessage %></p><% } %>
@@ -128,10 +129,7 @@
             <% } %>
             <button type="button" class="sd-icon-btn sd-console__icon" data-action="singer-edit" data-id="<%= s.id %>" data-name="<%= s.name %>" data-gender="<%= s.gender || '' %>" data-active="<%= s.is_inactive ? 'no' : 'yes' %>"><%- icon("edit", { size: 18, label: `Edit ${s.name}` }) %></button>
             <% if (isSuper) { %>
-            <form method="POST" action="/api/admin/delete-singer/<%= s.id %>" data-confirm="Delete <%= s.name %> from the list? Their saved bhajans go too; the bhajans they sang stay in the history.">
-              <input type="hidden" name="_csrf" value="<%= token %>">
-              <button type="submit" class="sd-icon-btn sd-console__icon"><%- icon("trash", { size: 18, label: `Delete ${s.name}` }) %></button>
-            </form>
+            <button type="button" class="sd-icon-btn sd-console__icon" data-action="singer-delete" data-id="<%= s.id %>" data-name="<%= s.name %>" data-testid="singer-delete"><%- icon("trash", { size: 18, label: `Delete ${s.name}` }) %></button>
             <% } %>
           <% } %>
         </div>
@@ -249,6 +247,27 @@
   <% } %>
 
   <% if (isSuper) { %>
+  <!-- Delete a singer and what the app keeps about them (release plan S9; admin-singers.js sets the form's address). -->
+  <dialog class="sd-sheet sd-chrome sd-console-sheet" id="deleteSingerSheet" aria-labelledby="deleteSheetTitle">
+    <div class="sd-sheet__grab" aria-hidden="true"></div>
+    <div class="sd-sheet__head">
+      <div>
+        <h2 class="sd-title-3" id="deleteSheetTitle" tabindex="-1">Delete a singer</h2>
+        <p class="sd-meta" id="deleteSingerName"></p>
+      </div>
+      <button type="button" class="sd-icon-btn" data-action="sheet-close"><%- icon("x", { label: "Close" }) %></button>
+    </div>
+    <form class="sd-console__copy-form" id="deleteSingerForm" method="POST" action="/admin/singers" data-confirm="Delete this singer and what the app keeps about them? This cannot be undone.">
+      <input type="hidden" name="_csrf" value="<%= token %>">
+      <p class="sd-meta">Their entry and PIN go, with their saved bhajans, their phones, their visits, the reports and PIN requests they sent, and the notifications meant for them alone. Use it when someone asks to have their data removed (the <a href="/privacy">privacy notice</a> says so), or for a name added by mistake.</p>
+      <label class="sd-console__unmarked-item"><input type="checkbox" name="anonymise" value="1" data-testid="singer-delete-anonymise"><span><span class="sd-console__unmarked-name">Replace their name in the lineups</span><span class="sd-caption">The bhajans they sang stay in the history as “A former singer”, in the recordings too. Leave it unticked to keep their name there.</span></span></label>
+      <div class="sd-console__sheet-actions">
+        <button type="button" class="sd-btn" data-action="sheet-close">Cancel</button>
+        <button type="submit" class="sd-btn sd-btn--danger" data-testid="singer-delete-submit">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Set or change a PIN (super admins; admin-singers.js sets the form's address). -->
   <dialog class="sd-sheet sd-chrome sd-console-sheet" id="pinSingerSheet" aria-labelledby="pinSheetTitle">
     <div class="sd-sheet__grab" aria-hidden="true"></div>
@@ -277,4 +296,4 @@
   </dialog>
   <% } %>
 </div>
-<script src="/js/admin-singers.js?v=2"></script>
+<script src="/js/admin-singers.js?v=3"></script>

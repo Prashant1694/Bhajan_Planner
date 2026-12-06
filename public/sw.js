@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.125";
+const CACHE_VERSION = "v6.127";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 // Kept across app updates (release plan S5): the pages kept for offline use, and the tanpura's and the keyboard's
 // sounds (an update used to empty them with everything else, and the tanpura went silent offline until played again).
@@ -72,7 +72,7 @@ const PRECACHE_URLS = [
   "/css/session-audio.css?v=6.7",
   "/js/native-ui.js?v=6.11",
   "/js/haptics.js?v=6.6",
-  "/js/app-shell-router.js?v=6.30",
+  "/js/app-shell-router.js?v=6.31",
   "/js/script.js?v=6.26",
   "/js/mark.js?v=8",
   "/js/songbook.js?v=11",
@@ -168,7 +168,7 @@ function offlineAsset(request) {
 // Whose pages: the server says (X-BP-Who: "guest", "singer:<code>", "admin"). An admin's page is never kept, and the
 // store is emptied as soon as a page comes for anyone other than the person it holds (signing out, another singer
 // signing in on the phone), so nobody is shown another's pages.
-const OFFLINE_PATHS = [/^\/$/, /^\/plan-view$/, /^\/master-bank$/, /^\/bhajan\/\d+$/, /^\/my-hub$/, /^\/bulletins$/, /^\/about$/];
+const OFFLINE_PATHS = [/^\/$/, /^\/plan-view$/, /^\/master-bank$/, /^\/bhajan\/\d+$/, /^\/my-hub$/, /^\/bulletins$/, /^\/about$/, /^\/privacy$/];
 const OFFLINE_OWNER_KEY = "/__bp_offline/owner";
 const MAX_OFFLINE_PAGES = 120;
 // Pages loaded ahead (keepAhead) at most this often each.

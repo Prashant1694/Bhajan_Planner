@@ -116,5 +116,7 @@
       <% TRIES.forEach((type) => { %><button type="button" class="sd-chip" data-action="haptic-try" data-type="<%= type %>"><%= t("rem.tries." + type) %></button><% }) %>
     </div>
   </section>
+
+  <p class="sd-caption"><a href="/privacy" data-testid="reminders-privacy"><%= t("privacy.link") %></a></p>
 </div>
 <script src="/js/reminders.js?v=3"></script>

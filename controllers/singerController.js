@@ -4,7 +4,6 @@ const sequelize = require("../config/database");
 const Singer = require("../models/Singer");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
-const SingerBookmark = require("../models/SingerBookmark");
 const { timeSince, formatDateHuman, normalizeName } = require("../services/helpers");
 const { invalidateSingerCache } = require("../services/catalogCache");
 const PinRules = require("../services/singerPinService");
@@ -140,6 +139,7 @@ exports.showSingers = async (req, res) => {
       setupCodeNotice: takeSetupCodeNotice(req, res),
       csvImportedMessage: req.query.csv_imported || null,
       mergedMessage: req.query.merged ? String(req.query.merged).slice(0, 240) : null,
+      deletedMessage: req.query.deleted ? String(req.query.deleted).slice(0, 240) : null,
       errorMessage: req.query.error || null
     });
   } catch (error) {
@@ -268,19 +268,30 @@ exports.mergeSinger = async (req, res) => {
 
 // The singer's songbook entries go first: they point at the singer, and the database refused
 // to delete a singer who had any. Past bhajans keep the name and stay in the history.
+// Deleting a singer removes what the app keeps about them (release plan S9, services/singerRemoval.js); with
+// "anonymise" their name in the lineups and the recordings' markers becomes "A former singer".
 exports.deleteSinger = async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const deleted = await sequelize.transaction(async (transaction) => {
-      const singer = await Singer.findByPk(id, { transaction });
-      if (!singer) return null;
-      await SingerBookmark.destroy({ where: { singer_id: id }, transaction });
-      await singer.destroy({ transaction });
-      return singer.name;
-    });
+    const anonymise = ["1", "on", "true"].includes(String((req.body && req.body.anonymise) || ""));
+    const { removeSinger } = require("../services/singerRemoval");
+    const result = await removeSinger({ id, anonymise });
     invalidateSingerCache();
-    if (deleted) await recordAudit(req, "SINGER_DELETE", `singer ${id} (${deleted})`, null);
-    res.redirect("/admin/singers");
+    if (!result) return res.redirect("/admin/singers");
+    const { removed, renamed } = result;
+    const counts = [
+      `${removed.bookmarks} saved bhajans`,
+      `${removed.phones} phones`,
+      `${removed.visits} visits`,
+      `${removed.reports} reports`,
+      `${removed.notifications} notifications`
+    ];
+    if (anonymise) counts.push(`${renamed.entries + renamed.partnered} lineup entries and ${renamed.markers} recording markers now "A former singer"`);
+    await recordAudit(req, "SINGER_DELETE", `singer ${id} (${result.name})`, counts.join("; "));
+    const message = anonymise
+      ? `“${result.name}” and what the app kept about them are deleted; the lineups and recordings now say “A former singer”.`
+      : `“${result.name}” and what the app kept about them are deleted; their bhajans stay in the lineups under their name.`;
+    res.redirect(`/admin/singers?deleted=${encodeURIComponent(message)}`);
   } catch (error) {
     console.error(`[Req ${req.id || ""}] deleteSinger error:`, error);
     serverFailed(req, res, error, "delete the singer");

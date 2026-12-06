@@ -10,6 +10,7 @@ function routes(data) {
       "/master-bank", { route: `/bhajan/${data.bhajanId}`, name: "bhajan" }, "/bulletins",
       { route: `/bulletins/${data.bulletinId}`, name: "bulletin" }, "/singer/login",
       "/notification-settings", "/my-reports", "/my-activity", "/database", "/admin-login", "/forgot-password",
+      "/about", "/privacy",
       { route: "/this-page-does-not-exist", expect: 404 }
     ],
     singer: ["/singer/hub", "/my-hub", "/submit-form", "/plan-view", "/my-activity"],

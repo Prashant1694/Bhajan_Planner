@@ -46,7 +46,8 @@ const VIEWS = [
   "views/my-activity.ejs",
   "views/user-reports.ejs",
   "views/notification-settings.ejs",
-  "views/about.ejs"
+  "views/about.ejs",
+  "views/privacy.ejs"
 ];
 const SCRIPTS = [
   // L1

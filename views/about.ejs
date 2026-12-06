@@ -22,12 +22,14 @@
     <div>
       <h1 class="sd-title-2">Bhajan Planner</h1>
       <p class="sd-meta"><%= t("about.for") %></p>
+      <% if (locals.version) { %><p class="sd-caption" data-testid="about-version"><%= t("about.version", { version: locals.version }) %></p><% } %>
     </div>
   </header>
 
   <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="aboutWhatTitle">
     <h2 class="sd-heading" id="aboutWhatTitle"><%= t("about.what.title") %></h2>
     <p><%= t("about.what.text") %></p>
+    <p><a href="/privacy" data-testid="about-privacy"><%= t("privacy.link") %></a></p>
   </section>
 
   <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="aboutMadeTitle" data-testid="about-copyright">

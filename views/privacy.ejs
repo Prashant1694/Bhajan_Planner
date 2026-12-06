@@ -1,0 +1,57 @@
+<%
+  // Your data in Bhajan Planner (release plan S9): what the app keeps, on the server and on the phone, why, who sees
+  // it, how long, and how to have it removed. Linked from sign-in, About and the Reminders page. Words:
+  // locales/*.json, privacy.* (in the three languages); the coordinators' contact as on Home.
+%>
+<div class="sd-chrome sd-page sd-about sd-privacy" data-testid="privacy-page">
+  <header class="sd-about__head">
+    <img class="sd-about__icon" src="/images/icons/icon-192x192.png" width="72" height="72" alt="">
+    <div>
+      <h1 class="sd-title-2"><%= t("privacy.title") %></h1>
+      <p class="sd-meta"><%= t("privacy.lead") %></p>
+    </div>
+  </header>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="privacyKeepTitle">
+    <h2 class="sd-heading" id="privacyKeepTitle"><%= t("privacy.keep.title") %></h2>
+    <p><%- tRich("privacy.keep.you") %></p>
+    <p><%- tRich("privacy.keep.marks") %></p>
+    <p><%- tRich("privacy.keep.hub") %></p>
+    <p><%- tRich("privacy.keep.phones") %></p>
+    <p><%- tRich("privacy.keep.reports") %></p>
+    <p><%- tRich("privacy.keep.visits") %></p>
+    <p><%- tRich("privacy.keep.recordings") %></p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="privacyPhoneTitle" data-testid="privacy-phone">
+    <h2 class="sd-heading" id="privacyPhoneTitle"><%= t("privacy.phone.title") %></h2>
+    <p><%= t("privacy.phone.text") %></p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="privacyWhyTitle">
+    <h2 class="sd-heading" id="privacyWhyTitle"><%= t("privacy.why.title") %></h2>
+    <p><%= t("privacy.why.text") %></p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="privacyWhoTitle">
+    <h2 class="sd-heading" id="privacyWhoTitle"><%= t("privacy.who.title") %></h2>
+    <p><%= t("privacy.who.text") %></p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="privacyLongTitle">
+    <h2 class="sd-heading" id="privacyLongTitle"><%= t("privacy.long.title") %></h2>
+    <p><%= t("privacy.long.text") %></p>
+  </section>
+
+  <section class="sd-card sd-card--pad sd-about__section" aria-labelledby="privacyRemoveTitle" data-testid="privacy-remove">
+    <h2 class="sd-heading" id="privacyRemoveTitle"><%= t("privacy.remove.title") %></h2>
+    <p><%= t("privacy.remove.text") %></p>
+    <ul class="sd-home__contact-list" role="list">
+      <li><a href="mailto:ssso.gandhinagar@gmail.com"><%- icon("mail", { size: 18 }) %><span><span class="sd-caption"><%= t("home.contact.email") %></span><span lang="en">ssso.gandhinagar@gmail.com</span></span></a></li>
+      <li><a href="tel:+919265056242"><%- icon("phone", { size: 18 }) %><span><span class="sd-caption"><%= t("home.contact.helpline", { n: 1 }) %></span>+91 92650 56242</span></a></li>
+      <li><a href="tel:+919624888795"><%- icon("phone", { size: 18 }) %><span><span class="sd-caption"><%= t("home.contact.helpline", { n: 2 }) %></span>+91 96248 88795</span></a></li>
+    </ul>
+  </section>
+
+  <p class="sd-caption"><%= t("privacy.updated", { date: i18n.date("2026-12-06", "long") }) %></p>
+</div>

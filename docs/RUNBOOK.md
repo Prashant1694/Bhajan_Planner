@@ -16,7 +16,9 @@ Two Railway services run this repository: **production** builds `main`, **develo
 2. Merge into `develop`. A push to `develop` redeploys the development service: check it there (sign in,
    open a session, the studio).
 3. Merge `develop` into `main` only when the development service is good. A push to `main` redeploys
-   production.
+   production. Before a release that changes the database, rehearse it on a copy of production's: download a
+   backup (Admin, Download a backup) and run `node scripts/rehearse-upgrade.js <file>`; it starts the new code on a
+   copy and reports what the start-up changed (the steps for 2.0.0: `docs/release-notes-2.0.md`, "On release day").
 4. Watch the deploy: Railway shows it as a status on the commit in GitHub (green when the new deployment is
    live), and `/healthz` answers once the app is up. CI (Lint & Test on Node 22.x and 24.x) runs on every push.
 

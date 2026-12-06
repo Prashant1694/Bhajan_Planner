@@ -526,6 +526,7 @@ const SHELL_TAB_MAP = {
   "/singer-dictionary": "hub",
   "/my-activity": "hub",
   "/about": "hub",
+  "/privacy": "hub",
   "/my-reports": "home",
   "/notification-settings": "home"
 };

@@ -155,6 +155,7 @@
       p === "/my-reports" ||
       p === "/my-activity" ||
       p === "/about" ||
+      p === "/privacy" ||
       p === "/notification-settings" ||
       p === "/singer-dictionary"
     );
@@ -179,7 +180,8 @@
       p.startsWith("/my-hub") ||
       p.startsWith("/singer/") ||
       p === "/my-activity" ||
-      p === "/about"
+      p === "/about" ||
+      p === "/privacy"
     ) {
       return "hub";
     }

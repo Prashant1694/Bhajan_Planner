@@ -160,6 +160,18 @@
     openSheet("mergeSingerSheet", button);
   }
 
+  // Delete a singer (release plan S9): the sheet says what goes and offers "A former singer" in the lineups.
+  function openDelete(button) {
+    const id = Number(button.getAttribute("data-id")) || 0;
+    const form = $("deleteSingerForm");
+    if (!id || !form) return;
+    form.setAttribute("action", `/api/admin/delete-singer/${id}`);
+    $("deleteSingerName").textContent = button.getAttribute("data-name") || "";
+    const anonymise = form.querySelector('input[name="anonymise"]');
+    if (anonymise) anonymise.checked = false;
+    openSheet("deleteSingerSheet", button);
+  }
+
   function openPin(button) {
     const id = Number(button.getAttribute("data-id")) || 0;
     if (!id || !$("pinSingerForm")) return;
@@ -208,6 +220,9 @@
         break;
       case "singer-merge":
         openMerge(el);
+        break;
+      case "singer-delete":
+        openDelete(el);
         break;
       case "singer-pin-show": {
         const input = $("pinInput");

@@ -596,7 +596,8 @@ test("P2.8: only super admins delete singers, notify every device, replace or re
   const doomed = await makeSinger("Delete Probe", null);
   assert.equal((await regular.postJson(`/api/admin/delete-singer/${doomed}`)).status, 403);
   assert.ok(await Singer.findByPk(doomed), "still there");
-  assert.ok(!(await regular.agent.get("/admin/singers")).text.includes("/api/admin/delete-singer/"), "no Delete for regular admins");
+  const theirPage = (await regular.agent.get("/admin/singers")).text;
+  assert.ok(!theirPage.includes("/api/admin/delete-singer/") && !theirPage.includes('data-action="singer-delete"'), "no Delete for regular admins");
   const deleted = await superAdmin.agent.post(`/api/admin/delete-singer/${doomed}`).type("form").send({ _csrf: superAdmin.csrf });
   assert.equal(deleted.status, 302);
   assert.equal(await Singer.findByPk(doomed), null);

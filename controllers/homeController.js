@@ -233,5 +233,13 @@ exports.home = async (req, res) => {
 exports.about = (req, res) => {
   const { CREDITS } = require("../services/photoCredits");
   const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
-  res.render("about", { pageTitle: tr.t("hub.set.about"), photos: CREDITS.photos, pageCSS: null });
+  const { version } = require("../package.json");
+  res.render("about", { pageTitle: tr.t("hub.set.about"), photos: CREDITS.photos, version, pageCSS: null });
+};
+
+// Your data (release plan S9): what the app keeps, on the server and on the phone, why, who sees it, how long, and
+// how to have it removed. Linked from sign-in, About, My Hub and the Reminders page; open to everyone.
+exports.privacy = (req, res) => {
+  const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
+  res.render("privacy", { pageTitle: tr.t("privacy.title"), pageCSS: null });
 };
