@@ -53,7 +53,11 @@ async function removeSinger({ id, anonymise = false }) {
     removed.presence = await UserPresence.destroy({ where: { [Op.and]: [sameName("username", name), notAdmin] }, transaction });
 
     removed.reports = await BhajanReport.destroy({ where: { singer_id: singerId }, transaction });
-    removed.notifications = await Notification.destroy({ where: { target_singer_id: singerId }, transaction });
+    // Their own notifications, with any phone's "read" of them first (as deleting one in Admin does).
+    const own = await Notification.findAll({ where: { target_singer_id: singerId }, attributes: ["id"], transaction });
+    const ownIds = own.map((n) => n.id);
+    if (ownIds.length) removed.reads += await NotificationRead.destroy({ where: { notification_id: ownIds }, transaction });
+    removed.notifications = ownIds.length ? await Notification.destroy({ where: { id: ownIds }, transaction }) : 0;
     await AdminUser.update({ singer_id: null }, { where: { singer_id: singerId }, transaction });
 
     if (anonymise) {

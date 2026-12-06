@@ -84,6 +84,8 @@ async function singerWithData(name, [sangOn, partneredOn]) {
   const own = await Notification.create({ event_key: `s9-own-${singer.id}`, type: "marking_nudge", title: "For them", body: "Only theirs", target_singer_id: singer.id });
   const everyone = await Notification.create({ event_key: `s9-all-${singer.id}`, type: "bulletin", title: "For all", body: "Everyone's" });
   await require("../models/NotificationRead").create({ notification_id: everyone.id, device_id: device });
+  // Their own notification, read on another phone (an admin looking at their bell, say).
+  await require("../models/NotificationRead").create({ notification_id: own.id, device_id: `other-${device}` });
   const ActivityLog = require("../models/ActivityLog");
   await ActivityLog.create({ session_id: `s9-${singer.id}`, user_type: "singer", username: name, action: "VIEW", section: "Home", page_url: "/" });
   await ActivityLog.create({ session_id: `s9-${singer.id}`, user_type: "singer", username: name.toUpperCase(), action: "VIEW", section: "Songbook", page_url: "/master-bank" });
@@ -119,7 +121,7 @@ async function counts(name, singerId, device) {
 
 test("S9: deleting a singer removes what the app keeps about them; with “A former singer” their name leaves the lineups and the recordings", async () => {
   const name = "S9 Leaving Singer";
-  const { singer, device, everyone } = await singerWithData(name, ["2025-03-06", "2025-03-13"]);
+  const { singer, device, own, everyone } = await singerWithData(name, ["2025-03-06", "2025-03-13"]);
   const before = await counts(name, singer.id, device);
   assert.deepEqual(before, { singer: 1, bookmarks: 1, phones: 1, reads: 1, visits: 2, adminVisits: 1, presence: 1, reports: 1, own: 1, sang: 1, partnered: 1, markers: 1 });
 
@@ -135,6 +137,7 @@ test("S9: deleting a singer removes what the app keeps about them; with “A for
   const after = await counts(name, singer.id, device);
   assert.deepEqual(after, { singer: 0, bookmarks: 0, phones: 0, reads: 0, visits: 0, adminVisits: 1, presence: 0, reports: 0, own: 0, sang: 0, partnered: 0, markers: 0 });
   assert.ok(await require("../models/Notification").findByPk(everyone.id), "a notification for everyone stays");
+  assert.equal(await require("../models/NotificationRead").count({ where: { notification_id: own.id } }), 0, "and no phone's read of their own one");
 
   const BhajanSubmission = require("../models/BhajanSubmission");
   assert.equal(await BhajanSubmission.count({ where: { singer_name: "A former singer", title: `${name} sang` } }), 1);
