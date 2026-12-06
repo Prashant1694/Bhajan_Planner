@@ -22,6 +22,8 @@
   var DAY_MS = 86400000;
   var CHOICE_KEY = "bp-theme-choice"; // a tester's pick, development site only
   var SESSION_KEY = "bp-theme-session"; // ?theme= for this tab
+  var TEXT_KEY = "bp-text-size"; // larger text on this phone (release plan S7c)
+  var TEXT_SIZES = { normal: true, large: true, larger: true };
   var MODES = { day: true, night: true, auto: true };
   // The browser bar colour per mode: the page's own background, so the phone's status bar runs into the app bar;
   // the same values as --sd-theme-color in public/css/sandhya/tokens.css.
@@ -134,6 +136,19 @@
       if (chosen) html.setAttribute("lang", chosen[1]);
     }
 
+    // Larger text (release plan S7c): this phone's choice (My Hub, or the bell's sheet for a visitor), before the
+    // first paint. tokens.css makes the type sizes larger for data-text-size="large" and "larger".
+    function textSize() {
+      var v = read("localStorage", TEXT_KEY);
+      return TEXT_SIZES[v] ? v : "normal";
+    }
+    function paintText() {
+      var v = textSize();
+      html.setAttribute("data-text-size", v);
+      return v;
+    }
+    paintText();
+
     var meta = doc.querySelector('meta[name="bp-theme-switch"]');
     var switchOn = Boolean(meta && meta.getAttribute("content") === "1");
     var asked = /[?&]theme=(day|night|auto)\b/.exec(win.location.search || "");
@@ -194,6 +209,11 @@
           write("sessionStorage", SESSION_KEY, null);
         }
         return apply();
+      },
+      textSize: textSize,
+      setTextSize: function (size) {
+        write("localStorage", TEXT_KEY, TEXT_SIZES[size] && size !== "normal" ? size : null);
+        return paintText();
       }
     };
 

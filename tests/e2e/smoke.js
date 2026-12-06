@@ -482,6 +482,32 @@ async function singerJourney(browser, data) {
     });
   }
 
+  // S7c: larger text from My Hub: the letters grow at once and stay after a reload; then back to Normal.
+  await page.goto(E.BASE + "/singer/hub", { waitUntil: "load" });
+  const sizeRow = tid("text-size-row");
+  const larger = await page.waitForSelector(`${sizeRow} input[value="larger"]`, { timeout: 15000 }).catch(() => null);
+  let textSize = null;
+  if (larger) {
+    const bodySize = () => page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
+    const before = await bodySize();
+    await page.evaluate((sel) => document.querySelector(sel).click(), `${sizeRow} label[for$="-larger"]`);
+    await sleep(300);
+    const after = await bodySize();
+    await page.reload({ waitUntil: "load" });
+    await page.waitForSelector(`${sizeRow} input[value="normal"]`, { timeout: 15000 }).catch(() => null);
+    const kept = await page.evaluate(() => document.documentElement.getAttribute("data-text-size"));
+    const checked = await page.evaluate((sel) => Boolean(document.querySelector(sel + ' input[value="larger"]:checked')), sizeRow);
+    await page.evaluate((sel) => document.querySelector(sel).click(), `${sizeRow} label[for$="-normal"]`);
+    await sleep(200);
+    textSize = { before, after, kept, checked, back: await page.evaluate(() => document.documentElement.getAttribute("data-text-size")) };
+  }
+  record(
+    "singer",
+    "S7c: My Hub's Larger makes the letters bigger at once and keeps them after a reload",
+    Boolean(textSize) && textSize.after > textSize.before && textSize.kept === "larger" && textSize.checked && textSize.back === "normal",
+    textSize
+  );
+
   const ics = await api(page, "/plan-view/session.ics?date=" + sessionDate);
   record("singer", "ICS export", ics.status === 200 && /BEGIN:VCALENDAR/.test(ics.text || ""), { status: ics.status });
   const pdf = await page.evaluate(async (d) => {

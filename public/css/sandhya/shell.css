@@ -871,6 +871,8 @@ body.detail-sheet-open .sd-detail-scrim {
 
 /* The language switch for visitors who are not signed in. */
 .sd-notif-sheet__foot {
+  display: grid;
+  gap: var(--sd-space-4);
   margin-top: var(--sd-space-4);
   padding-top: var(--sd-space-4);
   border-top: 1px solid var(--sd-line);

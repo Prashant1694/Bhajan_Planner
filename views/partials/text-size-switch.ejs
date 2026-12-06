@@ -1,0 +1,23 @@
+<%#
+  Larger text (release plan S7c): Normal · Large · Larger for this phone, as one segmented control of real radio
+  buttons. The choice is kept in the phone's browser: public/js/ui/theme-init.js applies it before the first paint
+  (html data-text-size; public/css/sandhya/tokens.css makes the type larger) and public/js/ui/ui.js saves a tap and
+  checks the current choice when the page is set up.
+  switchPlace: "row" (a settings row, My Hub) or "sheet" (the bell's sheet, for visitors who are not signed in).
+  switchLabelId: the id of a heading on the page that names the switch; without it the switch shows its own label.
+  testid: the browser checks' hook (tests/e2e/testids.js).
+%>
+<%
+  const tsPlace = locals.switchPlace || 'row';
+  const tsId = 'text-' + tsPlace;
+  const tsLabelId = locals.switchLabelId || (tsId + '-label');
+  const tsSizes = [['normal', t('common.textSize.normal')], ['large', t('common.textSize.large')], ['larger', t('common.textSize.larger')]];
+%>
+<div class="sd-lang sd-lang--<%= tsPlace %>">
+  <% if (!locals.switchLabelId) { %><p class="sd-lang__label" id="<%= tsLabelId %>"><%- icon("sliders", { size: 18 }) %><span><%= t('common.textSize.label') %></span></p><% } %>
+  <div class="sd-segmented sd-lang__options" role="radiogroup" aria-labelledby="<%= tsLabelId %>" data-text-switch data-testid="<%= locals.testid || ('text-size-' + tsPlace) %>">
+    <% tsSizes.forEach(function (s) { %>
+    <input type="radio" id="<%= tsId %>-<%= s[0] %>" name="<%= tsId %>" value="<%= s[0] %>"<%= s[0] === 'normal' ? ' checked' : '' %>><label for="<%= tsId %>-<%= s[0] %>"><%= s[1] %></label>
+    <% }) %>
+  </div>
+</div>

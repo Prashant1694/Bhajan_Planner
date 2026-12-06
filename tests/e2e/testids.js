@@ -76,6 +76,10 @@ module.exports = {
   "language-switch-card": "views/singer-login.ejs",
   "language-switch-row": "views/singer-hub.ejs",
   "language-switch-sheet": "views/partials/notification-bell.ejs",
+  // Larger text (release plan S7c): the switch's hook is written where it is included.
+  "hub-text-size": "views/singer-hub.ejs",
+  "text-size-row": "views/singer-hub.ejs",
+  "text-size-sheet": "views/partials/notification-bell.ejs",
   "hub-language": "views/singer-hub.ejs",
   // A bhajan's words in Hindi or Gujarati script and the switch to the Roman letters (multilingual module L9).
   "bhajan-letters": "views/bhajan-details.ejs",
@@ -85,6 +89,8 @@ module.exports = {
   "signin-name": "views/singer-login.ejs",
   "signin-pad": "views/singer-login.ejs",
   "signin-alert": "views/singer-login.ejs",
+  "signin-find": "views/singer-login.ejs",
+  "signin-pin-reset": "views/singer-login.ejs",
   // Home (redesign R2.2).
   "home-session": "views/dashboard.ejs",
   "home-offering": "views/dashboard.ejs",

@@ -10,6 +10,7 @@ const { sendError, serverFailed } = require("../services/errorResponse");
 const i18n = require("../services/i18n");
 const bulletinText = require("../services/bulletinText");
 const notificationTexts = require("../services/notificationTexts");
+const { linkify } = require("../services/textLinks");
 
 // The reader's language (the page's translator; English where the language middleware has not run).
 const readerLang = (res) => (res.locals.i18n && res.locals.i18n.lang) || i18n.DEFAULT_LOCALE;
@@ -26,9 +27,11 @@ function sanitizeHtml(str) {
 }
 
 // ── Format content for display (preserve line breaks) ────────
+// Web links, e-mail addresses and phone numbers in the words are tappable (release plan S7c): services/textLinks.js
+// escapes everything else with the same escape.
 function formatContent(content) {
   if (!content) return "";
-  return sanitizeHtml(content).replace(/\n/g, "<br>");
+  return linkify(content, sanitizeHtml).replace(/\n/g, "<br>");
 }
 
 // Category labels and styling: the icon and colour (a deity tone) the redesign shows (Home, the bulletins pages), the

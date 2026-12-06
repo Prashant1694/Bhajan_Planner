@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.117";
+const CACHE_VERSION = "v6.120";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 // Kept across app updates (release plan S5): the pages kept for offline use, and the tanpura's and the keyboard's
 // sounds (an update used to empty them with everything else, and the tanpura went silent offline until played again).
@@ -42,10 +42,10 @@ const PRECACHE_URLS = [
   "/fonts/plus-jakarta-sans-v12-latin.woff2",
   "/fonts/cormorant-garamond-v21-latin.woff2",
   "/css/sandhya/fonts.css?v=2",
-  "/css/sandhya/tokens.css?v=9",
+  "/css/sandhya/tokens.css?v=10",
   "/css/sandhya/base.css?v=6",
   "/css/sandhya/components.css?v=8",
-  "/css/sandhya/shell.css?v=9",
+  "/css/sandhya/shell.css?v=10",
   "/css/sandhya/pages/singer.css?v=25",
   "/css/print.css?v=3",
   "/images/icons.svg?v=9",
@@ -59,10 +59,10 @@ const PRECACHE_URLS = [
   "/images/deities/hanuman.webp?v=1",
   "/images/deities/rama.webp?v=1",
   "/images/deities/devi-full.webp?v=1",
-  "/js/ui/theme-init.js?v=5",
+  "/js/ui/theme-init.js?v=7",
   // The phrases code (multilingual module); each language's phrases (/i18n/<lang>.js?v=) are cached when first used.
   "/js/ui/i18n.js?v=4",
-  "/js/ui/ui.js?v=4",
+  "/js/ui/ui.js?v=5",
   "/js/ui/now-playing.js?v=4",
   "/js/ui/prompts.js?v=3",
   "/js/ui/language.js?v=1",
@@ -84,7 +84,7 @@ const PRECACHE_URLS = [
   "/js/home.js?v=2",
   "/js/my-entry.js?v=1",
   "/js/plan-view.js?v=2",
-  "/js/singer-login.js?v=2",
+  "/js/singer-login.js?v=3",
   "/js/ui/shell-boot.js?v=1",
   "/js/pwa.js?v=6.12",
   "/js/notifications.js?v=6.25",

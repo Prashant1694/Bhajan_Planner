@@ -21,6 +21,7 @@
   <%# A visitor who is not signed in has no My Hub: the language switch is here for them (multilingual module L1). %>
   <div class="sd-notif-sheet__foot">
     <%- include('language-switch', { switchPlace: 'sheet', testid: 'language-switch-sheet' }) %>
+    <%- include('text-size-switch', { switchPlace: 'sheet', testid: 'text-size-sheet' }) %>
   </div>
   <% } %>
 </dialog>

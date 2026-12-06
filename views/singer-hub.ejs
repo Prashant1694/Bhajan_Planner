@@ -233,6 +233,9 @@
       <li class="sd-row sd-hub__appearance" data-testid="hub-language"><div class="sd-row__main"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("globe") %></span><span class="sd-row__body"><span class="sd-row__title" id="hubLanguageLabel"><%= t('common.language.label') %></span><span class="sd-row__meta"><%= t('hub.language.meta') %></span></span></div>
         <%- include('partials/language-switch', { switchPlace: 'row', switchLabelId: 'hubLanguageLabel', testid: 'language-switch-row' }) %>
       </li>
+      <li class="sd-row sd-hub__appearance" data-testid="hub-text-size"><div class="sd-row__main"><span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("sliders") %></span><span class="sd-row__body"><span class="sd-row__title" id="hubTextSizeLabel"><%= t('common.textSize.label') %></span><span class="sd-row__meta"><%= t('common.textSize.meta') %></span></span></div>
+        <%- include('partials/text-size-switch', { switchPlace: 'row', switchLabelId: 'hubTextSizeLabel', testid: 'text-size-row' }) %>
+      </li>
       <% if (devSite) { %>
       <li class="sd-row sd-hub__appearance"><div class="sd-row__main"><span class="sd-tile-icon sd-tone-other" aria-hidden="true"><%- icon("moon") %></span><span class="sd-row__body"><span class="sd-row__title" id="hubThemeLabel"><%= t("hub.set.appearance") %></span><span class="sd-row__meta"><%= t("hub.set.appearanceMeta") %></span></span></div>
         <div class="sd-segmented sd-hub__theme" role="radiogroup" aria-labelledby="hubThemeLabel" data-theme-switch hidden>

@@ -252,6 +252,71 @@
       });
     }
 
+    // A long list of names: a few letters narrow it, and the one name found is chosen (release plan S7c). The other
+    // options are taken out and put back in their order (a hidden option still shows in some phones' pickers).
+    const nameFind = part('name-find');
+    const nameHint = part('name-hint');
+    const hintText = nameHint ? nameHint.textContent : '';
+    const allNames = singerSelect ? Array.from(singerSelect.options).filter((o) => o.value) : [];
+    const plain = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+    function findNames() {
+      const q = plain(nameFind.value);
+      const shown = q ? allNames.filter((o) => plain(o.textContent).includes(q)) : allNames;
+      const chosen = singerSelect.value;
+      allNames.forEach((o) => o.remove());
+      shown.forEach((o) => singerSelect.appendChild(o));
+      if (nameHint) nameHint.textContent = !q ? hintText : shown.length ? t('js.signin.findSome', { count: shown.length }) : t('js.signin.findNone');
+      if (q && shown.length === 1) {
+        singerSelect.value = shown[0].value;
+        if (chosen !== shown[0].value) onSingerSelected(shown[0].value, false);
+      } else if (shown.some((o) => o.value === chosen)) {
+        singerSelect.value = chosen;
+      } else {
+        singerSelect.value = '';
+        if (chosen) onSingerSelected('');
+      }
+    }
+
+    if (nameFind && singerSelect && allNames.length >= 8) {
+      nameFind.hidden = false;
+      nameFind.addEventListener('input', findNames);
+      // Enter in the box is not a sign-in: with the name chosen, it goes to the pad.
+      nameFind.addEventListener('keydown', function(e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        if (singerSelect.value) focusPad();
+      });
+    }
+
+    // "Forgot your PIN? Ask for a new one" (release plan S7c): a ticket to the coordinators, who give a setup code.
+    const pinReset = part('pin-reset');
+    if (pinReset) {
+      pinReset.addEventListener('click', async function() {
+        const singerId = singerSelect ? singerSelect.value : '';
+        if (!singerId || busy) return;
+        const name = selectedName();
+        const ok =
+          window.BPUI && typeof window.BPUI.confirm === 'function'
+            ? await window.BPUI.confirm({ title: t('js.signin.resetAsk', { name: name }), message: t('js.signin.resetText'), confirmText: t('js.signin.resetSend') })
+            : window.confirm(t('js.signin.resetAsk', { name: name }));
+        if (!ok) return;
+        pinReset.disabled = true;
+        try {
+          const res = await fetch('/api/singer/pin-reset-request', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ singer_id: singerId })
+          });
+          const data = await res.json().catch(() => ({}));
+          showAlert((data && (data.message || data.error)) || t('js.reports.noConnection'), res.ok ? 'ok' : 'error');
+        } catch (_) {
+          showAlert(t('js.reports.noConnection'), 'error');
+        }
+        pinReset.disabled = false;
+      });
+    }
+
     if (notYou) {
       notYou.addEventListener('click', function() {
         if (known) known.hidden = true;

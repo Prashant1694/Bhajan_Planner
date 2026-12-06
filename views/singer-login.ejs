@@ -43,6 +43,8 @@
 
       <div class="sd-field" data-role="name-field">
         <label class="sd-field__label" for="<%= uid %>_singerSelect"><%= t('common.yourName') %></label>
+        <%# A long list: a few letters narrow it (release plan S7c; public/js/singer-login.js shows the box). %>
+        <input class="sd-input" type="search" id="<%= uid %>_nameFind" data-role="name-find" data-testid="signin-find" placeholder="<%= t('signin.find') %>" aria-label="<%= t('signin.find') %>" aria-controls="<%= uid %>_singerSelect" autocomplete="off" spellcheck="false" hidden>
         <div class="sd-select-wrap">
           <select class="sd-select" id="<%= uid %>_singerSelect" data-role="singer-select" data-testid="signin-name" required>
             <option value=""><%= t('common.chooseName') %></option>
@@ -52,7 +54,7 @@
           </select>
           <%- icon("chevron-down", { size: 18 }) %>
         </div>
-        <p class="sd-field__hint"><%= t('signin.nameHint') %></p>
+        <p class="sd-field__hint" data-role="name-hint" aria-live="polite"><%= t('signin.nameHint') %></p>
       </div>
 
       <div class="sd-signin__pinpart" id="<%= uid %>_pinSection" data-role="pin-section" hidden>
@@ -83,6 +85,8 @@
         </div>
 
         <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm sd-signin__toggle" data-role="setup-toggle"><%= t('js.signin.haveCode') %></button>
+        <%# Release plan S7c: a ticket to the coordinators, who give a setup code (controllers/pinResetController.js). %>
+        <button type="button" class="sd-btn sd-btn--ghost sd-btn--sm sd-signin__toggle" data-role="pin-reset" data-testid="signin-pin-reset"><%= t('signin.forgotPin') %></button>
         <p class="sd-caption sd-signin__trust"><%- icon("shield", { size: 16 }) %><span><%= t('signin.trust') %></span></p>
       </div>
 
@@ -94,4 +98,4 @@
 </div>
 
 <%# The sign-in's behaviour: public/js/singer-login.js (no inline script, redesign R6.1). %>
-<script src="/js/singer-login.js?v=2"></script>
+<script src="/js/singer-login.js?v=3"></script>

@@ -4,11 +4,13 @@ const singerHubController = require("../controllers/singerHubController");
 const activityController = require("../controllers/activityController");
 const { requireSingerAuth } = require("../middleware/singerAuth");
 const { requireApiLogin } = require("../middleware/auth");
-const { singerLoginLimit, singerPinChangeLimit } = require("../middleware/security");
+const pinResetController = require("../controllers/pinResetController");
+const { singerLoginLimit, singerPinChangeLimit, pinResetAskLimit } = require("../middleware/security");
 
 // Public Singer Auth
 router.get("/singer/login", singerHubController.showLoginPage);
 router.post("/api/singer/login", singerLoginLimit, singerHubController.login);
+router.post("/api/singer/pin-reset-request", pinResetAskLimit, pinResetController.ask);
 router.get("/api/singer/:id/pin-status", singerHubController.checkSingerPinStatus);
 
 // Protected Singer Hub

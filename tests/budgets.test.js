@@ -50,7 +50,9 @@ const BUDGETS = {
   // Raised in release plan S5 (2026-12-06): offline that works (the app shell's line for a page shown from the phone,
   // Home opening the page asked for from its kept copy, the pages loaded ahead, Mark's polite refusal: +2 KB): the
   // app's JS 354 -> 358 KB (99 -> 100 compressed).
-  "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 358 * KB, jsGz: 100 * KB },
+  // Raised in release plan S7c (2026-12-06): larger text on the phone (tokens.css: the type sizes for Large and
+  // Larger, +0.5 KB; the bell's sheet lays out its two switches): the app's CSS 216 -> 217 KB (45 -> 46 compressed).
+  "views/app-shell.ejs": { css: 217 * KB, cssGz: 46 * KB, js: 358 * KB, jsGz: 100 * KB },
   "views/layouts/main.ejs": { css: 220 * KB, cssGz: 45 * KB, js: 181 * KB, jsGz: 54 * KB }
 };
 

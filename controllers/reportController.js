@@ -77,6 +77,9 @@ function normalizeCategories(rawCategories) {
 // USER ENDPOINTS
 // -------------------------------------------------------------
 
+// The sign-in page's PIN reset request files a ticket too (controllers/pinResetController.js, release plan S7c).
+exports.generateTicketCode = generateTicketCode;
+
 exports.submitReport = async (req, res) => {
   try {
     const {

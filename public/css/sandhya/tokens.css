@@ -108,6 +108,26 @@
   --sd-key-ink: #1c1730;
 }
 
+/* Larger text (release plan S7c): the phone's choice, set on <html> before the first paint (theme-init.js). */
+html[data-text-size="large"] {
+  --sd-text-label: 12px;
+  --sd-text-xs: 14px;
+  --sd-text-sm: 15px;
+  --sd-text-md: 17px;
+  --sd-text-lg: 18.5px;
+  --sd-text-xl: 21px;
+}
+
+html[data-text-size="larger"] {
+  --sd-text-label: 13px;
+  --sd-text-xs: 15.5px;
+  --sd-text-sm: 17px;
+  --sd-text-md: 19px;
+  --sd-text-lg: 21px;
+  --sd-text-xl: 23px;
+  --sd-text-2xl: 25px;
+}
+
 /* Day: Lavender */
 :root,
 [data-theme="light"] {

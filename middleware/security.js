@@ -199,6 +199,13 @@ module.exports = {
       refundIf: succeeded
     })
   ),
+  // "Forgot your PIN? Ask for a new one" on the sign-in page (release plan S7c): a few an hour per address (the
+  // controller also keeps one request a day per name).
+  pinResetAskLimit: rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 6,
+    message: "srv.limit.pinReset"
+  }),
   singerPinChangeLimit: rateLimit({
     windowMs: MIN15,
     max: 10,
