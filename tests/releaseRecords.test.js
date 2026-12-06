@@ -84,7 +84,6 @@ test("S8f: the session history downloads as a spreadsheet, newest session first,
 });
 
 test("S8g: each change to a bhajan is recorded with what changed; the bhajan's page shows the admins its last changes", async () => {
-  const MasterBhajan = require("../models/MasterBhajan");
   const AdminAuditLog = require("../models/AdminAuditLog");
   const { describeBhajanChanges } = require("../services/songbookHistory");
 
