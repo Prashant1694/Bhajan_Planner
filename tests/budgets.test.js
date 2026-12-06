@@ -41,8 +41,10 @@ const BUDGETS = {
   // Raised in release plan S2.11 (2026-12-06): the bell marks a notification read when its push is opened, and a
   // new device does not count the past 60 days as unread (notifications.js +1.5 KB): the pages' JS 178 -> 180 KB
   // (53 -> 54 compressed).
+  // Raised in release plan S3 (2026-12-06): the session console's notice with Undo, the Rules page's "sung recently"
+  // card and the printable setup codes (admin.css +1.2 KB): the pages' CSS 218 -> 220 KB.
   "views/app-shell.ejs": { css: 216 * KB, cssGz: 45 * KB, js: 344 * KB, jsGz: 96 * KB },
-  "views/layouts/main.ejs": { css: 218 * KB, cssGz: 45 * KB, js: 180 * KB, jsGz: 54 * KB }
+  "views/layouts/main.ejs": { css: 220 * KB, cssGz: 45 * KB, js: 180 * KB, jsGz: 54 * KB }
 };
 
 // The view's text with the partials it includes (one level: the head's phrases code is in partials/i18n-head.ejs).

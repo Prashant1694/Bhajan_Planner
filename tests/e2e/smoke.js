@@ -706,8 +706,15 @@ async function sessionConsole(adminPage, date) {
   );
 
   const badge = () => adminPage.$eval("#sessionLockBadge", (b) => b.textContent.trim());
-  const lockAndReload = () =>
-    Promise.all([adminPage.waitForNavigation({ waitUntil: "load", timeout: 30000 }), adminPage.click('[data-action="console-lock"]')]);
+  // Locking an upcoming session asks first, since it tells every singer (release plan S3.1); opening does not.
+  const lockAndReload = async () => {
+    const loaded = adminPage.waitForNavigation({ waitUntil: "load", timeout: 30000 });
+    await adminPage.click('[data-action="console-lock"]');
+    const ok = await adminPage.waitForSelector(".sd-dialog[open] .sd-btn--primary", { visible: true, timeout: 2000 }).catch(() => null);
+    if (ok) await ok.click().catch(() => {});
+    lock.asked = (lock.asked || 0) + (ok ? 1 : 0);
+    await loaded;
+  };
   const lock = { first: await badge() };
   await lockAndReload();
   lock.second = await badge();
@@ -715,8 +722,8 @@ async function sessionConsole(adminPage, date) {
   lock.third = await badge();
   record(
     "admin",
-    "the session console locks marking and opens it again",
-    lock.first !== lock.second && lock.third === lock.first && /Marking (open|locked)/.test(lock.second),
+    "the session console locks marking (after asking) and opens it again",
+    lock.first !== lock.second && lock.third === lock.first && /Marking (open|locked)/.test(lock.second) && lock.asked === 1,
     lock
   );
 

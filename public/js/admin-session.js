@@ -31,10 +31,12 @@
     if (u && u.toast) u.toast(text);
     else window.alert(text);
   }
-  async function ask(message, destructive) {
+  // ask("Remove it?", true), or ask({ title, message, confirmText }) for a question with its own words.
+  async function ask(question, destructive) {
+    const opts = typeof question === "string" ? { message: question } : question;
     const u = ui();
-    if (u && u.confirm) return u.confirm({ message, isDestructive: Boolean(destructive) });
-    return window.confirm(message);
+    if (u && u.confirm) return u.confirm({ ...opts, isDestructive: Boolean(destructive) });
+    return window.confirm(opts.message);
   }
   function csrfToken() {
     if (window.csrfToken) return window.csrfToken;
@@ -68,6 +70,19 @@
   const rows = () => (body ? Array.from(body.querySelectorAll(".sd-console__row")) : []);
   const initialOrder = rows().map((r) => r.getAttribute("data-id"));
 
+  // A changed order not saved yet: leaving the page asks first (release plan S3.1: it was lost without a word).
+  let orderChanged = false;
+  let leaving = false; // the page reloads itself after a save, a discard or a lock
+  window.addEventListener("beforeunload", (e) => {
+    if (!orderChanged || leaving) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
+  function reloadPage() {
+    leaving = true;
+    window.location.reload();
+  }
+
   function syncOrder() {
     const list = rows();
     list.forEach((row, i) => {
@@ -79,6 +94,7 @@
       if (down) down.disabled = i === list.length - 1;
     });
     const changed = list.some((r, i) => r.getAttribute("data-id") !== initialOrder[i]);
+    orderChanged = changed;
     const bar = $("sequencerSaveBar");
     if (bar) bar.hidden = !changed;
   }
@@ -174,7 +190,7 @@
     try {
       const res = await send("/api/admin/reorder", "POST", { orderData: order });
       if (!res.success) throw new Error(res.error || "");
-      window.location.reload();
+      reloadPage();
     } catch (err) {
       say((err && err.message) || "The order could not be saved. Try again.");
       button.disabled = false;
@@ -244,14 +260,29 @@
   }
 
   // ---------------------------------------------------------------- lock, share, copy
+  // Locking an upcoming session tells every singer the lineup is ready (a push, once per date): it asks first
+  // (release plan S3.1). A changed order is saved or discarded first, so the lineup they get is the one shown.
   async function toggleLock(button) {
     const badge = $("sessionLockBadge");
     const locked = badge && badge.getAttribute("data-locked") === "1";
+    if (orderChanged) {
+      say("Save or discard the new order first.");
+      return;
+    }
+    if (!locked && data.upcoming) {
+      const ok = await ask({
+        title: "Lock marking?",
+        message:
+          "Singers can no longer mark or change a bhajan for this session, and everyone with reminders on is told the lineup is ready.",
+        confirmText: "Lock and tell everyone"
+      });
+      if (!ok) return;
+    }
     button.disabled = true;
     try {
       const res = await send("/api/admin/toggle-lock", "POST", { date: sessionDate, is_locked: !locked });
       if (!res.success) throw new Error(res.error || "");
-      window.location.reload();
+      reloadPage();
     } catch (err) {
       say((err && err.message) || "Marking could not be changed. Try again.");
       button.disabled = false;
@@ -673,7 +704,7 @@
         break;
       case "console-discard":
         ask("Put the lineup back in its saved order?", true).then((ok) => {
-          if (ok) window.location.reload();
+          if (ok) reloadPage();
         });
         break;
       case "console-deity-order":

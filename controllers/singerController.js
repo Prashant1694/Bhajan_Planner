@@ -112,6 +112,7 @@ exports.showSingers = async (req, res) => {
     ).length;
     const missingGenderCount = allSingers.filter((s) => !s.gender).length;
     const pinProtectedCount = singers.filter((s) => Boolean(s.pin)).length;
+    const noPinCount = singers.length - pinProtectedCount;
     const activeSingersCount = allSingers.filter((s) => s.total_sung > 0).length;
 
     res.render("singers", {
@@ -122,6 +123,7 @@ exports.showSingers = async (req, res) => {
         female: femaleCount,
         missingGender: missingGenderCount,
         pinProtected: pinProtectedCount,
+        noPin: noPinCount,
         active: activeSingersCount
       },
       pageTitle: "Singers Directory",
@@ -144,15 +146,20 @@ exports.showSingerDictionary = (req, res) => {
   res.redirect(301, "/admin/singers");
 };
 
+// The roster by name without regard to capitals or spaces (release plan S3.4: "asha patel" was added beside
+// "Asha Patel", and her bhajans split between the two).
+async function rosterByName() {
+  const all = await Singer.findAll();
+  return new Map(all.map((singer) => [normalizeName(singer.name), singer]));
+}
+
 exports.addSinger = async (req, res) => {
   try {
     const { name } = req.body;
     const gender = cleanGender(req.body.gender);
     if (name && name.trim()) {
-      const [singer] = await Singer.findOrCreate({
-        where: { name: name.trim() },
-        defaults: { gender }
-      });
+      const typed = name.trim().replace(/\s+/g, " ");
+      const singer = (await rosterByName()).get(normalizeName(typed)) || (await Singer.create({ name: typed, gender }));
       if (!singer.gender && gender) await singer.update({ gender });
       invalidateSingerCache();
     }
@@ -247,6 +254,42 @@ function wantsJson(req) {
   return Boolean(req.xhr || (req.headers.accept && req.headers.accept.includes("application/json")));
 }
 
+// Setup codes for every singer with no PIN at once, on a page to print and hand out (release plan S3.10: after the
+// upgrade a singer cannot make a first PIN without one, and most had none). Super admins only, like one code. A
+// singer whose code is still valid keeps it unless "replace" is asked for: a code given out keeps working. The
+// codes are shown on this one page, never stored but as hashes.
+exports.issueSetupCodesForAll = async (req, res) => {
+  try {
+    const replace = req.body && (req.body.replace === "1" || req.body.replace === "on");
+    const now = Date.now();
+    const singers = await Singer.scope("withSecrets").findAll({ where: { pin: null }, order: [["name", "ASC"]] });
+    const issued = [];
+    let kept = 0;
+    for (const singer of singers) {
+      const stillValid = singer.setup_code_hash && singer.setup_code_expires_at && new Date(singer.setup_code_expires_at).getTime() > now;
+      if (stillValid && !replace) {
+        kept++;
+        continue;
+      }
+      const code = await issueSetupCode(singer);
+      issued.push({ name: singer.name, code: code.code, expiresAt: code.expiresAt });
+    }
+    await recordAudit(req, "SINGER_SETUP_CODES", `${issued.length} singers`, replace ? "codes for every singer with no PIN (valid ones replaced)" : "codes for every singer with no PIN and no valid code");
+    res.set("Cache-Control", "no-store");
+    res.render("admin-setup-codes", {
+      issued,
+      kept,
+      replace,
+      pageTitle: "Setup codes",
+      isAdminPage: true,
+      page: "singers"
+    });
+  } catch (error) {
+    console.error(`[Req ${req.id || ""}] issueSetupCodesForAll error:`, error);
+    serverFailed(req, res, error, "make the setup codes");
+  }
+};
+
 // (A pause that someone caused by guessing codes ends, so the singer can use the new code at once.)
 async function issueSetupCode(singer) {
   const issued = PinRules.newSetupCode();
@@ -265,7 +308,7 @@ function showSetupCodeOnce(req, res, singer, issued) {
   req.session.save(() => res.redirect("/admin/singers"));
 }
 
-// Any admin, for a singer who has no PIN yet.
+// Super admins (routes/singer.js), for a singer who has no PIN yet.
 exports.issueSingerSetupCode = async (req, res) => {
   try {
     const singer = await Singer.scope("withSecrets").findByPk(req.params.id);
@@ -500,6 +543,7 @@ exports.importSingersCsv = async (req, res) => {
       ["other", "Other"]
     ]);
 
+    const roster = await rosterByName();
     for (let i = 0; i < Math.min(lines.length, 300); i++) {
       const line = lines[i];
       if (i === 0 && /^name\s*,/i.test(line)) continue;
@@ -509,7 +553,7 @@ exports.importSingersCsv = async (req, res) => {
       const genderMapped = VALID_GENDERS.get((parts[1] || "").toLowerCase()) || null;
       const preferredScale = (parts[2] || "").slice(0, 50) || null;
 
-      const existing = await Singer.findOne({ where: { name } });
+      const existing = roster.get(normalizeName(name));
       if (existing) {
         const updates = {};
         if (!existing.gender && genderMapped) updates.gender = genderMapped;
@@ -519,11 +563,12 @@ exports.importSingersCsv = async (req, res) => {
           updated++;
         }
       } else {
-        await Singer.create({
-          name,
+        const added = await Singer.create({
+          name: name.replace(/\s+/g, " "),
           gender: genderMapped,
           preferred_scale: preferredScale
         });
+        roster.set(normalizeName(name), added); // the same name twice in the file is added once
         created++;
       }
     }

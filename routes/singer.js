@@ -26,6 +26,8 @@ router.post("/api/admin/delete-singer/:id", requireSuperAdmin, singerController.
 // A first PIN needs a one-time setup code. Whoever holds the code can claim the name, the same power as setting a
 // PIN, so like resetting or setting a PIN it comes from super admins only (audit P2.6 / P2.8; decided 2026-11-30).
 router.post("/api/admin/singer-setup-code/:id", requireSuperAdmin, singerController.issueSingerSetupCode);
+// The same for every singer with no PIN at once, as a page to print (release plan S3.10).
+router.post("/admin/singers/setup-codes", requireSuperAdmin, singerController.issueSetupCodesForAll);
 router.post("/api/admin/reset-singer-pin/:id", requireSuperAdmin, singerController.resetSingerPin);
 router.post("/api/admin/set-singer-pin/:id", requireSuperAdmin, singerController.setSingerPin);
 // Lifting a sign-in pause changes no PIN: any admin (audit P2.6 review).

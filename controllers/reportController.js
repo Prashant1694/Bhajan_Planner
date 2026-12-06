@@ -372,12 +372,20 @@ exports.showAdminReports = async (req, res) => {
       ];
     }
 
+    // In pages of 50, newest first (release plan S3.9: the newest 200 were shown and the rest could not be reached).
+    const REPORTS_PER_PAGE = 50;
+    const matching = await BhajanReport.count({ where });
+    const totalPages = Math.max(1, Math.ceil(matching / REPORTS_PER_PAGE));
+    const asked = parseInt(req.query.page, 10);
+    const currentPage = Number.isInteger(asked) && asked > 1 ? Math.min(asked, totalPages) : 1;
+
     // Parallelize filtered report fetch + status & type count queries
     const [reports, statusGroups, typeGroups] = await Promise.all([
       BhajanReport.findAll({
         where,
-        order: [["created_at", "DESC"]],
-        limit: 200
+        order: [["created_at", "DESC"], ["id", "DESC"]],
+        limit: REPORTS_PER_PAGE,
+        offset: (currentPage - 1) * REPORTS_PER_PAGE
       }),
       BhajanReport.findAll({
         attributes: ["status", [Sequelize.fn("COUNT", Sequelize.col("id")), "cnt"]],
@@ -434,6 +442,9 @@ exports.showAdminReports = async (req, res) => {
       selectedCategory: safeCategory || "",
       selectedType,
       searchQuery: search || "",
+      currentPage,
+      totalPages,
+      matching,
       currentAdmin: req.session.admin
     });
   } catch (error) {

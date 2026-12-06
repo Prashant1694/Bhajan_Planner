@@ -1,0 +1,43 @@
+<%
+  // Setup codes for every singer with no PIN (release plan S3.10; POST /admin/singers/setup-codes, super admins):
+  // shown on this page once, to print or copy and hand out. The codes are kept only as hashes.
+  const list = locals.issued || [];
+  const until = (d) => new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+%>
+<div class="sd-chrome sd-page sd-admin-list sd-setup-codes" data-testid="admin-setup-codes">
+  <a class="sd-btn sd-btn--ghost sd-btn--sm sd-admin-form__back sd-setup-codes__screen" href="/admin/singers"><%- icon("chevron-left", { size: 18 }) %>Singers</a>
+  <header class="sd-admin-list__head">
+    <div class="sd-admin-list__title">
+      <h1 class="sd-title-2">Setup codes</h1>
+      <p class="sd-meta">
+        <%= list.length %> <%= list.length === 1 ? "singer" : "singers" %> with no PIN<% if (locals.kept) { %>; <%= kept %> already had a code still valid and keep it<% } %>.
+        On the sign-in page a singer chooses <strong>First time here?</strong>, types their code and makes their own PIN.
+        A code works once, until the day shown.
+      </p>
+    </div>
+    <% if (list.length) { %>
+    <div class="sd-admin-list__actions sd-setup-codes__screen">
+      <button type="button" class="sd-btn sd-btn--primary" data-action="codes-print"><%- icon("print", { size: 18 }) %>Print</button>
+    </div>
+    <% } %>
+  </header>
+
+  <% if (list.length) { %>
+  <p class="sd-card sd-card--pad sd-notice sd-setup-codes__screen" role="note"><%- icon("info", { size: 18 }) %><span>These codes are not shown again. Print them or copy them now; a new list replaces only the codes asked for.</span></p>
+  <table class="sd-card sd-setup-codes__table">
+    <thead><tr><th scope="col">Singer</th><th scope="col">Setup code</th><th scope="col">Valid until</th></tr></thead>
+    <tbody>
+      <% list.forEach((row) => { %>
+      <tr><td><%= row.name %></td><td class="sd-num sd-setup-codes__code" data-role="setup-code"><%= row.code %></td><td><%= until(row.expiresAt) %></td></tr>
+      <% }) %>
+    </tbody>
+  </table>
+  <% } else { %>
+  <div class="sd-card sd-empty">
+    <span class="sd-empty__icon"><%- icon("check") %></span>
+    <p class="sd-subheading">No new codes</p>
+    <p class="sd-meta"><%= locals.kept ? "Every singer with no PIN has a code still valid. Ask again with \"replace\" to give them new ones." : "Every singer has a PIN." %></p>
+  </div>
+  <% } %>
+</div>
+<script src="/js/admin-setup-codes.js?v=1"></script>

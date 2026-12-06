@@ -37,11 +37,15 @@
   const checks = [];
   if (list.length) {
     checks.push(ganeshaOpening ? { ok: true, text: "Ganesha opens the session" } : { ok: false, text: `The first bhajan is for ${list[0].deity || "another deity"}, not Ganesha` });
-    checks.push(saiIncluded ? { ok: true, text: "A Sai bhajan is in the lineup" } : { ok: false, text: "No Sai bhajan yet" });
+    // The date's deity rules (release plan S3.5).
+    const shortfalls = locals.ruleShortfalls || [];
+    const excess = locals.ruleExcess || [];
+    checks.push(!shortfalls.length ? { ok: true, text: "Every deity the rules ask for is there" } : { ok: false, text: `${shortfalls[0].deity}: ${shortfalls[0].marked} of the ${shortfalls[0].needed} the rules ask for${andMore(shortfalls)}` });
+    checks.push(!excess.length ? { ok: true, text: "No deity over its limit" } : { ok: false, text: `${excess[0].deity}: ${excess[0].marked} marked, the rules allow ${excess[0].allowed}${andMore(excess)}` });
     checks.push(!consecutiveRepeats.length ? { ok: true, text: "No deity twice in a row" } : { ok: false, text: `${consecutiveRepeats[0].deity} twice in a row (${consecutiveRepeats[0].index1} and ${consecutiveRepeats[0].index2})${andMore(consecutiveRepeats)}` });
     checks.push(!consecutiveSingerRepeats.length ? { ok: true, text: "No singer twice in a row" } : { ok: false, text: `${consecutiveSingerRepeats[0].singer} sings twice in a row (${consecutiveSingerRepeats[0].index1} and ${consecutiveSingerRepeats[0].index2})${andMore(consecutiveSingerRepeats)}` });
     checks.push(!duplicateRagas.length ? { ok: true, text: "No raag twice in a row" } : { ok: false, text: `Raag ${duplicateRagas[0].raga} twice in a row (${duplicateRagas[0].index1} and ${duplicateRagas[0].index2})${andMore(duplicateRagas)}` });
-    checks.push(!recentRepeatTitles.length ? { ok: true, text: "Nothing sung in the last two sessions" } : { ok: false, text: `Sung recently: “${recentRepeatTitles[0].title}” (${recentRepeatTitles[0].lastSungDate})${andMore(recentRepeatTitles)}` });
+    checks.push(!recentRepeatTitles.length ? { ok: true, text: `Nothing sung in the ${locals.recentDays || 30} days before` } : { ok: false, text: `Sung recently: “${recentRepeatTitles[0].title}” (${recentRepeatTitles[0].lastSungDate})${andMore(recentRepeatTitles)}` });
     checks.push(!unavailableConflicts.length ? { ok: true, text: "No singer is away that day" } : { ok: false, text: `Away that day: ${unavailableConflicts[0].singer} (“${unavailableConflicts[0].title}”)${andMore(unavailableConflicts)}` });
   }
   const warnings = checks.filter((c) => !c.ok).length;
@@ -55,6 +59,7 @@
   ];
   const consoleData = {
     date,
+    upcoming: Boolean(isUpcoming), // locking an upcoming session asks first (release plan S3.1)
     lineup: list.map((s) => ({ id: s.id, title: s.title, singer_name: s.singer_name, deity: s.deity })),
     audio: sessionAudio
       ? {
@@ -87,6 +92,19 @@
     </div>
     <%- include("partials/sd-hero-art", { heroClass: "sd-console__art", heroSizes: "(min-width: 1100px) 240px, 1px" }) %>
   </section>
+
+  <% if (locals.consoleNotice) { %>
+  <%# What the last action did (a copy, a removal), once; a removal can be undone for a while (release plan S3.3, S3.8). %>
+  <div class="sd-card sd-card--pad sd-notice sd-console__notice" role="status" data-testid="console-notice">
+    <%- icon("info", { size: 18 }) %><span><%= consoleNotice.text %></span>
+    <% if (consoleNotice.undo) { %>
+    <form action="/admin/restore-entry" method="POST" class="sd-console__undo">
+      <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+      <button type="submit" class="sd-btn sd-btn--sm" data-testid="console-undo">Undo</button>
+    </form>
+    <% } %>
+  </div>
+  <% } %>
 
   <ul class="sd-console__stats" role="list">
     <li class="sd-card sd-console__stat"><span class="sd-tile-icon sd-tone-sai" aria-hidden="true"><%- icon("mic") %></span><span class="sd-console__stat-text"><span class="sd-console__stat-value sd-num"><%= list.length %></span><span class="sd-console__stat-label"><%= list.length === 1 ? "bhajan marked" : "bhajans marked" %></span></span></li>

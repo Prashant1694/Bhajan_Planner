@@ -93,12 +93,13 @@ exports.checkCooldown = async (req, res) => {
     const { title, session_date: sessionDate } = req.query;
     if (!title) return res.json(null);
 
-    // The last 30 days in India, up to today: the UTC date was used, and an upcoming session counted as "sung
-    // recently" (audit P6.5).
+    // The days the Rules page sets (30 unless changed; release plan S3.6), in India, up to today: the UTC date was
+    // used, and an upcoming session counted as "sung recently" (audit P6.5).
     const { getLocalDateStr } = require("../services/helpers");
+    const { recentlySungDays } = require("../services/appSettings");
     const todayStr = getLocalDateStr(new Date());
     const [y, m, d] = todayStr.split("-").map(Number);
-    const sinceStr = getLocalDateStr(new Date(y, m - 1, d - 30, 12));
+    const sinceStr = getLocalDateStr(new Date(y, m - 1, d - (await recentlySungDays()), 12));
 
     const sameBhajan = await sameBhajanCondition(title);
 

@@ -45,6 +45,16 @@
     </div>
   </header>
 
+  <% if (isSuper && (m.noPin || 0) > 0) { %>
+  <%# Setup codes for every singer with no PIN at once, to print (release plan S3.10). %>
+  <form class="sd-card sd-card--pad sd-singers__codes-all" method="POST" action="/admin/singers/setup-codes" data-confirm="Make setup codes for the singers with no PIN? They are shown once, to print." data-testid="singers-codes-all">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+    <p class="sd-meta"><strong><%= m.noPin %> <%= m.noPin === 1 ? "singer has" : "singers have" %> no PIN.</strong> Each needs a setup code to make one: make them all at once and print the list.</p>
+    <label class="sd-toggle"><input type="checkbox" name="replace" value="1"><span>Also replace codes given out that still work</span></label>
+    <button type="submit" class="sd-btn sd-btn--sm"><%- icon("print", { size: 16 }) %>Setup codes for all of them</button>
+  </form>
+  <% } %>
+
   <div class="sd-singers__tools">
     <div class="sd-search sd-singers__search" role="search">
       <%- icon("search") %>

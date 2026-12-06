@@ -67,6 +67,28 @@
     <% }) %>
   </ul>
 
+  <% if (isDefault && locals.recentChoices) { %>
+  <%# One number for "sung recently", read by the session console and by Mark (release plan S3.6). %>
+  <section class="sd-card sd-card--pad sd-rules__recent" aria-labelledby="recentTitle" data-testid="rules-recent">
+    <h2 class="sd-label" id="recentTitle">Sung recently</h2>
+    <% if (locals.recentSaved) { %><p class="sd-notice sd-notice--ok" role="status"><%- icon("check", { size: 18 }) %><span>Saved.</span></p><% } %>
+    <form action="/admin/rules/recently-sung" method="POST" class="sd-rules__recent-form">
+      <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+      <div class="sd-field">
+        <label class="sd-field__label" for="recentDays">A bhajan counts as sung recently when it was sung in the last</label>
+        <div class="sd-select-wrap">
+          <select class="sd-select" id="recentDays" name="days">
+            <% recentChoices.forEach((n) => { %><option value="<%= n %>"<%= n === recentDays ? " selected" : "" %>><%= n %> days</option><% }) %>
+          </select>
+          <%- icon("chevron-down", { size: 16 }) %>
+        </div>
+        <p class="sd-field__hint">Mark tells a singer, and "Before you lock" on a session's page warns you.</p>
+      </div>
+      <button type="submit" class="sd-btn sd-btn--sm">Save</button>
+    </form>
+  </section>
+  <% } %>
+
   <div class="sd-console__savebar" id="rulesSaveBar" role="region" aria-label="The changed rules" hidden>
     <span class="sd-console__savebar-text">The rules have changed.</span>
     <button type="button" class="sd-btn sd-btn--sm" data-action="rules-discard">Discard</button>

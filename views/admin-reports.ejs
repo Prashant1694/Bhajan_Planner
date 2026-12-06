@@ -30,9 +30,10 @@
     const s = String(t || "").replace(/\s+/g, " ").trim();
     return s.length > n ? `${s.slice(0, n - 3).trimEnd()}…` : s;
   };
-  const link = (st) => {
+  const link = (st, page) => {
     const p = new URLSearchParams();
     if (st) p.set("status", st);
+    if (page && page > 1) p.set("page", String(page));
     if (type) p.set("type", type);
     if (category) p.set("category", category);
     if (q) p.set("search", q);
@@ -119,6 +120,13 @@
     </li>
     <% }) %>
   </ul>
+  <% if ((locals.totalPages || 1) > 1) { %>
+  <nav class="sd-admin-list__pages" aria-label="Pages of tickets" data-testid="reports-pages">
+    <% if (currentPage > 1) { %><a class="sd-btn sd-btn--sm" href="<%= link(status, currentPage - 1) %>"><%- icon("chevron-left", { size: 16 }) %>Newer</a><% } %>
+    <span class="sd-caption">Page <%= currentPage %> of <%= totalPages %> (<%= matching %> tickets)</span>
+    <% if (currentPage < totalPages) { %><a class="sd-btn sd-btn--sm" href="<%= link(status, currentPage + 1) %>">Older<%- icon("chevron-right", { size: 16 }) %></a><% } %>
+  </nav>
+  <% } %>
   <% } else { %>
   <div class="sd-card sd-empty">
     <span class="sd-empty__icon"><%- icon("flag") %></span>

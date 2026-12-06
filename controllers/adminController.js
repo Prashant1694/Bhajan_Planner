@@ -11,7 +11,7 @@ const SessionAudio = require("../models/SessionAudio");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
 const bcrypt = require("bcrypt");
 const path = require("path");
-const { getAvailableDates, DEFAULT_MIN_REQUIRED, DEFAULT_MAX_ALLOWED } = require("../services/plannerService");
+const { getAvailableDates, ruleLimits, DEFAULT_MIN_REQUIRED, DEFAULT_MAX_ALLOWED } = require("../services/plannerService");
 const {
   isValidCalendarDate,
   validateCopySession,
@@ -37,8 +37,10 @@ const {
   findMasterForSubmission
 } = require("../services/catalogCache");
 const { recordAudit } = require("../services/auditLog");
+const entryChanges = require("../services/entryChanges");
+const appSettings = require("../services/appSettings");
 const { sendError, serverFailed } = require("../services/errorResponse");
-const { sessionTimes } = require("../services/sessionTimes");
+const { sessionTimes, addDays } = require("../services/sessionTimes");
 const LiveStream = require("../models/LiveStream");
 const {
   previewSessionImport,
@@ -389,11 +391,26 @@ exports.sessionView = async (req, res) => {
       String(enrichedSubmissions[0].deity || "")
         .toLowerCase()
         .includes("ganesh");
-    const saiIncluded = enrichedSubmissions.some((s) =>
-      String(s.deity || "")
-        .toLowerCase()
-        .includes("sai")
-    );
+    // The deity rules of this date as Mark reads them (its own, else the usual ones): "Before you lock" checked for a
+    // Sai bhajan whatever the rules said (release plan S3.5).
+    const [dateRules, usualRules] = await Promise.all([
+      DeityRule.findAll({ where: { session_date: date }, raw: true }),
+      DeityRule.findAll({ where: { session_date: "default" }, raw: true })
+    ]);
+    const rulesInForce = dateRules.length ? dateRules : usualRules;
+    const markedPerDeity = new Map();
+    enrichedSubmissions.forEach((s) => {
+      const deity = String(s.deity || "").trim();
+      markedPerDeity.set(deity, (markedPerDeity.get(deity) || 0) + 1);
+    });
+    const ruleShortfalls = [];
+    const ruleExcess = [];
+    DEITY_ORDER.forEach((deity) => {
+      const { min, max } = ruleLimits(rulesInForce.find((r) => r.deity_name === deity));
+      const marked = markedPerDeity.get(deity) || 0;
+      if (marked < min) ruleShortfalls.push({ deity, marked, needed: min });
+      if (marked > max) ruleExcess.push({ deity, marked, allowed: max });
+    });
 
     const consecutiveRepeats = [];
     const consecutiveSingerRepeats = [];
@@ -438,16 +455,17 @@ exports.sessionView = async (req, res) => {
       }
     }
 
-    // Repertoire cooldown (sung in last 2 prior sessions) + Singer travel conflicts
+    // Sung recently (in the days before this session the Rules page sets, as Mark counts them: release plan S3.6)
+    // + singers away that day.
     const recentRepeatTitles = [];
     const unavailableConflicts = [];
+    const recentDays = await appSettings.recentlySungDays();
     try {
       const [priorRows, allSingers] = await Promise.all([
         BhajanSubmission.findAll({
           attributes: ["session_date", "title", "master_id"],
-          where: { session_date: { [Sequelize.Op.lt]: date } },
+          where: { session_date: { [Sequelize.Op.lt]: date, [Sequelize.Op.gte]: addDays(date, -recentDays) } },
           order: [["session_date", "DESC"]],
-          limit: 60,
           raw: true
         }),
         Singer.findAll({
@@ -457,21 +475,15 @@ exports.sessionView = async (req, res) => {
         })
       ]);
 
-      const priorDates = [];
       const priorTitleToDate = new Map();
       const priorMasterToDate = new Map();
       priorRows.forEach((r) => {
-        if (!priorDates.includes(r.session_date) && priorDates.length < 2) {
-          priorDates.push(r.session_date);
+        const norm = normalizeTitleKey(r.title || "");
+        if (norm && !priorTitleToDate.has(norm)) {
+          priorTitleToDate.set(norm, r.session_date);
         }
-        if (priorDates.includes(r.session_date)) {
-          const norm = normalizeTitleKey(r.title || "");
-          if (norm && !priorTitleToDate.has(norm)) {
-            priorTitleToDate.set(norm, r.session_date);
-          }
-          if (r.master_id && !priorMasterToDate.has(Number(r.master_id))) {
-            priorMasterToDate.set(Number(r.master_id), r.session_date);
-          }
+        if (r.master_id && !priorMasterToDate.has(Number(r.master_id))) {
+          priorMasterToDate.set(Number(r.master_id), r.session_date);
         }
       });
 
@@ -548,6 +560,12 @@ exports.sessionView = async (req, res) => {
     const markingState = isUpcoming ? stateOf(date, times, new Date(), getLocalDateStr(), Boolean(isLocked)) : null;
     // (The console keeps its "Marking locked": the sidebar's card has room for "Locked" only.)
     const markingWords = markingState === "locked" ? "Marking locked" : markingState ? STATE_WORDS[markingState] : "";
+    // A notice from the last action on this session (a copy, a removal with its Undo), shown once.
+    let consoleNotice = null;
+    if (req.session && req.session.consoleNotice && req.session.consoleNotice.date === date) {
+      consoleNotice = req.session.consoleNotice;
+      delete req.session.consoleNotice;
+    }
     const startTime = times.startsAt
       ? times.startsAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })
       : "";
@@ -570,6 +588,7 @@ exports.sessionView = async (req, res) => {
       isUpcoming,
       markingState,
       markingWords,
+      consoleNotice,
       sessionAudio,
       totalBhajans: enrichedSubmissions.length,
       uniqueSingers,
@@ -578,7 +597,9 @@ exports.sessionView = async (req, res) => {
       deityCounts,
       speedCounts,
       ganeshaOpening,
-      saiIncluded,
+      ruleShortfalls,
+      ruleExcess,
+      recentDays,
       consecutiveRepeats,
       consecutiveSingerRepeats,
       duplicateRagas,
@@ -614,6 +635,7 @@ exports.editSubmissionForm = async (req, res) => {
     }
     res.render("admin-edit-submission", {
       s: submission,
+      deities: DEITY_ORDER,
       error: null,
       pageTitle: "Edit the entry",
       isAdminPage: true,
@@ -654,6 +676,7 @@ exports.updateSubmission = async (req, res) => {
       };
       return res.status(400).render("admin-edit-submission", {
         s: mergedDraft,
+        deities: DEITY_ORDER,
         error: validation.errors.join(" "),
         pageTitle: "Edit the entry",
         isAdminPage: true,
@@ -662,32 +685,90 @@ exports.updateSubmission = async (req, res) => {
     }
 
     const changes = { ...validation.data };
+    // The deity from the list (release plan S3.2: a typed "ganesh" made a deity the rules and counts did not know);
+    // an older entry keeps the one it has.
+    if (!DEITY_ORDER.includes(changes.deity) && changes.deity !== submission.deity) {
+      return res.status(400).render("admin-edit-submission", {
+        s: { ...submission.toJSON(), ...changes },
+        deities: DEITY_ORDER,
+        error: "Choose the deity from the list.",
+        pageTitle: "Edit the entry",
+        isAdminPage: true,
+        page: "sessions"
+      });
+    }
     // A new title is a different bhajan: link it to its catalogue entry, or to none.
     if (String(changes.title || "").trim() !== String(submission.title || "").trim()) {
       const master = findMasterByTitle(await getMasterCatalog(), changes.title);
       changes.master_id = master ? master.id : null;
     }
+    const before = submission.toJSON();
     await submission.update(changes);
     invalidateMissingCount();
+    // Recorded with what changed, and the singers on it told when it is still to come (release plan S3.7, S3.8).
+    const after = submission.toJSON();
+    const what = entryChanges.describeChanges(before, after);
+    if (what) {
+      await recordAudit(req, "ENTRY_EDIT", `entry ${submission.id} (${before.session_date})`, what);
+      if (entryChanges.singersCare(before, after)) await entryChanges.tellSingers("changed", before, after);
+    }
     res.redirect(`/admin/date/${validation.data.session_date}`);
   } catch (error) {
     serverFailed(req, res, error, "save the submission");
   }
 };
 
+// A removed entry can be put back from the console for a while (release plan S3.8): the admin who removed it sees
+// "Undo" there. It is kept in their session only.
+const UNDO_MINUTES = 30;
+
 exports.deleteSubmission = async (req, res) => {
   try {
     const submission = await BhajanSubmission.findByPk(req.params.id);
     if (submission) {
-      const date = submission.session_date;
+      const before = submission.toJSON();
+      const date = before.session_date;
       await submission.destroy();
       invalidateMissingCount();
+      await recordAudit(req, "ENTRY_REMOVE", `entry ${before.id} (${date})`, entryChanges.describeEntry(before));
+      if (req.session) {
+        req.session.removedEntry = { entry: before, removedAt: Date.now() };
+        req.session.consoleNotice = { date, text: `Removed “${before.title}” (${before.singer_name}).`, undo: true };
+      }
+      await entryChanges.tellSingers("removed", before);
       res.redirect(`/admin/date/${date}`);
     } else {
       res.redirect("/admin");
     }
   } catch (error) {
     serverFailed(req, res, error, "delete the submission");
+  }
+};
+
+exports.restoreSubmission = async (req, res) => {
+  try {
+    const kept = req.session && req.session.removedEntry;
+    if (!kept || !kept.entry || Date.now() - kept.removedAt > UNDO_MINUTES * 60 * 1000) {
+      if (req.session) delete req.session.removedEntry;
+      return res.redirect("/admin");
+    }
+    const entry = { ...kept.entry };
+    delete req.session.removedEntry;
+    let restored;
+    try {
+      restored = await BhajanSubmission.create(entry); // with its id, so links to it (recording starts) still work
+    } catch (err) {
+      if (!err || err.name !== "SequelizeUniqueConstraintError") throw err;
+      delete entry.id;
+      restored = await BhajanSubmission.create(entry);
+    }
+    invalidateMissingCount();
+    await recordAudit(req, "ENTRY_RESTORE", `entry ${restored.id} (${entry.session_date})`, entryChanges.describeEntry(entry));
+    req.session.consoleNotice = { date: entry.session_date, text: `Put back “${entry.title}” (${entry.singer_name}).` };
+    await entryChanges.tellSingers("changed", null, restored.toJSON());
+    res.redirect(`/admin/date/${entry.session_date}`);
+  } catch (error) {
+    serverFailed(req, res, error, "put the bhajan back");
   }
 };
 
@@ -727,12 +808,28 @@ exports.showRules = async (req, res) => {
     res.render("admin-rules", {
       rules,
       date,
+      recentDays: await appSettings.recentlySungDays(),
+      recentChoices: appSettings.RECENTLY_SUNG_CHOICES,
+      recentSaved: req.query.recent_saved === "1",
       pageTitle: date === "default" ? "Deity rules" : `Deity rules for ${date}`,
       isAdminPage: true,
       page: "rules"
     });
   } catch (error) {
     serverFailed(req, res, error, "load the deity rules");
+  }
+};
+
+// "Sung recently" for the console's "Before you lock" and for Mark (release plan S3.6), on the Rules page.
+exports.saveRecentlySung = async (req, res) => {
+  try {
+    const before = await appSettings.recentlySungDays();
+    if (!(await appSettings.setRecentlySungDays(req.body.days))) return res.redirect("/admin/rules");
+    const after = await appSettings.recentlySungDays();
+    if (after !== before) await recordAudit(req, "SETTING_RECENTLY_SUNG", "sung recently", `${before} -> ${after} days`);
+    res.redirect("/admin/rules?recent_saved=1");
+  } catch (error) {
+    serverFailed(req, res, error, "save the setting");
   }
 };
 
@@ -870,6 +967,7 @@ exports.copySession = async (req, res) => {
     }
     const { source_date, target_date } = validation.data;
 
+    const tally = { source: 0, copied: 0, skipped: 0 };
     await sequelize.transaction(async (t) => {
       const sourceSubs = await BhajanSubmission.findAll({
         where: { session_date: source_date },
@@ -886,9 +984,13 @@ exports.copySession = async (req, res) => {
       });
       const inTarget = new Set(targetSubs.map((s) => normalizeTitleKey(s.title || "")));
       const newSubs = [];
+      tally.source = sourceSubs.length;
       for (const s of sourceSubs) {
         const key = normalizeTitleKey(s.title || "");
-        if (inTarget.has(key)) continue;
+        if (inTarget.has(key)) {
+          tally.skipped++;
+          continue;
+        }
         inTarget.add(key);
         delete s.id;
         s.session_date = target_date;
@@ -899,8 +1001,20 @@ exports.copySession = async (req, res) => {
       if (newSubs.length > 0) {
         await BhajanSubmission.bulkCreate(newSubs, { transaction: t });
       }
+      tally.copied = newSubs.length;
     });
 
+    // What happened, said on the console (release plan S3.3: it reloaded without a word, even when nothing was copied).
+    const plural = (n) => `${n} ${n === 1 ? "bhajan" : "bhajans"}`;
+    let text;
+    if (!tally.source) text = `The session of ${source_date} has no bhajans: nothing was copied.`;
+    else if (!tally.copied) text = `Nothing was copied: all ${plural(tally.skipped)} of ${source_date} are here already.`;
+    else {
+      text = `${plural(tally.copied)} copied from ${source_date}, after the ones already here.`;
+      if (tally.skipped) text += ` ${plural(tally.skipped)} already here ${tally.skipped === 1 ? "was" : "were"} left out.`;
+    }
+    if (req.session) req.session.consoleNotice = { date: target_date, text };
+    if (tally.copied) await recordAudit(req, "SESSION_COPY", `session ${target_date}`, `${plural(tally.copied)} from ${source_date}`);
     res.redirect(`/admin/date/${encodeURIComponent(target_date)}`);
   } catch (e) {
     console.error("copySession error:", e);

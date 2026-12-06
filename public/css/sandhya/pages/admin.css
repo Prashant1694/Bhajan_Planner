@@ -906,6 +906,16 @@ a.sd-console__title:hover {
   gap: var(--sd-space-2);
 }
 
+/* What the last action did (a copy, a removal with its Undo): release plan S3.3, S3.8. */
+.sd-console__notice {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.sd-console__undo {
+  margin: 0 0 0 auto;
+}
+
 .sd-console__checklist li {
   min-height: 48px;
   line-height: 1.35;
@@ -1695,6 +1705,45 @@ a.sd-console__title:hover {
   letter-spacing: 0.12em;
 }
 
+/* Setup codes for every singer with no PIN, to print (views/admin-setup-codes.ejs; release plan S3.10). */
+.sd-singers__codes-all {
+  display: grid;
+  gap: var(--sd-space-2);
+}
+
+.sd-singers__codes-all .sd-btn {
+  justify-self: start;
+}
+
+.sd-setup-codes__table {
+  width: 100%;
+  border-collapse: collapse;
+  overflow: hidden;
+}
+
+.sd-setup-codes__table th,
+.sd-setup-codes__table td {
+  padding: var(--sd-space-2) var(--sd-space-3);
+  border-bottom: 1px solid var(--sd-line);
+  text-align: left;
+}
+
+.sd-setup-codes__code {
+  font-size: var(--sd-text-lg);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+@media print {
+  .sd-setup-codes .sd-setup-codes__screen {
+    display: none;
+  }
+
+  .sd-setup-codes__table tr {
+    break-inside: avoid;
+  }
+}
+
 .sd-singers__tools {
   display: flex;
   flex-wrap: wrap;
@@ -1752,9 +1801,15 @@ a.sd-console__title:hover {
 }
 
 /* ---------- Deity rules (views/admin-rules.ejs, public/js/admin-rules.js; R4.4) ---------- */
-.sd-rules__presets {
+.sd-rules__presets,
+.sd-rules__recent,
+.sd-rules__recent-form {
   display: grid;
   gap: var(--sd-space-2);
+}
+
+.sd-rules__recent-form .sd-btn {
+  justify-self: start;
 }
 
 .sd-rules__row .sd-row__body {
