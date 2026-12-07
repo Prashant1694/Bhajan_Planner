@@ -467,9 +467,11 @@ exports.sessionView = async (req, res) => {
     }
 
     // Sung recently (in the days before this session the Rules page sets, as Mark counts them: release plan S3.6)
-    // + singers away that day.
+    // + singers away that day: by name for the console (2026-12-07; the active ones, A to Z), and those with a bhajan
+    // marked that day as a check.
     const recentRepeatTitles = [];
     const unavailableConflicts = [];
+    const awayThatDay = [];
     const recentDays = await appSettings.recentlySungDays();
     try {
       const [priorRows, allSingers] = await Promise.all([
@@ -480,8 +482,9 @@ exports.sessionView = async (req, res) => {
           raw: true
         }),
         Singer.findAll({
-          attributes: ["name", "unavailable_dates"],
+          attributes: ["name", "unavailable_dates", "is_active"],
           where: { unavailable_dates: { [Sequelize.Op.ne]: null } },
+          order: [["name", "ASC"]],
           raw: true
         })
       ]);
@@ -518,6 +521,7 @@ exports.sessionView = async (req, res) => {
           const arr = JSON.parse(sg.unavailable_dates || "[]");
           if (Array.isArray(arr) && arr.includes(date)) {
             unavailableSet.add((sg.name || "").trim().toLowerCase());
+            if (!require("../services/notMarked").isInactive(sg) && sg.name) awayThatDay.push(sg.name);
           }
         } catch (_) {}
       });
@@ -632,6 +636,7 @@ exports.sessionView = async (req, res) => {
       duplicateRagas,
       recentRepeatTitles,
       unavailableConflicts,
+      awayThatDay,
       whatsappText,
       whatsappEncoded,
       livePlanUrl,

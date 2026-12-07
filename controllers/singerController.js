@@ -4,7 +4,7 @@ const sequelize = require("../config/database");
 const Singer = require("../models/Singer");
 const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionAudioTimestamp = require("../models/SessionAudioTimestamp");
-const { timeSince, formatDateHuman, normalizeName } = require("../services/helpers");
+const { timeSince, formatDateHuman, normalizeName, getLocalDateStr } = require("../services/helpers");
 const { invalidateSingerCache } = require("../services/catalogCache");
 const PinRules = require("../services/singerPinService");
 const { recordAudit } = require("../services/auditLog");
@@ -22,6 +22,17 @@ function sameNameIn(column, name) {
       )
     ]
   };
+}
+
+// The Thursdays still to come that a singer said in My Hub they will be away, soonest first (2026-12-07).
+function awayAhead(singer, today) {
+  try {
+    const dates = JSON.parse(singer.unavailable_dates || "[]");
+    if (!Array.isArray(dates)) return [];
+    return [...new Set(dates.filter((d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= today))].sort();
+  } catch {
+    return [];
+  }
 }
 
 // A setup code just issued: shown on this one page load, then gone from the session.
@@ -79,6 +90,7 @@ exports.showSingers = async (req, res) => {
       }
     });
 
+    const today = getLocalDateStr();
     const allSingers = [
       ...singers.map((s) => {
         const lower = (s.name || "").trim().toLowerCase();
@@ -86,6 +98,7 @@ exports.showSingers = async (req, res) => {
         return {
           ...s,
           is_inactive: isInactive(s),
+          away_dates: awayAhead(s, today),
           has_pin: Boolean(s.pin),
           pin: undefined,
           setup_code_hash: undefined,
@@ -117,6 +130,7 @@ exports.showSingers = async (req, res) => {
     const activeSingersCount = allSingers.filter((s) => s.total_sung > 0).length;
     // Not singing these days (release plan S8a).
     const inactiveCount = singers.filter(isInactive).length;
+    const awayCount = allSingers.filter((s) => s.away_dates && s.away_dates.length).length;
 
     res.render("singers", {
       singers: allSingers,
@@ -128,7 +142,8 @@ exports.showSingers = async (req, res) => {
         pinProtected: pinProtectedCount,
         noPin: noPinCount,
         active: activeSingersCount,
-        inactive: inactiveCount
+        inactive: inactiveCount,
+        away: awayCount
       },
       pageTitle: "Singers Directory",
       initialSearch: String(req.query.search || "").trim().slice(0, 80),

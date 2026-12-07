@@ -930,11 +930,20 @@ a.sd-console__title:hover {
   padding: var(--sd-space-1) 0;
 }
 
-/* Not marked yet (release plan S8a): the singers to remind, the regulars ticked. */
+/* Not marked yet (release plan S8a): the singers to remind, the regulars ticked. Away that day: their names. */
 .sd-console__unmarked,
 .sd-console__unmarked-form {
   display: grid;
   gap: var(--sd-space-3);
+}
+
+.sd-console__away {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sd-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .sd-console__unmarked-list {

@@ -14,10 +14,12 @@
 //           the bhajan;
 //   admin   login, a locked session refuses submissions, a published bulletin is escaped, the report
 //           reaches the admin list, Back after logout shows no admin page; the Diwali module: an entry,
-//           a pair's sheet, an Excel import, making sequences, the sequence editor, deleting one;
+//           a pair's sheet, an Excel import, making sequences, the sequence editor, deleting one; who is away,
+//           by name, on the session console and the Singers page;
 //   dock    on every singer tab nothing but the dock is fixed to the bottom; the now-playing bar plays,
 //           pauses and opens the tanpura and the live stream from any tab;
-//   offline a signed-in singer with no signal: Home, the Live Plan from the phone, Mark's offline page (S5);
+//   offline a signed-in singer and an admin with no signal, opening the app through its launch screen: Home, the
+//           Live Plan from the phone, the Songbook's search, the offline page for Mark and an admin page (S5);
 //   design  the Sandhya style guide on a phone: it fits the screen, a sheet works by keyboard, the
 //           pitch dial by arrow keys, the PIN pad by taps and keys, a swipe row by its More button and
 //           by a swipe, and the testing-only theme switch (this is a development server).
@@ -761,6 +763,21 @@ async function liveStream(browser, adminPage) {
     .catch(() => false);
   record("live", "when the stream ends the LIVE pill goes away", pillGone);
   await page.close();
+}
+
+// 2026-12-07: who is away, by name. The seed has a singer away on the coming Thursday (My Hub's "Away on a Thursday?"):
+// the session console names them under "Away that day", and the Singers page tags them "Away <day>".
+async function awayByName(adminPage, data) {
+  await adminPage.goto(E.BASE + "/admin/date/" + data.dates.next, { waitUntil: "load", timeout: 60000 });
+  const card = await adminPage.$eval(tid("console-away"), (n) => n.innerText).catch(() => "");
+  record("admin", "the session console names the singers away that day", card.includes(data.awaySinger), card.slice(0, 200));
+  await adminPage.goto(E.BASE + "/admin/singers", { waitUntil: "load", timeout: 60000 });
+  const tag = await adminPage.evaluate((name, sel) => {
+    const row = [...document.querySelectorAll(".sd-singers__row")].find((r) => r.getAttribute("data-name") === name.toLowerCase());
+    const found = row && row.querySelector(sel);
+    return found ? found.textContent.trim() : "";
+  }, data.awaySinger, tid("singer-away"));
+  record("admin", "the Singers page tags a singer away on a coming Thursday", /^Away \d{1,2} [A-Z][a-z]{2}/.test(tag), tag);
 }
 
 // Redesign R4.2: the session console, in the page: a bhajan moves down and the order is saved (then put back), marking
@@ -1542,13 +1559,25 @@ async function launchScreen(browser) {
 }
 
 // ---------------------------------------------------------------- offline
-// Release plan S5: a signed-in singer with no signal. Online, the app keeps Home and loads ahead the Live Plan, the
-// Songbook and My Hub; offline (the page and the service worker both cut off: the page's offline mode does not reach
-// the worker's own requests), Home opens from the phone with its "offline" line, the Live Plan opens from Home's
-// kept page, and Mark (never kept) gives the offline page with what is kept on the phone. A browser profile of its
+// Release plan S5, as the installed app opens: through its launch screen (/launch.html), the way a phone does (until
+// 2026-12-07 this check skipped it). A signed-in singer, then an admin (whose singer pages are kept too since
+// 2026-12-07). Online, the app keeps Home and loads ahead the Live Plan, the Songbook with its catalog (its search) and
+// My Hub. Offline (the page and the service worker both cut off: the page's offline mode does not reach the worker's
+// own requests), the app opens on Home from the phone with its "offline" line, the Songbook searches, and a page never
+// kept (Mark; an admin page) gives the offline page with what is kept on the phone. Each in a browser profile of its
 // own, so the other checks keep their caches.
 async function offlineChecks(browser, data) {
+  await offlineFor(browser, data, "singer", async (page) => {
+    await page.goto(E.BASE + "/singer/login", { waitUntil: "load", timeout: 60000 });
+    const login = await postJson(page, "/api/singer/login", { singer_id: data.singerIds["Bhavesh Patel"], pin: E.SINGER_PIN, confirm_pin: E.SINGER_PIN });
+    return login.status === 200;
+  });
+  await offlineFor(browser, data, "admin", (page) => adminLogin(page));
+}
+
+async function offlineFor(browser, data, who, signIn) {
   const context = await browser.createBrowserContext();
+  const label = who === "admin" ? "an admin" : "a signed-in singer";
   let worker = null;
   const cut = async (page, off) => {
     await page.setOfflineMode(off).catch(() => {});
@@ -1561,7 +1590,6 @@ async function offlineChecks(browser, data) {
   let page = null;
   try {
     page = await context.newPage();
-    await E.skipLaunchScreen(page);
     await page.setViewport(MOBILE);
     await page.setUserAgent(MOBILE_UA);
     await page.evaluateOnNewDocument(() => {
@@ -1572,31 +1600,45 @@ async function offlineChecks(browser, data) {
         localStorage.setItem("bp_language_asked", "1");
       } catch (_) {}
     });
-    await page.goto(E.BASE + "/singer/login", { waitUntil: "load", timeout: 60000 });
-    const login = await postJson(page, "/api/singer/login", { singer_id: data.singerIds["Bhavesh Patel"], pin: E.SINGER_PIN, confirm_pin: E.SINGER_PIN });
-    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
-    const controlled = await page
-      .waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, { timeout: 30000 })
-      .then(() => true, () => false);
-    // Home again, now through the worker: its page is kept.
-    await page.goto(E.BASE + "/", { waitUntil: "load", timeout: 60000 });
-    await page.evaluate(() => navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ type: "BP_KEEP_OFFLINE" }));
-    const keptKeys = () =>
+    const signedIn = await signIn(page);
+    // The installed app opens: its launch screen, which hands over to Home.
+    const openApp = async () => {
+      await page.goto(E.BASE + "/launch.html", { waitUntil: "load", timeout: 60000 });
+      await page.waitForFunction(() => location.pathname === "/" && document.readyState === "complete", { timeout: 30000 });
+    };
+    // The app's first opening on this phone. It asks its worker to keep the pages by itself, 8 s after it opens; the
+    // page may have come before its worker was ready (it registers it once loaded), so that none controls it, and the
+    // worker that is active by then is asked all the same (the test sends no message of its own).
+    await openApp();
+    const keptNow = () =>
       page.evaluate(async () => {
-        const name = (await caches.keys()).find((n) => n.startsWith("bp-offline-pages-"));
-        if (!name) return [];
-        return (await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname);
+        const out = { pages: [], owner: "", catalog: [] };
+        for (const name of await caches.keys()) {
+          const cache = await caches.open(name);
+          const urls = (await cache.keys()).map((r) => new URL(r.url));
+          if (name.startsWith("bp-offline-pages-")) {
+            out.pages = urls.map((u) => u.pathname).filter((p) => !p.endsWith("/owner"));
+            const owner = await cache.match("/__bp_offline/owner");
+            out.owner = owner ? (await owner.text()).split(":")[0] : "";
+          } else if (name.startsWith("bhajan-planner-")) {
+            out.catalog.push(...urls.filter((u) => u.pathname === "/api/master-bhajans/catalog.json" && u.search).map((u) => u.search));
+          }
+        }
+        return out;
       });
-    let kept = [];
-    const until = Date.now() + 30000;
+    // An admin who is no singer has no My Hub of their own (it asks them to sign in as one): not needed for them.
+    const wanted = ["/__bp_offline/page/", "/__bp_offline/fragment/plan-view", "/__bp_offline/fragment/master-bank"].concat(who === "admin" ? [] : ["/__bp_offline/fragment/my-hub"]);
+    let kept = { pages: [], catalog: [] };
+    const until = Date.now() + 45000;
     while (Date.now() < until) {
-      kept = await keptKeys();
-      if (["/__bp_offline/page/", "/__bp_offline/fragment/plan-view", "/__bp_offline/fragment/my-hub"].every((k) => kept.includes(k))) break;
+      kept = await keptNow();
+      if (wanted.every((k) => kept.pages.includes(k)) && kept.catalog.length) break;
       await sleep(500);
     }
-    record("offline", "online, a signed-in singer's Home is kept and the Live Plan, Songbook and My Hub are loaded ahead",
-      login.status === 200 && controlled && ["/__bp_offline/page/", "/__bp_offline/fragment/plan-view", "/__bp_offline/fragment/master-bank", "/__bp_offline/fragment/my-hub"].every((k) => kept.includes(k)),
-      { login: login.status, controlled, kept });
+    const controlled = await page.evaluate(() => Boolean(navigator.serviceWorker && navigator.serviceWorker.controller));
+    record("offline", `online, on the app's first opening, ${label}'s Home, the Live Plan, the Songbook with its catalog and My Hub are kept by themselves`,
+      signedIn && wanted.every((k) => kept.pages.includes(k)) && kept.catalog.length > 0 && kept.owner === who,
+      { signedIn, controlled, kept });
 
     const target = await browser
       .waitForTarget((t) => t.type() === "service_worker" && t.browserContext() === context, { timeout: 10000 })
@@ -1605,33 +1647,59 @@ async function offlineChecks(browser, data) {
     if (worker) await worker.send("Network.enable").catch(() => {});
     await cut(page, true);
 
-    await page.reload({ waitUntil: "load", timeout: 60000 });
+    // No signal: the app opens as installed, through its launch screen.
+    await page.goto(E.BASE + "/launch.html", { waitUntil: "load", timeout: 60000 });
     const home = await page
       .waitForSelector(tid("offline-line"), { visible: true, timeout: 15000 })
-      .then((el) => el.evaluate((n) => n.textContent), () => "");
-    // (In the singer's language: an earlier check chose Gujarati for this singer.)
-    record("offline", "offline, Home opens from the phone with a line saying it is offline and from when",
-      home.length > 12 && /\d{1,2}:\d{2}/.test(home), { home, worker: Boolean(worker) });
+      .then((el) => el.evaluate((n) => ({ text: n.textContent, at: location.pathname })), () => ({ text: "" }));
+    // (The singer's line is in their language: an earlier check chose Gujarati for this singer. Its phrases come from
+    // the phone too: a phrase's key in its place means they were not kept.)
+    record("offline", `offline, the installed app opens for ${label} on Home from the phone, with a line saying it is offline and from when`,
+      home.at === "/" && home.text.length > 12 && !/^js\./.test(home.text) && /\d{1,2}:\d{2}/.test(home.text), { home, worker: Boolean(worker) });
 
-    await page.goto(E.BASE + "/plan-view", { waitUntil: "load", timeout: 60000 });
-    const plan = await page
-      .waitForFunction(() => {
-        const root = document.querySelector("[data-plan-root]");
-        const pane = root && root.closest('.shell-pane, [data-testid="detail-body"]');
-        const line = pane && pane.querySelector('[data-testid="offline-line"]');
-        return location.pathname === "/plan-view" && line ? line.textContent : null;
-      }, { timeout: 15000 })
-      .then((h) => h.jsonValue(), () => null);
-    record("offline", "offline, the Live Plan opens from Home's kept page, with the offline line", Boolean(plan), { plan, url: page.url() });
+    if (who === "singer") {
+      await page.goto(E.BASE + "/plan-view", { waitUntil: "load", timeout: 60000 });
+      const plan = await page
+        .waitForFunction(() => {
+          const root = document.querySelector("[data-plan-root]");
+          const pane = root && root.closest('.shell-pane, [data-testid="detail-body"]');
+          const line = pane && pane.querySelector('[data-testid="offline-line"]');
+          return location.pathname === "/plan-view" && line ? line.textContent : null;
+        }, { timeout: 15000 })
+        .then((h) => h.jsonValue(), () => null);
+      record("offline", "offline, the Live Plan opens from Home's kept page, with the offline line", Boolean(plan), { plan, url: page.url() });
+    }
 
-    await page.goto(E.BASE + "/submit-form", { waitUntil: "load", timeout: 60000 });
+    // The Songbook searches with no signal (its catalog is on the phone): a search narrows the count, and no
+    // "Search and filters could not load".
+    await page.goto(E.BASE + "/master-bank", { waitUntil: "load", timeout: 60000 });
+    const bank = { opened: false };
+    const search = await page.waitForSelector(tid("bank-search"), { visible: true, timeout: 15000 }).catch(() => null);
+    if (search) {
+      const countText = () => page.$eval(tid("bank-count"), (n) => n.textContent.trim()).catch(() => "");
+      await sleep(1500);
+      bank.opened = true;
+      bank.before = await countText();
+      await search.type("shiv");
+      await page.waitForFunction((was) => {
+        const n = document.querySelector('[data-testid="bank-count"]');
+        return n && n.textContent.trim() !== was;
+      }, { timeout: 8000 }, bank.before).catch(() => null);
+      bank.after = await countText();
+      bank.error = await page.$eval(".sd-bank__error", (n) => n.textContent.trim()).catch(() => "");
+    }
+    record("offline", `offline, the Songbook searches for ${label} (its catalog is on the phone)`,
+      bank.opened && Boolean(bank.after) && bank.after !== bank.before && !bank.error, bank);
+
+    // A page never kept: the offline page, with what is kept on the phone.
+    await page.goto(E.BASE + (who === "admin" ? "/admin" : "/submit-form"), { waitUntil: "load", timeout: 60000 });
     const list = await page
-      .waitForSelector("#offlineKept:not([hidden])", { timeout: 10000 })
+      .waitForSelector("#offlineKeptList a", { timeout: 10000 })
       .then(() => page.$$eval("#offlineKeptList a", (as) => as.map((a) => a.getAttribute("href"))), () => []);
-    record("offline", "offline, Mark (never kept) shows the offline page, which lists what is kept on the phone",
+    record("offline", `offline, ${who === "admin" ? "an admin page" : "Mark"} (never kept) shows the offline page, which lists what is kept on the phone`,
       list.includes("/") && list.includes("/plan-view"), { list });
   } catch (e) {
-    record("offline", "the offline checks ran", false, e.message);
+    record("offline", `the offline checks for ${label} ran`, false, e.message);
   } finally {
     if (page) await cut(page, false);
     await context.close().catch(() => {});
@@ -2384,6 +2452,7 @@ async function designGuide(browser) {
     await liveStream(browser, adminPage);
     // (Before the journey, which ends by signing out.)
     await diwaliJourney(adminPage);
+    await awayByName(adminPage, data);
     await sessionConsole(adminPage, sessionDate || dates.next);
     await adminJourney(adminPage, singerPage, sessionDate || dates.next);
   } catch (err) {

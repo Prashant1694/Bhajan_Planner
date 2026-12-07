@@ -315,9 +315,9 @@ Bhajan_Schedular/
 
 - **Branch-Aware Prod/Dev Isolation (`services/pwaConfig.js`)**: Automatically serves `manifest.dev.json`, distinct `Bhajan Planner DEV` icons (`/images/icons/dev/*`), and a separate `bhajan-planner-dev-*` Service Worker cache namespace on development branches/hostnames without affecting `main` production installs.
 - **Safe Caching Strategy (`public/sw.js`)**:
-  - Network-first for CSS/JS, general document navigation, and `/plan-view` / `/master-bank` (caching only unauthenticated HTML snapshots for offline fallback).
-  - Stale-while-revalidate for public devotional read JSON (`/api/master-bhajans/catalog.json` and `/api/bhajan/:id/lyrics`), never caching private singer or admin endpoints.
-  - Cache-first for fonts, static images, and `/audio/tanpura/` drone samples, with `offline.html` fallback when completely offline.
+  - Pages: network-first. Home, the Live Plan, the Songbook, bhajan pages, My Hub, Bulletins, About and Privacy are kept on the phone of the person who opened them (a guest, a singer or an admin, as the server's `X-BP-Who` says; `services/offlineWho.js`) and shown, marked "Offline", when the network fails. The store is emptied when someone else signs in or the person signs out; `/admin` pages are never kept. With the app open and online, the plan, the Songbook (with its catalog), My Hub and the singer's own bhajans are loaded ahead, at most twice a day.
+  - Stale-while-revalidate for public devotional read JSON (`/api/master-bhajans/catalog.json` and `/api/bhajan/:id/lyrics`); offline, any kept version of the catalog answers. Private singer and admin endpoints are never cached.
+  - Cache-first for fonts, static images, and the tanpura's and keyboard's sounds (kept across app updates), with `offline.html` (listing what is kept on the phone) when nothing kept fits.
 
 ---
 

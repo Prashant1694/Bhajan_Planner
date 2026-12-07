@@ -49,6 +49,7 @@
       const voice = r.getAttribute("data-voice") || "unset";
       const pin = r.getAttribute("data-pin") === "yes";
       const inactive = r.getAttribute("data-active") === "no";
+      const away = r.getAttribute("data-away") === "yes";
       const bySearch =
         !q ||
         name.includes(q) ||
@@ -62,7 +63,8 @@
         (filter === "unset" && voice === "unset") ||
         (filter === "pin" && pin) ||
         (filter === "nopin" && !pin) ||
-        (filter === "inactive" && inactive);
+        (filter === "inactive" && inactive) ||
+        (filter === "away" && away);
       const hit = bySearch && byFilter;
       r.hidden = !hit;
       if (hit) shown++;

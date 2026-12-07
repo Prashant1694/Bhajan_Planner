@@ -2292,16 +2292,15 @@
     return true;
   }
 
-  // Once the app is open and online, the service worker loads ahead what a singer reaches for offline (the Live Plan,
-  // the Songbook, My Hub and their own bhajans' pages; release plan S5). Not for an admin (their pages are never
-  // kept), and not when the phone asks to save data.
-  function keepPagesForOffline(bootCfg) {
-    if (bootCfg.hasAdmin || navigator.onLine === false) return;
+  // Once the app is open and online, the service worker loads ahead what one reaches for offline (S5): Home, the plan,
+  // the Songbook, My Hub, one's bhajans; an admin's too (not the /admin pages); not when the phone saves data. Asked of
+  // the active worker, which on the app's first opening may not control the page yet.
+  function keepPagesForOffline() {
+    if (navigator.onLine === false) return;
     if (navigator.connection && navigator.connection.saveData) return;
-    const ask = () => {
-      const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
-      if (sw) sw.postMessage({ type: "BP_KEEP_OFFLINE" });
-    };
+    const ask = () =>
+      navigator.serviceWorker &&
+      navigator.serviceWorker.ready.then((registration) => registration.active && registration.active.postMessage({ type: "BP_KEEP_OFFLINE" }), () => {});
     setTimeout(() => {
       if ("requestIdleCallback" in window) window.requestIdleCallback(ask, { timeout: 5000 });
       else ask();
@@ -2415,7 +2414,7 @@
       lastLoadFailed = true;
       if (hasSsrContent && !bootDetailMounted) showOfflineLine(activePane, offlineMeta.getAttribute("content") || "");
     }
-    keepPagesForOffline(bootCfg);
+    keepPagesForOffline();
 
     if (offlineGoto && /^\/[A-Za-z0-9/_.?=&%-]*$/.test(offlineGoto.getAttribute("content") || "")) {
       navigate(offlineGoto.getAttribute("content"), { replace: true });

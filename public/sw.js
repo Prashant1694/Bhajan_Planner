@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.127";
+const CACHE_VERSION = "v6.128";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 // Kept across app updates (release plan S5): the pages kept for offline use, and the tanpura's and the keyboard's
 // sounds (an update used to empty them with everything else, and the tanpura went silent offline until played again).
@@ -72,7 +72,7 @@ const PRECACHE_URLS = [
   "/css/session-audio.css?v=6.7",
   "/js/native-ui.js?v=6.11",
   "/js/haptics.js?v=6.6",
-  "/js/app-shell-router.js?v=6.31",
+  "/js/app-shell-router.js?v=6.32",
   "/js/script.js?v=6.26",
   "/js/mark.js?v=8",
   "/js/songbook.js?v=11",
@@ -163,11 +163,12 @@ function offlineAsset(request) {
 }
 
 // ── Pages kept for offline use (release plan S5) ──────────────────────────────────────────────────────────────
-// A singer opening the app with no signal sees Home, the Live Plan, the Songbook, the bhajan pages and My Hub as they
-// were when last loaded, with a line saying so. Network first: a kept copy is used only when the network fails.
-// Whose pages: the server says (X-BP-Who: "guest", "singer:<code>", "admin"). An admin's page is never kept, and the
-// store is emptied as soon as a page comes for anyone other than the person it holds (signing out, another singer
-// signing in on the phone), so nobody is shown another's pages.
+// A singer (or an admin) opening the app with no signal sees Home, the Live Plan, the Songbook, the bhajan pages and
+// My Hub as they were when last loaded, with a line saying so. Network first: a kept copy is used only when the
+// network fails. Whose pages: the server says (X-BP-Who: "guest", "singer:<code>", "admin:<code>"; services/
+// offlineWho.js). The admin pages (/admin/...) are never kept: they are not offline pages. The store is emptied as
+// soon as a page comes for anyone other than the person it holds (signing out, someone else signing in on the phone),
+// so nobody is shown another's pages. Plain "admin" (an older server's word) keeps nothing, as it used to.
 const OFFLINE_PATHS = [/^\/$/, /^\/plan-view$/, /^\/master-bank$/, /^\/bhajan\/\d+$/, /^\/my-hub$/, /^\/bulletins$/, /^\/about$/, /^\/privacy$/];
 const OFFLINE_OWNER_KEY = "/__bp_offline/owner";
 const MAX_OFFLINE_PAGES = 120;
@@ -277,42 +278,120 @@ async function offlinePageOr(url, fallback) {
   return fallback();
 }
 
-// With the app open and online, the pages a singer reaches for offline are loaded ahead: the Live Plan, the Songbook,
-// My Hub, and the pages of the bhajans My Hub lists (their own). Each at most twice a day; it stops at the first
-// failure (no signal). Only for the person the store holds: a guest gets the plan and the Songbook.
+// The Songbook's catalog (its search and its filters: public/js/songbook.js), at the address its page names (?v= is
+// its version). Kept in the app's own store, where its other versions are let go; any version kept answers when the
+// network fails, so a Songbook kept offline searches even when its page is older than the catalog.
+const CATALOG_PATH = "/api/master-bhajans/catalog.json";
+
+function catalogAddressIn(html) {
+  const found = /data-src="(\/api\/master-bhajans\/catalog\.json(?:\?v=[A-Za-z0-9._-]+)?)"/.exec(html || "");
+  return found ? found[1] : "";
+}
+
+async function keepCatalogVersion(cache, request, response) {
+  await cache.put(request, response);
+  const url = new URL(request.url, self.location.origin);
+  if (!url.search) return;
+  for (const key of await cache.keys()) {
+    const keyUrl = new URL(key.url);
+    if (keyUrl.pathname === url.pathname && keyUrl.search && keyUrl.search !== url.search) await cache.delete(key);
+  }
+}
+
+// The files a kept page loads (its scripts, styles, phrases and fonts), in the app's own store: most come with the
+// app's install, but not the phrases of the page's language (/i18n/<lang>.js), that script's font and a few scripts,
+// and an opening that no worker controlled (the app's first) or the first after an update never put them there
+// (2026-12-07: a Gujarati Home opened offline showed its phrases' keys). Only what is missing is fetched.
+const PAGE_FILE = /^\/(?:js|css|i18n|fonts)\//;
+const MAX_PAGE_FILES = 80;
+
+function pageFilesIn(html) {
+  const found = new Set();
+  for (const tag of String(html || "").matchAll(/<(?:script|link)\b[^>]*>/gi)) {
+    const address = /\s(?:src|href)="(\/(?!\/)[^"\s]*)"/i.exec(tag[0]);
+    if (!address) continue;
+    if (/^<link/i.test(tag[0]) && !/\srel="(?:stylesheet|preload)"/i.test(tag[0])) continue;
+    if (PAGE_FILE.test(address[1])) found.add(address[1]);
+  }
+  return [...found].slice(0, MAX_PAGE_FILES);
+}
+
+async function keepPageFiles(html) {
+  const files = pageFilesIn(html);
+  if (!files.length) return;
+  const appCache = await caches.open(CACHE_NAME);
+  for (const path of files) {
+    const request = new Request(new URL(path, self.location.origin).href);
+    if (await appCache.match(request)) continue;
+    const response = await fetch(request, { cache: "no-cache" });
+    if (response.ok && response.status === 200) await cacheWithTime(appCache, request, response);
+  }
+}
+
+async function anyKeptCatalog(cache) {
+  const keys = (await cache.keys()).filter((key) => new URL(key.url).pathname === CATALOG_PATH);
+  // The one put last: the newest version (the unversioned one comes with the app's install).
+  for (const key of keys.reverse()) {
+    const hit = await cache.match(key);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// With the app open and online, the pages a singer reaches for offline are loaded ahead: Home (as the whole page the
+// app opens on, with the files it loads), the Live Plan, the Songbook (and its catalog, for its search), My Hub, and
+// the pages of the bhajans My Hub lists (their own). Each at most twice a day (the catalog and Home's files: when the
+// app's store does not have them); it stops at the first failure (no signal). Only for the person the store holds: a
+// guest gets Home, the plan and the Songbook. (Home is kept each time the app opens through this worker; it is loaded
+// here when it is not, as on the app's first opening, which came before its worker was ready.)
 let keepingAhead = null;
 async function keepAhead() {
   const cache = await caches.open(OFFLINE_CACHE);
-  const due = async (url) => {
-    const hit = await cache.match(offlineKey(url, "fragment"));
+  const due = async (url, kind = "fragment") => {
+    const hit = await cache.match(offlineKey(url, kind));
     const at = hit ? Date.parse(hit.headers.get("X-BP-Stored-At") || "") : 0;
     return !at || Date.now() - at > KEEP_AHEAD_EVERY_MS;
   };
-  const load = async (url) => {
-    const response = await fetch(url.pathname + url.search, {
-      credentials: "same-origin",
-      headers: { "X-App-Shell": "1", Accept: "text/html", "X-Purpose": "prefetch" }
-    });
+  const load = async (url, kind = "fragment") => {
+    const headers = { Accept: "text/html", "X-Purpose": "prefetch" };
+    if (kind === "fragment") headers["X-App-Shell"] = "1";
+    const response = await fetch(url.pathname + url.search, { credentials: "same-origin", headers });
     const who = response.headers.get("X-BP-Who");
     const keep = keepableAnswer(url, response);
     const text = keep ? await response.clone().text() : "";
-    await noteForOffline(url, "fragment", who, keep ? response : null);
+    await noteForOffline(url, kind, who, keep ? response : null);
     return text;
   };
   const origin = self.location.origin;
-  let hub = "";
+  const home = new URL("/", origin);
+  let homePage = (await due(home, "page")) ? await load(home, "page") : "";
+  if (!homePage) {
+    const kept = await cache.match(offlineKey(home, "page"));
+    homePage = kept ? await kept.text() : "";
+  }
+  await keepPageFiles(homePage);
+  const texts = {};
   for (const path of ["/plan-view", "/master-bank", "/my-hub"]) {
     const url = new URL(path, origin);
     if (!(await due(url))) {
-      if (path === "/my-hub") {
+      if (path !== "/plan-view") {
         const kept = await cache.match(offlineKey(url, "fragment"));
-        hub = kept ? await kept.text() : "";
+        texts[path] = kept ? await kept.text() : "";
       }
       continue;
     }
-    const text = await load(url);
-    if (path === "/my-hub") hub = text;
+    texts[path] = await load(url);
   }
+  const catalog = catalogAddressIn(texts["/master-bank"]);
+  if (catalog) {
+    const appCache = await caches.open(CACHE_NAME);
+    const request = new Request(new URL(catalog, origin).href);
+    if (!(await appCache.match(request))) {
+      const response = await fetch(request, { credentials: "same-origin", headers: { Accept: "application/json" } });
+      if (response.ok && response.status === 200) await keepCatalogVersion(appCache, request, response);
+    }
+  }
+  const hub = texts["/my-hub"] || "";
   const ids = [...new Set([...hub.matchAll(/href="\/bhajan\/(\d+)"/g)].map((m) => m[1]))].slice(0, KEEP_AHEAD_BHAJANS);
   for (const id of ids) {
     const url = new URL(`/bhajan/${id}`, origin);
@@ -406,22 +485,20 @@ self.addEventListener("fetch", (event) => {
         const cached = await cache.match(request);
         // The Songbook's catalog URL names its version (?v=): that answer never changes, so once cached it is
         // not fetched again, and a new version replaces the older ones (audit P4.6).
-        const versionedCatalog = url.pathname === "/api/master-bhajans/catalog.json" && Boolean(url.search);
+        const isCatalog = url.pathname === CATALOG_PATH;
+        const versionedCatalog = isCatalog && Boolean(url.search);
         if (cached && versionedCatalog) return cached;
         const networkPromise = fetch(request)
           .then((response) => {
             if (response && response.ok && response.status === 200) {
-              cache.put(request, response.clone());
-              if (versionedCatalog) {
-                cache.keys().then((keys) => {
-                  for (const key of keys) {
-                    const keyUrl = new URL(key.url);
-                    if (keyUrl.pathname === url.pathname && keyUrl.search && keyUrl.search !== url.search) {
-                      cache.delete(key);
-                    }
-                  }
-                });
-              }
+              if (isCatalog) {
+                const keeping = keepCatalogVersion(cache, request, response.clone()).catch(() => {});
+                try {
+                  event.waitUntil(keeping);
+                } catch (_) {
+                  /* the answer has gone already: it is kept all the same */
+                }
+              } else cache.put(request, response.clone());
             }
             return response;
           })
@@ -433,7 +510,9 @@ self.addEventListener("fetch", (event) => {
         }
         const netResp = await networkPromise;
         if (netResp) return netResp;
-        return new Response("", { status: 503, statusText: "Offline" });
+        // No signal, and not this version: another version of the catalog kept here (S5), else nothing.
+        const other = isCatalog ? await anyKeptCatalog(cache).catch(() => null) : null;
+        return other || new Response("", { status: 503, statusText: "Offline" });
       })
     );
     return;

@@ -440,12 +440,13 @@ const { attachLanguage } = require("./middleware/language");
 app.use(attachLanguage);
 
 // A page for a signed-in singer or an admin is personal (redesign R0.8). Who it is for goes with it (X-BP-Who), for
-// the service worker's offline store (release plan S5): an admin's page is never kept; a singer's is kept on their
-// own phone, and the store is emptied when someone else (or nobody) is signed in there. A singer is named by a code
-// from which their id cannot be read back.
+// the service worker's offline store (release plan S5): the singer pages a singer or an admin opens are kept on their
+// own phone (an admin's own pages, under /admin, never are), and the store is emptied when someone else (or nobody)
+// is signed in there. A person is named by a code from which their id cannot be read back.
 const { offlineWho } = require("./services/offlineWho");
 app.use((req, res, next) => {
-  const admin = Boolean(res.locals.currentAdmin || (req.session && (req.session.admin || req.session.adminUserId)));
+  const session = req.session || {};
+  const admin = res.locals.currentAdmin || session.admin || (session.adminUserId ? { id: session.adminUserId } : null);
   if (res.locals.currentSinger || admin) res.setHeader("X-BP-Personal", "1");
   res.setHeader("X-BP-Who", offlineWho({ admin, singer: res.locals.currentSinger }));
   next();

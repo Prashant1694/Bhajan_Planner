@@ -248,6 +248,20 @@
         <% } %>
       </section>
 
+      <%# Away that day (2026-12-07): the singers who said so in My Hub ("Away on a Thursday?"), by name. %>
+      <% const away = locals.awayThatDay || []; %>
+      <section class="sd-card sd-card--pad sd-console__unmarked" aria-labelledby="awayTitle" data-testid="console-away">
+        <h2 class="sd-console__heading" id="awayTitle">Away that day</h2>
+        <% if (!away.length) { %>
+        <p class="sd-meta">No singer said they would be away.</p>
+        <% } else { %>
+        <p class="sd-meta"><%= away.length %> <%= away.length === 1 ? "singer said in My Hub they would" : "singers said in My Hub they would" %> be away.</p>
+        <ul class="sd-console__away" role="list">
+          <% away.forEach((name) => { %><li class="sd-chip"><%= name %></li><% }) %>
+        </ul>
+        <% } %>
+      </section>
+
       <% if (locals.notMarked) {
         // Not marked yet (release plan S8a): while marking is open, the singers who could mark and have not; the
         // regulars ticked. "Remind them" sends each ticked one a reminder of their own.

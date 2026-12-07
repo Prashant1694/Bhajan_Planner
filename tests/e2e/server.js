@@ -103,13 +103,16 @@ async function seed() {
     k += 3;
     await BhajanSubmission.bulkCreate(rows);
   }
+  // Away on the coming Thursday, as said in My Hub: the console and the Singers page name him (2026-12-07).
+  const awaySinger = "Harish Rao";
+  await Singer.update({ unavailable_dates: JSON.stringify([dates.next]) }, { where: { id: singerIds[awaySinger] } });
   const now = new Date();
   const bulletin = await Bulletin.create({ title: "Bhajan practice this Saturday", content: "Practice at 6 pm in the hall.\n\nSecond paragraph with <b>tags</b> & symbols.", category: "event", status: "published", is_pinned: true, published_at: now });
   await Bulletin.create({ title: "New bhajans added to the bank", content: "Twelve new bhajans were added this month.", category: "update", status: "published", published_at: now });
   await Bulletin.create({ title: "Draft notice", content: "Not yet published.", category: "announcement", status: "draft" });
   const someBhajan = master[0];
   await sequelize.close();
-  return { dates, singerIds, bulletinId: bulletin.id, bhajanId: someBhajan.id, bhajanTitle: someBhajan.title };
+  return { dates, singerIds, awaySinger, bulletinId: bulletin.id, bhajanId: someBhajan.id, bhajanTitle: someBhajan.title };
 }
 
 module.exports = { start, stop, seed, thursdaysAround };

@@ -11,7 +11,8 @@ The first part is for the singers: pass it on as it is. The rest is for the coor
 
 - **The app works without the internet.** The pages you open are kept on your phone: this week's lineup, the
   Songbook, your bhajans, a bhajan's page and the tanpura. Without a connection you see them as they were when you
-  last opened them. Marking a bhajan still needs the internet. Signing out removes them from the phone.
+  last opened them, and the Songbook still searches. Marking a bhajan still needs the internet. Signing out removes
+  them from the phone. Coordinators get the same on their phones (the admin pages are never kept there).
 - **Change or withdraw your bhajan** until marking closes, from Home or My Hub. If you sing with a partner, they
   are told.
 - **Home counts down** to the session and, until you have marked, to the moment marking closes.
@@ -34,6 +35,7 @@ The first part is for the singers: pass it on as it is. The rest is for the coor
 ## For the coordinators
 
 ### The session console
+- **Away that day:** the singers who said in My Hub that they will be away that Thursday, by name.
 - **Not marked yet:** while marking is open, the singers who have not marked, the regulars first (those who sang
   in the last 120 days). Tick who to remind and "Remind the ticked singers": each gets a reminder of their own, at most once a
   day. The card says who has no phone with reminders on (they see it in the app's bell only).
@@ -47,6 +49,8 @@ The first part is for the singers: pass it on as it is. The rest is for the coor
   audit log with before and after, and a removed entry can be put back with Undo.
 
 ### Singers
+- **Away soon:** a singer away on a coming Thursday (as they said in My Hub) has an "Away 10 Dec" tag, and the
+  "Away soon" filter lists them all.
 - **Not singing these days:** in a singer's edit sheet. They leave the sign-in list, the reminders and "Not marked
   yet", and are back as soon as a bhajan is marked for them.
 - **Merge two entries** for one person (super admins): the one you keep gets the other's history, saved bhajans,

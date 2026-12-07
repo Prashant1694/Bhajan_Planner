@@ -106,6 +106,9 @@ module.exports = {
   "plan-live": "views/plan-view.ejs",
   // Offline (release plan S5): the line on a page opened from the phone.
   "offline-line": "public/js/app-shell-router.js",
+  // Who is away, by name (2026-12-07): the session console's card and the Singers page's tag.
+  "console-away": "views/admin-session-view.ejs",
+  "singer-away": "views/singers.ejs",
   // Analytics (release plan S6).
   "admin-analytics": "views/analytics.ejs",
   "analytics-pdf": "views/analytics.ejs"

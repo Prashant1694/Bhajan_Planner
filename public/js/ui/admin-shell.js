@@ -109,6 +109,11 @@
         localStorage.removeItem("bp_admin_name");
         localStorage.removeItem("bp_admin_role");
       } catch (_) {}
+      // The pages kept on this phone for offline use (release plan S5; an admin's too since 2026-12-07).
+      try {
+        const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+        if (sw) sw.postMessage({ type: "BP_FORGET_OFFLINE" });
+      } catch (_) {}
     }
   });
 

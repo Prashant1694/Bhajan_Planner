@@ -19,8 +19,14 @@
     ["pin", `PIN set ${m.pinProtected || 0}`],
     ["nopin", "No PIN"],
     // Not singing these days (release plan S8a).
-    ["inactive", `Inactive ${m.inactive || 0}`]
+    ["inactive", `Inactive ${m.inactive || 0}`],
+    // Away on a coming Thursday, as they said in My Hub (2026-12-07).
+    ["away", `Away soon ${m.away || 0}`]
   ];
+  const shortDay = (ymd) => {
+    const [y, mo, d] = String(ymd).split("-").map(Number);
+    return new Date(Date.UTC(y, mo - 1, d, 12)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  };
   // The singers in the list, for the merge sheet's choice (release plan S8c).
   const listed = list.filter((s) => s.id);
 %>
@@ -76,7 +82,7 @@
   <% if (list.length) { %>
   <ul class="sd-card sd-list" id="singersTableBody" role="list">
     <% list.forEach((s) => { const voice = voiceOf(s.gender); %>
-    <li class="sd-row sd-singers__row" data-name="<%= String(s.name || '').toLowerCase() %>" data-gender="<%= String(s.gender || 'unset').toLowerCase() %>" data-voice="<%= voice || 'unset' %>" data-pin="<%= s.has_pin ? 'yes' : 'no' %>" data-active="<%= s.is_inactive ? 'no' : 'yes' %>">
+    <li class="sd-row sd-singers__row" data-name="<%= String(s.name || '').toLowerCase() %>" data-gender="<%= String(s.gender || 'unset').toLowerCase() %>" data-voice="<%= voice || 'unset' %>" data-pin="<%= s.has_pin ? 'yes' : 'no' %>" data-active="<%= s.is_inactive ? 'no' : 'yes' %>" data-away="<%= (s.away_dates || []).length ? 'yes' : 'no' %>">
       <div class="sd-row__main sd-admin-list__row">
         <span class="sd-avatar sd-tone-<%= voice === 'ladies' ? 'devi' : voice === 'gents' ? 'krishna' : 'other' %>" aria-hidden="true"><%= initials(s.name) %></span>
         <div class="sd-row__body">
@@ -87,6 +93,7 @@
         <div class="sd-singers__state">
           <% if (paused(s)) { %><span class="sd-status sd-status--locked" title="Wrong PINs or setup codes paused sign-ins for this name">Sign-in paused</span><% } %>
           <% if (s.is_inactive) { %><span class="sd-status" title="Not on the sign-in list; no marking reminders" data-testid="singer-inactive">Inactive</span><% } %>
+          <% const awayDays = s.away_dates || []; if (awayDays.length) { %><span class="sd-status" title="Away, as they said in My Hub: <%= awayDays.map(shortDay).join(", ") %>" data-testid="singer-away"><%- icon("calendar", { size: 14 }) %>Away <%= shortDay(awayDays[0]) %><%= awayDays.length > 1 ? ` +${awayDays.length - 1}` : "" %></span><% } %>
           <% if (s.id) { %><span class="sd-status <%= s.has_pin ? 'sd-status--published' : '' %>"><%- icon(s.has_pin ? "lock" : "unlock", { size: 14 }) %><%= s.has_pin ? "PIN set" : "No PIN" %></span><% } %>
         </div>
         <div class="sd-admin-list__actions sd-singers__actions">
@@ -296,4 +303,4 @@
   </dialog>
   <% } %>
 </div>
-<script src="/js/admin-singers.js?v=3"></script>
+<script src="/js/admin-singers.js?v=4"></script>
