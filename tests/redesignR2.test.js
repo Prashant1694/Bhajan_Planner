@@ -320,7 +320,7 @@ test("R2.4: the Live Plan: the lineup with its keys large, the singer's own mark
   const agent = await signedInSinger();
   const page = pageOf((await agent.get(`/plan-view?session_date=${date}`)).text);
   assert.match(page, /<div class="sd-chrome sd-page sd-plan" data-plan-root data-session="\d{4}-\d{2}-\d{2}" data-today="">/);
-  assert.match(page, /<h1 class="sd-title-2">Thursday bhajans<\/h1>/);
+  assert.match(page, /<h1 class="sd-title-2">Thursday Session<\/h1>/);
   assert.match(page, /<p class="sd-meta">2 bhajans · from 7:30 PM<\/p>/);
   const list = page.slice(page.indexOf('data-role="plan-list"'), page.indexOf("<!-- On paper -->"));
   const ids = [...list.matchAll(/<li class="sd-row sd-plan__row(?: is-you)?" id="bhajan-step-(\d)" data-id="(\d+)"/g)].map((m) => [m[1], m[2]]);

@@ -247,7 +247,7 @@
       } else if (ns && ns.singerName) {
         subEl.textContent = listening(ns.singerName);
       } else {
-        subEl.textContent = listening(currentState.title || tr("js.live.satsang"));
+        subEl.textContent = listening(currentState.title || tr("js.live.session"));
       }
     }
     if (lyricsBtn) {

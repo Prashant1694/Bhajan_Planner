@@ -67,8 +67,8 @@ exports.search = async (req, res) => {
       for (const p of planned) {
         if (!p.date) continue;
         const known = byDate.get(p.date);
-        if (known) known.special = p.description || "Special session";
-        else byDate.set(p.date, { date: p.date, count: 0, special: p.description || "Special session" });
+        if (known) known.special = p.description || "Special Session";
+        else byDate.set(p.date, { date: p.date, count: 0, special: p.description || "Special Session" });
       }
       const sessionHits = Array.from(byDate.values())
         .filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s.date) && matchesDate(dateWords(s.date), tokens))

@@ -738,7 +738,7 @@
      */
     function planTake(sessionDate) {
       const live = streamCopyState && streamCopyState.active && streamCopyState.sessionDate === sessionDate ? streamCopyState : null;
-      if (!live) return { sessionUid: `${sessionDate}_Satsang_${Date.now().toString(36)}`, liveReferenceSession: null };
+      if (!live) return { sessionUid: `${sessionDate}_BhajanSession_${Date.now().toString(36)}`, liveReferenceSession: null };
       const takes = live.takes || 0;
       if (takes === 0) return { sessionUid: live.sessionUid, liveReferenceSession: null };
       return {

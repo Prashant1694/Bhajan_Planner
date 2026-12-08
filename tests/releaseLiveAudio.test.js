@@ -187,9 +187,9 @@ test("S4.9: the stream's title comes from the session, and the listener's player
   const titleOf = (html) => (html.match(/id="lsStreamTitle" value="([^"]*)"/) || [])[1];
   assert.equal(titleOf(festival.text), "Easter Sunday bhajans");
   const plain = await agent.get("/admin/live-stream?date=2027-04-08");
-  assert.equal(titleOf(plain.text), "Thursday Bhajan Satsang");
+  assert.equal(titleOf(plain.text), "Thursday Session");
   const sunday = await agent.get("/admin/live-stream?date=2027-04-11");
-  assert.equal(titleOf(sunday.text), "Sunday Bhajan Satsang");
+  assert.equal(titleOf(sunday.text), "Bhajan Session (Sunday)");
 
   const ActivityLog = require("../models/ActivityLog");
   const { flushActivityBuffer } = require("../middleware/activityTracker");

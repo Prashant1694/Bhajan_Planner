@@ -8,6 +8,7 @@ const liveStreamService = require("../services/liveStreamService");
 const notificationService = require("../services/notificationService");
 const notificationTexts = require("../services/notificationTexts");
 const { getLocalDateStr } = require("../services/helpers");
+const { sessionLabel } = require("../services/sessionNames");
 const { recordAudit, isSuperAdmin } = require("../services/auditLog");
 // Versioned console-settings / DAW-project formats shared with the browser (public/js, UMD).
 const StudioSchema = require("../public/js/live-stream-schema");
@@ -117,16 +118,10 @@ exports.showStudio = async (req, res) => {
     ]);
 
     const presetList = buildPresetList(customPresetRows);
-    // The stream's title from its session (release plan S4.9: it was "Thursday Evening Bhajan Satsang" for a
-    // festival on a Sunday too).
+    // The stream's title from its session (release plan S4.9: it was one Thursday title for a festival on a Sunday
+    // too): the day's own words, else its name (services/sessionNames.js).
     const permission = await SessionPermission.findByPk(sessionDate, { raw: true }).catch(() => null);
-    const weekday = /^\d{4}-\d{2}-\d{2}$/.test(String(sessionDate))
-      ? new Date(`${sessionDate}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })
-      : "";
-    const defaultTitle = (permission && permission.description
-      ? permission.description
-      : `${weekday ? `${weekday} ` : ""}Bhajan Satsang`
-    ).slice(0, 120);
+    const defaultTitle = ((permission && permission.description) || sessionLabel(sessionDate, permission)).slice(0, 120);
 
     res.render("admin-live-stream", {
       pageTitle: "Live Stream Broadcast Studio | Bhajan Planner",

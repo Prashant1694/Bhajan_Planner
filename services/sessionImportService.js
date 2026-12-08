@@ -437,7 +437,7 @@ function splitIntoSessionSections(fullText) {
     const hasBhajan = currentLines.some((l) => isBhajanHeaderLine(l) && !isDateOnlyLine(l));
     const isHeader =
       /^(?:🕉️\s*)?\*?SRI SATHYA SAI SEVA ORGANISATION\*?/i.test(t) ||
-      /^(?:📅\s*)?\*?(?:BHAJAN PROGRAM|LIVE BHAJAN PLAN)\s*[-–—]/i.test(t) ||
+      /^(?:📅\s*)?\*?(?:BHAJAN SESSION|BHAJAN PROGRAM|LIVE BHAJAN PLAN)\s*[-–—]/i.test(t) ||
       /^Bhajan Plan\s*[-–—]/i.test(t) ||
       isDateOnlyLine(t);
     if (isHeader) return hasBhajan;

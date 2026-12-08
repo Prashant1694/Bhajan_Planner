@@ -93,7 +93,7 @@ const DEFAULT_PRESETS = [
   {
     id: "builtin-warm-hall",
     name: "Warm Devotional Hall",
-    description: "Lush satsang hall ambience with gentle high-end smoothness",
+    description: "Lush bhajan hall ambience with gentle high-end smoothness",
     isBuiltIn: true,
     config: {
       mode: "split",
@@ -106,7 +106,7 @@ const DEFAULT_PRESETS = [
   },
   {
     id: "builtin-vocal-forward",
-    name: "Vocal Forward / Satsang",
+    name: "Vocal Forward / Bhajan Session",
     description: "Pulls instruments back slightly and lifts vocal lyric intelligibility",
     isBuiltIn: true,
     config: {
@@ -205,7 +205,7 @@ const DEFAULT_PRESETS = [
   {
     id: "builtin-full-bhajan-ensemble",
     name: "Full Bhajan Ensemble",
-    description: "Broadcast-ready live mix tuned for full mandir bhajan satsang sessions",
+    description: "Broadcast-ready live mix tuned for a full Bhajan Session in the mandir",
     isBuiltIn: true,
     config: {
       mode: "split",

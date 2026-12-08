@@ -89,7 +89,7 @@
       <li><span class="sd-dash__swatch sd-dash__swatch--special" aria-hidden="true"></span>Special</li>
       <li><span class="sd-dash__swatch sd-dash__swatch--festival" aria-hidden="true"></span>Festival</li>
     </ul>
-    <p class="sd-caption">Choose a day to make it a special or festival session, or to open its session.</p>
+    <p class="sd-caption">Choose a day to make it a Special Session or a Festival Session, or to open its session.</p>
   </section>
 
   <!-- A day: what it is for, and its session. -->
@@ -105,11 +105,11 @@
     <div class="sd-field">
       <label class="sd-field__label" for="permDescription">What it is for</label>
       <input type="text" class="sd-input" id="permDescription" maxlength="100" placeholder="Mahashivratri, New Year, Akhanda bhajan" aria-describedby="permDescriptionHint">
-      <p class="sd-field__hint" id="permDescriptionHint">Needed for a special or a festival session; singers see it.</p>
+      <p class="sd-field__hint" id="permDescriptionHint">Needed for a Special Session or a Festival Session; singers see it.</p>
     </div>
     <div class="sd-dash__kinds">
-      <button type="button" class="sd-btn" data-action="dash-kind" data-kind="special"><%- icon("sparkle", { size: 18 }) %>Make it a special session</button>
-      <button type="button" class="sd-btn" data-action="dash-kind" data-kind="festival"><%- icon("diya", { size: 18 }) %>Make it a festival session</button>
+      <button type="button" class="sd-btn" data-action="dash-kind" data-kind="special"><%- icon("sparkle", { size: 18 }) %>Make it a Special Session</button>
+      <button type="button" class="sd-btn" data-action="dash-kind" data-kind="festival"><%- icon("diya", { size: 18 }) %>Make it a Festival Session</button>
       <button type="button" class="sd-btn sd-btn--ghost" data-action="dash-kind" data-kind="clear" id="daySheetClear"><%- icon("x", { size: 18 }) %>Make it an ordinary day</button>
     </div>
     <a class="sd-btn sd-btn--primary sd-btn--block" id="daySheetOpen" href="/admin"><%- icon("plan", { size: 18 }) %>Open its session</a>
@@ -142,4 +142,4 @@
     </form>
   </dialog>
 </div>
-<script src="/js/admin-dashboard.js?v=1"></script>
+<script src="/js/admin-dashboard.js?v=2"></script>

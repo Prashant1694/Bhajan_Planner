@@ -158,7 +158,8 @@ test("S2.10: the calendar file has the session's own times", async () => {
   const sat = saturday.replace(/-/g, "");
   assert.ok(res.text.includes(`DTSTART;TZID=Asia/Kolkata:${sat}T180000`), "starts at 6 PM");
   assert.ok(res.text.includes(`DTEND;TZID=Asia/Kolkata:${sat}T200000`), "ends at 8 PM");
-  assert.match(res.text, /SUMMARY:Bhajan session: Akhanda bhajan\\, 6 PM to 8 PM/);
+  assert.match(res.text, /SUMMARY:Special Session: Akhanda bhajan\\, 6 PM to 8 PM/);
+  assert.match(res.text, /DESCRIPTION:Special Session: Akhanda bhajan\\, 6 PM to 8 PM starts in 1 hour/, "the reminder names it too");
 });
 
 test("S2.11: a push names its notification; opening it marks it read", () => {

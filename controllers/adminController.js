@@ -173,7 +173,7 @@ exports.dashboard = async (req, res) => {
         colorClass = isThursday ? "day-thursday" : "day-festival";
       } else if (isThursday && !isPast) {
         colorClass = "day-thursday-upcoming";
-        pillText = "Regular Session";
+        pillText = "Thursday Session";
         pillClass = "pill-muted";
       } else if (isThursday && isPast) {
         colorClass = "day-thursday-missed";
@@ -553,7 +553,7 @@ exports.sessionView = async (req, res) => {
       return `${idx + 1}. [${item.deity}] ${item.title}\n   Singer: ${item.singer_name}${partnerStr}\n   Pitch: ${scaleStr} | Tempo: ${speedStr}`;
     });
 
-    let whatsappText = `*SRI SATHYA SAI SEVA ORGANISATION*\n*BHAJAN PROGRAM – ${humanDate}*\nTotal Bhajans: ${enrichedSubmissions.length}\n--------------------------------------------------\n\n`;
+    let whatsappText = `*SRI SATHYA SAI SEVA ORGANISATION*\n*BHAJAN SESSION – ${humanDate}*\nTotal Bhajans: ${enrichedSubmissions.length}\n--------------------------------------------------\n\n`;
     whatsappText +=
       whatsappItems.length > 0
         ? whatsappItems.join("\n\n") + "\n\n"
@@ -785,7 +785,7 @@ exports.cancelSession = async (req, res) => {
       res,
       date,
       result.movedTo
-        ? `Moved to ${longDay(result.movedTo)}: its ${count} went with it${result.createdSession ? ", and that day is a special session now" : ""}. Every phone was told.`
+        ? `Moved to ${longDay(result.movedTo)}: its ${count} went with it${result.createdSession ? ", and that day is a Special Session now" : ""}. Every phone was told.`
         : `Cancelled. Every phone was told.${result.entries ? ` Its ${count} are put aside; they come back if you restore the session.` : ""}`
     );
   } catch (error) {

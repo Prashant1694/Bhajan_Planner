@@ -8,7 +8,7 @@
 [![Deploy on Railway](https://img.shields.io/badge/Deploy-Railway-0B0D0E?style=for-the-badge&logo=railway&logoColor=white)](#-deployment-railway)
 [![License: All rights reserved](https://img.shields.io/badge/License-All%20rights%20reserved-blue?style=for-the-badge)](LICENSE)
 
-> A modern, ultra-fast, security-hardened Progressive Web Application (PWA) engineered with native-first ergonomics, micro-haptics, and instant zero-reload tab switching for scheduling and curating devotional bhajan sessions for the **Sri Sathya Sai Seva Organisation, Gandhinagar**.
+> A modern, ultra-fast, security-hardened Progressive Web Application (PWA) engineered with native-first ergonomics, micro-haptics, and instant zero-reload tab switching for scheduling and curating each Bhajan Session (the Thursday Session, Special and Festival Sessions) for the **Sri Sathya Sai Seva Organisation, Gandhinagar**.
 
 ---
 
@@ -33,7 +33,7 @@
 
 ## 🕉️ Overview
 
-**Bhajan Scheduler** is an end-to-end devotional session management platform. Designed specifically for Sri Sathya Sai Seva Organisations, it unites coordinators, accompanists, devotee singers, and attendees into a unified digital workspace.
+**Bhajan Scheduler** is an end-to-end Bhajan Session management platform. Designed specifically for Sri Sathya Sai Seva Organisations, it unites coordinators, accompanists, devotee singers, and attendees into a unified digital workspace.
 
 Featuring an **App-First Shell Architecture**, the application delivers a seamless mobile app experience in the browser—with persistent bottom navigation, zero-reload tab switching, physical micro-haptic feedback, verified Prashanti Mandir lyrics, official sheet music, acoustic tanpura auditioning, timestamped session recordings, server-generated PDF/calendar exports, Diwali audition sequencing, and a defense-in-depth security perimeter.
 

@@ -63,9 +63,9 @@ test("S8f: the session history downloads as a spreadsheet, newest session first,
   assert.deepEqual(
     body.map((r) => [new Date(r[0]).toISOString().slice(0, 10), r[1], r[2], r[4]]),
     [
-      ["2024-02-10", "Festival: Shivaratri", 1, "S8f Festival One"],
-      ["2024-02-01", "Thursday bhajans", 1, "S8f First"],
-      ["2024-02-01", "Thursday bhajans", 2, "S8f Second"]
+      ["2024-02-10", "Festival Session: Shivaratri", 1, "S8f Festival One"],
+      ["2024-02-01", "Thursday Session", 1, "S8f First"],
+      ["2024-02-01", "Thursday Session", 2, "S8f Second"]
     ],
     "newest first, in lineup order, the range kept"
   );

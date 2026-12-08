@@ -31,21 +31,21 @@ const getAvailableDates = async () => {
   if (status.isThursdayLiveActive) {
     dates.set(status.todayStr, {
       kind: "today",
-      label: "Today's Thursday Bhajan",
-      desc: "Active Session (7:30 PM - 8:30 PM)"
+      label: "Today's Thursday Session",
+      desc: ""
     });
   }
   if (status.openThursday) {
     dates.set(status.openThursday, {
       kind: "thursday",
-      label: "Upcoming Thursday",
-      desc: "Regular Session"
+      label: "Thursday Session",
+      desc: ""
     });
   }
   specialDays.forEach((p) => {
     if (isSessionActiveOrUpcoming(p.date, p.description)) {
       const kind = p.type === "festival" ? "festival" : "special";
-      const label = kind === "festival" ? "Festival" : "Special";
+      const label = kind === "festival" ? "Festival Session" : "Special Session";
       dates.set(p.date, { kind, label, desc: p.description || "" });
     }
   });

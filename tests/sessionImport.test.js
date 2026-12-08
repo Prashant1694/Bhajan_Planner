@@ -29,10 +29,11 @@ const catalog = {
   byNormTitle: new Map([["omsairam", { id: 77, title: "Om Sai Ram", deity: "Sai", tempo: "Fast" }]])
 };
 
-function plan(dateText, bhajans) {
+// A plan as the app shares it on WhatsApp; heading: older shares said "BHAJAN PROGRAM" (2026-12-08).
+function plan(dateText, bhajans, heading = "BHAJAN SESSION") {
   return [
     "*SRI SATHYA SAI SEVA ORGANISATION*",
-    `*BHAJAN PROGRAM – ${dateText}*`,
+    `*${heading} – ${dateText}*`,
     `Total Bhajans: ${bhajans.length}`,
     "--------------------------------------------------",
     "",
@@ -227,6 +228,19 @@ test("plans separated only by a date heading stay separate sessions", () => {
   ).sessions;
   assert.equal(rest.length, 0);
   assert.deepEqual(only.bhajans.map((b) => b.title), ["Om Sai Ram", "Hari Om"]);
+});
+
+test("a share's heading starts a session, whether the new BHAJAN SESSION or the older BHAJAN PROGRAM", () => {
+  const bare = (heading, dateText, title) => [`*${heading} – ${dateText}*`, `1. [Sai] ${title}`, "   Singer: Asha Rao", ""].join("\n");
+  const sessions = parse([bare("BHAJAN PROGRAM", "Nov 19, 2026", "Om Sai Ram"), bare("BHAJAN SESSION", "Nov 26, 2026", "Hari Om")].join("\n")).sessions;
+  assert.deepEqual(
+    sessions.map((s) => [s.date, s.bhajans.map((b) => b.title)]),
+    [
+      ["2026-11-19", ["Om Sai Ram"]],
+      ["2026-11-26", ["Hari Om"]]
+    ]
+  );
+  assert.equal(parse(plan("Nov 26, 2026", one, "BHAJAN PROGRAM")).sessions[0].date, "2026-11-26", "an older share still reads");
 });
 
 test("a date line that starts with the date is not read as bhajan number 22", () => {

@@ -11,7 +11,7 @@ const BhajanSubmission = require("../models/BhajanSubmission");
 const { getMasterCatalog } = require("../services/catalogCache");
 const Singer = require("../models/Singer");
 
-// Pitch-shift calculation matching Thursday Bhajan form (shared with the Excel import).
+// Pitch-shift calculation matching the Thursday Session's form (shared with the Excel import).
 const { femaleFallbackShruti, calculateScaleForGender } = require("../services/diwaliScale");
 const { serverFailed } = require("../services/errorResponse");
 

@@ -24,6 +24,7 @@ const { VALID_DEITIES } = require("../config/constants");
 const { generateToken } = require("../middleware/csrfProtection");
 const { compareLineup } = require("../services/lineup");
 const { sessionTimes, addDays } = require("../services/sessionTimes");
+const { sessionLabel } = require("../services/sessionNames");
 const i18n = require("../services/i18n");
 const {
   getMasterCatalog,
@@ -995,7 +996,7 @@ exports.planView = async (req, res) => {
     const host = req.get("host") || "localhost:8000";
     const livePlanUrl = `${protocol}://${host}/plan-view?session_date=${sessionDate}`;
 
-    let whatsappText = `*SRI SATHYA SAI SEVA ORGANISATION*\n*BHAJAN PROGRAM – ${sessionDateHuman}*\nTotal Bhajans: ${sorted.length}\n--------------------------------------------------\n\n`;
+    let whatsappText = `*SRI SATHYA SAI SEVA ORGANISATION*\n*BHAJAN SESSION – ${sessionDateHuman}*\nTotal Bhajans: ${sorted.length}\n--------------------------------------------------\n\n`;
     whatsappText +=
       whatsappItems.length > 0
         ? whatsappItems.join("\n\n") + "\n\n"
@@ -1084,7 +1085,8 @@ exports.exportSessionIcs = async (req, res) => {
 
     const compactDate = sessionDate.replace(/-/g, "");
     const dtStamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
-    const sessionName = special && permission.description ? `Bhajan session: ${permission.description}` : "Sai Bhajan Session";
+    // Its name (services/sessionNames.js): "Thursday Session", "Special Session: Akhanda bhajan, 6 PM to 8 PM".
+    const sessionName = sessionLabel(sessionDate, permission);
     const linesText =
       sorted.length > 0
         ? sorted
@@ -1119,7 +1121,7 @@ exports.exportSessionIcs = async (req, res) => {
       "BEGIN:VALARM",
       "TRIGGER:-PT60M",
       "ACTION:DISPLAY",
-      "DESCRIPTION:Sai Bhajan Session starts in 1 hour",
+      `DESCRIPTION:${escapeIcsText(sessionName)} starts in 1 hour`,
       "END:VALARM",
       "END:VEVENT",
       "END:VCALENDAR"

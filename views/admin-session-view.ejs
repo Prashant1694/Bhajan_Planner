@@ -8,11 +8,12 @@
   const noon = new Date(Date.UTC(yy, mm - 1, dd, 12));
   const longDate = noon.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const weekday = noon.toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
+  // The session's name (services/sessionNames.js).
   const kindLabel = sessionPerm && sessionPerm.type === "festival"
-    ? `Festival · ${sessionPerm.description || "Special celebration"}`
+    ? `Festival Session · ${sessionPerm.description || weekday}`
     : sessionPerm && sessionPerm.type === "special"
-      ? `Special session · ${sessionPerm.description || weekday}`
-      : `Sessions · ${weekday} bhajans`;
+      ? `Special Session · ${sessionPerm.description || weekday}`
+      : weekday === "Thursday" ? "Thursday Session" : `Bhajan Session · ${weekday}`;
   // An upcoming session says where marking stands for singers (open, opens at 8 PM, closed, locked, today, live now):
   // release plan S2.5.
   const upcomingClass = { open: "sd-status--open", live: "sd-status--live", locked: "sd-status--locked", cancelled: "sd-status--locked" };

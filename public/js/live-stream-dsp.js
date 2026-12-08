@@ -1935,7 +1935,7 @@
   const MASTERING_DELIVERY_PROFILES = {
     streaming_14: { id: "streaming_14", label: "-14 LUFS · Streaming (Spotify / YouTube / R2)", targetLufs: -14, ceilingDb: -1.0, maxGrDb: 6.0 },
     podcast_16: { id: "podcast_16", label: "-16 LUFS · Devotional / Apple / Podcast", targetLufs: -16, ceilingDb: -1.0, maxGrDb: 5.0 },
-    dynamic_18: { id: "dynamic_18", label: "-18 LUFS · Dynamic Acoustic Satsang", targetLufs: -18, ceilingDb: -1.0, maxGrDb: 4.0 },
+    dynamic_18: { id: "dynamic_18", label: "-18 LUFS · Dynamic Acoustic Bhajan Session", targetLufs: -18, ceilingDb: -1.0, maxGrDb: 4.0 },
     broadcast_23: { id: "broadcast_23", label: "-23 LUFS · EBU R128 Broadcast", targetLufs: -23, ceilingDb: -1.0, maxGrDb: 4.0 },
     custom: { id: "custom", label: "Custom Target LUFS & Ceiling", targetLufs: -14, ceilingDb: -1.0, maxGrDb: 6.0 },
     off: { id: "off", label: "Off (Ceiling Safety Only · Preserve Mix)", targetLufs: null, ceilingDb: -1.0, maxGrDb: 6.0 }

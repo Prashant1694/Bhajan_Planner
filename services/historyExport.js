@@ -10,6 +10,7 @@ const BhajanSubmission = require("../models/BhajanSubmission");
 const SessionPermission = require("../models/SessionPermission");
 const { sortLineup } = require("./lineup");
 const { getWesternScale } = require("./helpers");
+const { sessionLabel } = require("./sessionNames");
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -25,11 +26,9 @@ function dateOf(ymd) {
   return new Date(Date.UTC(y, m - 1, d));
 }
 
+// The session's name (services/sessionNames.js): "Thursday Session", "Special Session: Akhanda bhajan".
 function sessionWord(ymd, perm) {
-  const weekday = dateOf(ymd).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
-  if (!perm) return `${weekday} bhajans`;
-  const kind = perm.type === "festival" ? "Festival" : "Special";
-  return perm.description ? `${kind}: ${perm.description}` : `${kind} (${weekday})`;
+  return sessionLabel(ymd, perm);
 }
 
 /** { workbook, sessions, bhajans } for the dates from..to (both optional, YYYY-MM-DD). */

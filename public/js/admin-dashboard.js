@@ -38,7 +38,7 @@
     $("daySheetTitle").textContent = cell.getAttribute("data-label") || day;
     const kind = cell.getAttribute("data-perm") || "";
     $("daySheetNow").textContent =
-      kind === "special" ? "Now: a special session." : kind === "festival" ? "Now: a festival session." : cell.getAttribute("data-count") > 0 ? "Now: a session with bhajans marked." : "Now: no session set.";
+      kind === "special" ? "Now: a Special Session." : kind === "festival" ? "Now: a Festival Session." : cell.getAttribute("data-count") > 0 ? "Now: a session with bhajans marked." : "Now: no session set.";
     $("permDescription").value = cell.getAttribute("data-desc") || "";
     $("daySheetOpen").setAttribute("href", "/admin/date/" + encodeURIComponent(day));
     $("daySheetClear").hidden = !kind;
