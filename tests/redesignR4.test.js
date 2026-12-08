@@ -156,8 +156,10 @@ test("R4.2: the session console: banner, numbers, the lineup in order, the check
   const BhajanSubmission = require("../models/BhajanSubmission");
   const Singer = require("../models/Singer");
   const { getLocalDateStr } = require("../services/helpers");
-  // A coming date, so marking is open; the week before has the same bhajan (sung recently).
-  const day = new Date(Date.now() + 9 * 86400000);
+  // A coming date, so marking is open; the week before has the same bhajan (sung recently). Not a Thursday: marking
+  // for a Thursday opens at 8 PM the Thursday before, so a Thursday 9 days ahead would still be "opens soon".
+  let day = new Date(Date.now() + 9 * 86400000);
+  if (new Date(`${getLocalDateStr(day)}T12:00:00Z`).getUTCDay() === 4) day = new Date(day.getTime() + 86400000);
   const date = getLocalDateStr(day);
   const before = getLocalDateStr(new Date(day.getTime() - 7 * 86400000));
   const away = await Singer.create({ name: "R42 Away Singer", gender: "Female", unavailable_dates: JSON.stringify([date]) });

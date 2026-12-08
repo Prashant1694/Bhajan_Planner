@@ -100,6 +100,10 @@ test("R2.2: Home for a visitor: the evening sky, the session card with where mar
   assert.match(page, /<div class="sd-chrome sd-page sd-home" data-home-root>/);
   assert.match(page, /<h1 class="sd-title-1" id="homeGreeting">Sai Ram<\/h1>/);
   assert.match(page, /class="sd-hero-art sd-home__art"/);
+  // Home's banner has the mandir and the lotus but no photo of Swami (the user's wish, 2026-12-08).
+  const homeArt = page.slice(page.indexOf('class="sd-hero-art sd-home__art"'), page.indexOf("</section>", page.indexOf('class="sd-hero-art sd-home__art"')));
+  assert.equal((homeArt.match(/<svg class="sd-hero-art__(mandir|lotus)"/g) || []).length, 2);
+  assert.doesNotMatch(homeArt, /<picture>|<img|\/images\/swami\//, "no photo in Home's banner");
 
   // The coming session: its date box, a state the server worked out, and (unless it is on now) a countdown.
   const state = (page.match(/data-testid="home-session" data-state="([a-z]+)"/) || [])[1];

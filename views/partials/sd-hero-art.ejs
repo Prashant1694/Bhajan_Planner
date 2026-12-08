@@ -2,8 +2,10 @@
   // The evening sky's art (redesign R2.1 and R2.2): a mandir drawn in code behind, Swami's photo (public domain; its
   // credits are in public/images/swami/credits.json and on the About page), and a lotus drawn in code under him.
   // heroSizes: how wide the photo is shown, for the browser to pick a file; heroEager: the photo is in the first view
-  // (loaded at once); heroClass: a class for the page's own layout. The drawings are decoration (aria-hidden).
+  // (loaded at once); heroClass: a class for the page's own layout; heroPhoto: false draws the mandir and the lotus
+  // without the photo (Home's banner, 2026-12-08). The drawings are decoration (aria-hidden).
   const heroPhoto = locals.swamiHero || {};
+  const withPhoto = locals.heroPhoto !== false;
   const heroSizes = locals.heroSizes || "(min-width: 600px) 280px, 64vw";
 %>
 <div class="sd-hero-art<%= locals.heroClass ? ' ' + locals.heroClass : '' %>">
@@ -20,10 +22,10 @@
     <rect x="178.5" y="6" width="3" height="16"/>
     <circle cx="180" cy="6" r="4"/>
   </svg>
-  <picture>
+  <% if (withPhoto) { %><picture>
     <% if (heroPhoto.avif) { %><source type="image/avif" srcset="<%= heroPhoto.avif %>" sizes="<%= heroSizes %>"><% } %>
     <img class="sd-hero-art__photo" src="/images/swami/brindavan-640.webp" srcset="<%= heroPhoto.webp || '' %>" sizes="<%= heroSizes %>" width="640" height="650" alt="<%= heroPhoto.alt || 'Sri Sathya Sai Baba' %>" decoding="async"<%- locals.heroEager ? ' fetchpriority="high"' : ' loading="lazy"' %>>
-  </picture>
+  </picture><% } %>
   <svg class="sd-hero-art__lotus" viewBox="0 0 240 80" aria-hidden="true" focusable="false">
     <ellipse class="sd-hero-art__heart" cx="120" cy="74" rx="84" ry="7"/>
     <path class="sd-hero-art__petal sd-hero-art__petal--deep" d="M120 74c-36 0-78-10-100-30 34-4 74 8 100 30zM120 74c36 0 78-10 100-30-34-4-74 8-100 30z"/>

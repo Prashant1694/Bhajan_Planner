@@ -215,7 +215,8 @@
   padding-top: var(--sd-space-3);
 }
 
-/* The evening sky: the greeting on the left, Swami on the right; the session card rises over its foot. */
+/* The evening sky: the greeting on the left, the mandir and the lotus on the right; the session card rises over
+   its foot. */
 .sd-home__hero {
   min-height: 300px;
   padding: var(--sd-space-6) var(--sd-space-5) var(--sd-space-12);

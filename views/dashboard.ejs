@@ -1,8 +1,9 @@
 <%
-  // Redesign R2.2: Home. The evening sky with the greeting and Swami; the session card (its date, where marking
-  // stands, the countdown, the singer's own bhajan); quick tiles; the latest bulletins; more places; the
-  // coordinators' contact; how we sing together. Data: controllers/homeController.js (its dates are already in the
-  // page's language). Words: locales/*.json, home.* (multilingual module L2).
+  // Redesign R2.2: Home. The evening sky with the greeting, a mandir and a lotus (no photo of Swami there since
+  // 2026-12-08); the session card (its date, where marking stands, the countdown, the singer's own bhajan); quick
+  // tiles; the latest bulletins; more places; the coordinators' contact; how we sing together. Data:
+  // controllers/homeController.js (its dates are already in the page's language). Words: locales/*.json, home.*
+  // (multilingual module L2).
   const s = locals.upcomingSession;
   const offer = locals.yourOffering;
   const also = (locals.upcomingSessions || []).slice(1);
@@ -47,7 +48,7 @@
       <% if (!greetingName) { %><p class="sd-home__sub"><%= t('home.sub') %></p><% } %>
       <% if (pill) { %><p class="sd-home__pill" data-testid="home-pill"><%- icon("sparkle", { size: 16 }) %><span><%= pill %></span></p><% } %>
     </div>
-    <%- include('partials/sd-hero-art', { heroClass: 'sd-home__art', heroSizes: '(min-width: 1024px) 300px, (min-width: 600px) 280px, 54vw', heroEager: true }) %>
+    <%- include('partials/sd-hero-art', { heroClass: 'sd-home__art', heroPhoto: false }) %>
   </section>
 
   <div class="sd-home__grid">
