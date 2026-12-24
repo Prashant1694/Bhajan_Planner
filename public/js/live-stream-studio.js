@@ -2532,7 +2532,7 @@
             setBridgeStartButton(false);
             reject(
               new Error(
-                "The audio bridge is not running on this laptop (ws://127.0.0.1:17940). Press Start bridge, or run `python scripts/local_asio_bridge.py`."
+                "The audio bridge is not running on this laptop (ws://127.0.0.1:17940). Press Start bridge. First time on this computer: run BhajanPlannerBridgeSetup.exe once."
               )
             );
           }
@@ -2585,7 +2585,7 @@
             setBridgeStartButton(false);
             reject(
               new Error(
-                "Could not connect to the audio bridge (ws://127.0.0.1:17940). Press Start bridge (or run `python scripts/local_asio_bridge.py`), or switch to Browser WASAPI."
+                "Could not connect to the audio bridge (ws://127.0.0.1:17940). Press Start bridge (first time on this computer: run BhajanPlannerBridgeSetup.exe once), or switch to Browser WASAPI."
               )
             );
           }
@@ -3686,8 +3686,9 @@
   }
 
   // The audio bridge is a program on this laptop. A page cannot start a program, but it can open the
-  // bhajan-bridge://start link that the one-time setup registers (scripts/setup-bridge-launcher.cmd): Chrome
-  // asks once, then the launcher starts the bridge hidden (it does nothing when one is already running).
+  // bhajan-bridge://start link that the one-time setup registers (BhajanPlannerBridgeSetup.exe, or
+  // scripts/setup-bridge-launcher.cmd from the project folder): Chrome asks once, then the launcher starts
+  // the bridge hidden (it does nothing when one is already running).
   const BRIDGE_START_LINK = "bhajan-bridge://start";
   let bridgeStartPending = false;
 
@@ -3729,8 +3730,8 @@
       showStudioMessage(`Audio bridge is running${found.cleanName ? `: ${found.cleanName}` : ""}.`, false);
     } else {
       showStudioMessage(
-        "The audio bridge did not start. One-time setup on this laptop: double-click scripts\\setup-bridge-launcher.cmd " +
-          "in the project folder (or start it by hand: python scripts\\local_asio_bridge.py).",
+        "The audio bridge did not start. If it was never installed on this computer, run BhajanPlannerBridgeSetup.exe once, " +
+          "then press Start bridge again and allow Chrome to open it.",
         true
       );
     }

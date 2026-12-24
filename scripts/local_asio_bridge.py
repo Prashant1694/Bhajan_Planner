@@ -2993,8 +2993,11 @@ async def run_bridge(
             async with websockets.serve(ws_handler, host, port, max_size=2 * 1024 * 1024):
                 await stop_event.wait()
         except ImportError:
+            open_writers = set()
+
             async def stdlib_handler(reader, writer):
                 client = None
+                open_writers.add(writer)
                 try:
                     req = b""
                     while b"\r\n\r\n" not in req and len(req) < 8192:
@@ -3077,6 +3080,7 @@ async def run_bridge(
                 except Exception:
                     pass
                 finally:
+                    open_writers.discard(writer)
                     if client is not None:
                         client.close()
                         _discard_client(client)
@@ -3092,6 +3096,11 @@ async def run_bridge(
             srv = await asyncio.start_server(stdlib_handler, host, port)
             async with srv:
                 await stop_event.wait()
+                # Leaving the block waits for every open connection (Python 3.12+): a studio tab left open
+                # would keep the stopped bridge alive, and its files locked for an update.
+                srv.close()
+                for w in list(open_writers):
+                    w.transport.abort()
 
     controller.start()
     if selected is not None:
@@ -3133,6 +3142,11 @@ async def run_bridge(
 
 
 def main():
+    # The log is a file in the PC's own code page unless told otherwise: printing a folder or device name in
+    # another script (a Windows user name in Gujarati) would end the bridge at start-up.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         description="Bhajan Planner Local Native Audio Bridge (WASAPI Exclusive / ASIO / WinMM)"
     )

@@ -5,7 +5,8 @@ interface and the recordings drive). This module is the launcher around it:
 
   bridge_launcher.pyw start | stop | restart | status   (also what the Start-menu entries run)
   bridge_launcher.pyw bhajan-bridge://start             (the studio's "Start bridge" button opens this link)
-  bridge_launcher.pyw install [--autostart] | uninstall (one-time setup, per Windows user, no admin rights)
+  bridge_launcher.pyw install [--autostart] | uninstall (one-time setup, per Windows user, no admin rights;
+                                                         --no-shortcuts: the installer makes the menu itself)
 
 Only one bridge runs: "start" does nothing when one already answers. The bridge runs hidden (pythonw) and
 writes its output to %LOCALAPPDATA%\\BhajanPlanner\\logs. "stop" asks the bridge to stop, which it refuses
@@ -39,6 +40,7 @@ LAUNCHER_SCRIPT = SCRIPTS_DIR / "bridge_launcher.pyw"
 KEEP_LOGS = 10
 RUN_VALUE = "BhajanPlannerAudioBridge"
 MENU_FOLDER = "Bhajan Planner"
+APP_NAME = "Bhajan Planner Audio Bridge"
 
 # Windows process flags: no console, own process group, outlive the launcher (and the browser that opened
 # the link: break away from its job object when allowed).
@@ -390,6 +392,7 @@ def install(autostart=False, allow_origins=(), registry=None, shortcut=make_shor
     reg.set(CLASS_KEY, "", "URL:Bhajan Planner Audio Bridge")
     reg.set(CLASS_KEY, "URL Protocol", "")
     reg.set(CLASS_KEY + r"\DefaultIcon", "", f'"{pyw}",0')
+    reg.set(CLASS_KEY + r"\shell\open", "FriendlyAppName", APP_NAME)  # Chrome asks to open this name, not "Python"
     reg.set(CLASS_KEY + r"\shell\open\command", "", link_command(executable))
     if autostart:
         # quiet: no dialog at every sign-in (failures are in the log)
@@ -499,7 +502,8 @@ def main(argv=None):
     elif action == "restart":
         result = restart()
     elif action == "install":
-        result = install(autostart=autostart, allow_origins=origins)
+        extra = {"shortcut": None} if "--no-shortcuts" in argv else {}
+        result = install(autostart=autostart, allow_origins=origins, **extra)
     elif action == "uninstall":
         result = uninstall()
     else:

@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "..", "scripts")
 sys.path.insert(0, SCRIPTS)
@@ -130,6 +131,7 @@ class SetupTests(unittest.TestCase):
         self.assertTrue(res["ok"])
         cls = launcher.CLASS_KEY
         self.assertEqual(reg.values[(cls, "URL Protocol")], "")
+        self.assertEqual(reg.values[(cls + r"\shell\open", "FriendlyAppName")], "Bhajan Planner Audio Bridge")
         command = reg.values[(cls + r"\shell\open\command", "")]
         self.assertTrue(command.endswith(f'"{launcher.LAUNCHER_SCRIPT}" "%1"'), command)
         self.assertTrue(command.startswith('"') and "python" in command.lower(), command)
@@ -150,6 +152,14 @@ class SetupTests(unittest.TestCase):
 
         launcher.uninstall(registry=reg)
         self.assertFalse([k for k in reg.values if k[0].startswith(cls)])
+
+    def test_the_windows_installer_makes_the_start_menu_entries_itself(self):
+        calls = []
+        with mock.patch.object(launcher, "install", lambda **kw: calls.append(kw) or {"ok": True}):
+            launcher.main(["install", "--quiet", "--no-shortcuts", "--allow-origin", "https://studio.example"])
+            launcher.main(["install", "--quiet", "--autostart"])
+        self.assertEqual(calls[0], {"autostart": False, "allow_origins": ["https://studio.example"], "shortcut": None})
+        self.assertEqual(calls[1], {"autostart": True, "allow_origins": []}, "the .cmd setup still makes them")
 
 
 class LiveBridgeTests(unittest.TestCase):
@@ -237,6 +247,40 @@ class LiveBridgeTests(unittest.TestCase):
         text = log.read_text(encoding="utf-8", errors="replace")
         self.assertIn("Stopping (asked by the launcher)", text)
         self.assertIn("Released the audio interface", text)
+
+    def test_starts_with_folder_names_in_any_script(self):
+        # e.g. a Windows user name in Gujarati: the recordings folder is printed to the log at start-up
+        folder = os.path.join(self.tmp.name, "\u0aad\u0a9c\u0aa8 \u092d\u091c\u0928")
+        args = list(self.args)
+        args[args.index("--recordings-dir") + 1] = folder
+        res = launcher.start(port=self.port, args=args)
+        self.assertTrue(res["ok"], res)
+        self.assertTrue(launcher.stop(port=self.port)["ok"])
+        printed = [ln for ln in Path(res["log"]).read_text(encoding="utf-8").splitlines() if "Recordings folder:" in ln]
+        self.assertTrue(printed and "\u0aad\u0a9c\u0aa8 \u092d\u091c\u0928" in printed[0], printed)
+
+    def test_stop_ends_the_process_while_a_studio_is_connected(self):
+        res = launcher.start(port=self.port, args=self.args)
+        self.assertTrue(res["ok"], res)
+        log = Path(res["log"])
+        monitor = StudioSocket(self.port, "/")
+        page = StudioSocket(self.port, "/?mode=storage")
+        try:
+            page.recv_json()
+            stopped = launcher.stop(port=self.port)
+            self.assertTrue(stopped["ok"], stopped)
+
+            def exited():  # Windows refuses to delete the log while the bridge process holds it open
+                try:
+                    log.unlink()
+                    return True
+                except PermissionError:
+                    return False
+
+            self.assertTrue(self.wait_for(exited), "the process ends although studio tabs are still open")
+        finally:
+            monitor.close()
+            page.close()
 
 
 if __name__ == "__main__":
