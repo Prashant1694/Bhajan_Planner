@@ -77,4 +77,11 @@ replies all stay as they are.
 - How marking opens and closes (Thursday 8 PM to midnight before the session, or locked by a coordinator).
 - Signing in with your name and PIN, setup codes, trusted phones.
 - The live stream, the recordings, the reminders and the notifications.
-- The app's address, and the app on your home screen: it updates by itself.
+- The app on your home screen updates by itself.
+
+## The new address
+
+The app is moving to an address of its own; the coordinators will send it to you. A phone treats a new address as
+a new app, so once, at the new address: sign in with your name and PIN, put the app on your home screen again and
+turn reminders on again. First turn reminders off in the old app and remove it, or each reminder comes twice. Your
+bhajans and everything else are there already. If you have no PIN, ask a coordinator for a setup code.
