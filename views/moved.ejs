@@ -1,0 +1,47 @@
+<%#
+  "We have moved": the one page an address the app had before shows (middleware/movedAddress.js, config/site.js).
+  newUrl is the page that was asked for, at the new address. No inline script, handler or style, and nothing of the app's
+  frame: whoever opens it may have an app from before the frame existed.
+  Keep each ?v= literal, so `npm run bump-asset` can raise it.
+%>
+<!DOCTYPE html>
+<html lang="<%= htmlLang %>" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f3fe">
+  <meta name="robots" content="noindex">
+  <title><%= t('moved.title') %> · Bhajan Planner</title>
+  <link rel="canonical" href="<%= newUrl %>">
+  <link rel="icon" type="image/png" href="/images/icons/icon-192x192.png">
+  <script src="/js/ui/theme-init.js?v=7"></script>
+  <script src="/js/moved.js?v=1" defer></script>
+  <link rel="stylesheet" href="/css/sandhya/fonts.css?v=2">
+  <link rel="stylesheet" href="/css/sandhya/tokens.css?v=10">
+  <link rel="stylesheet" href="/css/sandhya/base.css?v=6">
+  <link rel="stylesheet" href="/css/sandhya/components.css?v=8">
+  <link rel="stylesheet" href="/css/sandhya/pages/moved.css?v=1">
+</head>
+<body class="sd-root sd-moved">
+  <main class="sd-card sd-moved__card" data-testid="moved-page">
+    <img class="sd-moved__logo" src="/images/logo.png" alt="" width="76" height="76">
+    <p class="sd-om sd-moved__om" lang="en">Om Sri Sai Ram</p>
+    <h1 class="sd-title-2"><%= t('moved.title') %></h1>
+    <p class="sd-moved__lead"><%= t('moved.lead') %></p>
+    <p class="sd-moved__address" lang="en" translate="no"><%= newHost %></p>
+    <a class="sd-btn sd-btn--primary sd-btn--lg sd-btn--block" href="<%= newUrl %>" data-moved-open data-testid="moved-open"><%= t('moved.open') %></a>
+    <h2 class="sd-moved__once"><%= t('moved.once') %></h2>
+    <ol class="sd-moved__steps">
+      <li><%= t('moved.step.signIn') %></li>
+      <li><%= t('moved.step.install') %></li>
+      <li><%= t('moved.step.reminders') %></li>
+    </ol>
+    <nav class="sd-moved__languages" aria-label="<%= t('common.language.label') %>">
+      <% languages.forEach(function (l) { %>
+      <a href="<%= l.href %>" lang="<%= l.code %>" hreflang="<%= l.code %>"<% if (l.current) { %> aria-current="true"<% } %>><%= l.name %></a>
+      <% }) %>
+    </nav>
+  </main>
+</body>
+</html>

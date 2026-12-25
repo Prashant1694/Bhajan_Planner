@@ -280,6 +280,9 @@ app.post(
   }
 );
 
+// An address the app had before shows "We have moved" and nothing else (config/site.js).
+app.use(require("./middleware/movedAddress").movedAddress);
+
 // Reject oversized payloads before they can consume server resources. A whole year's Diwali import is several
 // hundred KB of JSON: its route reads it after the admin check (audit P2.13; P6.12: past about 360 bhajans the
 // import failed with "Unexpected token 'R'").

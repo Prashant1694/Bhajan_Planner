@@ -92,6 +92,7 @@ const GROUPS = {
   notif: "Notifications",
   bell: "Notifications",
   about: "About",
+  moved: "The old address",
   error: "Errors and answers",
   notFound: "Errors and answers",
   deities: "Deity names",

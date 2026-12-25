@@ -48,7 +48,7 @@ module.exports = [
       }
     }
   },
-  { files: ["public/sw.js"], languageOptions: { globals: { ...globals.serviceworker } } },
+  { files: ["public/sw.js", "public/moved-sw.js"], languageOptions: { globals: { ...globals.serviceworker } } },
   { files: ["public/js/*-worker.js"], languageOptions: { globals: { ...globals.worker } } },
   {
     files: ["public/js/live-stream-worklet.js"],

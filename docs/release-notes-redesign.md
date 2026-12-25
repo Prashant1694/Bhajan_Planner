@@ -81,7 +81,8 @@ replies all stay as they are.
 
 ## The new address
 
-The app is moving to an address of its own; the coordinators will send it to you. A phone treats a new address as
-a new app, so once, at the new address: sign in with your name and PIN, put the app on your home screen again and
-turn reminders on again. First turn reminders off in the old app and remove it, or each reminder comes twice. Your
-bhajans and everything else are there already. If you have no PIN, ask a coordinator for a setup code.
+The app now lives at **bhajanplanner.ssssogandhinagar.org**. A phone treats a new address as a new app, so once, at the
+new address: sign in with your name and PIN, put the app on your home screen again and turn reminders on again. The
+old address says "We have moved"; its button takes you to the same page at the new one and ends the old reminders, so
+none comes twice. Then remove the old app. Your bhajans and everything else are there already. If you have no PIN, ask
+a coordinator for a setup code.

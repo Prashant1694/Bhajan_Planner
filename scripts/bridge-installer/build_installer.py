@@ -22,7 +22,10 @@ sys.path.insert(0, str(SCRIPTS))
 from bp_bridge.origin import normalize_origin  # noqa: E402
 from bp_bridge.protocol import BRIDGE_VERSION  # noqa: E402
 
-DEFAULT_ORIGINS = ["https://bhajanschedular-development.up.railway.app"]
+DEFAULT_ORIGINS = [
+    "https://bhajanplanner.ssssogandhinagar.org",
+    "https://bhajanschedular-development.up.railway.app",
+]
 SKIP_LIB = {"test", "idlelib", "ensurepip", "turtledemo", "site-packages", "__pycache__", "pydoc_data", "venv"}
 
 

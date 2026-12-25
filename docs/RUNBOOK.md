@@ -4,13 +4,18 @@ Two Railway services run this repository: **production** builds `main`, **develo
 (`bhajanschedular-development.up.railway.app`). Each has its own volume at `/data` (database
 `/data/bhajans.db`, backups in `/data/backups/`) and its own environment variables.
 
+Production's address is `bhajanplanner.ssssogandhinagar.org` (since 2026-12-25). The one before it,
+`bhajanplanner.typhoone.xyz`, shows "We have moved" (`config/site.js`, `middleware/movedAddress.js`) for as long as it is
+a custom domain of the production service. A new address also needs: the authorised JavaScript origin of the Google
+sign-in client, the R2 bucket's CORS policy, and `DEFAULT_ORIGINS` in `scripts/bridge-installer/build_installer.py`.
+
 ## Deploy
 
 1. Work on a branch; before merging, run the checks CI runs:
    ```sh
    npm run lint      # fails on any warning
    npm test          # unit tests, and the audio bridge's Python tests when Python is installed
-   npm run e2e       # a real browser against a test server (about 3 minutes)
+   npm run e2e       # a real browser against a test server (about 4 minutes), then the look the live site has
    ```
    `npm run bench` checks the studio's speed floors (one test file at a time; not part of `npm test`).
 2. Merge into `develop`. A push to `develop` redeploys the development service: check it there (sign in,

@@ -47,7 +47,9 @@ const VIEWS = [
   "views/user-reports.ejs",
   "views/notification-settings.ejs",
   "views/about.ejs",
-  "views/privacy.ejs"
+  "views/privacy.ejs",
+  // The old address's page
+  "views/moved.ejs"
 ];
 const SCRIPTS = [
   // L1
