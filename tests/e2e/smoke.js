@@ -664,7 +664,7 @@ async function singerJourney(browser, data) {
   if (about) {
     await about.evaluate((a) => a.scrollIntoView({ block: "center" }));
     await about.tap();
-    hub.about = Boolean(await page.waitForSelector(`${tid("detail-body")} ${tid("about-credits")}`, { visible: true, timeout: 10000 }).catch(() => null));
+    hub.about = Boolean(await page.waitForSelector(`${tid("detail-body")} ${tid("about-sounds")}`, { visible: true, timeout: 10000 }).catch(() => null));
   }
   record("singer", "My Hub saves a Thursday away and opens About in the sheet", hub.before !== hub.after && hub.restored === hub.before && hub.about, hub);
   return { page, sessionDate };

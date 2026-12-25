@@ -63,7 +63,7 @@ module.exports = {
   "tanpura-play": "views/partials/sd-tanpura.ejs",
   "hub-away": "views/singer-hub.ejs",
   "hub-about": "views/singer-hub.ejs",
-  "about-credits": "views/about.ejs",
+  "about-sounds": "views/about.ejs",
   // The app shell's prompts (redesign R1.5).
   "prompt-install": "views/partials/shell-prompts.ejs",
   "prompt-reminders": "views/partials/shell-prompts.ejs",

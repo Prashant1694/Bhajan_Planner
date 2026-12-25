@@ -3,6 +3,8 @@
 // switch is offered on the development site only.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const request = require("supertest");
 const { setupTestDb } = require("./setup");
 
@@ -101,19 +103,32 @@ test("R0.4: every component and every icon is on the page", async () => {
   for (const name of ICON_NAMES) assert.ok(html.includes(`#${name}"></use>`), `icon ${name}`);
 });
 
-test("R0.6: the guide shows Swami's cut-out on the sky, AVIF first, with its alt text and credit", async () => {
-  const html = (await (await superAdmin()).get("/admin/design")).text;
-  const { photo } = require("../services/photoCredits");
-  const swami = photo("brindavan");
-  assert.ok(html.includes('<source type="image/avif" srcset="/images/swami/brindavan-320.avif 320w, /images/swami/brindavan-640.avif 640w, /images/swami/brindavan-960.avif 960w"'));
-  assert.ok(html.includes('srcset="/images/swami/brindavan-320.webp 320w, /images/swami/brindavan-640.webp 640w, /images/swami/brindavan-960.webp 960w"'));
-  assert.ok(html.includes(`alt="${swami.alt}"`));
-  assert.ok(html.includes(`Photo: ${swami.author}, ${swami.licence}.`));
-  for (const file of swami.files) {
-    const res = await request(app).get(`/images/swami/${file}`);
-    assert.equal(res.status, 200, file);
-    assert.match(res.headers["content-type"], file.endsWith(".avif") ? /image\/avif/ : /image\/webp/, file);
-  }
+test("Swami's photo is gone from the app: no page, style or script names it, and its address answers 404 (the user's wish, 2026-12-25)", async () => {
+  const root = path.join(__dirname, "..");
+  assert.equal(fs.existsSync(path.join(root, "public/images/swami")), false, "its folder");
+  const named = [];
+  const look = (file) => {
+    if (/images\/swami|brindavan-\d|swamiHero|sd-hero-art__photo|sd-sky__photo/.test(fs.readFileSync(path.join(root, file), "utf8"))) named.push(file);
+  };
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      if (e.isDirectory()) walk(`${dir}/${e.name}`);
+      else if (/\.(ejs|html|css|js|json)$/.test(e.name)) look(`${dir}/${e.name}`);
+    }
+  };
+  look("app.js");
+  ["config", "controllers", "locales", "middleware", "public", "routes", "services", "views"].forEach(walk);
+  assert.deepEqual(named, []);
+  assert.equal((await request(app).get("/images/swami/brindavan-640.webp")).status, 404);
+  // The two pages that showed it last: the coordinators' console (its art is the mandir and the lotus) and this guide.
+  const agent = await superAdmin();
+  const dash = (await agent.get("/admin")).text;
+  const at = dash.indexOf('class="sd-hero-art sd-console__art"');
+  assert.ok(at > 0, "the console's banner has its art");
+  const art = dash.slice(at, dash.indexOf("</section>", at));
+  assert.equal((art.match(/<svg class="sd-hero-art__(mandir|lotus)"/g) || []).length, 2);
+  assert.doesNotMatch(art, /<picture|<img/);
+  assert.doesNotMatch((await agent.get("/admin/design")).text, /<picture|Swami.{1,6}s photo/);
 });
 
 test("R0.4: the Day / Night / Auto switch is offered on the development site only", async (t) => {

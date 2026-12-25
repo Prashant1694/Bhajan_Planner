@@ -1521,15 +1521,6 @@
   color: var(--sd-on-sky-accent);
 }
 
-.sd-sky__photo {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: min(58%, 320px);
-  height: auto;
-  pointer-events: none;
-}
-
 .sd-banner {
   min-height: 200px;
   padding: var(--sd-space-6) var(--sd-space-8);

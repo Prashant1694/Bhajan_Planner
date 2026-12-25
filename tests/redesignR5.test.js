@@ -1,6 +1,6 @@
 // Redesign R5: the Live Studio re-skin. The studio keeps its engine, its rules and its own channel colours; it takes
-// Sandhya's type and neutral colours (checked in proAudioWorkstation.test.js), shows the free photo of Swami the app
-// uses everywhere, folds its header by itself on the DAW tab and on a short screen, has no inline script or handler,
+// Sandhya's type and neutral colours (checked in proAudioWorkstation.test.js), shows its own portrait of Swami,
+// folds its header by itself on the DAW tab and on a short screen, has no inline script or handler,
 // and names every control. The page is rendered as a super admin gets it (no browser: nothing connects to a bridge).
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -55,8 +55,6 @@ test("R5: Swami's photo is the studio's own portrait (R7.1, the user's decision)
   const view = read("views/admin-live-stream.ejs");
   const css = read("public/css/live-stream-studio.css");
   assert.match(view, /<img src="\/images\/studio\/swami-colour\.webp" alt="Bhagawan Sri Sathya Sai Baba, smiling" id="lsAuthenticSwamiImg"/);
-  const credits = JSON.parse(read("public/images/swami/credits.json"));
-  assert.ok(!credits.photos.find((p) => p.id === "brindavan").usedOn.some((u) => /Live Studio/.test(u)), "the Brindavan photo is not in the studio");
   assert.match(css, /\.ls-studio-wrap:has\(#lsTabPublishBtn\.is-active\) \.ls-header-art,/);
   assert.match(css, /@media \(max-height: 800px\) \{\s*\.ls-studio-wrap \{\s*--ls-header-h: 62px;/);
 });

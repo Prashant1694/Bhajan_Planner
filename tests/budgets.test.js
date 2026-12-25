@@ -105,17 +105,12 @@ for (const [view, budget] of Object.entries(BUDGETS)) {
   });
 }
 
-test("R6.3: no sheet or script a layout links is missing, and a hero photo stays within 120 KB", () => {
+test("R6.3: no sheet or script a layout links is missing, and a deity's picture stays within 40 KB", () => {
   for (const view of Object.keys(BUDGETS)) {
     const { css, js } = loads(view);
     for (const f of [...css, ...js].filter((x) => !x.includes("<%"))) {
       assert.ok(fs.existsSync(path.join(ROOT, "public", f)), `${view}: ${f}`);
     }
-  }
-  // The plan's image budget (section 3): a hero photo at most 120 KB, as WebP or AVIF.
-  const dir = path.join(ROOT, "public/images/swami");
-  for (const f of fs.readdirSync(dir).filter((x) => /\.(webp|avif)$/.test(x))) {
-    assert.ok(fs.statSync(path.join(dir, f)).size <= 120 * KB, f);
   }
   // A deity's picture is a tile (at most 64 px on screen): 256 px, at most 40 KB.
   const deities = path.join(ROOT, "public/images/deities");

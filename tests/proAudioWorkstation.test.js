@@ -1857,7 +1857,6 @@ test("Phase 11: Cosmic Devotional Studio UI — free Swami photo, sky art, the l
   assert.equal(ejsSrc.includes('href="/master-bank"'), false, "Website nav links must not appear in Studio header");
   // Swami's photo is the studio's own colour portrait (restored by the user's decision, 2026-12-01).
   assert.ok(ejsSrc.includes('<img src="/images/studio/swami-colour.webp" alt="Bhagawan Sri Sathya Sai Baba, smiling" id="lsAuthenticSwamiImg"'));
-  assert.equal(ejsSrc.includes("/images/swami/brindavan-"), false, "not the app's Brindavan cut-out");
   assert.equal(/ls-art-mandir|mandir-gold|--studio-mandir/.test(ejsSrc + cssSrc), false, "The header has no mandir image");
   assert.equal(ejsSrc.includes("data-studio-cosmic"), false, "The studio follows the page theme: night sky (dark) or sunrise (light)");
   assert.equal(/id="lsStudioThemeToggleBtn"[^>]*\shidden/.test(ejsSrc), false, "The studio has its own light / dark switch");

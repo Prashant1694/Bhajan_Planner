@@ -28,7 +28,7 @@ function markupOf(page) {
   return page.replace(/<script[\s\S]*?<\/script>/g, "");
 }
 
-test("R2.1: the welcome screen: Swami on the evening sky, the name, then the PIN pad", async () => {
+test("R2.1: the welcome screen: the mandir and the lotus on the evening sky, the name, then the PIN pad", async () => {
   const res = await request(app).get("/singer/login");
   assert.equal(res.status, 200);
   const page = pageOf(res.text);
@@ -36,11 +36,9 @@ test("R2.1: the welcome screen: Swami on the evening sky, the name, then the PIN
   assert.match(page, /<section class="sd-sky sd-signin__hero" aria-labelledby="sl_[a-z0-9]+_title">/);
   assert.match(page, /<h1 class="sd-title-1" id="sl_[a-z0-9]+_title">Bhajan Planner<\/h1>/);
 
-  // Swami's photo with the alt text from its credits, in the first view; the mandir and the lotus are drawn.
-  const { photo } = require("../services/photoCredits");
-  assert.ok(page.includes(`alt="${photo("brindavan").alt}"`));
-  assert.match(page, /<source type="image\/avif" srcset="\/images\/swami\/brindavan-320\.avif 320w, /);
-  assert.match(page, /class="sd-hero-art__photo"[^>]+fetchpriority="high"/);
+  // The mandir and the lotus are drawn; no photo of Swami (the user's wish, 2026-12-25: My Hub opens this page).
+  const art = page.slice(page.indexOf('class="sd-hero-art sd-signin__art"'), page.indexOf("</section>", page.indexOf('class="sd-hero-art sd-signin__art"')));
+  assert.doesNotMatch(art, /<picture>|<img|\/images\/swami\//, "no photo on the sign-in page");
   assert.equal((page.match(/<svg class="sd-hero-art__(mandir|lotus)" viewBox="[^"]+" aria-hidden="true" focusable="false">/g) || []).length, 2);
 
   // The name, then the pad: ten digits, a delete key with a name, four dots, a status for screen readers.
@@ -670,18 +668,14 @@ test("R2.7: My Hub: the singer, three counts, away on a Thursday, next bhajans, 
   await MasterBhajan.destroy({ where: { id: b.id } });
 });
 
-test("R2.7: About Bhajan Planner opens as a detail page with the photos' credits in plain words", async () => {
+test("R2.7: About Bhajan Planner opens as a detail page with the credits its sounds and fonts ask for", async () => {
   const res = await request(app).get("/about").set("X-App-Shell", "1");
   assert.equal(res.status, 200);
   assert.match(res.text, /data-page-title="About Bhajan Planner"/);
   assert.match(res.text, /<h1 class="sd-title-2">Bhajan Planner<\/h1>/);
-  const { photo } = require("../services/photoCredits");
-  const p = photo("brindavan");
-  assert.ok(res.text.includes(`<p class="sd-subheading">${p.title}</p>`));
-  assert.ok(res.text.includes(`By ${p.author}.`));
-  assert.match(res.text, /<a href="https:\/\/creativecommons\.org\/publicdomain\/mark\/1\.0\/" target="_blank" rel="noopener noreferrer">/);
-  assert.match(res.text, /Changed for the app: Cut out from its background/);
-  assert.doesNotMatch(res.text, /scripts\/swami-art|\(from R\d\)/, "no developer words");
+  // Neither Swami's photo nor its credit is here (the user's wish, 2026-12-25).
+  assert.doesNotMatch(res.text, /\/images\/swami\/|Brindavan|publicdomain\/mark|Swami.{1,6}s photo/);
+  assert.match(res.text, /Sankalp Gulati[\s\S]*<a href="https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/" target="_blank" rel="noopener noreferrer">/, "CC BY asks for its credit");
   assert.match(res.text, /SIL Open Font License/);
   const router = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "public", "js", "app-shell-router.js"), "utf8");
   assert.match(router, /p === "\/about" \|\|/, "a detail page: it opens in the sheet");
@@ -774,7 +768,7 @@ test("The app's copyright: the About page names its creators and SSSSO Gandhinag
   const path = require("node:path");
   const page = (await request(app).get("/about").set("X-App-Shell", "1")).text;
   const at = page.indexOf('data-testid="about-copyright"');
-  assert.ok(at > 0 && at < page.indexOf('data-testid="about-credits"'), "before the photos' credits");
+  assert.ok(at > 0 && at < page.indexOf('data-testid="about-sounds"'), "before the sounds' credits");
   const section = page.slice(at, page.indexOf("</section>", at));
   assert.match(section, /<h2 class="sd-heading" id="aboutMadeTitle">Who made it<\/h2>/);
   assert.match(section, /Created and managed by Prashant Bhatt and Soham Bhatt, and given to the Sri Sathya Sai Seva Organisation,\s+Gandhinagar, for its seva\./);

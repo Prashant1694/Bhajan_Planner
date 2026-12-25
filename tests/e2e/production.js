@@ -53,6 +53,9 @@ function seen() {
 
 async function open(context, size, url) {
   const page = await context.newPage();
+  // Pages are open side by side, and Chrome draws no animation in a tab behind another: a sheet would stay at its first,
+  // unseen frame. So each counts as the tab in front.
+  await (await page.createCDPSession()).send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.setViewport(SIZES[size]);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String((e && e.message) || e).slice(0, 200)));

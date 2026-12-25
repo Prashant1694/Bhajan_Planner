@@ -48,7 +48,7 @@
       <% if (!greetingName) { %><p class="sd-home__sub"><%= t('home.sub') %></p><% } %>
       <% if (pill) { %><p class="sd-home__pill" data-testid="home-pill"><%- icon("sparkle", { size: 16 }) %><span><%= pill %></span></p><% } %>
     </div>
-    <%- include('partials/sd-hero-art', { heroClass: 'sd-home__art', heroPhoto: false }) %>
+    <%- include('partials/sd-hero-art', { heroClass: 'sd-home__art' }) %>
   </section>
 
   <div class="sd-home__grid">

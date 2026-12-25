@@ -1,7 +1,8 @@
 <%
-  // Redesign R2.1: the welcome screen. Swami on the lotus over the evening sky, then the singer's name and the 4-digit
-  // PIN pad. The endpoints are the same (/api/singer/login: name, setup code for a first PIN, PIN and its
-  // confirmation, the trusted device, lockouts in services/singerPinService.js).
+  // Redesign R2.1: the welcome screen, also what My Hub opens for someone not signed in. The mandir and the lotus on the
+  // evening sky (no photo of Swami there since 2026-12-25), then the singer's name and the 4-digit PIN pad. The endpoints
+  // are the same (/api/singer/login: name, setup code for a first PIN, PIN and its confirmation, the trusted device,
+  // lockouts in services/singerPinService.js).
   const uid = 'sl_' + Math.random().toString(36).slice(2, 9);
   const padKeys = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"]];
   // A singer's gender beside the name, in the page's language (as stored when it is not one the files know).
@@ -15,7 +16,7 @@
       <h1 class="sd-title-1" id="<%= uid %>_title">Bhajan Planner</h1>
       <p class="sd-signin__org"><%= t('common.orgName') %></p>
     </div>
-    <%- include('partials/sd-hero-art', { heroClass: 'sd-signin__art', heroSizes: '(min-width: 600px) 300px, 66vw', heroEager: true }) %>
+    <%- include('partials/sd-hero-art', { heroClass: 'sd-signin__art' }) %>
   </section>
 
   <div class="sd-card sd-signin__card">

@@ -228,13 +228,11 @@ exports.home = async (req, res) => {
   });
 };
 
-// About Bhajan Planner (redesign R2.7, from My Hub): what the app is for, and the credits of Swami's photos (from
-// public/images/swami/credits.json) and of the fonts.
+// About Bhajan Planner (redesign R2.7, from My Hub): what the app is for, and the credits of the sounds and the fonts.
 exports.about = (req, res) => {
-  const { CREDITS } = require("../services/photoCredits");
   const tr = res.locals.i18n || i18n.translator(i18n.DEFAULT_LOCALE);
   const { version } = require("../package.json");
-  res.render("about", { pageTitle: tr.t("hub.set.about"), photos: CREDITS.photos, version, pageCSS: null });
+  res.render("about", { pageTitle: tr.t("hub.set.about"), version, pageCSS: null });
 };
 
 // Your data (release plan S9): what the app keeps, on the server and on the phone, why, who sees it, how long, and
