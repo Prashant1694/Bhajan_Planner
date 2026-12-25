@@ -1249,6 +1249,16 @@
   text-decoration: none;
 }
 
+/* One that does something here rather than go somewhere (install the app). */
+button.sd-rail__item {
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .sd-rail__item[aria-current="page"] {
   background: var(--sd-primary-soft);
   color: var(--sd-primary);

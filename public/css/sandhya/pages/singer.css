@@ -343,16 +343,24 @@
   line-clamp: 2;
 }
 
-/* A row that does something here rather than go somewhere (add the app): a button that looks like the other rows. */
-.sd-home__rowbtn {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font-family: inherit;
-  font-size: inherit;
-  text-align: left;
-  cursor: pointer;
+/* In a browser on a phone or tablet: the app, one tap away, first on the page until it is installed. */
+.sd-home__install {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sd-space-3);
+  padding: var(--sd-space-2) var(--sd-space-3);
+}
+
+.sd-home__install img {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--sd-radius-sm);
+}
+
+.sd-home__install .sd-row__title,
+.sd-home__install .sd-row__meta {
+  white-space: normal;
 }
 
 .sd-home__contact {
@@ -537,7 +545,8 @@
     margin-top: 0;
   }
 
-  .sd-home__more {
+  .sd-home__more,
+  .sd-home__install {
     display: none;
   }
 }

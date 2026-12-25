@@ -3,7 +3,8 @@
 // The smoke test runs the development look (the "DEV" name, the testers' Day / Night switch), and on 2026-12-25 a fault
 // that shows only in the production look left every page of the live site blank. Here every page is opened in the
 // production look, signed out, as a singer and as an admin, on a computer and on a phone, and must be SEEN: an answer
-// from the server is not enough. Then the address the app had before (config/site.js) must show "We have moved".
+// from the server is not enough. The address the app had before (config/site.js) must show "We have moved". Then the
+// first visit: on a phone the app offers to install itself, and the option to install it is there (firstVisit.js).
 //
 // It has its own port, folder and database beside the smoke test's, so the two can run at the same time.
 "use strict";
@@ -20,6 +21,7 @@ const puppeteer = require("puppeteer-core");
 const E = require("./env");
 const server = require("./server");
 const { SITE_ORIGIN, OLD_HOSTS } = require("../../config/site");
+const { firstVisit } = require("./firstVisit");
 
 const OLD = `http://${[...OLD_HOSTS][0]}:${E.PORT}`;
 const SIZES = {
@@ -185,6 +187,7 @@ async function movedPage(browser) {
       await context.close();
     };
     await Promise.all([walk("visitor"), walk("singer"), walk("admin"), movedPage(browser)]);
+    await firstVisit(browser, record);
   } catch (err) {
     record("the run finished", false, String((err && err.stack) || err).slice(0, 600));
   } finally {

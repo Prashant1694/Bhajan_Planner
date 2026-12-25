@@ -97,6 +97,9 @@ module.exports = {
   "home-mark": "views/dashboard.ejs",
   "home-pill": "views/dashboard.ejs",
   "home-tanpura": "views/dashboard.ejs",
+  // The ways to install the app from the browser (2026-12-26): Home's strip on a phone, the rail on a computer.
+  "home-install": "views/dashboard.ejs",
+  "rail-install": "views/app-shell.ejs",
   // The singer's own bhajan: withdraw or change it while marking is open (release plan S7b).
   "home-offer-actions": "views/dashboard.ejs",
   "home-countdown-closes": "views/dashboard.ejs",

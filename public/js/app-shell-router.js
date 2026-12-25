@@ -912,11 +912,6 @@
         console.error("[AppShell] initPageEnhancements error:", err);
       }
     }
-    if (typeof window.BPWirePwaButtons === "function") {
-      try {
-        window.BPWirePwaButtons();
-      } catch (_) {}
-    }
 
     applyReportDots();
     if (offlineCopyAt) showOfflineLine(container, offlineCopyAt);
@@ -1171,9 +1166,6 @@
 
       if (typeof window.initPageEnhancements === "function") {
         try { window.initPageEnhancements(body, currentDetailUrl); } catch (_) {}
-      }
-      if (typeof window.BPWirePwaButtons === "function") {
-        try { window.BPWirePwaButtons(); } catch (_) {}
       }
       applyReportDots();
 
@@ -2280,11 +2272,6 @@
         console.warn("[AppShell] initPageEnhancements SSR detail error:", e);
       }
     }
-    if (typeof window.BPWirePwaButtons === "function") {
-      try {
-        window.BPWirePwaButtons();
-      } catch (_) {}
-    }
     applyReportDots();
     syncNavIndicators(activeTab);
     syncContextualWidgets();
@@ -2357,11 +2344,6 @@
         } catch (e) {
           console.warn("[AppShell] initPageEnhancements SSR error:", e);
         }
-      }
-      if (typeof window.BPWirePwaButtons === "function") {
-        try {
-          window.BPWirePwaButtons();
-        } catch (_) {}
       }
       applyReportDots();
       syncContextualWidgets();

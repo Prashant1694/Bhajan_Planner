@@ -1,7 +1,6 @@
 /* Home (views/dashboard.ejs): its inline script moved to a file (redesign R6.1: no inline script anywhere).
    - The countdown to the session: every second while Home shows, none while it is hidden (another tab, the phone
      asleep). The time comes from the server (India time); the phone's clock counts.
-   - "Add the app to your home screen": only where it is not installed (public/js/pwa.js does the asking).
    window.BPHome.init(root) runs when the page is set up (script.js's initPageEnhancements): on the first load and each
    time the app shell mounts Home. */
 (function () {
@@ -68,16 +67,6 @@
     initCountdown(home);
     // Withdrawing the singer's own bhajan (public/js/my-entry.js, release plan S7b).
     if (window.BPMyEntry) window.BPMyEntry.bind(home);
-
-    const installRow = home.querySelector('[data-role="install-row"]');
-    const installed = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
-    if (installRow && installed) installRow.hidden = true;
-    if (window.BPUI && !window.__homeInstallAction) {
-      window.__homeInstallAction = true;
-      window.BPUI.on("install-app", () => {
-        if (typeof window.triggerPwaInstall === "function") window.triggerPwaInstall();
-      });
-    }
   }
 
   window.BPHome = { init };

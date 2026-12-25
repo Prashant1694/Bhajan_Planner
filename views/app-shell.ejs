@@ -58,7 +58,7 @@
   <%# Scripts read the security token from the meta tag above (no inline script: redesign R6.1). %>
 
   <!-- Day / Night / Auto, set before the first paint (redesign R0.5) -->
-  <script src="/js/ui/theme-init.js?v=7"></script>
+  <script src="/js/ui/theme-init.js?v=8"></script>
   <%- include('partials/i18n-head') %>
 
   <!-- Self-hosted fonts (public/css/sandhya/fonts.css): Plus Jakarta Sans and Cormorant Garamond -->
@@ -76,10 +76,10 @@
   <!-- The frame (Sandhya) -->
   <link rel="stylesheet" href="/css/sandhya/tokens.css?v=10">
   <link rel="stylesheet" href="/css/sandhya/base.css?v=6">
-  <link rel="stylesheet" href="/css/sandhya/components.css?v=9">
+  <link rel="stylesheet" href="/css/sandhya/components.css?v=10">
   <link rel="stylesheet" href="/css/sandhya/veil.css?v=2">
-  <link rel="stylesheet" href="/css/sandhya/shell.css?v=10">
-  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=26">
+  <link rel="stylesheet" href="/css/sandhya/shell.css?v=11">
+  <link rel="stylesheet" href="/css/sandhya/pages/singer.css?v=27">
   <link rel="stylesheet" href="/css/print.css?v=3" media="print">
 </head>
 
@@ -108,6 +108,8 @@
       <a class="sd-rail__item" href="/database" data-nav-route="/database"<% if (onRoute('/database')) { %> aria-current="page"<% } %>><%- icon("archive") %><%= t('common.nav.archives') %></a>
       <a class="sd-rail__item" href="/bulletins" data-nav-route="/bulletins"<% if (onRoute('/bulletins')) { %> aria-current="page"<% } %>><%- icon("megaphone") %><%= t('common.nav.bulletins') %></a>
       <a class="sd-rail__item" href="/my-reports?new=1" data-nav-route="/my-reports"><%- icon("flag") %><%= t('shell.nav.report') %></a>
+      <%# In a browser only: the installed app does not offer itself (public/js/pwa.js, shell.css). %>
+      <button type="button" class="sd-rail__item" data-action="install-app" data-install-offer data-testid="rail-install"><%- icon("download") %><%= t('common.install.app') %></button>
       <%- include('partials/language-switch', { switchPlace: 'rail', testid: 'language-switch-rail' }) %>
       <div class="sd-shell-rail__foot">
         <% if (adminObj) { %>
@@ -267,7 +269,7 @@
   <!-- The frame's behaviour, then the persistent engines, then the router (last: it boots the first page) -->
   <script src="/js/ui/ui.js?v=6"></script>
   <script src="/js/ui/veil.js?v=2"></script>
-  <script src="/js/ui/prompts.js?v=3"></script>
+  <script src="/js/ui/prompts.js?v=4"></script>
   <script src="/js/ui/language.js?v=1"></script>
   <script src="/js/haptics.js?v=6.6"></script>
   <script src="/js/tanpura.js?v=6.12"></script>
@@ -277,9 +279,9 @@
   <script src="/js/ui/now-playing.js?v=4"></script>
   <script src="/js/script.js?v=6.26"></script>
   <script src="/js/native-ui.js?v=6.11"></script>
-  <script src="/js/pwa.js?v=6.12"></script>
+  <script src="/js/pwa.js?v=6.13"></script>
   <script src="/js/notifications.js?v=6.27"></script>
-  <script src="/js/app-shell-router.js?v=6.32"></script>
+  <script src="/js/app-shell-router.js?v=6.33"></script>
 </body>
 
 </html>

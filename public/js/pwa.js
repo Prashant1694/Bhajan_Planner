@@ -14,16 +14,7 @@
   const serviceWorkerUrl = isDevPwa ? "/sw.js?variant=dev" : "/sw.js";
 
   // The page's language (multilingual module: public/js/ui/i18n.js, loaded in <head>).
-  const i18n = window.BPI18n || { t: (key) => key, rich: (key) => key, escapeHtml: (s) => String(s) };
-
-  // The install button once the app is on this device: a tick and the words.
-  function installedHtml() {
-    return (
-      '<span style="display:inline-flex; align-items:center; gap:5px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> ' +
-      i18n.escapeHtml(i18n.t("js.pwa.installed")) +
-      "</span>"
-    );
-  }
+  const i18n = window.BPI18n || { t: (key) => key, rich: (key) => key };
 
   let swRegistrationPromise = null;
 
@@ -66,19 +57,25 @@
     ]);
   };
 
-  // ── Guard: don't show install banner if already installed as standalone ──
-  if (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    window.navigator.standalone === true
-  ) {
+  // ── Already on this device? ─────────────────────────────────
+  // The installed app and the browser share this note, and the browser then stops offering the app (ui/theme-init.js
+  // reads it before the first paint; shell.css hides the offers).
+  function noteInstalled(on) {
+    try {
+      if (on) localStorage.setItem("bp_app_installed", "1");
+      else localStorage.removeItem("bp_app_installed");
+    } catch (_) {}
+    document.documentElement.toggleAttribute("data-app-installed", on);
+  }
+
+  function isStandalone() {
+    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  }
+
+  // ── Guard: the installed app never offers itself ────────────
+  if (isStandalone()) {
+    noteInstalled(true);
     registerWhenLoaded();
-    window.BPWirePwaButtons = function () {
-      const btn = document.getElementById("footerPwaInstallBtn");
-      if (!btn) return;
-      btn.innerHTML = installedHtml();
-      btn.classList.add("installed");
-      btn.disabled = true;
-    };
     return;
   }
 
@@ -87,8 +84,8 @@
   // ── Constants ───────────────────────────────────────────────
   const DISMISS_KEY = "pwa-install-dismissed";
   const DISMISS_DAYS = 7;
-  const BANNER_DELAY = 2500;
 
+  // The browser's own install question, kept until someone taps Install.
   let deferredPrompt = null;
 
   // ── Helpers ─────────────────────────────────────────────────
@@ -106,10 +103,12 @@
   }
 
   function isIOS() {
-    return /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    // An iPad says it is a Mac.
+    const iPad = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+    return (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream) || iPad;
   }
 
-  // ── The prompt ──────────────────────────────────────────────
+  // ── The card ────────────────────────────────────────────────
   // In the app shell it is a sheet (<dialog>, views/partials/shell-prompts.ejs); on the other pages it is the old
   // overlay (views/layouts/main.ejs). Both keep the same ids.
   let closingInCode = false;
@@ -122,21 +121,17 @@
     return !!el && el.tagName === "DIALOG";
   }
 
-  function openPrompt(el) {
-    if (!isSheet(el)) {
-      el.classList.add("show");
-      return;
-    }
-    if (window.BPUI && typeof window.BPUI.openSheet === "function") window.BPUI.openSheet(el);
-    else if (!el.open && typeof el.showModal === "function") el.showModal();
-  }
-
-  // How to add it by hand, where the browser cannot install it from a button.
-  function showManualHow() {
+  // The button where the browser can install from it, the steps to follow where it cannot (yet).
+  function fillCard() {
+    const ios = isIOS();
+    const iosEl = document.getElementById("pwaIosInstructions");
     const manualEl = document.getElementById("pwaManualInstructions");
     const manualText = document.getElementById("pwaManualInstructionsText");
-    if (!manualEl) return;
-    manualEl.hidden = false;
+    const installBtn = document.getElementById("pwaBtnInstall");
+    const canAsk = Boolean(deferredPrompt) && !ios;
+    if (iosEl) iosEl.hidden = !ios;
+    if (manualEl) manualEl.hidden = ios || canAsk;
+    if (installBtn) installBtn.style.display = canAsk ? "" : "none";
     const isInsecure =
       !window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
     if (isInsecure && manualText) {
@@ -144,33 +139,17 @@
     }
   }
 
-  // A full-screen install prompt must never cover the live studio console in the middle of a session.
-  function isInstallPromptSuppressed() {
-    return /^\/admin\/live-stream(\/|$)/.test(window.location.pathname || "");
-  }
-
-  // auto: shown by the app on its own (not after a tap on an install button). It then takes the
-  // session's one prompt (BPInterstitial: public/js/ui/prompts.js in the app shell) and is never shown on a desktop.
-  function showBanner(customDelay, auto) {
-    const overlay = promptEl();
-    if (!overlay || isInstallPromptSuppressed()) return;
-    if (auto && !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) return;
-
-    if (isIOS()) {
-      const iosEl = document.getElementById("pwaIosInstructions");
-      const installBtn = document.getElementById("pwaBtnInstall");
-      if (iosEl) iosEl.hidden = false;
-      if (installBtn) installBtn.style.display = "none";
-    } else if (!deferredPrompt) {
-      showManualHow();
+  function openCard() {
+    const el = promptEl();
+    if (!el) return;
+    fillCard();
+    if (!isSheet(el)) {
+      el.classList.add("show");
+      return;
     }
-
-    const delay = typeof customDelay === "number" ? customDelay : BANNER_DELAY;
-    setTimeout(() => {
-      if (isInstallPromptSuppressed()) return;
-      if (auto && (!window.BPInterstitial || !window.BPInterstitial.claim("install"))) return;
-      openPrompt(overlay);
-    }, delay);
+    if (el.open) return;
+    if (window.BPUI && typeof window.BPUI.openSheet === "function") window.BPUI.openSheet(el);
+    else if (typeof el.showModal === "function") el.showModal();
   }
 
   function hideBanner() {
@@ -186,99 +165,92 @@
     else overlay.close();
   }
 
-  // ── Global trigger for manual install buttons (e.g. footer) ─
-  window.triggerPwaInstall = function () {
-    const isStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      window.navigator.standalone === true;
+  // ── The app offers itself ───────────────────────────────────
+  // On a phone or tablet the card opens by itself on the first visit, right after the language and before "What is
+  // new" (prompts.js asks wantsTurn). "Not now" keeps it away for a week. A computer has the option in the rail.
+  function wantsTurn() {
+    return (
+      window.matchMedia("(pointer: coarse)").matches &&
+      Boolean(promptEl()) &&
+      !wasDismissedRecently() &&
+      !document.documentElement.hasAttribute("data-app-installed")
+    );
+  }
 
-    if (isStandalone) {
+  window.BPInstall = { wantsTurn };
+
+  let offerTimer = null;
+
+  function offer() {
+    clearTimeout(offerTimer);
+    if (!wantsTurn()) return;
+    // Longer where the browser may still get ready to install.
+    const delay = deferredPrompt || isIOS() ? 600 : 2500;
+    offerTimer = setTimeout(() => {
+      if (!wantsTurn()) return;
+      const language = document.getElementById("langPromptOverlay");
+      if (language && language.open) {
+        language.addEventListener("close", offer, { once: true });
+        return;
+      }
+      // Only on Home, and never over another sheet (ui/prompts.js).
+      if (window.BPInterstitial && window.BPInterstitial.claim("install")) openCard();
+    }, delay);
+  }
+
+  // ── Install, from any button ────────────────────────────────
+  async function askBrowser() {
+    const question = deferredPrompt;
+    if (!question || isIOS()) return false;
+    deferredPrompt = null;
+    try {
+      question.prompt();
+      const choice = await question.userChoice;
+      if (choice && choice.outcome === "dismissed") rememberDismissal();
+    } catch (_) {
+      return false; // it would not ask: the card tells how
+    }
+    hideBanner();
+    return true;
+  }
+
+  // Home's strip and the rail (data-action="install-app"), and the card's own button.
+  window.triggerPwaInstall = function () {
+    if (isStandalone()) {
       const note = i18n.t("js.pwa.already", { app: appDisplayName });
       if (window.BPUI && typeof window.BPUI.toast === "function") window.BPUI.toast(note);
       else alert(note);
       return;
     }
-
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      deferredPrompt.userChoice.then((choice) => {
-        deferredPrompt = null;
-        if (choice && choice.outcome === "dismissed") rememberDismissal();
-        hideBanner();
-      });
-    } else {
-      showBanner(0);
-      if (!isIOS()) showManualHow();
-    }
+    askBrowser().then((asked) => {
+      if (!asked) openCard();
+    });
   };
 
-  // ── Wire up footer install button if present (idempotent across dynamic mounts) ──
-  function wireFooterInstallBtn() {
-    const btn = document.getElementById("footerPwaInstallBtn");
-    if (!btn) return;
-
-    const isStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      window.navigator.standalone === true;
-
-    if (isStandalone) {
-      btn.innerHTML = installedHtml();
-      btn.classList.add("installed");
-      btn.disabled = true;
-      return;
-    }
-
-    if (btn.dataset.pwaBound === "1") return;
-    btn.dataset.pwaBound = "1";
-
-    if (isIOS()) {
-      btn.innerHTML =
-        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> ' +
-        i18n.escapeHtml(i18n.t("js.pwa.installIos"));
-    } else {
-      btn.innerHTML =
-        `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> ` +
-        i18n.escapeHtml(i18n.t("js.pwa.installApp", { app: appDisplayName }));
-    }
-
-    btn.addEventListener("click", (e) => {
-      e.preventDefault();
-      window.triggerPwaInstall();
-    });
-  }
-
-  window.BPWirePwaButtons = wireFooterInstallBtn;
-
-  // ── Intercept Chrome / Edge install prompt ──────────────────
+  // ── The browser is ready to install (Chrome, Edge, Samsung Internet) ──
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredPrompt = e;
-
-    if (!wasDismissedRecently()) {
-      showBanner(undefined, true);
-    }
+    noteInstalled(false); // not on this device (any more)
+    const card = promptEl();
+    if (card && (card.open || card.classList.contains("show"))) fillCard();
+    else offer();
   });
 
-  // ── Wire up banner buttons on DOM ready ─────────────────────
+  if (document.readyState === "complete") offer();
+  else window.addEventListener("load", offer, { once: true });
+
+  // ── Wire up the buttons on DOM ready ────────────────────────
   document.addEventListener("DOMContentLoaded", () => {
     const installBtn = document.getElementById("pwaBtnInstall");
     const dismissBtn = document.getElementById("pwaBtnDismiss");
     const closeBtn = document.getElementById("pwaBannerClose");
 
-    wireFooterInstallBtn();
+    if (window.BPUI && typeof window.BPUI.on === "function") {
+      window.BPUI.on("install-app", () => window.triggerPwaInstall());
+    }
 
-    installBtn?.addEventListener("click", async () => {
-      if (!deferredPrompt) {
-        showBanner(0);
-        showManualHow();
-        return;
-      }
-      deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
-      deferredPrompt = null;
-      if (choice && choice.outcome === "dismissed") rememberDismissal();
-      hideBanner();
-    });
+    installBtn?.addEventListener("click", () => window.triggerPwaInstall());
 
     function dismiss() {
       rememberDismissal();
@@ -299,20 +271,12 @@
         if (e.target === overlay) dismiss();
       });
     }
-
-    if (isIOS() && !wasDismissedRecently()) {
-      setTimeout(() => showBanner(undefined, true), 4000);
-    }
   });
 
   // ── Track successful install ────────────────────────────────
   window.addEventListener("appinstalled", () => {
+    noteInstalled(true);
     hideBanner();
     deferredPrompt = null;
-    const btn = document.getElementById("footerPwaInstallBtn");
-    if (btn) {
-      btn.innerHTML = installedHtml();
-      btn.disabled = true;
-    }
   });
 })();

@@ -657,6 +657,18 @@ body.detail-sheet-open .sd-detail-scrim {
   margin-top: var(--sd-space-5);
 }
 
+/* ---------- The ways to install the app (Home's strip on a phone, the rail on a computer) ---------- */
+/* For the browser only: not in the installed app, nor where it is known to be installed (public/js/pwa.js). */
+html[data-app-installed] [data-install-offer] {
+  display: none;
+}
+
+@media (display-mode: standalone) {
+  html [data-install-offer] {
+    display: none;
+  }
+}
+
 /* ---------- Prompts: install, reminders, what is new (views/partials/shell-prompts.ejs) ---------- */
 .sd-prompt {
   width: min(100%, 480px);

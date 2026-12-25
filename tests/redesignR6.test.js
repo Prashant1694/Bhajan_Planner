@@ -84,7 +84,7 @@ test("R6.2: a list row whose title is a link keeps its buttons above that link",
     const text = fs.readFileSync(file, "utf8");
     for (const m of text.matchAll(/<li class="sd-row[^"]*"[^>]*>([\s\S]*?)<\/li>/g)) {
       const row = m[1];
-      // (A button may itself be the row's link: Home's "Add the app" row.)
+      // (A button may itself be the row's link.)
       const control = /<button(?![^>]*sd-row__link)|<form/;
       if (!/sd-row__link/.test(row) || !control.test(row)) continue;
       const group = row.search(/sd-row__trail|sd-admin-list__actions/);

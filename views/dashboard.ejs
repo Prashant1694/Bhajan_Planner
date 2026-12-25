@@ -41,6 +41,14 @@
 %>
 <div class="sd-chrome sd-page sd-home" data-home-root>
 
+  <%# In a browser on a phone or tablet: the app, one tap away, first on the page until it is installed (the user,
+      2026-12-26). A computer has it in the rail; the installed app shows neither (public/js/pwa.js, shell.css). %>
+  <div class="sd-card sd-home__install" data-install-offer data-testid="home-install">
+    <img src="<%= (locals.pwa && locals.pwa.icon192Path) || '/images/icons/icon-192x192.png' %>" alt="" width="40" height="40">
+    <p><span class="sd-row__title"><%= t('common.install.app') %></span><span class="sd-row__meta"><%= t('prompt.install.lead') %></span></p>
+    <button type="button" class="sd-btn sd-btn--primary sd-btn--sm" data-action="install-app"><%= t('common.install.button') %></button>
+  </div>
+
   <section class="sd-sky sd-home__hero" aria-labelledby="homeGreeting">
     <div class="sd-home__hero-text">
       <p class="sd-om sd-sky__accent"><%= t('common.omSriSaiRam') %></p>
@@ -211,12 +219,6 @@
               <span class="sd-row__trail"><%- icon("chevron-right", { size: 18 }) %></span>
             </div>
           </li>
-          <li class="sd-row" data-role="install-row">
-            <div class="sd-row__main">
-              <span class="sd-tile-icon sd-tone-krishna" aria-hidden="true"><%- icon("download") %></span>
-              <button type="button" class="sd-row__body sd-row__link sd-home__rowbtn" data-action="install-app"><span class="sd-row__title"><%= t('home.more.install') %></span><span class="sd-row__meta"><%= t('home.more.installMeta') %></span></button>
-            </div>
-          </li>
         </ul>
       </section>
     </div>
@@ -260,6 +262,6 @@
   </footer>
 </div>
 
-<%# Its countdown and install row: public/js/home.js (no inline script, redesign R6.1). %>
+<%# Its countdown: public/js/home.js (no inline script, redesign R6.1). %>
 <script src="/js/my-entry.js?v=1"></script>
-<script src="/js/home.js?v=2"></script>
+<script src="/js/home.js?v=3"></script>

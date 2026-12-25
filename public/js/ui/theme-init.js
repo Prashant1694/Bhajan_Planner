@@ -149,6 +149,9 @@
     }
     paintText();
 
+    // The app is on this device (public/js/pwa.js): shell.css hides the ways to install it.
+    if (read("localStorage", "bp_app_installed") === "1") html.setAttribute("data-app-installed", "");
+
     var meta = doc.querySelector('meta[name="bp-theme-switch"]');
     var switchOn = Boolean(meta && meta.getAttribute("content") === "1");
     var asked = /[?&]theme=(day|night|auto)\b/.exec(win.location.search || "");
