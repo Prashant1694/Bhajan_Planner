@@ -433,8 +433,9 @@
   });
 
   /* ---------- Day / Night / Auto switch (testing only) ---------- */
+  var SWITCH = "[data-theme-switch]:not(html)"; // <html> has the mark too
   doc.addEventListener("change", function (e) {
-    var box = closest(e.target, "[data-theme-switch]");
+    var box = closest(e.target, SWITCH);
     if (box && e.target.type === "radio" && window.BPTheme) window.BPTheme.set(e.target.value);
     // Larger text (release plan S7c): kept on this phone by theme-init.js, applied at once.
     var size = closest(e.target, "[data-text-switch]");
@@ -466,7 +467,7 @@
     for (i = 0; i < dials.length; i++) syncDial(dials[i]);
     var pins = scope.querySelectorAll("[data-pin]");
     for (i = 0; i < pins.length; i++) setPin(pins[i], pinValue(pins[i]));
-    var switches = scope.querySelectorAll("[data-theme-switch]");
+    var switches = scope.querySelectorAll(SWITCH);
     for (i = 0; i < switches.length; i++) initThemeSwitch(switches[i]);
     var sizes = scope.querySelectorAll("[data-text-switch]");
     for (i = 0; i < sizes.length; i++) initTextSwitch(sizes[i]);
