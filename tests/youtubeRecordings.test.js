@@ -10,6 +10,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const request = require("supertest");
+const { Op } = require("sequelize");
 const { setupTestDb, sequelize } = require("./setup");
 const match = require("../scripts/youtube-recordings/match");
 
@@ -380,6 +381,9 @@ test("the script, from start to end: says each bhajan's result, links the found 
   const { run } = require("../scripts/link-youtube-recordings");
   const SSSB = match.CHANNELS[0].id;
   const PML = match.CHANNELS[1].id;
+  // A bank as the script first met it, with one link (the catalogue file has had the links it found since 2026-12-26).
+  await MasterBhajan.update({ recording_url: null }, { where: { id: { [Op.ne]: 383 } } });
+  require("../services/catalogCache").invalidateMasterCache();
   const rows = await MasterBhajan.findAll({ where: { id: [655, 1201, 993, 994, 1933, 383, 2240, 1101] }, raw: true });
   const titles = Object.fromEntries(rows.map((b) => [b.id, b.title]));
   // A description as Sri Sathya Sai Bhajans writes it, with a bhajan's words.

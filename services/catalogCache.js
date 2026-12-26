@@ -220,7 +220,7 @@ async function loadMasterCache() {
     has_lyrics: !!b.has_lyrics,
     // its title in Devanagari, for a search in Hindi or Gujarati script (L9; only where there is one)
     ...(b.titleSearch ? { ts: b.titleSearch } : {}),
-    // its recording link, for the admins' editor (only on the bhajans that have one: most have none)
+    // its recording link, for the admins' editor and the linking script (only on the bhajans that have one)
     ...(b.recording_url ? { recording_url: b.recording_url } : {})
   }));
   const catalogJson = JSON.stringify({ success: true, count: compactRows.length, bhajans: compactRows });

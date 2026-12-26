@@ -25,6 +25,8 @@ The first part is for the singers: pass it on as it is. The rest is for the coor
 - **Larger text:** Normal, Large or Larger, in My Hub (or in the bell before you sign in).
 - **Signing in:** type a few letters to find your name. "Forgot your PIN? Ask for a new one" sends the coordinators a
   request, and they give you a setup code.
+- **Listen**, by a bhajan's title, plays its recording from the Sri Sathya Sai Bhajans or Prasanthi Mandir Live channel on
+  YouTube without leaving the app. 849 bhajans have one; an admin can add or change a link in the Songbook's editor.
 - **Our recordings of a bhajan** are on its page: play just that bhajan, and "Repeat this bhajan" to practise.
   The player has previous and next.
 - **The sheet music** opens inside the app on a phone, with Back at the top. Two fingers, or + and −, make it larger;

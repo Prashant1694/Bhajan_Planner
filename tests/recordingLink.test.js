@@ -1,6 +1,7 @@
 // A bhajan's recording (2026-12-02): an admin pastes one link per bhajan (a YouTube video, a sound file or a page),
 // it is kept in a tidy form, and the bhajan's page plays it without leaving the app: YouTube's own player from
-// youtube-nocookie.com on a tap, a sound file's player, or a link out. The catalogue file gave the first one.
+// youtube-nocookie.com on a tap, a sound file's player, or a link out. The catalogue file gave the first one, and
+// since 2026-12-26 the 848 the user's script found for the development site (so every site has them).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -14,6 +15,7 @@ process.env.BP_TEST_SHELL = "1";
 const ROOT = path.join(__dirname, "..");
 const GANESHA = 383; // Jaya Sri Ganesha Vighna Nasha Gajanana
 const GANESHA_LINK = "https://youtu.be/pqgGpCGcyT0";
+const seedFile = () => JSON.parse(fs.readFileSync(path.join(ROOT, "master_bhajans.json"), "utf8"));
 let app;
 
 function extractCsrf(html) {
@@ -149,10 +151,12 @@ test("the catalogue file gave Jaya Sri Ganesha its official recording; the page 
   const csp = res.headers["content-security-policy"] || "";
   assert.match(csp, /frame-src 'self' https:\/\/accounts\.google\.com https:\/\/www\.youtube-nocookie\.com;/);
 
-  // The Songbook's catalogue carries the link only where there is one (most bhajans have none).
+  // The Songbook's catalogue carries the file's links, and no empty one where a bhajan has none.
   const catalog = (await request(app).get("/api/master-bhajans/catalog.json")).body;
   const withLink = catalog.bhajans.filter((b) => "recording_url" in b);
-  assert.deepEqual(withLink.map((b) => [b.id, b.recording_url]), [[GANESHA, GANESHA_LINK]]);
+  const pairs = (list) => list.map((b) => [b.id, b.recording_url]).sort((a, b) => a[0] - b[0]);
+  assert.deepEqual(pairs(withLink), pairs(seedFile().filter((b) => b.recording_url)));
+  assert.ok(withLink.length < catalog.bhajans.length);
 });
 
 test("admins add, change and clear a recording link in the Songbook editor; it is kept tidy; a bad one is refused", async () => {
@@ -256,8 +260,45 @@ test("a recording link in the catalogue file reaches a corrected bhajan with non
   // The file's links are tidy, and each one is a link the editor would take.
   const seed = JSON.parse(fs.readFileSync(path.join(ROOT, "master_bhajans.json"), "utf8"));
   const linked = seed.filter((b) => b.recording_url);
-  assert.ok(linked.length >= 1);
+  assert.ok(linked.length >= 849, String(linked.length));
   for (const b of linked) assert.equal(parseRecording(b.recording_url).canonical, b.recording_url, b.title);
+  // The bank shows another bhajan's words under these two, so no video could be told to be theirs: none is guessed.
+  for (const id of [2582, 2421]) assert.equal(seed.find((b) => b.id === id).recording_url, undefined);
+});
+
+// The live site on 2026-12-26: 2.0.0 with one recording link, some bhajans corrected or added by its admins, and a
+// catalogue file that now brings the 848 links found for the development site.
+test("a site with one link gets all of the file's at one start, and nothing else of any bhajan changes", async () => {
+  const MasterBhajan = require("../models/MasterBhajan");
+  const { Op } = require("sequelize");
+  const { syncMasterBhajans } = require("../services/databaseInitializer");
+  const file = seedFile().filter((b) => b.recording_url);
+  const [corrected, archived, own] = file.filter((b) => b.id !== GANESHA);
+
+  await MasterBhajan.update({ recording_url: null }, { where: { id: { [Op.ne]: GANESHA } } });
+  await MasterBhajan.update({ recording_url: GANESHA_LINK }, { where: { id: GANESHA } });
+  await MasterBhajan.update({ title: "Title corrected on the site", lyrics: "Words corrected on the site", admin_modified: true }, { where: { id: corrected.id } });
+  await MasterBhajan.update({ is_active: false }, { where: { id: archived.id } });
+  await MasterBhajan.update({ recording_url: "https://youtu.be/CCCCCCCCCCC" }, { where: { id: own.id } });
+  const added = await MasterBhajan.create({ title: "Added on the site", deity: "Sai", origin: "admin" });
+  const rows = async () => MasterBhajan.findAll({ order: [["id", "ASC"]], raw: true });
+  const withoutLink = (list) => list.map(({ recording_url: _link, ...rest }) => rest);
+
+  const before = await rows();
+  await sequelize.query("UPDATE _app_meta SET value = 'the file before the links' WHERE key = 'master_bhajans_sha256'");
+  await syncMasterBhajans();
+  const after = await rows();
+
+  assert.deepEqual(withoutLink(after), withoutLink(before), "titles, words, corrections, archived bhajans: all as they were");
+  const links = new Map(after.map((b) => [b.id, b.recording_url]));
+  for (const b of file) assert.equal(links.get(b.id), b.id === own.id ? "https://youtu.be/CCCCCCCCCCC" : b.recording_url, b.title);
+  assert.equal(links.get(added.id), null, "a bhajan the site added has no link in the file");
+  assert.equal(after.filter((b) => b.recording_url).length, file.length);
+
+  // A restart with the same file does nothing more: a link an admin takes away stays away.
+  await MasterBhajan.update({ recording_url: null }, { where: { id: corrected.id } });
+  await syncMasterBhajans();
+  assert.equal((await MasterBhajan.findByPk(corrected.id, { raw: true })).recording_url, null);
 });
 
 test("the page script docks YouTube's player on Listen, and takes it away when the sheet closes or Sing opens", () => {
