@@ -72,6 +72,9 @@
 
   let activeTab = "home";
   let detailOpen = false;
+  // Whether a singer is signed in here: the app bar's avatar says so when the app opens (it leads to My Hub), then
+  // every sign-in (onAuthChange), and the server when it answers with the sign-in page.
+  let signedIn = Boolean(document.querySelector('#shellSingerPill[data-nav-tab="hub"]'));
   let currentDetailUrl = null;
   let currentDetailTitle = "";
   let historySeq = 1;
@@ -206,6 +209,23 @@
 
   function getPaneEl(tabKey) {
     return document.getElementById("pane-" + tabKey);
+  }
+
+  // The sign-in page is an answer ("sign in first"), never a tab's own page.
+  function isSignInPage(url) {
+    return extractPathname(url || "/").toLowerCase() === "/singer/login";
+  }
+
+  // Someone signed in: a tab that shows the sign-in page is itself again, and loads its own page when it is next
+  // shown. Its remembered address and the PIN pad on it both go: My Hub asked for the PIN at every tap after a sign-in
+  // from a bhajan's page, for as long as the app stayed open (reported from an iPhone, 2026-12-26).
+  function leaveSignInPages() {
+    TAB_KEYS.forEach((k) => {
+      const pane = getPaneEl(k);
+      if (!isSignInPage(paneState[k].url) && !(pane && pane.querySelector(".sd-signin"))) return;
+      Object.assign(paneState[k], { loaded: false, stale: false, url: TAB_DEFAULTS[k], title: TAB_LABELS[k], scrollTop: 0 });
+      if (pane) pane.innerHTML = placeholderHtml(k);
+    });
   }
 
   function getDetailSheetEl() {
@@ -660,8 +680,13 @@
 
   // The page cache only speeds up going back to a page: anything that may have changed what pages show
   // empties it (signing in or out, any form or change sent to the server; audit P4.2).
+  // A page asked for before that and answered after it is not kept either (cacheEpoch): a page loaded ahead while the
+  // PIN was typed is a visitor's.
+  let cacheEpoch = 0;
   function invalidateFragmentCache() {
+    cacheEpoch += 1;
     fragmentCache.clear();
+    inFlightPrefetches.clear();
   }
 
   // A page load that has not answered after this is given up (audit P4.4: it waited for ever, with the
@@ -702,6 +727,7 @@
   // mountOptions.bypassCache: a refresh (or a pane marked stale) asks the server, never the page cache.
   async function fetchAndMountFragment(url, container, abortSignal, fetchOptions, mountOptions) {
     const bypassCache = Boolean(mountOptions && mountOptions.bypassCache);
+    const epoch = cacheEpoch;
     // The pane already shows a page: when no new one comes (offline, too slow, the app restarting), that
     // page stays and a toast says so, instead of an "Offline" card over it (audit P4.2, P4.4).
     const showsPage = Boolean(container && container.childElementCount > 0 &&
@@ -857,7 +883,7 @@
       pageCss = fragmentRoot.getAttribute("data-page-css") || "";
       csrfToken = fragmentRoot.getAttribute("data-csrf-token") || "";
 
-      if (okAnswer && !redirectedAway) fragmentCache.set(reqKey, {
+      if (okAnswer && !redirectedAway && epoch === cacheEpoch) fragmentCache.set(reqKey, {
         html: fragmentRoot.innerHTML,
         pageTitle,
         pageCss,
@@ -918,7 +944,7 @@
 
     const cleanResolvedUrl = normalizeInternalUrl(resolvedUrl);
     // (A page shown from the cache keeps its age: rewriting it here kept a page visited often for ever.)
-    if (fresh && okAnswer) fragmentCache.set(stripHash(cleanResolvedUrl), {
+    if (fresh && okAnswer && epoch === cacheEpoch) fragmentCache.set(stripHash(cleanResolvedUrl), {
       html: mountedHtml,
       pageTitle,
       pageCss,
@@ -999,8 +1025,9 @@
   }
 
   // Every open sheet or dialog closes: the player sheet, a page's own sheets (the old modals are gone: redesign R6.2).
+  const OPEN_DIALOGS = ["sd-sheet", "sd-dialog", "sd-sing", "sd-reader"].map((c) => `dialog.${c}[open]`).join(", ");
   function dismissActiveModals() {
-    document.querySelectorAll("dialog.sd-sheet[open], dialog.sd-dialog[open]").forEach((d) => {
+    document.querySelectorAll(OPEN_DIALOGS).forEach((d) => {
       if (window.BPUI) window.BPUI.closeSheet(d);
     });
   }
@@ -1223,6 +1250,7 @@
           paneState[redirectedTab].loaded = true;
           paneState[redirectedTab].stale = false;
           paneState[redirectedTab].url = result.resolvedUrl;
+          if (isSignInPage(result.resolvedUrl)) signedIn = false;
           paneState[redirectedTab].title = result.pageTitle;
           paneState[redirectedTab].scrollTop = 0;
           updateDocumentTitle(result.pageTitle);
@@ -1265,6 +1293,9 @@
       return;
     }
     if (!TAB_KEYS.includes(tabKey)) tabKey = "home";
+
+    // Back to the sign-in page of before (it stays in the history): signed in now, so the tab's own page.
+    if (signedIn && opts.fromPopState && targetUrl && isSignInPage(targetUrl)) targetUrl = TAB_DEFAULTS[tabKey];
 
     // Native behavior: tapping already-active tab when no new URL & no detail sheet open
     if (
@@ -1412,6 +1443,7 @@
       paneState[tabKey].stale = false;
       paneState[tabKey].url = result.resolvedUrl;
       paneState[tabKey].title = result.pageTitle;
+      if (isSignInPage(result.resolvedUrl)) signedIn = false;
       // (A newer tab switch started meanwhile: this pane keeps its page, but the title, the tab bar and the
       // history are the newer one's; audit P4.7.)
       if (navToken !== tabNavSeq) return;
@@ -1471,6 +1503,7 @@
   function revalidateDetailRoute(url, body, shownHtml) {
     const reqKey = stripHash(url);
     const navToken = detailNavSeq;
+    const epoch = cacheEpoch;
     fetch(reqKey, {
       method: "GET",
       credentials: "same-origin",
@@ -1479,6 +1512,7 @@
       .then(async (res) => {
         if (!res.ok) return;
         const html = await res.text();
+        if (epoch !== cacheEpoch) return; // asked for before a sign-in or a change: out of date already
         const parser = new DOMParser();
         const doc = parser.parseFromString(html, "text/html");
         const fragmentRoot = doc.querySelector(".shell-fragment-root") || doc.body;
@@ -1531,6 +1565,7 @@
     if (fragmentCache.has(reqKey) || inFlightPrefetches.has(reqKey)) return;
 
     // X-Purpose: prefetch, so the activity log does not count it as a visit (audit P4.6).
+    const epoch = cacheEpoch;
     const prefetch = fetch(reqKey, {
       method: "GET",
       credentials: "same-origin",
@@ -1539,6 +1574,7 @@
       .then(async (res) => {
         if (!res.ok) return;
         const html = await res.text();
+        if (epoch !== cacheEpoch) return; // asked for before a sign-in or a change: out of date already
         const parser = new DOMParser();
         const doc = parser.parseFromString(html, "text/html");
         const fragmentRoot = doc.querySelector(".shell-fragment-root") || doc.body;
@@ -1567,7 +1603,7 @@
       })
       .catch(() => {})
       .finally(() => {
-        inFlightPrefetches.delete(reqKey);
+        if (inFlightPrefetches.get(reqKey) === prefetch) inFlightPrefetches.delete(reqKey);
       });
     inFlightPrefetches.set(reqKey, prefetch);
   }
@@ -1854,8 +1890,10 @@
     }
 
     // Mark personalized panes stale so next switch reflects new identity & bookmarks
+    signedIn = Boolean(singer && singer.id);
     markStale(["home", "bank", "singer", "hub"]);
     invalidateFragmentCache();
+    if (signedIn) leaveSignInPages();
   }
 
   // The old sidebar drawer is gone (redesign R1: the rail on desktop, the dock on phones). Pages that still call
@@ -2059,7 +2097,7 @@
   // ── Browser History Popstate Handler ─────────────────────────────────────
   // A dialog, sheet or panel open: Back closes it and the page stays (it used to close it and also leave
   // the page). The entry Back took away is put back.
-  const OVERLAY_SELECTOR = "#audioMarkersModal.is-open, dialog.sd-sheet[open], dialog.sd-dialog[open]";
+  const OVERLAY_SELECTOR = "#audioMarkersModal.is-open, " + OPEN_DIALOGS;
   let lastEntry = { state: window.history.state, url: window.location.href };
   function rememberEntry() {
     lastEntry = { state: window.history.state, url: window.location.href };

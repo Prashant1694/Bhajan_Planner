@@ -360,10 +360,11 @@ test("P3.7: the app shell shows an error page but never keeps it in its page cac
   const router = fs.readFileSync(path.join(ROOT, "public/js/app-shell-router.js"), "utf8");
   // Mounting a page: both writes depend on the answer's status.
   const mount = router.slice(router.indexOf("async function fetchAndMountFragment"), router.indexOf("function revalidateDetailRoute"));
-  // (P4.2 narrowed it further: a fresh answer to a GET, not one a redirect led to; browser-checked.)
+  // (P4.2 narrowed it further: a fresh answer to a GET, not one a redirect led to; browser-checked. And since
+  // 2026-12-26 not one asked for before a sign-in or a change: tests/iphoneReports.test.js.)
   assert.match(mount, /okAnswer = res\.ok && opts\.method === "GET";/);
   const mountWrites = [...mount.matchAll(/^(.*)fragmentCache\.set\(/gm)].map((m) => m[1].trim());
-  assert.deepEqual(mountWrites, ["if (okAnswer && !redirectedAway)", "if (fresh && okAnswer)"]);
+  assert.deepEqual(mountWrites, ["if (okAnswer && !redirectedAway && epoch === cacheEpoch)", "if (fresh && okAnswer && epoch === cacheEpoch)"]);
   // Revalidating and prefetching return before their write when the answer is not OK.
   const background = router.slice(router.indexOf("function revalidateDetailRoute"));
   for (const block of background.split(".then(async (res) => {").slice(1)) {

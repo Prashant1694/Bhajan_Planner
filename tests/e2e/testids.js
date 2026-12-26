@@ -10,6 +10,9 @@ module.exports = {
   "live-pill-label": "views/app-shell.ejs",
   "header-notifications": "views/app-shell.ejs",
   "detail-sheet": "views/app-shell.ejs",
+  // A bhajan's sheet music (or another PDF) inside the app, and its Back button (2026-12-26).
+  "sheet-reader": "public/js/ui/sheet-reader.js",
+  "sheet-back": "public/js/ui/sheet-reader.js",
   "detail-body": "views/app-shell.ejs",
   "now-playing": "views/app-shell.ejs",
   "now-playing-toggle": "views/app-shell.ejs",

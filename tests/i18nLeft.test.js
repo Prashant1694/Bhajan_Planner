@@ -55,6 +55,7 @@ const SCRIPTS = [
   // L1
   "public/js/app-shell-router.js",
   "public/js/ui/ui.js",
+  "public/js/ui/sheet-reader.js",
   "public/js/ui/now-playing.js",
   "public/js/ui/veil.js",
   "public/js/ui/language.js",

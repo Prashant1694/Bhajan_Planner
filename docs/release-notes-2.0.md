@@ -27,6 +27,8 @@ The first part is for the singers: pass it on as it is. The rest is for the coor
   request, and they give you a setup code.
 - **Our recordings of a bhajan** are on its page: play just that bhajan, and "Repeat this bhajan" to practise.
   The player has previous and next.
+- **The sheet music** opens inside the app on a phone, with Back at the top. Two fingers, or + and −, make it larger;
+  the arrow saves it.
 - **The live audio** picks up again by itself when the connection drops, and shows on the lock screen.
 - **A cancelled or moved session** shows on Home, and every phone is told.
 - **Your data:** a new page, in My Hub, on the sign-in page, in About and in Reminders, says what the app keeps

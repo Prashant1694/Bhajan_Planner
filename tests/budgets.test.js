@@ -55,8 +55,12 @@ const BUDGETS = {
   // Raised in release plan S8 (2026-12-06): the session console's "Not marked yet" with its ticks, and the singers
   // page's merge link (admin.css +1.3 KB, 0.4 KB compressed; with S7c's text sizes in tokens.css): the pages' CSS
   // 45 -> 46 KB compressed.
-  "views/app-shell.ejs": { css: 217 * KB, cssGz: 46 * KB, js: 358 * KB, jsGz: 100 * KB },
-  "views/layouts/main.ejs": { css: 220 * KB, cssGz: 46 * KB, js: 181 * KB, jsGz: 54 * KB }
+  // Raised for two faults reported from an iPhone (2026-12-26): a file opened on a phone stays inside the app
+  // (native-ui.js +2.8 KB: which links, and fetching the sheet window; the window, its styles and the PDF reader come
+  // only with the first sheet), and the PIN is asked once (app-shell-router.js +2.3 KB, half of it notes): the app's JS
+  // 358 -> 362 KB (100 -> 102 compressed), the pages' JS 181 -> 183 KB (54 -> 55 compressed).
+  "views/app-shell.ejs": { css: 217 * KB, cssGz: 46 * KB, js: 362 * KB, jsGz: 102 * KB },
+  "views/layouts/main.ejs": { css: 220 * KB, cssGz: 46 * KB, js: 183 * KB, jsGz: 55 * KB }
 };
 
 // The view's text with the partials it includes (one level: the head's phrases code is in partials/i18n-head.ejs).

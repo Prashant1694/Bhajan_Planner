@@ -16,10 +16,10 @@ function walk(dir) {
 }
 
 test("every versioned file in the precache list is the version the pages request", () => {
-  // The views, the router, and the installed app's static launch screen (redesign R7.4).
-  const pages = [...walk(path.join(ROOT, "views")), path.join(ROOT, "public/js/app-shell-router.js"), path.join(ROOT, "public/launch.html")].map((f) =>
-    fs.readFileSync(f, "utf8")
-  );
+  // The views, the router, native-ui.js (it fetches the sheet window with the first sheet), and the installed app's
+  // static launch screen (redesign R7.4).
+  const others = ["public/js/app-shell-router.js", "public/js/native-ui.js", "public/launch.html"].map((f) => path.join(ROOT, f));
+  const pages = [...walk(path.join(ROOT, "views")), ...others].map((f) => fs.readFileSync(f, "utf8"));
   const precached = [...sw.matchAll(/"(\/(?:css|js)\/[^"?]+)\?v=([^"]+)"/g)].map((m) => ({ file: m[1], v: m[2] }));
   assert.ok(precached.length > 10);
   for (const { file, v } of precached) {

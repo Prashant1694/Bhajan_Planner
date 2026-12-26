@@ -84,6 +84,14 @@ function setTrustCookie(req, res, token) {
  */
 exports.showLoginPage = async (req, res) => {
   try {
+    // Signed in already (Back, a bookmark, a link from before the sign-in): never the PIN again. A whole page goes where
+    // the sign-in was to lead; the app's own load is My Hub's tab, so it gets My Hub.
+    if (req.session && req.session.singer) {
+      const wanted = safeRedirect(req.query.redirect, "/my-hub");
+      const inApp = req.get("X-App-Shell") === "1";
+      return res.redirect(inApp || /^\/singer\/log(in|out)\b/i.test(wanted) ? "/my-hub" : wanted);
+    }
+
     // Which names have a PIN is not shown (audit P2.6): the page always asks for the PIN. A singer the coordinators
     // marked as not singing these days is not listed (release plan S8a).
     const singers = await Singer.findAll({

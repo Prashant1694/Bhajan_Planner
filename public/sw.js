@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.133";
+const CACHE_VERSION = "v6.134";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 // Kept across app updates (release plan S5): the pages kept for offline use, and the tanpura's and the keyboard's
 // sounds (an update used to empty them with everything else, and the tanpura went silent offline until played again).
@@ -63,6 +63,9 @@ const PRECACHE_URLS = [
   // The phrases code (multilingual module); each language's phrases (/i18n/<lang>.js?v=) are cached when first used.
   "/js/ui/i18n.js?v=4",
   "/js/ui/ui.js?v=6",
+  // The sheet window (native-ui.js); the PDF reader it uses (js/vendor/pdfjs-*) is kept once a first sheet was opened.
+  "/js/ui/sheet-reader.js?v=1",
+  "/css/sandhya/pages/reader.css?v=1",
   "/js/ui/now-playing.js?v=4",
   "/js/ui/prompts.js?v=4",
   "/js/ui/language.js?v=1",
@@ -70,9 +73,9 @@ const PRECACHE_URLS = [
   "/css/pwa.css?v=6.7",
   "/css/tanpura.css?v=6.7",
   "/css/session-audio.css?v=6.7",
-  "/js/native-ui.js?v=6.11",
+  "/js/native-ui.js?v=6.13",
   "/js/haptics.js?v=6.6",
-  "/js/app-shell-router.js?v=6.33",
+  "/js/app-shell-router.js?v=6.35",
   "/js/script.js?v=6.26",
   "/js/mark.js?v=8",
   "/js/songbook.js?v=11",
@@ -587,7 +590,8 @@ self.addEventListener("fetch", (event) => {
 
   // 5A. Versioned CSS & Scripts (?v=): cache-first; a copy older than an hour is refreshed in the
   // background. A page load no longer waits for one revalidation per stylesheet and script.
-  if ((request.destination === "style" || request.destination === "script") && url.searchParams.has("v")) {
+  // (A worker's script too: the sheet window's PDF reader.)
+  if (["style", "script", "worker"].includes(request.destination) && url.searchParams.has("v")) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(request);
@@ -604,7 +608,9 @@ self.addEventListener("fetch", (event) => {
           return response;
         } catch (_) {
           const fallback = await cache.match(request, { ignoreSearch: true });
-          return fallback || offlineAsset(request);
+          if (fallback) return fallback;
+          // (An empty worker would never answer; a failed one is noticed.)
+          return request.destination === "worker" ? Response.error() : offlineAsset(request);
         }
       })
     );

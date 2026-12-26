@@ -1,0 +1,148 @@
+/* The sheet window (public/js/ui/sheet-reader.js): a bhajan's sheet music, or another PDF, inside the app on phones and
+   tablets, with Back at the top. Fetched with the first one opened (public/js/native-ui.js), not with every page. */
+.sd-reader {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  border: 0;
+  background: var(--sd-surface);
+  /* One finger scrolls; two fingers are the window's own (watchFingers), not the browser's zoom of the whole app. */
+  touch-action: pan-x pan-y;
+}
+
+.sd-reader[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.sd-reader__top {
+  display: flex;
+  align-items: center;
+  gap: var(--sd-space-2);
+  padding: var(--sd-space-1) var(--sd-space-2);
+  border-bottom: 1px solid var(--sd-line);
+}
+
+.sd-reader__back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 var(--sd-space-3) 0 var(--sd-space-1);
+  border: 0;
+  border-radius: var(--sd-radius-pill);
+  background: none;
+  color: var(--sd-primary);
+  font-family: inherit;
+  font-size: var(--sd-text-md);
+  font-weight: 750;
+  cursor: pointer;
+}
+
+/* (Inside the bar: the screen's edge would cut it. The title has the focus when the window opens, and shows no ring.) */
+.sd-reader button:focus-visible {
+  outline-offset: -3px;
+}
+
+.sd-reader__title:focus-visible {
+  outline: none;
+}
+
+.sd-reader__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--sd-text-md);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-reader__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--sd-surface-2);
+}
+
+.sd-reader__pages {
+  display: grid;
+  gap: var(--sd-space-3);
+  /* Room under the last line for the two round buttons. */
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
+.sd-reader__pages:empty {
+  display: none;
+}
+
+.sd-reader__page {
+  background: var(--sd-surface);
+}
+
+.sd-reader__page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sd-reader__note {
+  display: grid;
+  justify-items: center;
+  gap: var(--sd-space-4);
+  padding: var(--sd-space-10) var(--sd-space-5);
+  color: var(--sd-ink-2);
+  text-align: center;
+}
+
+.sd-reader__note[hidden] {
+  display: none;
+}
+
+.sd-reader__note p {
+  max-width: 34ch;
+  margin: 0;
+}
+
+.sd-reader__sizes {
+  position: absolute;
+  right: calc(var(--sd-space-4) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--sd-space-4) + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--sd-line-strong);
+  border-radius: var(--sd-radius-pill);
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-2);
+}
+
+.sd-reader__sizes[hidden] {
+  display: none;
+}
+
+.sd-reader__sizes button {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 50px;
+  border: 0;
+  background: none;
+  color: var(--sd-ink);
+  cursor: pointer;
+}
+
+.sd-reader__sizes button + button {
+  border-left: 1px solid var(--sd-line);
+}
+
+.sd-reader__sizes button:disabled {
+  color: var(--sd-ink-2);
+  opacity: 0.45;
+  cursor: default;
+}

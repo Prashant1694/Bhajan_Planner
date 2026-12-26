@@ -11,7 +11,7 @@
 //   singer  PIN login, marks a bhajan through the real form and confirm dialog, the plan shows it,
 //           ICS and PDF exports, the bhajan "Report" dialog ends with a ticket code;
 //   links   on a phone, a bhajan link opened directly and the Songbook's details button both show
-//           the bhajan;
+//           the bhajan; its sheet opens inside the app, and Back leads to the bhajan again;
 //   admin   login, a locked session refuses submissions, a published bulletin is escaped, the report
 //           reaches the admin list, Back after logout shows no admin page; the Diwali module: an entry,
 //           a pair's sheet, an Excel import, making sequences, the sequence editor, deleting one; who is away,
@@ -668,6 +668,75 @@ async function singerJourney(browser, data) {
   }
   record("singer", "My Hub saves a Thursday away and opens About in the sheet", hub.before !== hub.after && hub.restored === hub.before && hub.about, hub);
   return { page, sessionDate };
+}
+
+// Two reports from an iPhone (2026-12-26). A sheet opened over the app, with no way back: it opens in the app's own
+// window, every page drawn, and Back (its button, and the phone's) leads to the bhajan. And after a sign-in from a
+// bhajan's page My Hub asked for the PIN at every tap: once is enough. (Its own context: a phone nobody signed in on.)
+async function phoneReports(browser, data) {
+  const context = await browser.createBrowserContext();
+  const page = await newPage(context, MOBILE);
+  await page.goto(E.BASE + "/master-bank", { waitUntil: "load" });
+  const id = await page.evaluate(async () => {
+    const list = await (await fetch("/api/master-bhajans/catalog.json")).json();
+    return (Array.isArray(list) ? list : Object.values(list).find(Array.isArray)).find((b) => b.sheet_filename).id;
+  });
+  const inApp = (to) => page.evaluate((u) => window.AppShell.navigate(u), to);
+  const drawn = () =>
+    page
+      .waitForFunction(() => {
+        const pages = [...document.querySelectorAll('[data-testid="sheet-reader"][open] .sd-reader__page')];
+        return pages.length > 0 && pages.every((p) => p.querySelector("canvas"));
+      }, { timeout: 20000 })
+      .then(() => true, () => false);
+  const at = () =>
+    page.evaluate(() => ({ url: location.pathname, sheet: Boolean(document.querySelector('[data-testid="sheet-reader"]')), pages: document.querySelectorAll(".sd-reader__page canvas").length }));
+
+  await inApp("/bhajan/" + id);
+  const link = await page.waitForSelector(`${tid("detail-body")} a[href^="/sheets/"]`, { visible: true, timeout: 10000 }).catch(() => null);
+  const sheet = {};
+  if (link) {
+    await sheetSettled(page);
+    await link.evaluate((a) => a.scrollIntoView({ block: "center" }));
+    await link.tap();
+    sheet.drawn = await drawn();
+    sheet.open = await at();
+  }
+  if (sheet.drawn) {
+    await page.tap(tid("sheet-back"));
+    await sleep(400);
+    sheet.button = { ...(await at()), bhajan: await shown(page, "detail-sheet") };
+    await link.tap();
+    await drawn();
+    await page.evaluate(() => history.back());
+    await sleep(600);
+    sheet.phone = { ...(await at()), bhajan: await shown(page, "detail-sheet") };
+  }
+  const backAtBhajan = (s) => Boolean(s) && !s.sheet && s.bhajan && s.url === "/bhajan/" + id;
+  record("links", "a bhajan's sheet opens inside the app; Back leads to the bhajan", Boolean(sheet.drawn) && sheet.open.url === "/bhajan/" + id && backAtBhajan(sheet.button) && backAtBhajan(sheet.phone), sheet);
+  // (A sheet that opened in a tab of its own would stand in front of the next check.)
+  for (const p of await context.pages()) if (p !== page) await p.close();
+  await page.bringToFront();
+
+  await inApp("/singer/login?redirect=" + encodeURIComponent("/bhajan/" + id));
+  const names = await page.waitForSelector(tid("signin-name"), { visible: true, timeout: 10000 }).catch(() => null);
+  if (names) {
+    await names.select(String(data.singerIds["Bhavesh Patel"]));
+    await sleep(300);
+    for (const d of E.SINGER_PIN) await page.tap(`${tid("signin-pad")} [data-digit="${d}"]`);
+    await page.waitForFunction((u) => location.pathname === u, { timeout: 10000 }, "/bhajan/" + id).catch(() => {});
+  }
+  await sleep(800);
+  const pin = { after: await at() };
+  await page.evaluate(() => window.AppShell.closeDetail());
+  await sleep(600);
+  const pinShown = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="signin-pad"]')].some((e) => e.getBoundingClientRect().width > 0 && e.closest(".active-pane")));
+  pin.under = await pinShown();
+  await page.tap(tid("nav-hub"));
+  await page.waitForSelector(tid("hub-away"), { visible: true, timeout: 10000 }).catch(() => null);
+  pin.hub = { ...(await at()), pin: await pinShown(), hub: Boolean(await page.$(tid("hub-away"))) };
+  record("singer", "signed in from a bhajan's page, My Hub opens without a second PIN", Boolean(names) && pin.after.url === "/bhajan/" + id && !pin.under && !pin.hub.pin && pin.hub.hub, pin);
+  await context.close();
 }
 
 // ---------------------------------------------------------------- admin
@@ -2437,6 +2506,7 @@ async function designGuide(browser) {
     await veilChecks(browser);
     await recordingChecks(browser);
     await bhajanPageChecks(browser);
+    await phoneReports(browser, data);
     await designGuide(browser);
     await dockChecks(browser);
     await promptChecks(browser);

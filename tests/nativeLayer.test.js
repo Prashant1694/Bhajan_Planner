@@ -340,7 +340,8 @@ test("Native Layer: the Songbook's editor is a dialog sheet; no page has an old-
 test("Native Layer: the router closes open sheets when it navigates or opens the detail sheet", () => {
   const routerJs = fs.readFileSync(path.join(__dirname, "../public/js/app-shell-router.js"), "utf8");
   const dismiss = routerJs.slice(routerJs.indexOf("function dismissActiveModals()"));
-  assert.match(dismiss.slice(0, 1500), /document\.querySelectorAll\("dialog\.sd-sheet\[open\], dialog\.sd-dialog\[open\]"\)/);
+  assert.match(dismiss.slice(0, 1500), /document\.querySelectorAll\(OPEN_DIALOGS\)/);
+  assert.match(routerJs, /const OPEN_DIALOGS = \["sd-sheet", "sd-dialog", [^\]]+\]\.map\(\(c\) => `dialog\.\$\{c\}\[open\]`\)/);
   assert.ok(
     routerJs.includes("openDetailSheetDom") && routerJs.includes("dismissActiveModals"),
     "openDetailSheetDom must dismiss active modals"
