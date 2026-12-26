@@ -697,6 +697,10 @@ async function phoneReports(browser, data) {
   const sheet = {};
   if (link) {
     await sheetSettled(page);
+    // The PDF reader comes while the bhajan is read (bhajan-page.js), so that a first sheet need not wait for it.
+    const ahead = () => ["pdf.min.mjs", "pdf.worker.min.mjs"].every((file) => performance.getEntriesByType("resource").some((e) => e.name.includes(file)));
+    const came = await page.waitForFunction(ahead, { timeout: 10000 }).then(() => true, () => false);
+    record("links", "the PDF reader is on the phone before a first sheet is tapped", came);
     await link.evaluate((a) => a.scrollIntoView({ block: "center" }));
     await link.tap();
     sheet.drawn = await drawn();
@@ -2027,6 +2031,45 @@ async function crawlInLanguages(browser, data) {
   }
 }
 
+// A bhajan's page on a small phone (360 px). In Gujarati its four buttons were wider than the phone and made the whole
+// page wider with them, so that its right side was cut off (2026-12-26); larger text needs the most room.
+async function bhajanFitsSmallPhones(browser) {
+  const seen = {};
+  for (const [lang, size] of [["gu", "normal"], ["gu", "larger"], ["hi", "larger"], ["en", "larger"]]) {
+    const context = await browser.createBrowserContext();
+    try {
+      const page = await newPage(context, NARROW);
+      await page.setCookie({ name: "bp_lang", value: lang, url: E.BASE });
+      await page.evaluateOnNewDocument((s) => localStorage.setItem("bp-text-size", s), size);
+      await page.goto(E.BASE + "/bhajan/2", { waitUntil: "load", timeout: 60000 });
+      await page.waitForSelector(tid("bhajan-sing"), { visible: true, timeout: 15000 });
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      seen[`${lang} ${size}`] = await page.evaluate(() => {
+        const body = document.querySelector('[data-testid="detail-body"]');
+        const row = document.querySelector('[data-testid="bhajan-sing"]').parentElement; // the four buttons at the bottom
+        const buttons = [...row.children].map((b) => b.getBoundingClientRect());
+        return {
+          lang: document.documentElement.lang,
+          size: document.documentElement.dataset.textSize,
+          tooWide: body.scrollWidth - body.clientWidth,
+          buttonsEnd: Math.round(buttons[buttons.length - 1].right),
+          narrowest: Math.round(Math.min(...buttons.map((r) => r.width)))
+        };
+      });
+    } catch (err) {
+      seen[`${lang} ${size}`] = String((err && err.message) || err).slice(0, 200);
+    } finally {
+      await context.close().catch(() => {});
+    }
+  }
+  record(
+    "languages",
+    "a bhajan's page fits a small phone in Gujarati, Hindi and English, with larger text too: nothing is cut off at its right",
+    Object.entries(seen).every(([key, s]) => `${s.lang} ${s.size}` === key && s.tooWide <= 0 && s.buttonsEnd <= NARROW.width && s.narrowest >= 44),
+    seen
+  );
+}
+
 // Multilingual L9: a bhajan's words in Hindi script. In Hindi, Anjana Nanda Veeram's page (bhajan 2) shows its title
 // and words in Devanagari, the Roman letters hidden; the switch shows the Roman letters, the page remembers it after a
 // reload, and a second tap goes back. The Songbook finds the bhajan by a word of its Devanagari title.
@@ -2514,6 +2557,7 @@ async function designGuide(browser) {
     await markInGujarati(browser, data);
     await songbookInHindi(browser, data);
     await bhajanLettersInHindi(browser);
+    await bhajanFitsSmallPhones(browser);
     await crawlInLanguages(browser, data);
     await welcomeScreen(browser, data);
     await homeChecks(browser);

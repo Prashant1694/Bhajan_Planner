@@ -83,5 +83,11 @@ test("the PDF reader the window uses is here, served as a script, with its licen
   }
   const csp = (await request(app).get("/about")).headers["content-security-policy"];
   assert.match(csp, /worker-src 'self'/);
-  assert.match(read("public/sw.js"), /\["style", "script", "worker"\]\.includes\(request\.destination\) && url\.searchParams\.has\("v"\)/);
+  // A bhajan's page fetches the two files ahead at the window's own addresses, and one kept copy answers both.
+  const [window, page] = ["public/js/ui/sheet-reader.js", "public/js/bhajan-page.js"].map(read);
+  assert.ok(page.includes(`const READER = "/${folder}";`));
+  for (const file of ["pdf.min.mjs", "pdf.worker.min.mjs"]) assert.ok(page.includes(`"${file}"`) && window.includes(`LIBRARY + "${file}" + version`), file);
+  assert.match(window, /const version = "\?v=1" \+ /);
+  assert.match(page, /fetch\(READER \+ file \+ "\?v=1", /);
+  assert.match(read("public/sw.js"), /const asset = \["style", "script", "worker"\]\.includes\(request\.destination\) \|\| url\.pathname\.startsWith\("\/js\/vendor\/"\);\s*if \(asset && url\.searchParams\.has\("v"\)\) \{/);
 });

@@ -1529,6 +1529,7 @@ a.sd-plan__title:hover {
    words as a mala, the raag on a keyboard, and the actions in a bar at the bottom. The Sing view is .sd-sing. */
 .sd-bhajan {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never wider than the phone */
   gap: var(--sd-space-4);
   max-width: 760px;
 }
@@ -2117,7 +2118,7 @@ a.sd-plan__title:hover {
 .sd-bhajan__bar {
   display: flex;
   align-items: center;
-  gap: var(--sd-space-2);
+  gap: 6px;
 }
 
 .sd-bhajan__bar > .sd-btn--primary {
@@ -2127,6 +2128,16 @@ a.sd-plan__title:hover {
 
 .sd-bhajan__bar .sd-btn {
   min-height: 48px;
+  padding: 0 var(--sd-space-3);
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+}
+
+@media (max-width: 369px) {
+  .sd-bhajan__bar > .sd-btn--primary:lang(gu) .sd-icon {
+    display: none;
+  }
 }
 
 /* Sing looks like what it opens: gold on the evening sky (Mark it is the primary colour, gold by night). */

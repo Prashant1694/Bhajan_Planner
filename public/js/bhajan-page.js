@@ -765,6 +765,25 @@
     });
   });
 
+  // The PDF reader of the sheet window (ui/sheet-reader.js; the same addresses) comes to a phone while a bhajan with a
+  // sheet is read, 440 KB once, so that the first sheet opens as fast as the next ones. Not when the phone saves data.
+  const READER = "/js/vendor/pdfjs-5.4.624/";
+  let readerAsked = false;
+  function bringReader(root) {
+    const line = navigator.connection || {};
+    if (readerAsked || line.saveData || /2g/.test(line.effectiveType || "")) return;
+    if (!window.matchMedia("(hover: none) and (pointer: coarse)").matches || !root.querySelector("a[href^='/sheets/']")) return;
+    setTimeout(() => {
+      if (readerAsked || !root.isConnected || document.hidden) return;
+      readerAsked = true;
+      ["pdf.min.mjs", "pdf.worker.min.mjs"].forEach((file) => {
+        fetch(READER + file + "?v=1", { priority: "low" })
+          .then((res) => res.blob())
+          .catch(() => (readerAsked = false));
+      });
+    }, 1500);
+  }
+
   function init(scope) {
     const root =
       scope && scope.nodeType === 1 && scope.matches("[data-bhajan-root]")
@@ -787,6 +806,7 @@
     pickKey(root, first || keyButtons(root)[0], "init");
     showLetters(root, read(LETTERS_KEY) === "roman", false);
     sizeWords(root);
+    bringReader(root);
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
         if (root.isConnected && !read(WORDS_KEY)) sizeWords(root);

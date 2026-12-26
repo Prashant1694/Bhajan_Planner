@@ -20,7 +20,7 @@ const APP_ICON_512 = IS_DEVELOPMENT_PWA
 const APP_ICON_MASKABLE = IS_DEVELOPMENT_PWA
   ? "/images/icons/dev/icon-maskable-512x512.png"
   : "/images/icons/icon-maskable-512x512.png";
-const CACHE_VERSION = "v6.134";
+const CACHE_VERSION = "v6.135";
 const CACHE_NAME = `bhajan-planner-${IS_DEVELOPMENT_PWA ? "dev-" : ""}${CACHE_VERSION}`;
 // Kept across app updates (release plan S5): the pages kept for offline use, and the tanpura's and the keyboard's
 // sounds (an update used to empty them with everything else, and the tanpura went silent offline until played again).
@@ -46,7 +46,7 @@ const PRECACHE_URLS = [
   "/css/sandhya/base.css?v=6",
   "/css/sandhya/components.css?v=10",
   "/css/sandhya/shell.css?v=11",
-  "/css/sandhya/pages/singer.css?v=27",
+  "/css/sandhya/pages/singer.css?v=28",
   "/css/print.css?v=3",
   "/images/icons.svg?v=9",
   "/images/deities/ganesha.webp?v=1",
@@ -79,7 +79,7 @@ const PRECACHE_URLS = [
   "/js/script.js?v=6.26",
   "/js/mark.js?v=8",
   "/js/songbook.js?v=11",
-  "/js/bhajan-page.js?v=7",
+  "/js/bhajan-page.js?v=8",
   "/js/hub.js?v=4",
   "/js/reminders.js?v=3",
   "/js/archives.js?v=2",
@@ -590,8 +590,9 @@ self.addEventListener("fetch", (event) => {
 
   // 5A. Versioned CSS & Scripts (?v=): cache-first; a copy older than an hour is refreshed in the
   // background. A page load no longer waits for one revalidation per stylesheet and script.
-  // (A worker's script too: the sheet window's PDF reader.)
-  if (["style", "script", "worker"].includes(request.destination) && url.searchParams.has("v")) {
+  // (A worker's script too: the sheet window's PDF reader, which a bhajan's page also fetches ahead by itself.)
+  const asset = ["style", "script", "worker"].includes(request.destination) || url.pathname.startsWith("/js/vendor/");
+  if (asset && url.searchParams.has("v")) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(request);

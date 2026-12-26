@@ -289,6 +289,14 @@ test("i18n L5: Mark's answer in Hindi (a date that does not exist, a closed sess
   assert.equal(pin.body.error, i18n.t("gu", "srv.hub.newPinDigits"));
 });
 
+test("What is new says as many steps as marking has, in each language", () => {
+  const four = { en: "four", hi: "चार", gu: "ચાર" };
+  for (const [lang, word] of Object.entries(four)) {
+    assert.match(i18n.t(lang, "js.mark.stepOf", { n: 1 }), /4/, lang);
+    assert.ok(i18n.t(lang, "prompt.whatsNew.point2").includes(word), lang);
+  }
+});
+
 test("i18n L5: a rate limit and a server failure speak the request's language; English stays as it was", async () => {
   const { rateLimit } = require("../middleware/security");
   const express = require("express");
